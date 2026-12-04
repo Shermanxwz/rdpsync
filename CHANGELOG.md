@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0 - 2026-11-26
+
+- **Ubuntu GNOME Virtual Display & Safe GDM Handover**:
+  - Allowed verified same-endpoint, same-pinned-certificate GNOME Remote Login (`gnome-remote-desktop` GDM -> user Wayland session) redirection in `freerdp_bridge.c` while strictly rejecting cross-endpoint, port-changed, gateway, legacy, or changed-certificate handovers.
+  - Sent dynamic portrait/landscape orientation (`ORIENTATION_PORTRAIT` / `ORIENTATION_LANDSCAPE`) in initial session profiles and `MS-RDPEDISP` `SendMonitorLayout` requests.
+  - Updated `ResizeCoordinator` to automatically clear stale `failedTarget` once the remote server confirms a new framebuffer size.
+- **Linux Touch, Drag & Gesture Pipeline**:
+  - Added zero-wait double-tap-and-drag left-button latch in both Trackpad/Pointer and Direct-Touch modes (eliminating the 500ms long-press wait), with haptic confirmation and automatic window reset on cancel, scroll, or drag end.
+  - Normalized 2-finger trackpad wheel scrolling and Direct-Touch fallback wheel scrolling across 160–560dpi screen densities.
+  - Added 2-finger tap right-click gesture in Direct-Touch mode.
+- **Opt-In MediaCodec H.264 / AVC444 Decoding with Auto-Fallback**:
+  - Added an opt-in Display Settings toggle (`hardwareDecode`) backed by FreeRDP 3.32.2 `WITH_MEDIACODEC=ON` (H.264 / AVC444 / AVC444v2).
+  - Added automatic Frame-1 decode-failure fallback to software RemoteFX Progressive + GDI to prevent black-screen stalls on incompatible device decoders.
+- **Custom Device List Ordering & UI Polish**:
+  - Added Room database migration `v3 -> v4` (`sortOrder`), transactional TopAppBar reorder mode (pin to top, move up, move down) without touching encrypted credentials, and backward-compatible WebDAV `sortOrder` sync.
+  - Removed the top-right green checkmark badge from both Android 8–15 adaptive vector icons and legacy mipmap launcher icons.
+- **Release Packaging**:
+  - Bumped official package version to `versionName = "1.4.0"` (`versionCode = 22`, `com.rdp.sync`), signed with the persistent official `RDPsync Official` V1+V2+V3 release certificate for seamless in-place upgrade over `v1.3.x`, 16 KiB ELF page-aligned (`arm64-v8a`).
+
 ## 1.3.4 - 2026-11-16
 
 - Fixed multi-character Chinese IME commits and `"发送文字"` corrupting/reordering text (such as typing `"百度"` producing `"5ea6 百"`) on Ubuntu 24.04 GNOME Remote Desktop 46 (Wayland) + IBus + Firefox:

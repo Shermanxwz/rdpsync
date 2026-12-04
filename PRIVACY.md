@@ -20,31 +20,18 @@ Only user-selected RDP connections and WebDAV operations send application data:
 
 Local render/network statistics support optional adaptive display quality; they are not uploaded to a project telemetry endpoint. Automated CI screenshots and logs use an isolated synthetic test desktop, not user servers.
 
-## Persistent Shared Space (Preview 3 development)
+## Phone Storage Redirection (`RdpSync on Android`)
 
-Shared Space is a dedicated app-private, no-backup workspace. Its contents are
-**not** encrypted by the password-storage feature. The workspace is not purged after a normal
-session, revocation or app restart; clearing app data or uninstalling removes
-that app's copy. Export important work explicitly. There is no automatic cloud
-backup, original-folder synchronization or transfer from older preview packages.
+Phone storage redirection is **off by default**. When you explicitly enable phone storage sharing and grant Android file access (`MANAGE_EXTERNAL_STORAGE` on Android 11+ or external storage permissions on Android 8–10), the remote desktop mounts your phone's external storage directories (`Download`, `DCIM`, `Documents`, `Pictures`, etc.) directly over RDPDR as **"RdpSync on Android" / "Android 上的 RdpSync"**.
 
-Remote drive sharing is off until an explicit connection-scoped grant. Read-only
-is the default. Read/write grants allow the selected remote computer to create,
-modify, rename and delete workspace files, including later imports. Nothing
-outside this workspace is redirected. The stock arbitrary-path drive plugin is
-not enabled. User-selected SAF imports/exports are copies; temporary permissions
-are not retained as a permanent phone-folder sharing grant.
+- Only the user-selected RDP session receives drive redirection while enabled; no data is uploaded to any project-operated service.
+- Read/write access allows remote session applications to directly read, create, modify, rename, and delete files in the redirected phone folders.
+- Stopping sharing (**Stop sharing / 停止共享**) or disconnecting revokes future remote access for the session; already completed writes, deletions, or transmitted bytes cannot be recalled, and a stale drive icon may remain visible in the remote file manager until refreshed or reconnected.
+- Note: Historical Preview 3 design documents (`docs/SHARED_DRIVE_DESIGN.md`) describe the earlier app-private Shared Space prototype replaced in `v1.3.1` by direct phone storage redirection.
 
-The app and remote server use the same confined broker and share handles. A
-selected object is pinned while a picker or mutation confirmation is open, so a
-remote replacement cannot silently change what the user selected. Stopping
-sharing withdraws future access without purging local work or undoing accepted
-writes/deletions. An accepted delete-on-close request can complete when handles
-close; already transmitted bytes cannot be recalled. The remote icon may remain listed but unavailable.
+## Explicit File Transfer (CLIPRDR Fallback)
 
-## Explicit File Transfer
-
-Preview 2 offers optional, session-scoped file clipboard transfer to the already selected RDP server. It does not watch Android's clipboard, synchronize text automatically, redirect a phone drive, or upload files to a project-operated service. Initial activation requires explicit reconnection; selecting files and publishing them are separate actions.
+RDPsync also retains optional, session-scoped file clipboard transfer to the selected RDP server as a fallback when you prefer not to redirect phone storage. It is off by default, does not watch Android's clipboard, synchronize text automatically, redirect a phone drive, or upload files to a project-operated service. Initial activation requires explicit reconnection; selecting files and publishing them are separate actions.
 
 Only files selected through Android's document picker are read for sending. Private temporary snapshots retain the chosen names, lengths and contents while offered. The remote server can read a published snapshot until it is withdrawn or the session closes; closing the dialog alone does not withdraw it. Downloading remote file contents requires explicit confirmation after viewing the list, and writing outside private staging requires a separately selected export directory. No permanent document-access grant is requested.
 
