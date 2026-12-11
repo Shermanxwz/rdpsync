@@ -46,10 +46,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/freerdp-android
-          key: native-arm64-${{ runner.os }}-${{ hashFiles('scripts/native-env.sh', 'scripts/build-openssl-android.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py') }}
+          key: native-v2-${{ github.repository }}-arm64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/native-env.sh', 'scripts/build-openssl-android.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py') }}
           # Reuse only intermediates; the pinned source check and CMake/native build always run.
           restore-keys: |
-            native-arm64-${{ runner.os }}-
+            native-v2-${{ github.repository }}-arm64-${{ runner.os }}-
       - name: Build real FreeRDP/OpenSSL/JNI runtime
         run: bash scripts/build-native.sh
       - name: Native production-source regression tests
@@ -71,6 +71,7 @@ jobs:
           python3 scripts/test-product-ui.py
           python3 scripts/fixtures/test_collect_product_ui.py
       - name: Configure persistent official release keystore
+        if: github.ref == 'refs/heads/main'
         env:
           KEYSTORE_B64: ${{ secrets.RDPSYNC_RELEASE_KEYSTORE_B64 }}
         run: |
@@ -79,6 +80,9 @@ jobs:
             printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/keystore/rdpsync-release.p12"
             echo "RDPSYNC_RELEASE_STORE_FILE=$RUNNER_TEMP/keystore/rdpsync-release.p12" >> "$GITHUB_ENV"
             echo "RDPSYNC_REQUIRE_OFFICIAL_SIGNER=1" >> "$GITHUB_ENV"
+          else
+            echo "::error::Official release keystore is not configured; refusing a development-signed release."
+            exit 1
           fi
       - name: Unit tests, lint, debug and release APKs
         env:
@@ -90,15 +94,22 @@ jobs:
         run: |
           python3 -u scripts/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
           python3 -u scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk | tee build/apk-verification.txt
-          cp app/build/outputs/apk/release/app-release.apk RDPsync-v1.4.0-arm64-v8a.apk
-          sha256sum RDPsync-v1.4.0-arm64-v8a.apk | tee RDPsync-v1.4.0-arm64-v8a.apk.sha256
-      - name: Upload installable release APK and evidence
+          package_line="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | sed -n '1p')"
+          [[ "$package_line" == *"versionCode='23'"* && "$package_line" == *"versionName='1.5.0'"* ]]
+      - name: Stage the verified official APK
+        if: github.ref == 'refs/heads/main'
+        run: |
+          test "$RDPSYNC_REQUIRE_OFFICIAL_SIGNER" = 1
+          cp app/build/outputs/apk/release/app-release.apk RdpSync-v1.5.0-android-release.apk
+          sha256sum RdpSync-v1.5.0-android-release.apk > RdpSync-v1.5.0-android-release.apk.sha256
+      - name: Upload officially signed release APK and evidence
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: rdpsync-release-arm64-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            RDPsync-v1.4.0-arm64-v8a.apk
-            RDPsync-v1.4.0-arm64-v8a.apk.sha256
+            RdpSync-v1.5.0-android-release.apk
+            RdpSync-v1.5.0-android-release.apk.sha256
             build/apk-verification.txt
             build/freerdp-android/rdpsync-native-provenance-arm64-v8a.json
           if-no-files-found: error
@@ -111,3 +122,4 @@ jobs:
             app/build/reports
             app/build/test-results
             build/native-tests
+            build/apk-verification.txt

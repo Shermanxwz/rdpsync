@@ -40,9 +40,9 @@ jobs:
           path: |
             build/freerdp-android
             app/src/main/jniLibs/x86_64
-          key: rdp-native-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
+          key: rdp-native-v2-${{ github.repository }}-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
           restore-keys: |
-            rdp-native-x86_64-${{ runner.os }}-
+            rdp-native-v2-${{ github.repository }}-x86_64-${{ runner.os }}-
       - name: Build genuine Android native runtime and instrumentation
         env:
           ABI: x86_64
@@ -57,7 +57,7 @@ jobs:
           path: |
             build/freerdp-android
             app/src/main/jniLibs/x86_64
-          key: rdp-native-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
+          key: rdp-native-v2-${{ github.repository }}-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
       - name: Build pinned xrdp with actual FUSE and isolated file peer
         run: bash scripts/fixtures/start-xrdp-file-fixture.sh >xrdp-file-start.log 2>&1
       - name: Enable KVM on disposable standard hosted runner
