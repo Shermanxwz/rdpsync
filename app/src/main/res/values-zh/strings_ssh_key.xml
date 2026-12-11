@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_hosts_credential_local_help">密码、私钥和口令仅保存在本机，不会上传到 WebDAV。</string>
+    <string name="ssh_hosts_credential_needed">请设置密码或私钥后再测试此主机。</string>
+    <string name="ssh_hosts_credential_saved">凭据仅保存在本机。</string>
+    <string name="ssh_hosts_use_key">改用私钥</string>
+    <string name="ssh_hosts_use_password">改用密码</string>
+    <string name="ssh_hosts_choose_key">选择 PEM 或 OpenSSH 私钥</string>
+    <string name="ssh_hosts_key_loading">正在读取所选私钥…</string>
+    <string name="ssh_hosts_key_invalid">请选择可读取的 PEM 或 OpenSSH 私钥，不能超过 64 KiB。</string>
+    <string name="ssh_hosts_key_selected">已选择私钥，内容不会显示。</string>
+    <string name="ssh_hosts_passphrase">私钥口令（如已加密）</string>
+    <string name="ssh_hosts_credentials_any">本机凭据</string>
+</resources>

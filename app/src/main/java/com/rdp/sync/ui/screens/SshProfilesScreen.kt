@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.ui.screens
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +54,15 @@ import com.rdp.sync.network.ssh.LocalSshProfiles
 import com.rdp.sync.network.ssh.SshAuth
 import com.rdp.sync.network.ssh.SshEndpoint
 import com.rdp.sync.network.ssh.SshProfileWire
+import com.rdp.sync.network.ssh.readSshPrivateKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 private data class EditHost(val source: SshProfileWire? = null)
 
@@ -84,14 +91,13 @@ fun SshProfilesScreen(onBack: () -> Unit) {
         catch (_: Exception) { message = R.string.ssh_hosts_storage_error }
     }
 
-    fun test(profile: SshProfileWire, provided: ByteArray?) {
+    fun test(profile: SshProfileWire, provided: SshAuth?) {
         busy = true
         message = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val tested = withContext(Dispatchers.IO) {
-                    val auth = if (provided != null) SshAuth.Password(provided)
-                        else secrets.load(UUID.fromString(profile.id))
+                    val auth = provided ?: secrets.load(UUID.fromString(profile.id))
                     if (auth == null) false else {
                         try {
                             transport.connect(SshEndpoint.of(profile.host, profile.port), profile.username, auth).use { }
@@ -99,13 +105,13 @@ fun SshProfilesScreen(onBack: () -> Unit) {
                         } finally { auth.clearCredential() }
                     }
                 }
-                message = if (tested) R.string.ssh_hosts_tested else R.string.ssh_hosts_password_needed
+                message = if (tested) R.string.ssh_hosts_tested else R.string.ssh_hosts_credential_needed
                 if (!tested) credentialTarget = profile
             } catch (challenge: HostPinRequired) {
                 pin = challenge.prompt
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { message = R.string.ssh_hosts_connection_error }
-            finally { provided?.fill(0); busy = false }
+            finally { provided?.clearCredential(); busy = false }
         }
     }
 
@@ -147,7 +153,7 @@ fun SshProfilesScreen(onBack: () -> Unit) {
                                 Text(stringResource(R.string.ssh_hosts_edit))
                             }
                             TextButton(onClick = { credentialTarget = host }, enabled = !busy) {
-                                Text(stringResource(R.string.ssh_hosts_credentials))
+                                Text(stringResource(R.string.ssh_hosts_credentials_any))
                             }
                         }
                         Button(onClick = { test(host, null) }, enabled = !busy) {
@@ -178,20 +184,20 @@ fun SshProfilesScreen(onBack: () -> Unit) {
         )
     }
     credentialTarget?.let { target ->
-        PasswordEditor(
+        CredentialEditor(
             target = target,
             onDismiss = { credentialTarget = null },
-            onTest = { bytes -> credentialTarget = null; test(target, bytes) },
-            onSave = { bytes ->
+            onTest = { auth -> credentialTarget = null; test(target, auth) },
+            onSave = { auth ->
                 credentialTarget = null
                 busy = true
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
-                        withContext(Dispatchers.IO) { secrets.save(UUID.fromString(target.id), SshAuth.Password(bytes)) }
-                        message = R.string.ssh_hosts_password_saved
+                        withContext(Dispatchers.IO) { secrets.save(UUID.fromString(target.id), auth) }
+                        message = R.string.ssh_hosts_credential_saved
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (_: Exception) { message = R.string.ssh_hosts_storage_error }
-                    finally { bytes.fill(0); busy = false }
+                    finally { auth.clearCredential(); busy = false }
                 }
             },
             onForget = {
@@ -291,22 +297,78 @@ private fun HostEditor(source: SshProfileWire?, onDismiss: () -> Unit, onSave: (
 }
 
 @Composable
-private fun PasswordEditor(
+private fun CredentialEditor(
     target: SshProfileWire,
     onDismiss: () -> Unit,
-    onTest: (ByteArray) -> Unit,
-    onSave: (ByteArray) -> Unit,
+    onTest: (SshAuth) -> Unit,
+    onSave: (SshAuth) -> Unit,
     onForget: () -> Unit,
 ) {
-    var password by remember { mutableStateOf("") } // Never rememberSaveable or write into a profile.
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val scope = rememberCoroutineScope()
+    // Never rememberSaveable: neither staged bytes nor typed secrets belong in a saved-state Bundle.
+    var password by remember { mutableStateOf("") }
+    var passphrase by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf<ByteArray?>(null) }
+    var useKey by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var pickError by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
-    fun submit(action: (ByteArray) -> Unit) {
-        val secret = password.toByteArray(Charsets.UTF_8)
+
+    fun clearDraft() {
+        key?.fill(0)
+        key = null
         password = ""
-        if (secret.size in 1..4096) action(secret) else secret.fill(0)
+        passphrase = ""
     }
+    DisposableEffect(Unit) { onDispose { clearDraft() } }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        picking = false
+        if (uri != null && uri.scheme == "content" && useKey && !loading) {
+            loading = true
+            pickError = false
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                // withContext can discard its return value on cancellation; publish ownership
+                // into this handoff before returning to the UI thread so finally can always wipe it.
+                val pending = AtomicReference<ByteArray?>()
+                try {
+                    withContext(Dispatchers.IO) {
+                        resolver.openInputStream(uri)?.use { pending.set(readSshPrivateKey(it)) }
+                            ?: throw IOException("Could not read SSH key")
+                    }
+                    val selected = pending.getAndSet(null) ?: throw IOException("Could not read SSH key")
+                    key?.fill(0)
+                    key = selected
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { pickError = true }
+                finally { pending.getAndSet(null)?.fill(0); loading = false }
+            }
+        } else if (uri != null) {
+            pickError = true
+        }
+    }
+
+    fun submit(action: (SshAuth) -> Unit) {
+        val auth = if (useKey) {
+            val bytes = key ?: return
+            key = null // Hand ownership to the save or test coroutine; this dialog must not wipe it.
+            SshAuth.PrivateKey(bytes, passphrase.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8))
+        } else {
+            if (password.isEmpty()) return
+            SshAuth.Password(password.toByteArray(Charsets.UTF_8))
+        }
+        clearDraft()
+        try { action(auth) }
+        catch (failure: Exception) { auth.clearCredential(); throw failure }
+    }
+    fun dismiss() { clearDraft(); onDismiss() }
+    val canSubmit = !loading && !picking && (if (useKey) key != null else password.isNotEmpty())
+
     if (confirmForget) {
-        AlertDialog(onDismissRequest = { confirmForget = false },
+        AlertDialog(
+            onDismissRequest = { confirmForget = false },
             title = { Text(stringResource(R.string.ssh_hosts_forget)) },
             text = { Text(stringResource(R.string.ssh_hosts_forget_confirm)) },
             confirmButton = { TextButton(onClick = onForget) { Text(stringResource(R.string.ssh_hosts_forget)) } },
@@ -314,26 +376,54 @@ private fun PasswordEditor(
         )
     } else {
         AlertDialog(
-            onDismissRequest = { password = ""; onDismiss() },
+            onDismissRequest = { dismiss() },
             title = { Text(stringResource(R.string.ssh_hosts_credentials)) },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(target.name)
-                    Text(stringResource(R.string.ssh_hosts_password_help))
-                    OutlinedTextField(
-                        password, { value -> if (value.length <= 1024) password = value },
-                        label = { Text(stringResource(R.string.ssh_hosts_password)) }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.testTag("ssh_password_entry"),
-                    )
-                    TextButton(onClick = { submit(onTest) }, enabled = password.isNotEmpty()) { Text(stringResource(R.string.ssh_hosts_test_once)) }
-                    TextButton(onClick = { password = ""; confirmForget = true }) { Text(stringResource(R.string.ssh_hosts_forget)) }
+                    Text(stringResource(R.string.ssh_hosts_credential_local_help))
+                    TextButton(enabled = !loading && !picking, onClick = {
+                        clearDraft(); pickError = false; useKey = !useKey
+                    }, modifier = Modifier.testTag("ssh_auth_method")) {
+                        Text(stringResource(if (useKey) R.string.ssh_hosts_use_password else R.string.ssh_hosts_use_key))
+                    }
+                    if (useKey) {
+                        TextButton(enabled = !loading && !picking, onClick = {
+                            key?.fill(0); key = null; passphrase = ""; pickError = false
+                            picking = true
+                            try { picker.launch(arrayOf("*/*")) }
+                            catch (_: ActivityNotFoundException) { picking = false; pickError = true }
+                        }, modifier = Modifier.testTag("ssh_choose_key")) {
+                            Text(stringResource(R.string.ssh_hosts_choose_key))
+                        }
+                        when {
+                            loading -> Text(stringResource(R.string.ssh_hosts_key_loading))
+                            pickError -> Text(stringResource(R.string.ssh_hosts_key_invalid))
+                            key != null -> Text(stringResource(R.string.ssh_hosts_key_selected))
+                        }
+                        OutlinedTextField(
+                            passphrase, { value -> if (value.length <= 1024) passphrase = value },
+                            label = { Text(stringResource(R.string.ssh_hosts_passphrase)) }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.testTag("ssh_passphrase_entry"),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            password, { value -> if (value.length <= 1024) password = value },
+                            label = { Text(stringResource(R.string.ssh_hosts_password)) }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.testTag("ssh_password_entry"),
+                        )
+                    }
+                    TextButton(onClick = { submit(onTest) }, enabled = canSubmit) { Text(stringResource(R.string.ssh_hosts_test_once)) }
+                    TextButton(onClick = { clearDraft(); confirmForget = true }, enabled = !loading && !picking) { Text(stringResource(R.string.ssh_hosts_forget)) }
                 }
             },
-            confirmButton = { TextButton(onClick = { submit(onSave) }, enabled = password.isNotEmpty()) { Text(stringResource(R.string.ssh_hosts_save_password)) } },
-            dismissButton = { TextButton(onClick = { password = ""; onDismiss() }) { Text(stringResource(R.string.ssh_hosts_cancel)) } },
+            confirmButton = { TextButton(onClick = { submit(onSave) }, enabled = canSubmit) { Text(stringResource(R.string.ssh_hosts_save_password)) } },
+            dismissButton = { TextButton(onClick = ::dismiss) { Text(stringResource(R.string.ssh_hosts_cancel)) } },
         )
     }
 }
