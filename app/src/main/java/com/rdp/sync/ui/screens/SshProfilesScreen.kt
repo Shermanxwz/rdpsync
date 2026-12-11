@@ -272,7 +272,9 @@ internal fun SshProfilesScreen(
                 ) { Text(stringResource(R.string.ssh_terminal_open)) }
             },
             dismissButton = {
-                TextButton(onClick = { terminalReview = null }) { Text(stringResource(R.string.ssh_hosts_cancel)) }
+                TextButton(onClick = { terminalReview = null }, modifier = Modifier.testTag("ssh_terminal_review_cancel")) {
+                    Text(stringResource(R.string.ssh_hosts_cancel))
+                }
             },
         )
     }

@@ -5,7 +5,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -46,10 +45,10 @@ class SshProfilesUiTest {
         compose.onNodeWithText("SSH  ·  " + name).assertExists()
         compose.onNodeWithText("fixture @ [fixture.invalid]:22").assertExists()
         // The preview is an explicit second step. Cancel without creating an SSH attempt or key prompt.
-        compose.onAllNodesWithText(label(R.string.ssh_terminal_label)).onLast().performClick()
+        compose.onNodeWithText(label(R.string.ssh_terminal_label)).performClick()
         compose.onNodeWithTag("ssh_terminal_confirm").assertExists()
         compose.onNodeWithText(label(R.string.ssh_terminal_endpoint).format("fixture", "fixture.invalid", 22)).assertExists()
-        compose.onNodeWithText(label(R.string.ssh_hosts_cancel)).performClick()
+        compose.onNodeWithTag("ssh_terminal_review_cancel").performClick()
         compose.onNodeWithTag("ssh_terminal_preview").assertDoesNotExist()
         compose.onNodeWithTag("ssh_fingerprint_confirm").assertDoesNotExist()
     }
