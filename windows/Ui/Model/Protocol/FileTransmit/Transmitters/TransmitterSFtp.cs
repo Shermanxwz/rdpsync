@@ -157,7 +157,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
             {
                 if (item is { IsDirectory: true, IsSymlink: false }) // only delete sub files for normal directory, not symlink
                 {
-                    var sub = _sftp.ListDirectory(path) ?? new List<SftpFile>();
+                    var sub = _sftp.ListDirectory(path) ?? Array.Empty<ISftpFile>();
                     foreach (var file in sub)
                     {
                         if (string.IsNullOrWhiteSpace(

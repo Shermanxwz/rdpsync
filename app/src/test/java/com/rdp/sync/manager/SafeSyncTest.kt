@@ -38,6 +38,26 @@ class SafeSyncTest {
     }
     @After fun cleanup() { server.shutdown() }
 
+    @Test fun remoteHttpAndUserInfoAreRejectedWithoutNetwork() {
+        listOf("http://fixture.invalid/files", "https://fake-user:do-not-echo@fixture.invalid/files",
+            "https://fixture.invalid/files?token=do-not-echo", "https://fixture.invalid/files#fragment").forEach { url ->
+            val failure = WebDavSyncService.testConnection(url, "fixture", "fake-webdav").exceptionOrNull()
+            assertNotNull(failure)
+            assertFalse(failure!!.message.orEmpty().contains("do-not-echo"))
+            assertTrue(failure.message.orEmpty().contains("HTTPS"))
+        }
+        assertTrue(paths.isEmpty())
+    }
+
+    @Test fun webDavDoesNotFollowRedirectsOrSendCredentialsToAnotherOrigin() {
+        MockWebServer().use { target ->
+            target.start()
+            getResponse = MockResponse().setResponseCode(302).addHeader("Location", target.url("/target"))
+            assertTrue(SyncManager.downloadDevices().isFailure)
+            assertEquals(0, target.requestCount)
+        }
+    }
+
     @Test fun defaultUploadNeverSendsPasswordOrTouchesLegacyFile() {
         assertTrue(SyncManager.uploadDevices(listOf(device)).isSuccess)
         assertFalse(uploaded.contains("synthetic-secret"))

@@ -7,6 +7,7 @@ import java.io.IOException
 /** Never retain a server payload, URL, HTTP reason phrase, parser exception, or its cause. */
 class SyncFailure private constructor(message: String) : IOException(message) {
     companion object {
+        fun insecureUrl() = SyncFailure("WebDAV 需要 HTTPS；仅回环测试允许 HTTP。链接不能包含登录信息、查询参数或片段。")
         fun invalidFormat() = SyncFailure("云端文件格式不正确，请检查备份格式；未写入云端或导入本机。")
         fun configuration() = SyncFailure("请先填写有效的 WebDAV 地址、用户名和密码。")
         fun network() = SyncFailure("WebDAV 请求失败，请检查网络、HTTPS 证书和服务器地址后重试。")

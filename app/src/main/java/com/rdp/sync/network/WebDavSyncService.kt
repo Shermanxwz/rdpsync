@@ -22,6 +22,8 @@ object WebDavSyncService {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     fun syncToCloud(devices: JSONArray, baseUrl: String, username: String, password: String, file: SyncFile = SyncFile.PROFILES): Result<String> =
@@ -192,7 +194,14 @@ object WebDavSyncService {
         val trimmed = baseUrl.trim().trimEnd('/')
         val suffix = SyncFile.entries.firstOrNull { trimmed.endsWith("/${it.fileName}", ignoreCase = true) }
         val directory = if (suffix == null) trimmed else trimmed.dropLast(suffix.fileName.length + 1)
-        return directory.trimEnd('/') + "/"
+        val normalized = directory.trimEnd('/') + "/"
+        val uri = try { URI(normalized) } catch (_: Exception) { throw SyncFailure.insecureUrl() }
+        val host = uri.host?.removeSurrounding("[", "]")?.lowercase(java.util.Locale.ROOT)
+        val loopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
+        if (host.isNullOrEmpty() || uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
+            (scheme != "https" && !(scheme == "http" && loopback))) throw SyncFailure.insecureUrl()
+        return normalized
     }
 
     internal fun buildFileUrl(baseUrl: String, file: SyncFile): String = normalizeCollectionUrl(baseUrl) + file.fileName
