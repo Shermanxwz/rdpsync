@@ -90,8 +90,13 @@ print(certs_out, end="")
 badging = subprocess.check_output([str(build_tools / "aapt"), "dump", "badging", str(apk)], text=True)
 package_line = next(line for line in badging.splitlines() if line.startswith("package:"))
 assert "name='com.rdp.sync'" in package_line, f"Unexpected official package identity: {package_line}"
-assert "versionCode='22'" in package_line and "versionName='1.4.0'" in package_line, \
-    f"Unexpected 1.4.0 version identity: {package_line}"
+build_config = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+version_codes = re.findall(r"(?m)^\s*versionCode\s*=\s*([0-9]+)\s*$", build_config)
+version_names = re.findall(r'(?m)^\s*versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', build_config)
+assert len(version_codes) == len(version_names) == 1, "Ambiguous Android source version identity"
+apk_identity = dict(re.findall(r"(\w+)='([^']*)'", package_line))
+assert (apk_identity.get("versionCode"), apk_identity.get("versionName")) == (version_codes[0], version_names[0]), \
+    f"APK version does not match source {version_names[0]} ({version_codes[0]}): {package_line}"
 
 # Mandatory launcher icon & launchable HOME activity verification
 launchable_lines = [line for line in badging.splitlines() if line.startswith("launchable-activity:")]
@@ -107,8 +112,12 @@ if not is_debug_apk:
     if os.environ.get("RDPSYNC_REQUIRE_OFFICIAL_SIGNER") == "1":
         assert "CN=Android Debug" not in certs_out, \
             f"Release APK must not be signed with ephemeral Android Debug certificate:\n{certs_out}"
-        assert EXPECTED_OFFICIAL_CERT_SHA256 in certs_out.lower(), \
+        signer_fingerprints = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", certs_out)
+        assert [fp.lower() for fp in signer_fingerprints] == [EXPECTED_OFFICIAL_CERT_SHA256], \
             f"Release APK certificate SHA-256 mismatch (expected {EXPECTED_OFFICIAL_CERT_SHA256}):\n{certs_out}"
+        for scheme in (1, 2, 3):
+            assert re.search(rf"(?m)^Verified using v{scheme} scheme .*: true\s*$", certs_out), \
+                f"Required APK signing scheme v{scheme} did not verify"
 
 print("\n".join(line for line in badging.splitlines()
                  if line.startswith(("package:", "launchable-activity:", "native-code:", "sdkVersion:", "targetSdkVersion:"))))
