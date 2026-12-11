@@ -1,40 +1,59 @@
-﻿using System;
+// SPDX-License-Identifier: GPL-3.0-only
+using System;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace _1RM.Utils
 {
+    /// <summary>Local RdpSync profile secrets; unlike the legacy 1Remote cipher, these are bound to the Windows user.</summary>
     public static class UnSafeStringEncipher
     {
-        private static string? _salt = null;
-        public static void Init(string slat)
-        {
-            if (_salt == null)
-            {
-                _salt = slat;
-                _1Remote.Security.Config.SetSalt(slat);
-            }
-        }
+        private const string Prefix = "RDPSYNC-DPAPI:v1:";
+        private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("RdpSync.Windows.ProfileCredential.v1");
+
         public static string SimpleEncrypt(string txt)
         {
-            return _1Remote.Security.SimpleStringEncipher.Encrypt(txt);
-        }
-        public static string? SimpleDecrypt(string encryptString)
-        {
-            var ret = _1Remote.Security.SimpleStringEncipher.Decrypt(encryptString);
-            if(ret.IsSuccess)
-                return ret.PlainText;
-            return null;
+            ArgumentNullException.ThrowIfNull(txt);
+            byte[] data = Encoding.UTF8.GetBytes(txt);
+            try
+            {
+                return Prefix + Convert.ToBase64String(ProtectedData.Protect(data, Entropy, DataProtectionScope.CurrentUser));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(data);
+            }
         }
 
-        public static string EncryptOnce(string str)
+        public static string? SimpleDecrypt(string encrypted)
         {
-            if (SimpleDecrypt(str) == null)
-                return SimpleEncrypt(str);
-            return str;
+            if (encrypted?.StartsWith(Prefix, StringComparison.Ordinal) != true)
+                return null;
+
+            try
+            {
+                var clear = ProtectedData.Unprotect(
+                    Convert.FromBase64String(encrypted.Substring(Prefix.Length)), Entropy, DataProtectionScope.CurrentUser);
+                try
+                {
+                    return Encoding.UTF8.GetString(clear);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(clear);
+                }
+            }
+            catch (FormatException) { return null; }
+            catch (CryptographicException) { return null; }
         }
-        public static string DecryptOrReturnOriginalString(string originalString)
-        {
-            return SimpleDecrypt(originalString) ?? originalString;
-        }
+
+        public static string EncryptOnce(string value)
+            => string.IsNullOrEmpty(value) || value.StartsWith(Prefix, StringComparison.Ordinal)
+                ? value : SimpleEncrypt(value);
+
+        // Imported plaintext is passed through; malformed local ciphertext is never treated as a password.
+        public static string DecryptOrReturnOriginalString(string original)
+            => original?.StartsWith(Prefix, StringComparison.Ordinal) == true
+                ? SimpleDecrypt(original) ?? string.Empty : original ?? string.Empty;
     }
 }

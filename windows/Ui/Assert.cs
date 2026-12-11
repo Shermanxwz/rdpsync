@@ -10,6 +10,5 @@ namespace _1RM
         public const string APP_NAME = $"{APP_NAME_RAW}";
         public const string APP_DISPLAY_NAME = APP_NAME;
 #endif
-        public const string STRING_SALT = "RdpSync_Windows_Local_Vault_v1";
     }
 }

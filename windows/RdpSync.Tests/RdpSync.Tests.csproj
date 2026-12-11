@@ -17,8 +17,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ui\Ui.csproj" />
-    <ProjectReference Include="..\Shawn.Utils\Shawn.Utils\Shawn.Utils.csproj" />
-    <ProjectReference Include="..\Shawn.Utils\Shawn.Utils.Wpf\Shawn.Utils.Wpf.csproj" />
   </ItemGroup>
 
 </Project>

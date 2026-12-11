@@ -171,6 +171,8 @@ namespace _1RM.Service
                     tab.ShowInTaskbar = true;
 
                     var host = runner.GetHost(protocol, tab);
+                    if (host == null)
+                        return;
                     // get display area size for host
                     Debug.Assert(!_connectionId2Hosts.ContainsKey(host.ConnectionId));
                     host.OnClosed += OnRequestCloseConnection;

@@ -98,7 +98,6 @@ namespace _1RM
         public static void Init()
         {
             SimpleLogHelper.WriteLogLevel = SimpleLogHelper.EnumLogLevel.Disabled;
-            UnSafeStringEncipher.Init(Assert.STRING_SALT);
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
             UnifyTracing.Init();
         }

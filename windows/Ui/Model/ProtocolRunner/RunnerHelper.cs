@@ -162,7 +162,7 @@ namespace _1RM.Model.ProtocolRunner
             return new Tuple<bool, string, string, Dictionary<string, string>>(true, exePath, exeArguments, environmentVariables);
         }
 
-        public static HostBase GetHost(this Runner runner, ProtocolBase protocol, TabWindowView? tab = null)
+        public static HostBase? GetHost(this Runner runner, ProtocolBase protocol, TabWindowView? tab = null)
         {
             Debug.Assert(runner.IsRunWithoutHosting() == false);
 
@@ -175,6 +175,7 @@ namespace _1RM.Model.ProtocolRunner
                     var integrateHost = IntegrateHost.Create(protocol, runner, exePath, exeArguments, environmentVariables);
                     return integrateHost;
                 }
+                return null;
             }
             if (runner is InternalExeRunner ir)
             {
@@ -185,6 +186,7 @@ namespace _1RM.Model.ProtocolRunner
                     var integrateHost = IntegrateHost.Create(protocol, runner, exePath, exeArguments, environmentVariables);
                     return integrateHost;
                 }
+                return null;
             }
 
             // build-in runner
@@ -195,10 +197,9 @@ namespace _1RM.Model.ProtocolRunner
                         var size = tab?.GetTabContentSize(ColorAndBrushHelper.ColorIsTransparent(protocol.ColorHex) == true);
                         return AxMsRdpClient09Host.Create(rdp, (int)(size?.Width ?? 0), (int)(size?.Height ?? 0));
                     }
-                case VNC vnc:
-                    {
-                        return VncHost.Create(vnc);
-                    }
+                case VNC:
+                    MessageBoxHelper.ErrorAlert("VNC requires a separately installed viewer. Assign it in Protocol Runner settings.");
+                    return null;
                 case SFTP sftp:
                     {
                         return FileTransmitHost.Create(sftp);

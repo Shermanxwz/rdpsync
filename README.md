@@ -1,6 +1,6 @@
 # RDPsync (Android & Windows)
 
-Cross-platform remote desktop client for **Android** (FreeRDP 3.x JNI, Jetpack Compose) and **Windows** (.NET 9 WPF, multi-tab RDP/SSH/VNC) with unified **WebDAV profile & custom card ordering sync** (`rdpsync_profiles.json` / `rdpsync_devices.json`).
+Cross-platform remote desktop client for **Android** (FreeRDP 3.x JNI, Jetpack Compose) and **Windows** (.NET 9 WPF, multi-tab RDP) with unified **WebDAV profile & custom card ordering sync** (`rdpsync_profiles.json` / `rdpsync_devices.json`).
 
 ## Release 1.5.0: RdpSync Windows Desktop Client (`windows/`) & Unified WebDAV Sync
 
@@ -173,7 +173,7 @@ Issues and pull requests are welcome. Keep reports free of private server addres
 
 ## License
 
-Android is MIT; see [LICENSE](LICENSE). The Windows source derives from [1Remote v1.3.0](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). Dragablz and Shawn.Utils are pinned Git submodules. PuTTY and KiTTY executables are not included; legacy terminal profiles require an independently installed executable selected in Protocol Runner settings. Windows CI uses temporary SDK-generated interop wrappers and publishes GUI evidence only, not binaries.
+Android is MIT; see [LICENSE](LICENSE). The Windows source derives from [1Remote v1.3.0](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). Dragablz and Shawn.Utils are pinned Git submodules. PuTTY and KiTTY executables are not included; legacy terminal profiles require an independently installed executable selected in Protocol Runner settings. VNC profiles also need an external viewer. Windows profile credentials use DPAPI tied to the Windows account; credentials from legacy 1Remote stores must be re-entered. Windows CI uses temporary SDK-generated interop wrappers and publishes GUI evidence only, not binaries.
 
 ## Acknowledgements
 

@@ -77,7 +77,6 @@ namespace RdpSync.Tests
         [TestMethod]
         public void ServerToRecord_EmptyUsernameExportsNonEmptyForAndroidAndRoundTripsCleanly()
         {
-            UnSafeStringEncipher.Init(_1RM.Assert.STRING_SALT);
             var rdp = new RDP
             {
                 DisplayName = "Passwordless Host",
@@ -102,7 +101,6 @@ namespace RdpSync.Tests
         [TestMethod]
         public async Task LiveWebDavServer_EndToEnd_Mkcol_Auth_Upload_Download_Merge_And_PasswordPreservation()
         {
-            UnSafeStringEncipher.Init(_1RM.Assert.STRING_SALT);
             var tempDir = Path.Combine(Path.GetTempPath(), "RdpSyncTests_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
 
