@@ -1,0 +1,9 @@
+[submodule "windows/Dragablz"]
+	path = windows/Dragablz
+	url = https://github.com/1Remote/Dragablz.git
+[submodule "windows/Shawn.Utils"]
+	path = windows/Shawn.Utils
+	url = https://github.com/VShawn/Shawn.Utils.git
+[submodule "windows/Ui/Resources/PuTTY"]
+	path = windows/Ui/Resources/PuTTY
+	url = https://github.com/1Remote/PuTTY.git

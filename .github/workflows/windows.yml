@@ -1,0 +1,135 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main, feat/windows-v1.5.0]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - '.gitmodules'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - '.gitmodules'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Generate RDP interop wrappers with Windows SDK
+        shell: pwsh
+        run: |
+          $sdkWindows = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows'
+          $aximp = Get-ChildItem $sdkWindows -Recurse -File -Filter aximp.exe |
+            Sort-Object -Property FullName -Descending | Select-Object -First 1
+          if (-not $aximp) { throw "Windows SDK Aximp.exe not found." }
+          $control = Join-Path $env:windir 'System32\mstscax.dll'
+          if (-not (Test-Path -LiteralPath $control -PathType Leaf)) { throw "Windows RDP ActiveX control not found." }
+          $dest = Join-Path $env:GITHUB_WORKSPACE 'windows\lib'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Push-Location -LiteralPath $dest
+          try {
+            & $aximp.FullName $control /out:AxMSTSCLib.dll
+            if ($LASTEXITCODE -ne 0) { throw "Aximp failed with exit code $LASTEXITCODE." }
+            foreach ($dll in @("AxMSTSCLib.dll", "MSTSCLib.dll")) {
+              if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "Aximp did not generate $dll." }
+            }
+          } finally { Pop-Location }
+
+      - name: Restore NuGet dependencies
+        run: dotnet restore windows/RdpSync.sln
+
+      - name: Build RdpSync Windows solution (Release)
+        run: dotnet build windows/RdpSync.sln -c Release --no-restore
+
+      - name: Run unit, DPAPI, security audit & live WebDAV integration tests
+        run: dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish self-contained win-x64 portable executable
+        shell: pwsh
+        run: |
+          dotnet publish windows/Ui/Ui.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=embedded `
+            -o "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
+          Get-ChildItem "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
+
+      - name: Run live Desktop GUI + HTTP WebDAV + TCP X.224 RDP real-environment acceptance
+        shell: pwsh
+        run: |
+          $dataDir = Join-Path $env:RUNNER_TEMP "rdpsync-e2e-data"
+          $reportDir = Join-Path $env:RUNNER_TEMP "rdpsync-e2e-report"
+          New-Item -ItemType Directory -Force -Path $dataDir, $reportDir | Out-Null
+
+          $exePath = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64\RdpSync.exe"
+          Write-Host "Launching live GUI acceptance on $exePath ..."
+          $proc = Start-Process -FilePath $exePath -ArgumentList @("--data-dir", $dataDir, "--ui-self-test", $reportDir) -PassThru -Wait
+          Write-Host "RdpSync.exe exited with code: $($proc.ExitCode)"
+
+          $reportPath = Join-Path $reportDir "ui-acceptance-report.json"
+          if (-not (Test-Path $reportPath)) {
+            throw "Missing ui-acceptance-report.json!"
+          }
+          $reportRaw = Get-Content $reportPath -Raw
+          Write-Host "=== UI ACCEPTANCE REPORT ==="
+          Write-Host $reportRaw
+
+          $report = $reportRaw | ConvertFrom-Json
+          if (-not $report.ok -or $proc.ExitCode -ne 0) {
+            throw "Live GUI acceptance failed! ExitCode=$($proc.ExitCode)"
+          }
+
+          foreach ($png in @(
+            "00-empty-state-dark.png",
+            "01-webdav-dialog-dark.png",
+            "02-home-cards-dark.png",
+            "03-reorder-mode-dark.png",
+            "04-home-cards-light.png",
+            "05-rdp-tabwindow-live.png"
+          )) {
+            $p = Join-Path $reportDir $png
+            if (-not (Test-Path $p)) { throw "Missing screenshot: $png" }
+            $len = (Get-Item $p).Length
+            if ($len -lt 5000) { throw "Screenshot $png too small ($len bytes)" }
+            Write-Host ("Verified screenshot {0}: {1} bytes" -f $png, $len)
+          }
+
+      - name: Upload live GUI acceptance screenshots & report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdpsync-windows-gui-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/rdpsync-e2e-report/ui-acceptance-report.json
+            ${{ runner.temp }}/rdpsync-e2e-report/00-empty-state-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/01-webdav-dialog-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/02-home-cards-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/03-reorder-mode-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/04-home-cards-light.png
+            ${{ runner.temp }}/rdpsync-e2e-report/05-rdp-tabwindow-live.png
+          if-no-files-found: warn

@@ -37,3 +37,14 @@ freerdp_test3
 # Python fixture syntax-check outputs
 __pycache__/
 *.pyc
+
+# Windows (.NET 9 WPF) build outputs
+windows/**/bin/
+windows/**/obj/
+windows/.vs/
+windows/TestResults/
+windows-dist/
+
+# Locally generated Windows SDK interop wrappers
+/windows/lib/AxMSTSCLib.dll
+/windows/lib/MSTSCLib.dll

@@ -1,8 +1,15 @@
-# RDPsync
+# RDPsync (Android & Windows)
 
-Android RDP remote desktop client with WebDAV device synchronization and mobile-first touch controls.
+Cross-platform remote desktop client for **Android** (FreeRDP 3.x JNI, Jetpack Compose) and **Windows** (.NET 9 WPF, multi-tab RDP/SSH/VNC) with unified **WebDAV profile & custom card ordering sync** (`rdpsync_profiles.json` / `rdpsync_devices.json`).
 
-RDPsync is an open Android RDP client that combines remote desktop connections, WebDAV profile portability and mobile touch controls.
+## Release 1.5.0: RdpSync Windows Desktop Client (`windows/`) & Unified WebDAV Sync
+
+**RDPsync v1.5.0** expands the repository into a unified Android + Windows monorepo (`Shermanxwz/rdpsync`):
+
+- **Unified Teal × Cool-Slate Design System**: Mirrors the `rdpsync-android` Material-3 dark (`#0E1518` / `#121B1F` / `#172226` / `#7DDBC9`) and light (`#F3F7F8` / `#FAFCFD` / `#FFFFFF` / `#006B5B`) visual hierarchy across desktop cards, monospace `host:port` metadata, and 1-click theme switching.
+- **Custom Home Card Ordering (`sortOrder`)**: Supports 2D card drag-and-drop plus dedicated Reorder Mode (`置顶 / 前移 / 后移`), syncing card order bidirectionally with Android over WebDAV without touching encrypted credentials.
+- **100% WebDAV Parity & Zero Public DB Exposure**: Directly reads/writes `rdpsync_profiles.json` (password-free default) and `rdpsync_devices.json` (optional with passwords) with automatic `PROPFIND` / `MKCOL` provisioning, local SQLite storage, and Windows DPAPI (`CurrentUser`) credential encryption—completely eliminating public MySQL/PostgreSQL exposure.
+- **Clean Zero-Telemetry, Zero-Nag Desktop Experience**: Built on a streamlined `.NET 9` WPF multi-tab engine (derived from 1Remote under GPL-3.0 in [`windows/LICENSE`](windows/LICENSE); Android root project remains MIT under [`LICENSE`](LICENSE)) with all rating nag popups and third-party telemetry removed.
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-green)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue)](https://kotlinlang.org)
@@ -41,7 +48,7 @@ Every session starts in **direct-touch, fullscreen mode**, with the **MagneticEd
 - Mandatory TLS with explicit per-profile SHA-256 fingerprint pinning (TOFU): new or changed certificates stop before login and require explicit approval. Saved passwords use device-bound Android Keystore AES-GCM encryption; unavailable credentials remain visible and require deliberate re-entry.
 - Default WebDAV sync uses password-free `rdpsync_profiles.json` (preserving custom `sortOrder`); explicit legacy sync uses the separate secret-bearing `rdpsync_devices.json`, without silently overwriting old backups.
 
-Published historical releases ([v1.3.4](https://github.com/Shermanxwz/rdpsync-android/releases/tag/v1.3.4), [Preview 4](https://github.com/Shermanxwz/rdpsync-android/releases/tag/v1.2.0-preview.4), [Preview 3](https://github.com/Shermanxwz/rdpsync-android/releases/tag/v1.2.0-preview.3), and earlier) remain preserved unchanged on the [Releases](https://github.com/Shermanxwz/rdpsync-android/releases) page. Historical architecture and verification notes are kept in [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/SHARED_DRIVE_DESIGN.md](docs/SHARED_DRIVE_DESIGN.md).
+Published historical releases ([v1.3.4](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.3.4), [Preview 4](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.2.0-preview.4), [Preview 3](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.2.0-preview.3), and earlier) remain preserved unchanged on the [Releases](https://github.com/Shermanxwz/rdpsync/releases) page. Historical architecture and verification notes are kept in [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/SHARED_DRIVE_DESIGN.md](docs/SHARED_DRIVE_DESIGN.md).
 
 ## Highlights
 
@@ -142,7 +149,7 @@ For more detail, see [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ### Download
 
-Get the latest `RDPsync-v1.4.0-arm64-v8a.apk` (`com.rdp.sync`, `versionCode 22`) from the project's [GitHub Releases](https://github.com/Shermanxwz/rdpsync-android/releases) page.
+Get the latest `RDPsync-v1.4.0-arm64-v8a.apk` (`com.rdp.sync`, `versionCode 22`) from the project's [GitHub Releases](https://github.com/Shermanxwz/rdpsync/releases) page.
 
 - Minimum Android version: Android 8.0, API 26
 - Packaged ABI target: `arm64-v8a` (16 KiB ELF page-aligned)
@@ -150,7 +157,7 @@ Get the latest `RDPsync-v1.4.0-arm64-v8a.apk` (`com.rdp.sync`, `versionCode 22`)
 ### Build Commands
 
 ```bash
-git clone https://github.com/Shermanxwz/rdpsync-android.git
+git clone https://github.com/Shermanxwz/rdpsync.git
 cd rdpsync-android
 
 export ANDROID_HOME=/path/to/android-sdk
@@ -166,7 +173,7 @@ Issues and pull requests are welcome. Keep reports free of private server addres
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+Android is MIT; see [LICENSE](LICENSE). The Windows source derives from [1Remote v1.3.0](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). Dragablz, Shawn.Utils and PuTTY are pinned Git submodules. Windows CI uses temporary SDK-generated interop wrappers and publishes GUI evidence only, not binaries.
 
 ## Acknowledgements
 
