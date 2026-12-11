@@ -40,7 +40,7 @@ internal sealed class SshProfileDav
 
     internal sealed class Snapshot
     {
-        internal Snapshot(object scope, bool exists, IReadOnlyList<SshProfileWire> profiles, EntityTagHeaderValue? tag)
+        internal Snapshot(object scope, bool exists, IReadOnlyList<SshProfileWire> profiles, string? tag)
         {
             _scope = scope;
             Exists = exists;
@@ -53,7 +53,7 @@ internal sealed class SshProfileDav
         internal bool Exists { get; }
         internal IReadOnlyList<SshProfileWire> Profiles { get; }
         internal bool CanUpdate => !Exists || Tag is not null;
-        internal EntityTagHeaderValue? Tag { get; }
+        internal string? Tag { get; }
     }
 
     internal SshProfileDav(string baseUrl, string username, string password)
@@ -135,7 +135,8 @@ internal sealed class SshProfileDav
         using var request = NewRequest(HttpMethod.Put);
         if (snapshot.Exists)
         {
-            request.Headers.IfMatch.Add(snapshot.Tag!);
+            if (!request.Headers.TryAddWithoutValidation("If-Match", snapshot.Tag!))
+                throw new WebDavSyncException("SSH WebDAV 无法写入条件请求头。");
         }
         else
         {
@@ -158,18 +159,16 @@ internal sealed class SshProfileDav
     private HttpRequestMessage NewRequest(HttpMethod method) =>
         new(method, _target) { Headers = { Authorization = _authorization } };
 
-    private static EntityTagHeaderValue? ReadStrongTag(HttpResponseHeaders headers)
+    private static string? ReadStrongTag(HttpResponseHeaders headers)
     {
-        if (!headers.TryGetValues("ETag", out var values)) return null;
-        using var entries = values.GetEnumerator();
-        if (!entries.MoveNext()) return null;
-        var raw = entries.Current;
-        if (entries.MoveNext() || raw.Length is < 2 or > 130 || raw[0] != '"' || raw[^1] != '"')
+        if (!headers.NonValidated.TryGetValues("ETag", out var values) || values.Count != 1) return null;
+        var raw = values.ToString();
+        if (raw.Length is < 2 or > 130 || raw[0] != '"' || raw[^1] != '"')
             return null;
         // RFC ASCII etagc: ! or # through ~. No whitespace, embedded quotes, or obs-text.
         foreach (var c in raw.AsSpan(1, raw.Length - 2))
             if (c < '!' || c > '~' || c == '"') return null;
-        return new EntityTagHeaderValue(raw);
+        return raw;
     }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken ct)

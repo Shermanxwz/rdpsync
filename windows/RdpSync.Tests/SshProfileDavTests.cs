@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -160,8 +159,8 @@ public sealed class SshProfileDavTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add((request.Method, request.RequestUri!.AbsoluteUri,
-                string.Join(",", request.Headers.IfMatch.Select(v => v.ToString())),
-                string.Join(",", request.Headers.IfNoneMatch.Select(v => v.ToString())),
+                request.Headers.NonValidated.TryGetValues("If-Match", out var ifMatch) ? ifMatch.ToString() : "",
+                request.Headers.NonValidated.TryGetValues("If-None-Match", out var ifNoneMatch) ? ifNoneMatch.ToString() : "",
                 request.Headers.Authorization?.Scheme ?? ""));
             if (!_pending.TryDequeue(out var response))
                 throw new InvalidOperationException("Unexpected extra request in test fixture.");
