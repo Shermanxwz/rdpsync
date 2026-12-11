@@ -263,8 +263,8 @@ namespace _1RM.Service.Sync
             {
                 target = string.Equals(requestedProtocol, SSH.ProtocolName, StringComparison.OrdinalIgnoreCase)
                     ? new SSH()
-                    : string.Equals(requestedProtocol, Vnc.ProtocolName, StringComparison.OrdinalIgnoreCase)
-                        ? new Vnc()
+                    : string.Equals(requestedProtocol, VNC.ProtocolName, StringComparison.OrdinalIgnoreCase)
+                        ? new VNC()
                         : new RDP();
                 target.Id = string.Empty; // Let SQLite assign a fresh ULID on insert
             }

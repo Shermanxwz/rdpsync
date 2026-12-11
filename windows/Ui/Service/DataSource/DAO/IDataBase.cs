@@ -205,6 +205,25 @@ namespace _1RM.Service.DataSource.DAO
         public abstract Result SetTableUpdateTimestamp(string tableName, long time = -1, bool closeInEnd = true);
         public abstract ResultLong GetTableUpdateTimestamp(string tableName, bool closeInEnd = true);
 
+        public bool CheckWritable()
+        {
+            // Probe insert, update and delete through the existing SQLite config path.
+            const string key = "permission_check";
+            try
+            {
+                if (!SetConfig(key, null).IsSuccess || !SetConfig(key, "checking").IsSuccess)
+                    return false;
+                bool updated = SetConfig(key, "checked").IsSuccess;
+                bool cleaned = SetConfig(key, null).IsSuccess;
+                return updated && cleaned;
+            }
+            catch (Exception ex)
+            {
+                SimpleLogHelper.Info(ex);
+                return false;
+            }
+        }
+
         protected void SetEncryptionTest()
         {
             var get = GetConfig("EncryptionTest");
