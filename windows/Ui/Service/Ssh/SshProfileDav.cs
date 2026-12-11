@@ -34,6 +34,7 @@ internal sealed class SshProfileDav
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly Uri _target;
+    private readonly string _accountName;
     private readonly AuthenticationHeaderValue _authorization;
     private readonly HttpClient _client;
     private readonly object _scope = new();
@@ -70,6 +71,7 @@ internal sealed class SshProfileDav
         if (cleanUrl.EndsWith("/" + FileName + "/", StringComparison.Ordinal))
             cleanUrl = WebDavSyncService.NormalizeCollectionUrl(cleanUrl[..^(FileName.Length + 1)]);
         _target = new Uri(cleanUrl + FileName, UriKind.Absolute);
+        _accountName = username;
         var credential = Encoding.UTF8.GetBytes($"{username}:{password}");
         try
         {
@@ -80,6 +82,15 @@ internal sealed class SshProfileDav
             CryptographicOperations.ZeroMemory(credential);
         }
         _client = client;
+    }
+
+    // HTTPS-only for durable product sync; raw transport also supports HTTP loopback fixtures.
+    internal string PersistentScopeId()
+    {
+        if (_target.Scheme != Uri.UriSchemeHttps || _accountName.Length > 256 || _accountName.Any(char.IsControl))
+            throw new WebDavSyncException("Persistent SSH profile sync requires an HTTPS WebDAV configuration and a valid account.");
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            "RdpSync SSH metadata scope v1\0" + _target.AbsoluteUri + "\0" + _accountName)));
     }
 
     internal async Task<Snapshot> DownloadAsync(CancellationToken ct = default)

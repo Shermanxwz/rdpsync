@@ -5,36 +5,73 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 
-/** Local SSH host metadata, separate from both RDP and Android Keystore credentials. */
+internal class SshManualSyncWriteUncertain : IOException(
+    "The remote SSH metadata write may have succeeded. Reconcile explicitly; no automatic retry was performed.",
+)
+
+/** Local SSH metadata plus manual sync state; never opens the device credential store. */
 internal class LocalSshProfiles(context: Context) {
     private val path = AtomicFile(File(context.applicationContext.noBackupFilesDir, "ssh-profile-list.json"))
 
-    fun list(): List<SshProfileWire> = synchronized(lock) { read() }
+    fun list(): List<SshProfileWire> = synchronized(lock) { read().profiles }
 
     fun save(profile: SshProfileWire) = synchronized(lock) {
-        val all = read()
-        val existing = all.firstOrNull { it.id == profile.id }
-        // The saved credential slot is keyed by profile ID. Never redirect it to a new endpoint.
-        require(existing == null || (existing.host == profile.host &&
-            existing.port == profile.port && existing.username == profile.username))
-        val sort = existing?.sortOrder ?: ((all.maxOfOrNull { it.sortOrder } ?: -1) + 1)
-        write(all.filterNot { it.id == profile.id } + profile.copy(sortOrder = sort))
+        val state = read()
+        val existing = state.profiles.firstOrNull { it.id == profile.id }
+        val sort = existing?.sortOrder ?: ((state.profiles.maxOfOrNull { it.sortOrder } ?: -1) + 1)
+        val profiles = (state.profiles.filterNot { it.id == profile.id } + profile.copy(sortOrder = sort))
+            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+        write(SshLocalStateCodec.encode(state.withProfiles(profiles)))
     }
 
-    private fun read(): List<SshProfileWire> = try {
-        path.openRead().use {
-            val bytes = it.readBytesBounded(maxBytes)
-            SshProfileCodec.decode(bytes.toString(Charsets.UTF_8))
-                .sortedWith(compareBy<SshProfileWire> { p -> p.sortOrder }.thenBy { p -> p.id })
+    /**
+     * Explicit/manual operation, called off main. The one process-wide lock covers
+     * snapshot through durable commit so concurrent local edits cannot get lost.
+     * No automatic network on app load, profile edit, or reconnect.
+     */
+    fun syncNow(davUrl: String, davUsername: String, davPassword: String): SshManualSyncResult = synchronized(lock) {
+        val remote = SshProfileDav(davUrl, davUsername, davPassword)
+        val transaction = prepareSshManualSync(read(), remote.ancestorScope, remote.load())
+        // Verify that state fits and serializes before touching the remote document.
+        val encoded = SshLocalStateCodec.encode(transaction.state)
+        if (transaction.push) {
+            try { remote.save(transaction.state.profiles, transaction.snapshot) }
+            catch (failure: SshDavFailure) { throw SshManualSyncWriteUncertain() }
+        }
+        try { write(encoded) }
+        catch (failure: IOException) {
+            if (transaction.push) throw SshManualSyncWriteUncertain()
+            throw failure
+        }
+        catch (failure: SecurityException) {
+            if (transaction.push) throw SshManualSyncWriteUncertain()
+            throw failure
+        }
+        SshManualSyncResult(transaction.state.profiles, transaction.push)
+    }
+
+    private fun read(): SshLocalSyncState = try {
+        path.openRead().use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val size = input.read(buffer)
+                if (size == -1) break
+                total += size
+                require(total <= SshLocalStateCodec.MAX_BYTES)
+                out.write(buffer, 0, size)
+            }
+            SshLocalStateCodec.decode(Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString())
         }
     } catch (ex: FileNotFoundException) {
         if (path.baseFile.exists()) throw ex
-        emptyList()
+        SshLocalSyncState()
     }
 
-    private fun write(rows: List<SshProfileWire>) {
-        val payload = SshProfileCodec.encode(rows).toByteArray(Charsets.UTF_8)
+    private fun write(payload: ByteArray) {
         val out = path.startWrite()
         try {
             out.write(payload)
@@ -45,21 +82,5 @@ internal class LocalSshProfiles(context: Context) {
         }
     }
 
-    private companion object {
-        val lock = Any()
-        const val maxBytes = 1_048_576
-    }
-}
-
-private fun java.io.InputStream.readBytesBounded(max: Int): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    var total = 0
-    while (true) {
-        val size = read(buffer)
-        if (size == -1) return out.toByteArray()
-        total += size
-        require(total <= max)
-        out.write(buffer, 0, size)
-    }
+    private companion object { val lock = Any() }
 }

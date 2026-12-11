@@ -5,6 +5,7 @@ import com.rdp.sync.network.SyncFile
 import com.rdp.sync.network.WebDavSyncService
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -31,6 +32,7 @@ class SshProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
     private val target = WebDavSyncService.buildFileUrl(
         baseUrl.trim().trimEnd('/').removeSuffix("/" + SshProfileCodec.FILE_NAME), SyncFile.PROFILES
     ).removeSuffix(SyncFile.PROFILES.fileName) + SshProfileCodec.FILE_NAME
+    internal val ancestorScope = sshDavAncestorScope(target.toHttpUrl().toString(), davUsername)
     private val authorization: String
 
     init {
