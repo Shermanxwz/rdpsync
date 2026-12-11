@@ -235,6 +235,8 @@ namespace _1RM.Service.SelfTest
                     ["hostStatus"] = selectedHost?.Status.ToString(),
                     ["activeX"] = rdpHost?.ConnectionDiagnostic,
                     ["tcpAccepted"] = rdpListener.TcpAccepted,
+                    ["tcpConnections"] = rdpListener.ConnectionsAccepted,
+                    ["emptyOrClosedConnections"] = rdpListener.EmptyOrClosedConnections,
                     ["bytes"] = rdpListener.ReceivedByteCount
                 };
                 Ensure(expectedTarget && handshakeReceived && rdpListener.ReceivedByteCount >= 11
@@ -461,7 +463,11 @@ namespace _1RM.Service.SelfTest
             public int ReceivedByteCount { get; private set; }
             public bool SawTpktHeader { get; private set; }
             public bool SawX224Cr { get; private set; }
-            public bool TcpAccepted { get; private set; }
+            private int _connectionsAccepted;
+            private int _emptyOrClosedConnections;
+            public bool TcpAccepted => ConnectionsAccepted > 0;
+            public int ConnectionsAccepted => Volatile.Read(ref _connectionsAccepted);
+            public int EmptyOrClosedConnections => Volatile.Read(ref _emptyOrClosedConnections);
 
             public LocalX224RdpListener()
             {
@@ -484,44 +490,69 @@ namespace _1RM.Service.SelfTest
 
             private async Task AcceptLoopAsync(CancellationToken ct)
             {
+                // A connect-only or closed socket must not consume the one chance
+                // to see the real ActiveX request. Bound this fixture to eight sockets.
                 try
                 {
-                    using var client = await _tcp.AcceptTcpClientAsync(ct);
-                    TcpAccepted = true;
-                    using var stream = client.GetStream();
-                    var buf = new byte[1024];
-                    await stream.ReadExactlyAsync(buf.AsMemory(0, 4), ct);
-                    ReceivedByteCount = 4;
-                    int length = (buf[2] << 8) | buf[3];
-                    if (length >= 11 && length <= buf.Length && buf[0] == 0x03 && buf[1] == 0x00)
+                    for (int attempt = 0; attempt < 8 && !_handshakeTcs.Task.IsCompleted; attempt++)
                     {
-                        await stream.ReadExactlyAsync(buf.AsMemory(4, length - 4), ct);
-                        ReceivedByteCount = length;
-                    }
-                    if (ReceivedByteCount >= 11)
-                    {
-                        SawTpktHeader = true;
-                        SawX224Cr = (buf[5] & 0xF0) == 0xE0;
-                        // Reply with valid TPKT + X.224 Connection Confirm PDU (19 bytes)
-                        byte[] x224Confirm =
-                        {
-                            0x03, 0x00, 0x00, 0x13, // TPKT v3, len 19
-                            0x0E, 0xD0, 0x00, 0x00, 0x12, 0x34, 0x00, // X.224 CC
-                            0x02, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00 // RDP NEG_RSP (Standard RDP)
-                        };
-                        await stream.WriteAsync(x224Confirm, ct);
-                        await stream.FlushAsync(ct);
-                        _handshakeTcs.TrySetResult(true);
-                        await Task.Delay(1500, ct);
-                    }
-                    else
-                    {
-                        _handshakeTcs.TrySetResult(false);
+                        var client = await _tcp.AcceptTcpClientAsync(ct);
+                        Interlocked.Increment(ref _connectionsAccepted);
+                        _ = ObserveRequestAsync(client, ct);
                     }
                 }
-                catch
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (SocketException) when (ct.IsCancellationRequested) { }
+            }
+
+            private async Task ObserveRequestAsync(TcpClient client, CancellationToken ct)
+            {
+                using (client)
+                using (var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    _handshakeTcs.TrySetResult(false);
+                    readDeadline.CancelAfter(TimeSpan.FromSeconds(10));
+                    try
+                    {
+                        using var stream = client.GetStream();
+                        var buf = new byte[1024];
+                        await stream.ReadExactlyAsync(buf.AsMemory(0, 4), readDeadline.Token);
+                        int length = (buf[2] << 8) | buf[3];
+                        if (length < 11 || length > buf.Length || buf[0] != 0x03 || buf[1] != 0x00)
+                            return;
+                        await stream.ReadExactlyAsync(buf.AsMemory(4, length - 4), readDeadline.Token);
+                        if ((buf[5] & 0xF0) != 0xE0)
+                            return;
+
+                        // Respond only to the structurally valid request on this loopback fixture.
+                        byte[] confirm =
+                        {
+                            0x03, 0x00, 0x00, 0x13,
+                            0x0E, 0xD0, 0x00, 0x00, 0x12, 0x34, 0x00,
+                            0x02, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00
+                        };
+                        await stream.WriteAsync(confirm, readDeadline.Token);
+                        await stream.FlushAsync(readDeadline.Token);
+                        ReceivedByteCount = length;
+                        SawTpktHeader = true;
+                        SawX224Cr = true;
+                        _handshakeTcs.TrySetResult(true);
+                        await Task.Delay(1500, readDeadline.Token);
+                    }
+                    catch (OperationCanceledException) when (readDeadline.IsCancellationRequested)
+                    {
+                        if (!ct.IsCancellationRequested && !_handshakeTcs.Task.IsCompleted)
+                            Interlocked.Increment(ref _emptyOrClosedConnections);
+                    }
+                    catch (IOException)
+                    {
+                        if (!_handshakeTcs.Task.IsCompleted)
+                            Interlocked.Increment(ref _emptyOrClosedConnections);
+                    }
+                    catch (SocketException)
+                    {
+                        if (!_handshakeTcs.Task.IsCompleted)
+                            Interlocked.Increment(ref _emptyOrClosedConnections);
+                    }
                 }
             }
 
