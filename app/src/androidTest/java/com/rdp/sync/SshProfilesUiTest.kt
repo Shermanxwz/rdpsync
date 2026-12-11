@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync
 
-import androidx.compose.ui.test.and
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -27,8 +26,8 @@ class SshProfilesUiTest {
         val name = "SSH UI fixture " + UUID.randomUUID().toString().take(8)
         fun label(id: Int) = compose.activity.getString(id)
         fun open() {
-        compose.onNodeWithContentDescription(label(R.string.ssh_hosts_title)).performClick()
-        compose.waitUntil(10_000) {
+            compose.onNodeWithContentDescription(label(R.string.ssh_hosts_title)).performClick()
+            compose.waitUntil(10_000) {
                 compose.onAllNodes(hasTestTag("ssh_add_host") and isEnabled()).fetchSemanticsNodes().size == 1
             }
         }
