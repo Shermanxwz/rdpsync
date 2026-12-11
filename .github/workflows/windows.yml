@@ -133,3 +133,7 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/04-home-cards-light.png
             ${{ runner.temp }}/rdpsync-e2e-report/05-rdp-tabwindow-live.png
           if-no-files-found: warn
+
+      - name: Compile isolated WebView2 adapter against pinned SDK (no runtime or upload)
+        if: github.event_name == 'pull_request'
+        run: dotnet build windows/Ui/Ui.csproj -c Release -p:RdpSyncWebView2TerminalCI=true
