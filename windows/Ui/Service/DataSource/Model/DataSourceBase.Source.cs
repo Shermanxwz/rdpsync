@@ -368,7 +368,7 @@ namespace _1RM.Service.DataSource.Model
             return Result.Fail(IoC.Translate("We can not delete from database:") + " readonly");
         }
 
-        private ResultSelects<ProtocolBase> Database_GetServers()
+        internal ResultSelects<ProtocolBase> Database_GetServers()
         {
             var ret = GetDataBase().GetServers();
             if (ret.IsSuccess)

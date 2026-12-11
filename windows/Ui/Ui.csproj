@@ -489,4 +489,8 @@
             <SubType>Designer</SubType>
         </Page>
     </ItemGroup>
+    <!-- The integration test reads SQLite without initializing a WPF dispatcher. -->
+    <ItemGroup>
+        <InternalsVisibleTo Include="RdpSync.Tests" />
+    </ItemGroup>
 </Project>
