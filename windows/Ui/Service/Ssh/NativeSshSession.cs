@@ -24,12 +24,16 @@ public sealed class NativeSshSession : IDisposable
     private NativeSshSession(SshClient client, PrivateKeyFile? key) => (_client, _key) = (client, key);
 
     public static Task<NativeSshSession> ConnectPasswordAsync(string host, int port, string username,
-        string password, string? expectedFingerprint, CancellationToken ct) =>
-        ConnectAsync(host, port, username, new PasswordAuthenticationMethod(username, password), null, expectedFingerprint, ct);
+        string password, string? expectedFingerprint, CancellationToken ct)
+    {
+        EnsureVerifiedFingerprint(expectedFingerprint);
+        return ConnectAsync(host, port, username, new PasswordAuthenticationMethod(username, password), null, expectedFingerprint, ct);
+    }
 
     public static async Task<NativeSshSession> ConnectKeyAsync(string host, int port, string username,
         Stream privateKey, string? passphrase, string? expectedFingerprint, CancellationToken ct)
     {
+        EnsureVerifiedFingerprint(expectedFingerprint);
         var key = new PrivateKeyFile(privateKey, passphrase);
         try
         {
@@ -47,30 +51,41 @@ public sealed class NativeSshSession : IDisposable
             throw new ArgumentException("Invalid SSH endpoint");
 
         string? rejected = null;
+        int verified = 0;
         var connection = new ConnectionInfo(host, port, username, auth) { Timeout = TimeSpan.FromSeconds(12) };
         var client = new SshClient(connection) { KeepAliveInterval = TimeSpan.FromSeconds(15) };
         client.HostKeyReceived += (_, e) =>
         {
             e.CanTrust = false;
-            if (e.HostKey.Length == 0) return;
+            if (e.HostKey.Length is < 1 or > 16 * 1024) return;
             var matched = SshHostFingerprint.Matches(expectedFingerprint, e.HostKey);
-            if (!matched) rejected = SshHostFingerprint.Calculate(e.HostKey);
+            if (!matched) Interlocked.Exchange(ref rejected, SshHostFingerprint.Calculate(e.HostKey));
+            else Interlocked.Exchange(ref verified, 1);
             e.CanTrust = matched;
         };
 
         try
         {
             await client.ConnectAsync(ct).ConfigureAwait(false);
+            if (Volatile.Read(ref verified) == 0 || Volatile.Read(ref rejected) is not null)
+                throw new IOException("SSH host key was not verified");
             return new NativeSshSession(client, key);
         }
         catch (OperationCanceledException) { client.Dispose(); throw; }
         catch
         {
             client.Dispose();
-            if (rejected is not null) throw new SshFingerprintRequired(rejected, expectedFingerprint);
+            if (Volatile.Read(ref rejected) is string presented) throw new SshFingerprintRequired(presented, expectedFingerprint);
             // Do not surface server-controlled exception messages or auth contents to logs/UI.
             throw new IOException("SSH connection failed");
         }
+    }
+
+    private static void EnsureVerifiedFingerprint(string? fingerprint)
+    {
+        Span<byte> hash = stackalloc byte[32];
+        if (!SshHostFingerprint.TryDecode(fingerprint, hash))
+            throw new ArgumentException("A verified SSH host key pin is required.", nameof(fingerprint));
     }
 
     public ShellStream OpenTerminal(uint columns, uint rows)
