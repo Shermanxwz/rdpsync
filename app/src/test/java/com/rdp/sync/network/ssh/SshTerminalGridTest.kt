@@ -29,8 +29,10 @@ class SshTerminalGridTest {
         val grid = SshTerminalGrid(12, 3)
         grid.put("normal\u001b[?1049halternate")
         assertTrue(grid.line(0).startsWith("alternate"))
-        grid.put("\u001b[?1049l")
-        assertTrue(grid.line(0).startsWith("normal"))
+        grid.put("\u001b[?1049lX")
+        assertTrue(grid.line(0).startsWith("normalX"))
+        grid.put("\u001b[?99999999999hY")
+        assertTrue(grid.line(0).startsWith("normalXY"))
     }
 
     @Test fun cjkOccupiesTwoColumnsAndStylesStayOnCells() {

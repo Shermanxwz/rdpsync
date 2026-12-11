@@ -76,8 +76,14 @@ class UiCollector(Collector):
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_suffix(destination.suffix + '.part')
         try:
-            self.read(['pull', remote, str(temporary)])
-            data = temporary.read_bytes()
+            try:
+                self.read(['pull', remote, str(temporary)])
+                data = temporary.read_bytes()
+            except (RuntimeError, FileNotFoundError):
+                # Some emulator transports lose a successful stat's next sync connection.
+                # Read the same immutable file through binary stdout; keep all proof checks.
+                data = self.read(['exec-out', 'cat', remote])
+                temporary.write_bytes(data)
             assert len(data) == size
             if filename.endswith('.json'):
                 json.loads(data)

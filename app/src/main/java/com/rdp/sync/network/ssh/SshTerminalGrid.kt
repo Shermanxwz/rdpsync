@@ -133,8 +133,11 @@ internal class SshTerminalGrid(columns: Int, rows: Int) {
         val privateMode = input.startsWith("?")
         val payload = input.removePrefix("?")
         if (payload.any { it !in "0123456789;" }) return
-        val args = payload.split(';').take(16).map { it.toIntOrNull()?.coerceAtMost(1000) ?: 0 }
-        fun count(i: Int = 0) = (args.getOrNull(i) ?: 0).coerceAtLeast(1)
+        // Private mode identifiers (e.g. 1049) are not movement counts.
+        val args = payload.split(';').take(16).map { value ->
+            if (value.isEmpty()) 0 else value.toIntOrNull()?.takeIf { it in 0..9999 } ?: return
+        }
+        fun count(i: Int = 0) = (args.getOrNull(i) ?: 0).coerceIn(1, 1000)
         val p = page
         if (privateMode) {
             if (command != 'h' && command != 'l') return
