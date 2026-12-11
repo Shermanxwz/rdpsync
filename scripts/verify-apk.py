@@ -28,6 +28,10 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
                         "android-cpufeatures-NOTICE.txt", "native-source-NOTICES.txt", "manifest.json"}
     assert required_notices <= {path.relative_to(notice_root).as_posix() for path in notices}, \
         "Required pinned third-party notice assets are missing from the checkout"
+    ssh_notice = notice_root / "jsch-2.28.9-LICENSE.txt"
+    assert hashlib.sha256(ssh_notice.read_bytes()).hexdigest() == (
+        "9c3537ab0b485b391b887b95fdff761de3dd3273a6931e8a1942dde4d2093cc5"
+    ), "Incorrect notice for the pinned SSH library"
     notice_manifest = json.loads((notice_root / "manifest.json").read_text())
     assert notice_manifest["schema"] == 1
     assert set(notice_manifest["assets"]) == required_notices - {"manifest.json"}

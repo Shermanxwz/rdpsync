@@ -1,0 +1,10 @@
+# RDPsync protocol-extension requirements
+
+Status: implementation contract, not an interoperability claim.
+
+- Keep the existing RDP files (rdpsync_profiles.json and the pre-existing legacy import mode) readable as-is. Old clients must not accidentally replace SSH profiles when updating RDP. Mixed clients therefore use the same WebDAV directory but an independent, explicitly versioned rdpsync_ssh_profiles.json for SSH metadata. The unified list is composed on each client; do not put SSH rows into a legacy file parsed as RDP.
+- SSH profile wire fields: stable client-generated UUID, display name, host, port, username, group, tags, icon/color metadata and integer sort order. Authentication material, private-key references and trusted fingerprints must not appear in this file. Implement a strict wire-field allowlist rather than serializing persistence models.
+- Use HTTPS and refuse cross-origin redirects. If a strict conditional write is not supported, do not silently overwrite a concurrent remote update. Authenticate/test only against isolated loopback fixtures.
+- Treat host keys as device-local trust. Unknown/changed keys require an explicit host-fingerprint decision before auth; changing the profile or syncing it does not authorize new trust. Profiles with no local credential can still sync and later prompt for authentication.
+- Optional portable credential sync requires a separately enabled, reviewed end-to-end encrypted vault. Do not write passwords, passphrases or private keys (even inside metadata) until this exists and is explicitly enabled. Key restoration, malicious tampering, interrupted writes, lost/incorrect vault passwords and independent local secret storage are part of acceptance.
+- Before release, run cross-language fixture tests for old RDP payloads, strict SSH profile allowlisting, conflict handling, and Windows/Android write/read round trips. Verify dual SSH against a disposable GitHub Actions fixture and do not treat desktop/terminal screenshots as SSH authentication evidence.

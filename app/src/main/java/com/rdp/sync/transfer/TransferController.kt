@@ -5,6 +5,7 @@ import android.net.Uri
 import java.io.Closeable
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,7 @@ class TransferController internal constructor(
     val generation: Long = transport.generation
     val sessionId: String = "$attemptNonce:${UUID.randomUUID()}"
     private val closed = AtomicBoolean(false)
+    private val closedAndCleaned = CompletableDeferred<Unit>()
     private val stopping = AtomicBoolean(false)
     private val operation = Mutex()
     private val registrationLock = Any()
@@ -148,9 +150,17 @@ class TransferController internal constructor(
             try {
                 releaseOffer()
                 mutableState.value.remoteOffer?.let { transport.finishReceive(it.token) }
-            } finally { store.close(); operation.unlock() }
+            } finally {
+                try { store.close() } finally { operation.unlock() }
+            }
+        }.invokeOnCompletion { failure ->
+            if (failure == null) closedAndCleaned.complete(Unit)
+            else closedAndCleaned.completeExceptionally(failure)
         }
     }
+
+    /** Close requests are asynchronous; awaiting cleanup never shortens native lease retention. */
+    internal suspend fun awaitClosed() = closedAndCleaned.await()
 
     private suspend fun perform(phase: TransferPhase, block: suspend (TransferCancellation) -> Unit) = withContext(Dispatchers.IO) {
         if (stopping.get() || !operation.tryLock()) { update { it.copy(error = TransferFailure.Reason.BUSY.message) }; return@withContext }

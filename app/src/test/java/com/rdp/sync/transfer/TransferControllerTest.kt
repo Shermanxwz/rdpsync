@@ -21,7 +21,8 @@ class TransferControllerTest {
     private val controller=TransferController(store,gateway,transport,"synthetic-attempt")
     @After fun cleanup()=runBlocking {
         transport.retained=false;controller.close()
-        withTimeout(3000){while(cache.walkTopDown().any{it.isFile})delay(10)}
+        withTimeout(3000){controller.awaitClosed()}
+        assertTrue(cache.walkTopDown().none{it.isFile})
         cache.deleteRecursively()
         Unit
     }
@@ -98,7 +99,8 @@ class TransferControllerTest {
         assertEquals(TransferPhase.CLOSED,controller.state.value.phase)
         assertTrue(cache.walkTopDown().any{it.isFile})
         transport.retained=false
-        withTimeout(3000){while(cache.walkTopDown().any{it.isFile})delay(10)}
+        withTimeout(3000){controller.awaitClosed()}
+        assertTrue(cache.walkTopDown().none{it.isFile})
         assertTrue(cache.walkTopDown().none{it.isFile})
     }
 
@@ -141,7 +143,11 @@ class TransferControllerTest {
             guarded.cancel();resume.countDown();task.join()
             withTimeout(3000){while(guarded.state.value.phase!=TransferPhase.CANCELLED)delay(10)}
             assertEquals(0,gateway.reads);assertEquals(0,transport.publishes)
-        } finally {resume.countDown();guarded.close()}
+        } finally {
+            resume.countDown()
+            guarded.close()
+            withTimeout(3000) { guarded.awaitClosed() }
+        }
     }
 
     private class FakeTransport:TransferTransport {

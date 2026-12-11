@@ -118,6 +118,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     
+    // BSD-3-Clause SSH transport; retain the pinned upstream notice in the APK.
+    implementation("com.github.mwiede:jsch:2.28.9")
+
     // Gson for JSON
     implementation("com.google.code.gson:gson:2.12.1")
     

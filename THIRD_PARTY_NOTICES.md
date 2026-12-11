@@ -29,4 +29,4 @@ commit; the local addition is this project's code, not an upstream feature.
 
 ## Android/JVM dependencies
 
-This implementation does not add or change production Maven dependencies: their declarations remain in [app/build.gradle.kts](app/build.gradle.kts). Existing packaged resources, including OkHttp's public-suffix NOTICE, are retained. New `org.json`, MockWebServer and coroutine-test dependencies are `testImplementation` only and are not bundled into the user APK. Test tools and their notices do not turn the preview APK into a production-signed release.
+JSch 2.28.9 ([upstream release](https://github.com/mwiede/jsch/releases/tag/jsch-2.28.9)) is pinned in [app/build.gradle.kts](app/build.gradle.kts). Its [BSD-style copyright and redistribution terms](app/src/main/assets/third_party/jsch-2.28.9-LICENSE.txt) are preserved in the APK. Existing packaged resources, including OkHttp's public-suffix NOTICE, are retained. New `org.json`, MockWebServer and coroutine-test dependencies are `testImplementation` only and are not bundled into the user APK. Test tools and their notices do not turn the preview APK into a production-signed release.
