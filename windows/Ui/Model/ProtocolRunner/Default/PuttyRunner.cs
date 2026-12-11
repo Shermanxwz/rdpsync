@@ -243,7 +243,7 @@ namespace _1RM.Model.ProtocolRunner.Default
         private string _puttyExePath = "";
         public string ExePath
         {
-            get => (File.Exists(_puttyExePath) ? _puttyExePath : PuttyConfig.GetInternalPuttyExeFullName()).Replace(Environment.CurrentDirectory, ".");
+            get => _puttyExePath;
             set => SetAndNotifyIfChanged(ref _puttyExePath, value.Replace(Environment.CurrentDirectory, "."));
         }
 
@@ -338,18 +338,12 @@ namespace _1RM.Model.ProtocolRunner.Default
         {
             if (string.IsNullOrEmpty(path))
                 path = GetExeInstallPath();
-            _1RM.Utils.PuTTY.Model.Utils.Install("Resources/PuTTY/putty.exe", path);
+            if (!File.Exists(path))
+                throw new FileNotFoundException("PuTTY is not bundled; select an installed executable in Protocol Runner settings.", path);
         }
 
 
-        public override string GetExeInstallPath()
-        {
-            string exeName = $"putty_portable_{Assert.APP_NAME}.exe";
-            if (!Directory.Exists(AppPathHelper.Instance.PuttyDirPath))
-                Directory.CreateDirectory(AppPathHelper.Instance.PuttyDirPath);
-            var exeFullName = Path.Combine(AppPathHelper.Instance.PuttyDirPath, exeName);
-            return exeFullName;
-        }
+        public override string GetExeInstallPath() => ExePath;
 
         public static string GetAutoCommandFilePath(ProtocolBase protocol)
         {

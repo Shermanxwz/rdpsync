@@ -173,7 +173,7 @@ Issues and pull requests are welcome. Keep reports free of private server addres
 
 ## License
 
-Android is MIT; see [LICENSE](LICENSE). The Windows source derives from [1Remote v1.3.0](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). Dragablz, Shawn.Utils and PuTTY are pinned Git submodules. Windows CI uses temporary SDK-generated interop wrappers and publishes GUI evidence only, not binaries.
+Android is MIT; see [LICENSE](LICENSE). The Windows source derives from [1Remote v1.3.0](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). Dragablz and Shawn.Utils are pinned Git submodules. PuTTY and KiTTY executables are not included; legacy terminal profiles require an independently installed executable selected in Protocol Runner settings. Windows CI uses temporary SDK-generated interop wrappers and publishes GUI evidence only, not binaries.
 
 ## Acknowledgements
 

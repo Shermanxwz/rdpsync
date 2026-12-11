@@ -117,7 +117,7 @@ namespace _1RM.Model.ProtocolRunner.Default
         private string _puttyExePath = "";
         public string ExePath
         {
-            get => (File.Exists(_puttyExePath) ? _puttyExePath : PuttyConfig.GetInternalPuttyExeFullName()).Replace(Environment.CurrentDirectory, ".");
+            get => _puttyExePath;
             set => SetAndNotifyIfChanged(ref _puttyExePath, value.Replace(Environment.CurrentDirectory, "."));
         }
 
@@ -157,14 +157,7 @@ namespace _1RM.Model.ProtocolRunner.Default
             KittyConfig.WriteKittyDefaultConfig(path);
         }
 
-        public override string GetExeInstallPath()
-        {
-            string exeName = $"kitty_portable_{Assert.APP_NAME}.exe";
-            if (!Directory.Exists(AppPathHelper.Instance.KittyDirPath))
-                Directory.CreateDirectory(AppPathHelper.Instance.KittyDirPath);
-            var kittyExeFullName = Path.Combine(AppPathHelper.Instance.KittyDirPath, exeName);
-            return kittyExeFullName;
-        }
+        public override string GetExeInstallPath() => ExePath;
 
 
         private static bool ValidateIPv6(string ipAddress)
