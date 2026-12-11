@@ -191,12 +191,13 @@ class AndroidSshTransport(private val pins: SshHostPins) {
 class SshConnectionFailed : Exception("SSH connection failed")
 
 class SshConnection internal constructor(private val client: JSch, private val session: Session) : Closeable {
-    fun openShell(columns: Int, rows: Int): SshPty {
+    fun openShell(columns: Int, rows: Int, terminalType: String = "vt100"): SshPty {
+        require(terminalType == "vt100")
         require(columns in 1..500 && rows in 1..300)
         val shell = session.openChannel("shell") as ChannelShell
         try {
             shell.setPty(true)
-            shell.setPtyType("xterm-256color", columns, rows, 0, 0)
+            shell.setPtyType(terminalType, columns, rows, 0, 0)
             val input = shell.inputStream
             val output = shell.outputStream
             shell.connect(10_000)
