@@ -20,10 +20,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 
+internal class SshSavedCredentialRequired : IllegalStateException("Saved SSH credential required")
+
 internal class SshTerminalSession(
     private val open: (columns: Int, rows: Int) -> PtyHandle,
 ) : Closeable {
-    enum class Status { READY, CONNECTING, CONNECTED, CLOSED, FAILED, KEY_CONFIRMATION }
+    enum class Status { READY, CONNECTING, CONNECTED, CLOSED, FAILED, KEY_CONFIRMATION, CREDENTIAL_REQUIRED }
     data class Size(val columns: Int, val rows: Int) {
         init { require(columns in 1..160 && rows in 1..80) }
     }
@@ -99,6 +101,8 @@ internal class SshTerminalSession(
                 if (!closing.get()) _status.value = Status.CLOSED
             } catch (challenge: HostPinRequired) {
                 if (!closing.get()) { _prompt.value = challenge.prompt; _status.value = Status.KEY_CONFIRMATION }
+            } catch (_: SshSavedCredentialRequired) {
+                if (!closing.get()) _status.value = Status.CREDENTIAL_REQUIRED
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {

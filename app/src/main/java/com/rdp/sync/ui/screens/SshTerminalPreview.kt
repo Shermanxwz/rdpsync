@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.ui.screens
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -24,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,17 +35,63 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.rdp.sync.R
 import com.rdp.sync.network.ssh.SshTerminalSession
 
-/**
- * Isolated review surface. Do not add a production route until the real loopback/IME,
- * resizing, key prompts and lifecycle tests pass. Auth and pin approval belong to the caller.
- */
+/** An explicitly requested, one-attempt basic VT100 preview. */
+@Composable
+internal fun SecureSshTerminalDialog(session: SshTerminalSession, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val latestClose by rememberUpdatedState(onClose)
+    val owner = remember(context) { context.findTerminalLifecycleOwner() }
+    if (owner == null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        // A foreground lifecycle is required before the preview may start a session.
+        LaunchedEffect(session) { session.close(); latestClose() }
+        return
+    }
+    DisposableEffect(session, owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                session.close()
+                latestClose()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            session.close()
+        }
+    }
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(
+            dismissOnBackPress = true, dismissOnClickOutside = false,
+            securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false,
+        ),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) { SshTerminalPreview(session, onClose) }
+    }
+}
+
+private fun Context.findTerminalLifecycleOwner(): LifecycleOwner? = when (this) {
+    is LifecycleOwner -> this
+    is ContextWrapper -> baseContext.findTerminalLifecycleOwner()
+    else -> null
+}
+
 @Composable
 internal fun SshTerminalPreview(session: SshTerminalSession, onBack: () -> Unit) {
     val status by session.status.collectAsState()
@@ -86,15 +135,16 @@ internal fun SshTerminalPreview(session: SshTerminalSession, onBack: () -> Unit)
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("SSH terminal preview", style = MaterialTheme.typography.titleMedium)
-            TextButton(onBack) { Text("Close") }
+            Text(stringResource(R.string.ssh_terminal_label), style = MaterialTheme.typography.titleMedium)
+            TextButton(onBack) { Text(stringResource(R.string.ssh_terminal_close)) }
         }
         Text(when (status) {
             SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> "Connecting"
             SshTerminalSession.Status.CONNECTED -> "Connected"
             SshTerminalSession.Status.CLOSED -> "Disconnected"
             SshTerminalSession.Status.FAILED -> "SSH session failed"
-            SshTerminalSession.Status.KEY_CONFIRMATION -> "Host fingerprint must be verified before connecting"
+            SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
+            SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
         })
         if (prompt != null) Text("No approval was sent. Return to host verification.")
         Canvas(Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it }.testTag("ssh_terminal_preview")) {

@@ -62,10 +62,14 @@ import com.rdp.sync.network.ssh.SshProfileIdentityConflict
 import com.rdp.sync.network.ssh.SshProfileMergeConflict
 import com.rdp.sync.network.ssh.SshEndpoint
 import com.rdp.sync.network.ssh.SshProfileWire
+import com.rdp.sync.network.ssh.SshSavedCredentialRequired
+import com.rdp.sync.network.ssh.SshTerminalSession
+import com.rdp.sync.network.ssh.openTerminal
 import com.rdp.sync.network.ssh.readSshPrivateKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -93,6 +97,8 @@ internal fun SshProfilesScreen(
     var edit by remember { mutableStateOf<EditHost?>(null) }
     var credentialTarget by remember { mutableStateOf<SshProfileWire?>(null) }
     var pin by remember { mutableStateOf<HostPinPrompt?>(null) }
+    var terminalReview by remember { mutableStateOf<SshProfileWire?>(null) }
+    var terminalProfile by remember { mutableStateOf<SshProfileWire?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
     var sshSyncPrompt by remember { mutableStateOf<SshDavConfirmationTarget?>(null) }
     var sshSyncCount by remember { mutableStateOf<Int?>(null) }
@@ -192,6 +198,10 @@ internal fun SshProfilesScreen(
                         Button(onClick = { test(host, null) }, enabled = !busy) {
                             Text(stringResource(R.string.ssh_hosts_test))
                         }
+                        TextButton(
+                            onClick = { terminalReview = host }, enabled = !busy,
+                            modifier = Modifier.testTag("ssh_terminal_review_" + host.id),
+                        ) { Text(stringResource(R.string.ssh_terminal_label)) }
                     }
                 }
             }
@@ -242,6 +252,53 @@ internal fun SshProfilesScreen(
             },
             dismissButton = { TextButton(onClick = { sshSyncPrompt = null }) { Text(stringResource(R.string.ssh_hosts_cancel)) } },
         )
+    }
+
+    terminalReview?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { terminalReview = null },
+            title = { Text(stringResource(R.string.ssh_terminal_label)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ssh_terminal_endpoint, profile.username, profile.host, profile.port))
+                    Text(stringResource(R.string.ssh_terminal_review_body))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && listings.any { it == profile },
+                    onClick = { terminalReview = null; terminalProfile = profile },
+                    modifier = Modifier.testTag("ssh_terminal_confirm"),
+                ) { Text(stringResource(R.string.ssh_terminal_open)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { terminalReview = null }) { Text(stringResource(R.string.ssh_hosts_cancel)) }
+            },
+        )
+    }
+
+    terminalProfile?.let { profile ->
+        // Construct only after explicit confirm. The closure holds no plaintext credentials.
+        val session = remember(profile, transport, secrets) {
+            SshTerminalSession { columns, rows ->
+                // open() is called on Dispatchers.IO. No secret is carried across coroutine dispatch.
+                val auth = secrets.load(UUID.fromString(profile.id)) ?: throw SshSavedCredentialRequired()
+                try {
+                    transport.openTerminal(SshEndpoint.of(profile.host, profile.port), profile.username, auth, columns, rows)
+                } finally { auth.clearCredential() }
+            }
+        }
+        LaunchedEffect(session) {
+            session.prompt.collect { challenge ->
+                if (challenge != null) {
+                    // Move to the existing typed fingerprint flow; saving never retries automatically.
+                    session.close()
+                    terminalProfile = null
+                    pin = challenge
+                }
+            }
+        }
+        SecureSshTerminalDialog(session, onClose = { session.close(); terminalProfile = null })
     }
 
     edit?.let { draft ->

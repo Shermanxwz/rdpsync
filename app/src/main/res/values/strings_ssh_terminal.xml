@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_terminal_label">SSH terminal preview</string>
+    <string name="ssh_terminal_endpoint">Connect as %1$s to [%2$s]:%3$d</string>
+    <string name="ssh_terminal_review_body">Starts one interactive SSH session with this device’s saved credential. No automatic retry. Preview supports basic VT100 input and display; scrollback and some keys are not yet supported.</string>
+    <string name="ssh_terminal_open">Open preview</string>
+    <string name="ssh_terminal_close">Close</string>
+    <string name="ssh_terminal_need_pin">Verify the host fingerprint before connecting.</string>
+    <string name="ssh_terminal_need_saved_credential">No saved SSH credential. Close the preview and configure one on this device first.</string>
+</resources>
