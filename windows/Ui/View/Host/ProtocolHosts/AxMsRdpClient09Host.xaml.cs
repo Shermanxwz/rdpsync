@@ -88,6 +88,8 @@ namespace _1RM.View.Host.ProtocolHosts
         private DateTime _lastLoginTime = DateTime.MinValue;
 
         private readonly object _rdpClientDisposeLock = new object();
+        private bool _connectQueued;
+        internal string? ConnectionDiagnostic { get; private set; }
 
 
         public static AxMsRdpClient09Host Create(RDP rdp, int width = 0, int height = 0)
@@ -742,6 +744,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 return;
             try
             {
+                ConnectionDiagnostic = null;
                 Status = ProtocolHostStatus.Initializing;
                 RdpClientDispose();
                 CreateRdpClient();
@@ -760,6 +763,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 GridMessageBox.Visibility = Visibility.Visible;
                 TbMessageTitle.Visibility = Visibility.Collapsed;
                 TbMessage.Text = e.Message;
+                ConnectionDiagnostic = $"Initialize:{e.GetType().Name}:0x{e.HResult:X8}";
 
                 Status = ProtocolHostStatus.NotInit;
             }
@@ -768,29 +772,45 @@ namespace _1RM.View.Host.ProtocolHosts
         #region Base Interface
         public override void Conn()
         {
-            Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
             Dispatcher.Invoke(() =>
             {
-                try
+                if (_connectQueued || Status is ProtocolHostStatus.Connecting or ProtocolHostStatus.Connected)
+                    return;
+
+                _connectQueued = true;
+                // The tab content is assigned immediately before Conn(). Let WPF attach the
+                // WindowsFormsHost HWND before asking the ActiveX control to connect.
+                _ = Dispatcher.InvokeAsync(() =>
                 {
-                    if (Status == ProtocolHostStatus.Connected || Status == ProtocolHostStatus.Connecting)
+                    _connectQueued = false;
+                    if (_rdpClient == null || Status != ProtocolHostStatus.Initialized)
                     {
+                        ConnectionDiagnostic ??= $"Connect skipped: {Status}";
                         return;
                     }
 
-                    Status = ProtocolHostStatus.Connecting;
-                    GridLoading.Visibility = Visibility.Visible;
-                    RdpHost.Visibility = Visibility.Collapsed;
-                    _rdpClient.Connect();
-                    Status = ProtocolHostStatus.Connected;
-                }
-                catch (Exception e)
-                {
-                    GridMessageBox.Visibility = Visibility.Visible;
-                    TbMessageTitle.Visibility = Visibility.Collapsed;
-                    TbMessage.Text = e.Message;
-                    Status = ProtocolHostStatus.Disconnected;
-                }
+                    try
+                    {
+                        RdpHost.Visibility = Visibility.Visible;
+                        UpdateLayout();
+                        RdpHost.UpdateLayout();
+                        _rdpClient.CreateControl();
+                        ConnectionDiagnostic = _rdpClient.IsHandleCreated ? "Connect called with HWND" : "Connect called without HWND";
+                        Status = ProtocolHostStatus.Connecting;
+                        GridLoading.Visibility = Visibility.Visible;
+                        _rdpClient.Connect();
+                        // Connect is asynchronous. Only the OnConnected event confirms a session.
+                    }
+                    catch (Exception e)
+                    {
+                        ConnectionDiagnostic = $"Connect:{e.GetType().Name}:0x{e.HResult:X8}";
+                        RdpHost.Visibility = Visibility.Collapsed;
+                        GridMessageBox.Visibility = Visibility.Visible;
+                        TbMessageTitle.Visibility = Visibility.Collapsed;
+                        TbMessage.Text = e.Message;
+                        Status = ProtocolHostStatus.Disconnected;
+                    }
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
             });
         }
 

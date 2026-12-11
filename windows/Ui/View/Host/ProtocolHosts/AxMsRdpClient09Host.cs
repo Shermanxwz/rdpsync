@@ -125,6 +125,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 if (_rdpClient == null) return;
 
                 Status = ProtocolHostStatus.Disconnected;
+                ConnectionDiagnostic = $"Disconnected:{e.discReason}:{(int)_rdpClient.ExtendedDisconnectReason}";
                 ParentWindowResize_StopWatch();
 
                 // https://learn.microsoft.com/windows/win32/termserv/imstscaxevents-ondisconnected
@@ -222,6 +223,8 @@ namespace _1RM.View.Host.ProtocolHosts
             _retryCount = 0;
             Execute.OnUIThread(() =>
             {
+                Status = ProtocolHostStatus.Connected;
+                ConnectionDiagnostic = "ActiveX OnConnected";
                 RdpHost.Visibility = Visibility.Visible;
                 GridLoading.Visibility = Visibility.Collapsed;
                 GridMessageBox.Visibility = Visibility.Collapsed;

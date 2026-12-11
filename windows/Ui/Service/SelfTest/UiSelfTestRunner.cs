@@ -19,6 +19,7 @@ using _1RM.Service.Locality;
 using _1RM.Service.Sync;
 using _1RM.View;
 using _1RM.View.Host;
+using _1RM.View.Host.ProtocolHosts;
 using _1RM.View.ServerView;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -217,15 +218,28 @@ namespace _1RM.Service.SelfTest
                 var liveTargetVm = listVm.GetOrderedRealServers().First(x => x.DisplayName == "Local Windows VM (Live Test)");
                 liveTargetVm.CmdConnServer?.Execute();
 
-                bool handshakeReceived = await rdpListener.WaitForX224HandshakeAsync(TimeSpan.FromSeconds(12));
+                bool handshakeReceived = await rdpListener.WaitForX224HandshakeAsync(TimeSpan.FromSeconds(20));
                 await WaitUiSettledAsync(800);
 
                 var tabWin = Application.Current.Windows.OfType<TabWindowView>().FirstOrDefault();
                 Ensure(tabWin != null, "TabWindowView did not open for RDP session.");
                 CaptureWindowPng(tabWin!, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
 
-                Ensure(handshakeReceived && rdpListener.ReceivedByteCount >= 11 && rdpListener.SawTpktHeader,
-                    $"Did not observe live TPKT/X.224 RDP packet on wire (bytes={rdpListener.ReceivedByteCount}, tpkt={rdpListener.SawTpktHeader}).");
+                var selectedHost = tabWin!.GetViewModel().SelectedItem?.Content;
+                var rdpHost = selectedHost as AxMsRdpClient09Host;
+                bool expectedTarget = selectedHost?.ProtocolServer is RDP activeRdp
+                    && activeRdp.Address == "127.0.0.1" && activeRdp.GetPort() == rdpListener.Port;
+                report["rdpDiagnostic"] = new JObject
+                {
+                    ["expectedLoopbackTarget"] = expectedTarget,
+                    ["hostStatus"] = selectedHost?.Status.ToString(),
+                    ["activeX"] = rdpHost?.ConnectionDiagnostic,
+                    ["tcpAccepted"] = rdpListener.TcpAccepted,
+                    ["bytes"] = rdpListener.ReceivedByteCount
+                };
+                Ensure(expectedTarget && handshakeReceived && rdpListener.ReceivedByteCount >= 11
+                        && rdpListener.SawTpktHeader && rdpListener.SawX224Cr,
+                    "The selected ActiveX tab did not complete the expected loopback TPKT/X.224 request.");
 
                 steps.Add(new JObject
                 {
@@ -447,6 +461,7 @@ namespace _1RM.Service.SelfTest
             public int ReceivedByteCount { get; private set; }
             public bool SawTpktHeader { get; private set; }
             public bool SawX224Cr { get; private set; }
+            public bool TcpAccepted { get; private set; }
 
             public LocalX224RdpListener()
             {
@@ -472,11 +487,18 @@ namespace _1RM.Service.SelfTest
                 try
                 {
                     using var client = await _tcp.AcceptTcpClientAsync(ct);
+                    TcpAccepted = true;
                     using var stream = client.GetStream();
                     var buf = new byte[1024];
-                    int read = await stream.ReadAsync(buf, ct);
-                    ReceivedByteCount = read;
-                    if (read >= 7 && buf[0] == 0x03 && buf[1] == 0x00)
+                    await stream.ReadExactlyAsync(buf.AsMemory(0, 4), ct);
+                    ReceivedByteCount = 4;
+                    int length = (buf[2] << 8) | buf[3];
+                    if (length >= 11 && length <= buf.Length && buf[0] == 0x03 && buf[1] == 0x00)
+                    {
+                        await stream.ReadExactlyAsync(buf.AsMemory(4, length - 4), ct);
+                        ReceivedByteCount = length;
+                    }
+                    if (ReceivedByteCount >= 11)
                     {
                         SawTpktHeader = true;
                         SawX224Cr = (buf[5] & 0xF0) == 0xE0;
