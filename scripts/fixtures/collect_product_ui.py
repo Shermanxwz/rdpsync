@@ -135,16 +135,23 @@ def verify_xml(out, layout):
     marker = out / 'instrumentation-start.marker'
     reports = list(base.rglob('TEST*.xml')); assert reports
     found = set()
+    ssh_found = set()
     for report in reports:
         assert report.stat().st_mtime_ns >= marker.stat().st_mtime_ns
         root = ET.parse(report).getroot()
         for suite in root.iter('testsuite'):
             assert all(int(suite.get(k, '0')) == 0 for k in ('failures', 'errors', 'skipped'))
         for case in root.iter('testcase'):
-            assert case.get('classname') == CLASS
             assert not any(case.find(k) is not None for k in ('failure', 'error', 'skipped'))
-            name = case.get('name'); assert name not in found; found.add(name)
+            name = case.get('name')
+            if case.get('classname') == 'com.rdp.sync.SshProfilesUiTest':
+                assert name not in ssh_found; ssh_found.add(name)
+            else:
+                assert case.get('classname') == CLASS
+                assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
+    assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found
+    (out / 'verified-ssh-ui-smoke.json').write_text(json.dumps({'methods': sorted(ssh_found), 'layout': layout}, indent=2))
     (out / 'verified-ui-tests.json').write_text(json.dumps({
         'tests': len(found), 'failures': 0, 'errors': 0, 'skipped': 0,
         'class': CLASS, 'methods': sorted(found), 'layout': layout, 'after_only': True}, indent=2))

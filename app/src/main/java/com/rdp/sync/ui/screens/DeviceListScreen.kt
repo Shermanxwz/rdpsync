@@ -45,7 +45,8 @@ fun DeviceListScreen(
     onMessageShown: () -> Unit,
     onSharedSpace: () -> Unit = {},
     onMoveDevice: (Long, Int) -> Unit = { _, _ -> },
-    onPinDeviceTop: (Long) -> Unit = {}
+    onPinDeviceTop: (Long) -> Unit = {},
+    onSshHosts: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val compact = LocalConfiguration.current.screenWidthDp <= 400
@@ -65,6 +66,11 @@ fun DeviceListScreen(
     }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
+            onSshHosts?.let { openSsh ->
+                IconButton(onClick = openSsh) {
+                    Icon(Icons.Default.Terminal, stringResource(R.string.ssh_hosts_title))
+                }
+            }
             if (uiState.devices.size >= 2) {
                 IconButton(onClick = { reorderMode = !reorderMode }) {
                     Icon(

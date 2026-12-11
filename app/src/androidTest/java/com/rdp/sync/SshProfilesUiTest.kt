@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync
+
+import androidx.compose.ui.test.and
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.rdp.sync.ui.MainActivity
+import java.util.UUID
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Drives the real production SSH route without credentials, host negotiation or network access. */
+@RunWith(AndroidJUnit4::class)
+class SshProfilesUiTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun localMetadataPersistsWhenReopeningItsRoute() {
+        val name = "SSH UI fixture " + UUID.randomUUID().toString().take(8)
+        fun label(id: Int) = compose.activity.getString(id)
+        fun open() {
+        compose.onNodeWithContentDescription(label(R.string.ssh_hosts_title)).performClick()
+        compose.waitUntil(10_000) {
+                compose.onAllNodes(hasTestTag("ssh_add_host") and isEnabled()).fetchSemanticsNodes().size == 1
+            }
+        }
+
+        open()
+        compose.onNodeWithTag("ssh_add_host").performClick()
+        compose.onNodeWithTag("ssh_host_name").performTextInput(name)
+        compose.onNodeWithTag("ssh_host_address").performTextInput("fixture.invalid")
+        compose.onNodeWithTag("ssh_host_username").performTextInput("fixture")
+        compose.onNodeWithTag("ssh_save_host").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ssh_status").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("SSH  ·  " + name).assertExists()
+        compose.onNodeWithText(label(R.string.ssh_hosts_back)).performClick()
+        open()
+        compose.onNodeWithText("SSH  ·  " + name).assertExists()
+        compose.onNodeWithText("fixture @ [fixture.invalid]:22").assertExists()
+    }
+}
