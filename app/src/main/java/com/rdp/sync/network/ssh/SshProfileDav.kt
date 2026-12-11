@@ -5,6 +5,7 @@ import com.rdp.sync.network.SyncFile
 import com.rdp.sync.network.WebDavSyncService
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,13 +27,18 @@ class SshDavSnapshot internal constructor(
     val canUpdate get() = missing || strongTag != null
 }
 
+/** Shared by the network request and user confirmation so a confirmed URL cannot drift. */
+internal fun sshDavDocumentUrl(baseUrl: String): HttpUrl = (
+    WebDavSyncService.buildFileUrl(
+        baseUrl.trim().trimEnd('/').removeSuffix("/" + SshProfileCodec.FILE_NAME), SyncFile.PROFILES,
+    ).removeSuffix(SyncFile.PROFILES.fileName) + SshProfileCodec.FILE_NAME
+).toHttpUrl()
+
 /** Metadata-only transport. Call off the main thread. Never takes SSH credentials or touches old RDP files. */
 class SshProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
     private val scope = Any()
-    private val target = WebDavSyncService.buildFileUrl(
-        baseUrl.trim().trimEnd('/').removeSuffix("/" + SshProfileCodec.FILE_NAME), SyncFile.PROFILES
-    ).removeSuffix(SyncFile.PROFILES.fileName) + SshProfileCodec.FILE_NAME
-    internal val ancestorScope = sshDavAncestorScope(target.toHttpUrl().toString(), davUsername)
+    private val target = sshDavDocumentUrl(baseUrl)
+    internal val ancestorScope = sshDavAncestorScope(target.toString(), davUsername)
     private val authorization: String
 
     init {

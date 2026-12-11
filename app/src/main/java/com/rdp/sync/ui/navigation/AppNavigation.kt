@@ -51,7 +51,11 @@ fun AppNavigation() {
         }
 
         composable("ssh_profiles") {
-            SshProfilesScreen(onBack = { navController.popBackStack() })
+            SshProfilesScreen(
+                onBack = { navController.popBackStack() },
+                davTarget = viewModel.sshDavTargetFor(uiState),
+                onSyncMetadata = viewModel::syncSshProfiles,
+            )
         }
 
         composable("device_edit") {

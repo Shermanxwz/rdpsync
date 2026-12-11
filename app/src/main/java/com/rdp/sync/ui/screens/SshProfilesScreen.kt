@@ -52,6 +52,14 @@ import com.rdp.sync.network.ssh.LocalSshCredentialStore
 import com.rdp.sync.network.ssh.LocalSshHostPins
 import com.rdp.sync.network.ssh.LocalSshProfiles
 import com.rdp.sync.network.ssh.SshAuth
+import com.rdp.sync.network.ssh.SshDavConfirmationTarget
+import com.rdp.sync.network.ssh.SshDavConflict
+import com.rdp.sync.network.ssh.SshDavReadOnly
+import com.rdp.sync.network.ssh.SshDavSettingsChanged
+import com.rdp.sync.network.ssh.SshManualSyncResult
+import com.rdp.sync.network.ssh.SshManualSyncWriteUncertain
+import com.rdp.sync.network.ssh.SshProfileIdentityConflict
+import com.rdp.sync.network.ssh.SshProfileMergeConflict
 import com.rdp.sync.network.ssh.SshEndpoint
 import com.rdp.sync.network.ssh.SshProfileWire
 import com.rdp.sync.network.ssh.readSshPrivateKey
@@ -68,7 +76,11 @@ private data class EditHost(val source: SshProfileWire? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SshProfilesScreen(onBack: () -> Unit) {
+internal fun SshProfilesScreen(
+    onBack: () -> Unit,
+    davTarget: SshDavConfirmationTarget? = null,
+    onSyncMetadata: (suspend (SshDavConfirmationTarget) -> SshManualSyncResult)? = null,
+) {
     val context = LocalContext.current
     val app = context.applicationContext
     val repo = remember(app) { LocalSshProfiles(app) }
@@ -82,6 +94,8 @@ fun SshProfilesScreen(onBack: () -> Unit) {
     var credentialTarget by remember { mutableStateOf<SshProfileWire?>(null) }
     var pin by remember { mutableStateOf<HostPinPrompt?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
+    var sshSyncPrompt by remember { mutableStateOf<SshDavConfirmationTarget?>(null) }
+    var sshSyncCount by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(repo) {
         try {
@@ -138,6 +152,25 @@ fun SshProfilesScreen(onBack: () -> Unit) {
             message?.let { id ->
                 item { Text(stringResource(id), Modifier.padding(horizontal = 16.dp).testTag("ssh_status")) }
             }
+            item {
+                Card(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.ssh_dav_title), style = MaterialTheme.typography.titleMedium)
+                        if (davTarget == null) {
+                            Text(stringResource(R.string.ssh_dav_unconfigured))
+                        } else {
+                            Text(stringResource(R.string.ssh_dav_destination, davTarget.fileUrl))
+                            Text(stringResource(R.string.ssh_dav_account, davTarget.username))
+                        }
+                        sshSyncCount?.let { count -> Text(stringResource(R.string.ssh_dav_count, count)) }
+                        TextButton(
+                            onClick = { sshSyncPrompt = davTarget },
+                            enabled = ready && !busy && davTarget != null && onSyncMetadata != null,
+                            modifier = Modifier.testTag("ssh_dav_review"),
+                        ) { Text(stringResource(R.string.ssh_dav_review)) }
+                    }
+                }
+            }
             if (ready && listings.isEmpty()) item {
                 Text(stringResource(R.string.ssh_hosts_empty), Modifier.padding(horizontal = 16.dp))
             }
@@ -163,6 +196,52 @@ fun SshProfilesScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    sshSyncPrompt?.let { expected ->
+        AlertDialog(
+            onDismissRequest = { sshSyncPrompt = null },
+            title = { Text(stringResource(R.string.ssh_dav_confirm_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ssh_dav_destination, expected.fileUrl))
+                    Text(stringResource(R.string.ssh_dav_account, expected.username))
+                    Text(stringResource(R.string.ssh_dav_confirm_body, listings.size))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && davTarget == expected && onSyncMetadata != null,
+                    modifier = Modifier.testTag("ssh_dav_confirm"),
+                    onClick = {
+                        val sync = onSyncMetadata ?: return@TextButton
+                        sshSyncPrompt = null
+                        busy = true
+                        message = null
+                        sshSyncCount = null
+                        scope.launch {
+                            try {
+                                val result = sync(expected)
+                                listings = result.profiles
+                                sshSyncCount = result.profiles.size
+                                message = if (result.uploaded) R.string.ssh_dav_uploaded else R.string.ssh_dav_synced
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (failure: Exception) {
+                                message = when (failure) {
+                                    is SshDavSettingsChanged -> R.string.ssh_dav_settings_changed
+                                    is SshProfileMergeConflict, is SshDavConflict -> R.string.ssh_dav_conflict
+                                    is SshProfileIdentityConflict -> R.string.ssh_dav_identity
+                                    is SshDavReadOnly -> R.string.ssh_dav_no_etag
+                                    is SshManualSyncWriteUncertain -> R.string.ssh_dav_uncertain
+                                    else -> R.string.ssh_dav_failed
+                                }
+                            } finally { busy = false }
+                        }
+                    },
+                ) { Text(stringResource(R.string.ssh_dav_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { sshSyncPrompt = null }) { Text(stringResource(R.string.ssh_hosts_cancel)) } },
+        )
     }
 
     edit?.let { draft ->

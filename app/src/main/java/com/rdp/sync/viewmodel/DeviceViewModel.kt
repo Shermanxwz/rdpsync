@@ -9,6 +9,10 @@ import com.rdp.sync.manager.SyncDirection
 import com.rdp.sync.manager.SyncManager
 import com.rdp.sync.network.WebDavSyncService
 import com.rdp.sync.network.safeOperationMessage
+import com.rdp.sync.network.ssh.LocalSshProfiles
+import com.rdp.sync.network.ssh.SshDavConfirmationTarget
+import com.rdp.sync.network.ssh.SshDavSettingsChanged
+import com.rdp.sync.network.ssh.SshManualSyncResult
 import com.rdp.sync.repository.DeviceRepository
 import com.rdp.sync.security.SecureWebDavSettings
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +135,21 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) { _uiState.update { it.copy(error = safeOperationMessage(e)) } }
         }
     }
+
+    /** This never hands the WebDAV password to the SSH screen or its confirmation dialog. */
+    internal fun sshDavTargetFor(state: UiState): SshDavConfirmationTarget? =
+        if (!state.webDavSettingsLoaded || state.webDavCredentialUnavailable || state.webDavPassword.isEmpty()) null
+        else SshDavConfirmationTarget.from(state.webDavUrl, state.webDavUsername)
+
+    internal suspend fun syncSshProfiles(expected: SshDavConfirmationTarget): SshManualSyncResult =
+        withContext(Dispatchers.IO) {
+            val settings = secureSettings.load()
+            if (settings.unavailable || settings.password.isEmpty() ||
+                SshDavConfirmationTarget.from(settings.url, settings.username) != expected) {
+                throw SshDavSettingsChanged()
+            }
+            LocalSshProfiles(getApplication<Application>()).syncNow(settings.url, settings.username, settings.password)
+        }
 
     fun syncWebdav(direction: SyncDirection = SyncDirection.MERGE) {
         if (_uiState.value.isSyncing) return
