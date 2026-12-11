@@ -72,9 +72,10 @@ internal class SftpBrowseFailed : IOException("Could not browse the remote folde
 
 /** Listing only, no shell/exec, file download or other remote file operation. */
 internal class SavedSftpDirectoryReader(
-    private val secrets: LocalSshCredentialStore,
+    private val loadCredential: (UUID) -> SshAuth?,
     private val transport: AndroidSshTransport,
 ) {
+    constructor(secrets: LocalSshCredentialStore, transport: AndroidSshTransport) : this(secrets::load, transport)
     suspend fun list(profile: SshProfileWire, path: SftpPath): SftpListing = coroutineScope {
         val active = AtomicReference<SshConnection?>()
         val expired = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -86,7 +87,7 @@ internal class SavedSftpDirectoryReader(
         }
         try {
             runInterruptible(Dispatchers.IO) {
-                val auth = secrets.load(UUID.fromString(profile.id)) ?: throw SshSavedCredentialRequired()
+                val auth = loadCredential(UUID.fromString(profile.id)) ?: throw SshSavedCredentialRequired()
                 val connection = try {
                     transport.connect(SshEndpoint.of(profile.host, profile.port), profile.username, auth)
                 } finally {
