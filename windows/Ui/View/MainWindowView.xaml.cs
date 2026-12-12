@@ -86,6 +86,23 @@ namespace _1RM.View
             BtnMinimize.Click += (sender, args) => { this.WindowState = WindowState.Minimized; };
         }
 
+        private Ssh.SshProfilesWindow? _sshProfiles;
+
+        private void OpenSshProfiles(object sender, RoutedEventArgs e)
+        {
+            if (_sshProfiles == null)
+            {
+                _sshProfiles = new Ssh.SshProfilesWindow(() => _configurationService.WebDav) { Owner = this };
+                _sshProfiles.Closed += (_, _) => _sshProfiles = null;
+                _sshProfiles.Show();
+            }
+            else
+            {
+                if (_sshProfiles.WindowState == WindowState.Minimized) _sshProfiles.WindowState = WindowState.Normal;
+                _sshProfiles.Activate();
+            }
+        }
+
         private void WebDavPasswordBox_OnPasswordChanged(object sender, RoutedEventArgs e)
         {
             if (sender is PasswordBox pb && DataContext is MainWindowViewModel vm)

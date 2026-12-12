@@ -82,12 +82,16 @@ internal sealed class SshProfileSyncCoordinator
         Persist(before with { Local = local, History = history });
     }
 
-    internal async Task<IReadOnlyList<SshProfileWire>> ReconcileAsync(CancellationToken ct = default)
+    internal async Task<IReadOnlyList<SshProfileWire>> ReconcileAsync(CancellationToken ct = default,
+        IReadOnlyList<SshProfileWire>? expected = null)
     {
         ct.ThrowIfCancellationRequested();
         if (_dav is null) throw WebDavSyncException.ConfigurationRequired();
         using var lease = Lock();
         var before = Read();
+        // Confirm exactly the local snapshot that was shown in the UI, under the same lock as the GET and PUT.
+        if (expected is not null && SshProfileCodec.Encode(expected) != SshProfileCodec.Encode(before.Local))
+            throw new SshProfileMergeConflict(1);
         var remote = await _dav.DownloadAsync(ct).ConfigureAwait(false);
         if (!remote.Exists && before.RemoteKnown) throw new SshProfileMergeConflict(1);
 

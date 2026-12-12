@@ -138,7 +138,8 @@ jobs:
 
           $report = $reportRaw | ConvertFrom-Json
           $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
-          if (-not $report.ok -or $proc.ExitCode -ne 0 -or $ssh.Count -ne 1) {
+          $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
+          if (-not $report.ok -or $proc.ExitCode -ne 0 -or $ssh.Count -ne 1 -or $editor.Count -ne 1) {
             throw "Live GUI acceptance failed! ExitCode=$($proc.ExitCode)"
           }
 

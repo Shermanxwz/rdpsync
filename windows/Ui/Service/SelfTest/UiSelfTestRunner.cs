@@ -21,6 +21,7 @@ using _1RM.View;
 using _1RM.View.Host;
 using _1RM.View.Host.ProtocolHosts;
 using _1RM.View.ServerView;
+using _1RM.View.Ssh;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -253,6 +254,34 @@ namespace _1RM.Service.SelfTest
                     ["webDavRequestsHandled"] = webDavServer.RequestCount
                 });
 
+                report["stage"] = "ssh-profiles";
+                Ensure(mainWin.OpenSshProfilesButton.IsVisible && mainWin.OpenSshProfilesButton.IsEnabled,
+                    "SSH profiles must be reachable from the home toolbar.");
+                var catalog = Path.Combine(Path.GetTempPath(), "rdpsync-acceptance-" + Guid.NewGuid().ToString("N"));
+                var profiles = new SshProfilesWindow(() => new WebDavConfig(), catalog);
+                try
+                {
+                    profiles.Show();
+                    await WaitUiSettledAsync(300);
+                    profiles.HostName.Text = "Loopback 终端";
+                    profiles.Address.Text = "shell.invalid";
+                    profiles.Username.Text = "fixture";
+                    profiles.Tags.Text = "local, test";
+                    profiles.SaveCurrent();
+                    Ensure(profiles.Hosts.Items.Count == 1 && profiles.TerminalButton.IsEnabled &&
+                        profiles.SftpButton.IsEnabled && profiles.Address.IsReadOnly,
+                        "SSH profile creation must enable the native actions and freeze the identity.");
+                    profiles.Search.Text = "no results";
+                    Ensure(profiles.Hosts.Items.Count == 0, "SSH filter must remove non-matches.");
+                    profiles.Search.Text = "test";
+                    Ensure(profiles.Hosts.Items.Count == 1, "SSH tag search must restore the fixture.");
+                    steps.Add(new JObject { ["step"] = "07-ssh-profile-editor", ["ok"] = true });
+                }
+                finally
+                {
+                    profiles.Close();
+                    if (Directory.Exists(catalog)) Directory.Delete(catalog, recursive: true);
+                }
                 report["stage"] = "offline-terminal";
                 using (var renderer = new WebView2SshTerminalRenderer())
                 {

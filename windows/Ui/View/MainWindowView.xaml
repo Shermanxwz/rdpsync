@@ -345,6 +345,9 @@
                                 </Popup>
                             </Grid>
 
+                            <Button x:Name="OpenSshProfilesButton" Style="{StaticResource TopPillButtonStyle}"
+                                    Click="OpenSshProfiles" ToolTip="SSH 主机、终端和只读 SFTP" Content="SSH" />
+
                             <!-- Primary + New Device Button -->
                             <Button Style="{StaticResource TopPrimaryPillButtonStyle}"
                                     Command="{Binding CmdAddNewServer}"
