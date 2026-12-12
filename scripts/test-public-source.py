@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
+import os
 import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,7 +16,8 @@ private = checker["PRIVATE_FILE"]
 class PublicSourceTests(unittest.TestCase):
     def test_private_files(self):
         for path in (b".env", b"dir/.env.local", b"x/rdpsync_ssh_profiles.json",
-                     b"folder/store.JKS", b"tmp/example.rdp", b"conf/id_ed25519"):
+                     b"folder/store.JKS", b"tmp/example.rdp", b"conf/id_ed25519",
+                     b"profiles.db-wal", b"server.sqlite-shm"):
             self.assertRegex(path, private)
         for path in (b".env.example", b"assets/third_party/LICENSE.txt", b"data.json.example"):
             self.assertNotRegex(path, private)
@@ -22,6 +27,39 @@ class PublicSourceTests(unittest.TestCase):
         self.assertEqual(inspect(b"-----BEGIN PRIVATE KEY-----\n" + b"A" * 64), {"private-key"})
         self.assertEqual(inspect(b"root@" + b"vps-12345.invalid"), {"machine-identity"})
         self.assertEqual(inspect(b"C:\\Users\\" + b"sample\\file"), {"home-directory"})
+
+    def test_temporary_sensitive_name_with_existing_contents(self):
+        script = Path(__file__).resolve().with_name("check-public-source.py")
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                    cwd=work, env=env, stderr=subprocess.DEVNULL,
+                ).strip()
+
+            git("init", "-q")
+            (work / "example").write_text("placeholder")
+            git("add", "example")
+            git("commit", "-qm", "base")
+            base = git("rev-parse", "HEAD").decode()
+            separator = " " if os.name == "nt" else "\n"
+            trouble = work / ("do-not-print-this" + separator + "name.rdp")
+            trouble.write_bytes((work / "example").read_bytes())
+            git("add", "-f", "--", trouble.name)
+            git("commit", "-qm", "temporary copy")
+            trouble.unlink()
+            git("commit", "-qam", "remove temporary copy")
+            result = subprocess.run(
+                [sys.executable, str(script)], env={**env, "PRIVACY_BASE": base}, cwd=work,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"sensitive-history-path", result.stdout)
+            self.assertNotIn(b"do-not-print-this", result.stdout)
 
     def test_public_build_inputs(self):
         self.assertFalse(inspect(b"-----BEGIN OPENSSH PRIVATE KEY-----"))

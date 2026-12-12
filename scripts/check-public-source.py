@@ -11,7 +11,7 @@ PRIVATE_FILE = re.compile(
     rb"(?i)(?:^|/)(?:\.env(?:\.(?!example$|sample$|template$)[^/]*)?|"
     rb"(?:id_(?:rsa|dsa|ecdsa|ed25519)|known_hosts|authorized_keys|local\.properties)|"
     rb"rdpsync_(?:profiles|devices|ssh_profiles)\.json|"
-    rb"[^/]+\.(?:ppk|p12|pfx|key|keystore|jks|kdbx|rdp|ovpn|sqlite3?|db))$"
+    rb"[^/]+\.(?:ppk|p12|pfx|key|keystore|jks|kdbx|rdp|ovpn|(?:sqlite3?|db)(?:-(?:wal|shm))?))$"
 )
 RULES = {
     "private-key": re.compile(rb"-----BEGIN (?:[A-Z0-9 ]{2,24} )?PRIVATE KEY-----\s+[A-Za-z0-9+/]{30}"),
@@ -44,13 +44,16 @@ def check(base):
             failures["sensitive-filename"] += 1
         if meta.split()[1] == b"blob":
             objects.add(meta.split()[2])
-    # Scan intermediate versions too, including a file added and deleted before review.
+    # Git may list an object only once even when several names refer to it.
+    # Read path changes separately, including a temporary copy of a public blob
+    # that is deleted before review. NUL delimiters also preserve quoted names.
     revision = base + "..HEAD" if base and base != "0" * 40 else "HEAD"
-    for line in git("rev-list", "--objects", revision).splitlines():
-        obj, _, path = line.partition(b" ")
+    paths = git("log", "--format=", "--name-only", "-m", "--root", "-z",
+                "--no-renames", "--diff-filter=ACMT", revision)
+    for path in set(paths.split(b"\0")):
         if path and PRIVATE_FILE.search(path):
             failures["sensitive-history-path"] += 1
-        objects.add(obj)
+    objects.update(git("rev-list", "--objects", "--no-object-names", revision).splitlines())
     scanned = collections.Counter()
     with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as process:

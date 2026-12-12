@@ -70,3 +70,16 @@ windows-dist/
 rdpsync_devices.json
 rdpsync_profiles.json
 rdpsync_ssh_profiles.json
+.ssh/
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+known_hosts
+authorized_keys
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
