@@ -1,22 +1,23 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text.RegularExpressions;
-using System.Timers;
+using System.Threading;
+using System.Threading.Tasks;
+using Timer = System.Timers.Timer;
 using _1RM.Service;
 using _1RM.View.Utils;
 using _1RM.View.Utils.MaskAndPop;
+using Stylet;
+#if FOR_MICROSOFT_STORE_ONLY
 using Shawn.Utils;
 using Shawn.Utils.Wpf;
 using Shawn.Utils.Wpf.Controls;
-using Stylet;
+#endif
 
 namespace _1RM.View
 {
     public class AboutPageViewModel : PopupBase
     {
         private Timer? _checkUpdateTimer;
-        private VersionHelper? _checker;
+        private int _checking;
 
         public AboutPageViewModel()
         {
@@ -26,66 +27,19 @@ namespace _1RM.View
         public void StartVersionCheckTimer()
         {
             if (IoC.Get<ConfigurationService>().General.DoNotCheckNewVersion)
-                return;
-
-            if (_checker == null)
             {
-                _checker = new VersionHelper(AppVersion.VersionData,
-                    AppVersion.UpdateCheckUrls,
-                    AppVersion.UpdatePublishUrls,
-                    customCheckMethod: CustomCheckMethod);
-                _checker.OnNewVersionRelease += OnNewVersionRelease;
+                _checkUpdateTimer?.Stop();
+                return;
             }
+
             if (_checkUpdateTimer == null)
             {
-                _checkUpdateTimer = new Timer()
-                {
-                    Interval = 1000 * 60 * 60,
-                    AutoReset = true,
-                };
-                _checkUpdateTimer.Elapsed += (sender, args) =>
-                {
-                    if (IoC.Get<ConfigurationService>().General.DoNotCheckNewVersion)
-                    {
-                        _checkUpdateTimer.Stop(); // Stop timer if checking is disabled
-                        return;
-                    }
-                    _checker.CheckUpdateAsync();
-                };
+                _checkUpdateTimer = new Timer(TimeSpan.FromHours(1).TotalMilliseconds) { AutoReset = true };
+                _checkUpdateTimer.Elapsed += (_, _) => CheckUpdateAsync();
             }
-            _checker.CheckUpdateAsync();
+            CheckUpdateAsync();
             _checkUpdateTimer.Stop();
             _checkUpdateTimer.Start();
-        }
-
-        private static VersionHelper.CheckUpdateResult CustomCheckMethod(string html, string publishUrl, VersionHelper.Version currentVersion, VersionHelper.Version? ignoreVersion)
-        {
-            var ret = VersionHelper.DefaultCheckMethod(html, publishUrl, currentVersion, ignoreVersion);
-            if (ret.NewerPublished)
-                return ret;
-
-            var patterns = new List<string>()
-            {
-                @".?1remote-([\d|\.]*.*)-net",
-                @".?latest\sversion:\s*([\d|.]*)",
-            };
-            foreach (var pattern in patterns)
-            {
-                var mc = Regex.Matches(html, pattern, RegexOptions.IgnoreCase);
-                if (mc.Count <= 0) continue;
-                var versionString = mc[0].Groups[1].Value;
-                var releasedVersion = VersionHelper.Version.FromString(versionString);
-                if (ignoreVersion is not null)
-                {
-                    if (releasedVersion <= ignoreVersion)
-                    {
-                        return VersionHelper.CheckUpdateResult.False();
-                    }
-                }
-                if (releasedVersion > currentVersion)
-                    return new VersionHelper.CheckUpdateResult(true, versionString, publishUrl, versionString.FirstOrDefault() == '!' || versionString.LastOrDefault() == '!');
-            }
-            return VersionHelper.CheckUpdateResult.False();
         }
 
         ~AboutPageViewModel()
@@ -120,27 +74,34 @@ namespace _1RM.View
             set => SetAndNotifyIfChanged(ref _isBreakingNewVersion, value);
         }
 
-        public void CheckUpdateAsync()
-        {
-            _checker.CheckUpdateAsync();
-        }
+        public void CheckUpdateAsync() => _ = CheckForReleaseAsync();
 
-        private void OnNewVersionRelease(VersionHelper.CheckUpdateResult result)
+        private async Task CheckForReleaseAsync()
         {
-            this.NewVersion = result.NewerVersion;
-            this.NewVersionUrl = result.NewerUrl;
-            this.IsBreakingNewVersion = result.NewerHasBreakChange;
-            var v = IoC.Get<ConfigurationService>().Engagement.BreakingChangeAlertVersion;
-            if (this.IsBreakingNewVersion
-                && VersionHelper.Version.FromString(result.NewerVersion) > v)
+            if (IoC.Get<ConfigurationService>().General.DoNotCheckNewVersion)
             {
+                _checkUpdateTimer?.Stop();
+                return;
+            }
+            if (Interlocked.Exchange(ref _checking, 1) != 0) return;
+            try
+            {
+                var result = await RdpSyncReleaseCheck.GetNewerAsync(AppVersion.VersionData,
+                    !string.IsNullOrEmpty(AppVersion.PreRelease)).ConfigureAwait(false);
+                if (result is null) return;
                 Execute.OnUIThreadSync(() =>
                 {
-                    IoC.Get<IWindowManager>().ShowDialog(IoC.Get<BreakingChangeUpdateViewModel>());
+                    var settings = IoC.Get<ConfigurationService>();
+                    if (settings.General.DoNotCheckNewVersion) return;
+                    NewVersion = result.Tag;
+                    NewVersionUrl = result.ReleaseUrl;
+                    IsBreakingNewVersion = result.IsBreaking;
+                    if (IsBreakingNewVersion && result.Version.CompareTo(settings.Engagement.BreakingChangeAlertVersion) > 0)
+                        IoC.Get<IWindowManager>().ShowDialog(IoC.Get<BreakingChangeUpdateViewModel>());
                 });
             }
+            finally { Volatile.Write(ref _checking, 0); }
         }
-
 
         private RelayCommand? _cmdClose;
         public RelayCommand CmdClose
@@ -172,7 +133,7 @@ namespace _1RM.View
 #if FOR_MICROSOFT_STORE_ONLY
                         HyperlinkHelper.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
 #else
-                        HyperlinkHelper.OpenUriBySystem(NewVersionUrl);
+                        RdpSyncReleaseCheck.OpenReleasePage(NewVersionUrl);
 #endif
                     }
                 });

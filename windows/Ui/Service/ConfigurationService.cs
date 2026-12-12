@@ -29,12 +29,12 @@ namespace _1RM.Service
         public string DoNotShowAgainVersionString = "";
         public DateTime LastRequestRatingsTime = DateTime.MinValue;
         [Newtonsoft.Json.JsonIgnore]
-        public VersionHelper.Version DoNotShowAgainVersion => VersionHelper.Version.FromString(DoNotShowAgainVersionString);
+        public Version DoNotShowAgainVersion => LocalReleaseVersion.ParseAcknowledgement(DoNotShowAgainVersionString);
 
 
         public string BreakingChangeAlertVersionString = "";
         [Newtonsoft.Json.JsonIgnore]
-        public VersionHelper.Version BreakingChangeAlertVersion => VersionHelper.Version.FromString(BreakingChangeAlertVersionString);
+        public Version BreakingChangeAlertVersion => LocalReleaseVersion.ParseAcknowledgement(BreakingChangeAlertVersionString);
         public int ConnectCount = 0;
     }
     public class GeneralConfig

@@ -18,7 +18,19 @@
         cols: 80, rows: 24, scrollback: 1000,
         allowProposedApi: false,
         linkHandler: { activate() {}, hover() {}, leave() {}, allowNonHttpProtocols: false },
-        theme: { background: "#111827", foreground: "#e5eef3", cursor: "#2dd4bf" }
+        fontFamily: '"Cascadia Mono", Consolas, monospace',
+        fontSize: 14,
+        lineHeight: 1.15,
+        theme: {
+            background: "#0A1215", foreground: "#E1E9EC",
+            cursor: "#7DDBC9", cursorAccent: "#0A1215",
+            selectionBackground: "#005044", selectionForeground: "#A4F2E2",
+            black: "#263338", red: "#F3969F", green: "#7DDBC9", yellow: "#E2C87E",
+            blue: "#91B9F1", magenta: "#C8A6E4", cyan: "#7DCDE0", white: "#B9C9CE",
+            brightBlack: "#82979F", brightRed: "#FFBAC0", brightGreen: "#A4F2E2",
+            brightYellow: "#FCE29C", brightBlue: "#BCD7FF", brightMagenta: "#E5C8FF",
+            brightCyan: "#A4E8F2", brightWhite: "#F3F7F8"
+        }
     });
     terminal.parser.registerOscHandler(52, () => true); // block remote clipboard requests
     terminal.parser.registerOscHandler(8, () => true);  // block remote hyperlink registration

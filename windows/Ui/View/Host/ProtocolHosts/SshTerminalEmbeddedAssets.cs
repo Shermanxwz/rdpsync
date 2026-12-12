@@ -24,10 +24,10 @@ internal sealed class SshTerminalEmbeddedAssets
     private sealed record Rule(string Name, string? Url, string Mime, int Length, string Sha256);
     private static readonly Rule[] Rules =
     {
-        new("index.html", SshTerminalWebBridge.Page, "text/html; charset=utf-8", 823,
-            "2959e59eb2505e9b07359498958be880345a1b047d5306d9a3b2279da1928be2"),
-        new("terminal.js", "https://rdpsync-terminal.invalid/v1/terminal.js", "text/javascript; charset=utf-8", 4243,
-            "a2214a5402768d33d1d03ba527a210d434520a9566954d5bce9b75822dd2f22c"),
+        new("index.html", SshTerminalWebBridge.Page, "text/html; charset=utf-8", 997,
+            "19425d97880f2cce6fbdf0dda996011f7e7e3968c4f1a95ba0b44062761592bc"),
+        new("terminal.js", "https://rdpsync-terminal.invalid/v1/terminal.js", "text/javascript; charset=utf-8", 4878,
+            "7146728911a1eae8d7bbc9f9c346112df8539a7a14c266c333e5939dc6f2e7cc"),
         new("xterm.js", "https://rdpsync-terminal.invalid/v1/xterm.js", "text/javascript; charset=utf-8", 289441,
             "1f991ac3b4b283ebf96e60ae23a00a52765dd3a2e46fa6fdda9f1aab032f7495"),
         new("xterm.css", "https://rdpsync-terminal.invalid/v1/xterm.css", "text/css; charset=utf-8", 5559,

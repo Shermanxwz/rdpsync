@@ -33,7 +33,7 @@ namespace _1RM.View.Utils
 #if FOR_MICROSOFT_STORE_ONLY
                         HyperlinkHelper.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
 #else
-                    HyperlinkHelper.OpenUriBySystem(AboutPageViewModel.NewVersionUrl);
+                    RdpSyncReleaseCheck.OpenReleasePage(AboutPageViewModel.NewVersionUrl);
 #endif
                 });
             }

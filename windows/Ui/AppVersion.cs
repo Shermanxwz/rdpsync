@@ -1,4 +1,5 @@
-using static Shawn.Utils.VersionHelper;
+// SPDX-License-Identifier: GPL-3.0-only
+using System;
 
 namespace _1RM
 {
@@ -11,8 +12,9 @@ namespace _1RM
         public const string BuildDate = "2026-12-11";
         public const string PreRelease = "";
 
-        public static readonly Version VersionData = new Version(Major, Minor, Patch, Build, PreRelease);
-        public static string Version => VersionData.ToString();
+        public static readonly System.Version VersionData = new((int)Major, (int)Minor, (int)Patch, (int)Build);
+        public static string Version => VersionData.ToString(Build == 0 ? 3 : 4)
+            + (string.IsNullOrEmpty(PreRelease) ? "" : "-" + PreRelease);
 
         public static string[] UpdateCheckUrls => new[]
         {

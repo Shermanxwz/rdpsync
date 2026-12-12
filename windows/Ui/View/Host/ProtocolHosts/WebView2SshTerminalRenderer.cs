@@ -18,7 +18,13 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
 {
     private readonly WebView2 _browser = new();
     private readonly Grid _root = new();
-    private readonly TextBlock _status = new() { Margin = new Thickness(8) };
+    private readonly TextBlock _status = new()
+    {
+        FontSize = 12,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        Visibility = Visibility.Collapsed,
+    };
     private readonly SshTerminalWebBridge _bridge = new();
     private readonly SshTerminalBrowserPolicy _policy = new();
     private readonly SshTerminalEmbeddedAssets _assets;
@@ -32,8 +38,36 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
     {
         _assets = assets;
         _mount = mount;
+        // A separate native row stays outside WebView2's HWND and cannot be drawn over by terminal output.
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var title = new TextBlock
+        {
+            Text = "SSH TERMINAL",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "RsPrimaryBrush");
+        _status.SetResourceReference(TextBlock.ForegroundProperty, "RsTextSecondaryBrush");
+        Grid.SetColumn(_status, 1);
+        header.Children.Add(title);
+        header.Children.Add(_status);
+        var strip = new Border
+        {
+            Padding = new Thickness(12, 8, 12, 8),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = header,
+        };
+        strip.SetResourceReference(Border.BackgroundProperty, "RsTopBarBrush");
+        strip.SetResourceReference(Border.BorderBrushProperty, "RsBorderBrush");
+        Grid.SetRow(_browser, 1);
+        _root.Children.Add(strip);
         _root.Children.Add(_browser);
-        _root.Children.Add(_status);
     }
 
     public FrameworkElement View => _root;
