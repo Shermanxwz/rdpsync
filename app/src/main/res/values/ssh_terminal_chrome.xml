@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_terminal_status_connecting">Connecting</string>
+    <string name="ssh_terminal_status_connected">Host key verified · Connected</string>
+    <string name="ssh_terminal_status_closed">Disconnected</string>
+    <string name="ssh_terminal_status_failed">SSH connection failed</string>
+    <string name="ssh_terminal_pin_pending">Return to host verification. No approval was sent.</string>
+    <string name="ssh_terminal_input_label">Terminal input</string>
+    <string name="ssh_terminal_send_input">Send typed text</string>
+    <string name="ssh_terminal_input_unsent">Input was not sent. Check the connection or modifier keys.</string>
+</resources>

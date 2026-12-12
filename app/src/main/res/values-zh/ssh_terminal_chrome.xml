@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_terminal_status_connecting">正在连接</string>
+    <string name="ssh_terminal_status_connected">已验证主机密钥 · 已连接</string>
+    <string name="ssh_terminal_status_closed">已断开</string>
+    <string name="ssh_terminal_status_failed">SSH 连接失败</string>
+    <string name="ssh_terminal_pin_pending">请返回主机验证。尚未发送确认。</string>
+    <string name="ssh_terminal_input_label">终端输入</string>
+    <string name="ssh_terminal_send_input">发送已输入文本</string>
+    <string name="ssh_terminal_input_unsent">输入未发送。请检查连接状态或修饰键。</string>
+</resources>

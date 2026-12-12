@@ -403,7 +403,12 @@ internal fun SshProfilesScreen(
                 }
             }
         }
-        SecureSshTerminalDialog(session, onClose = { session.close(); terminalProfile = null })
+        SecureSshTerminalDialog(
+            session,
+            hostLabel = profile.name,
+            endpoint = stringResource(R.string.ssh_terminal_endpoint, profile.username, profile.host, profile.port),
+            onClose = { session.close(); terminalProfile = null },
+        )
     }
 
     sftpProfile?.let { profile ->

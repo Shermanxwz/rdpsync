@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,12 +15,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,7 +41,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -39,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,7 +70,12 @@ import com.rdp.sync.network.ssh.SshTerminalSession
 
 /** An explicitly requested, one-attempt basic VT100 preview. */
 @Composable
-internal fun SecureSshTerminalDialog(session: SshTerminalSession, onClose: () -> Unit) {
+internal fun SecureSshTerminalDialog(
+    session: SshTerminalSession,
+    hostLabel: String = "",
+    endpoint: String = "",
+    onClose: () -> Unit,
+) {
     val context = LocalContext.current
     val latestClose by rememberUpdatedState(onClose)
     val owner = remember(context) { context.findSshLifecycleOwner() }
@@ -82,7 +104,7 @@ internal fun SecureSshTerminalDialog(session: SshTerminalSession, onClose: () ->
             securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false,
         ),
     ) {
-        androidx.compose.material3.Surface(Modifier.fillMaxSize()) { SshTerminalPreview(session, onClose) }
+        Surface(Modifier.fillMaxSize()) { SshTerminalPreview(session, onClose, hostLabel, endpoint) }
     }
 }
 
@@ -93,7 +115,12 @@ internal fun Context.findSshLifecycleOwner(): LifecycleOwner? = when (this) {
 }
 
 @Composable
-internal fun SshTerminalPreview(session: SshTerminalSession, onBack: () -> Unit) {
+internal fun SshTerminalPreview(
+    session: SshTerminalSession,
+    onBack: () -> Unit,
+    hostLabel: String = "",
+    endpoint: String = "",
+) {
     val status by session.status.collectAsState()
     val frame by session.frame.collectAsState()
     val prompt by session.prompt.collectAsState()
@@ -133,21 +160,55 @@ internal fun SshTerminalPreview(session: SshTerminalSession, onBack: () -> Unit)
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.ssh_terminal_label), style = MaterialTheme.typography.titleMedium)
-            TextButton(onBack) { Text(stringResource(R.string.ssh_terminal_close)) }
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxSize().imePadding().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        hostLabel.ifBlank { stringResource(R.string.ssh_terminal_label) },
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (endpoint.isNotBlank()) {
+                        Text(endpoint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (connected) {
+                    Icon(Icons.Filled.VerifiedUser, stringResource(R.string.ssh_terminal_status_connected),
+                        tint = colors.primary)
+                }
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.ssh_terminal_close))
+                }
+            }
         }
-        Text(when (status) {
-            SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> "Connecting"
-            SshTerminalSession.Status.CONNECTED -> "Connected"
-            SshTerminalSession.Status.CLOSED -> "Disconnected"
-            SshTerminalSession.Status.FAILED -> "SSH session failed"
-            SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
-            SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
-        })
-        if (prompt != null) Text("No approval was sent. Return to host verification.")
-        Canvas(Modifier.fillMaxWidth().weight(1f).onSizeChanged { viewport = it }.testTag("ssh_terminal_preview")) {
+        Text(
+            when (status) {
+                SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> stringResource(R.string.ssh_terminal_status_connecting)
+                SshTerminalSession.Status.CONNECTED -> stringResource(R.string.ssh_terminal_status_connected)
+                SshTerminalSession.Status.CLOSED -> stringResource(R.string.ssh_terminal_status_closed)
+                SshTerminalSession.Status.FAILED -> stringResource(R.string.ssh_terminal_status_failed)
+                SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
+                SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (connected) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        if (prompt != null) Text(stringResource(R.string.ssh_terminal_pin_pending), color = colors.onSurfaceVariant)
+        Canvas(
+            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp))
+                .background(Color(0xff10191d)).padding(8.dp)
+                .onSizeChanged { viewport = it }.testTag("ssh_terminal_preview"),
+        ) {
             drawRect(palette[0])
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
@@ -179,21 +240,58 @@ internal fun SshTerminalPreview(session: SshTerminalSession, onBack: () -> Unit)
                 drawRect(palette[14], Offset(frame.cursorColumn * cellWidth, (frame.cursorRow + 1) * height - 2f), Size(cellWidth, 2f))
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            val keys = listOf("ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↑" to "\u001b[A",
-                "↓" to "\u001b[B", "→" to "\u001b[C", "/" to "/", "-" to "-", "|" to "|", "⌫" to "\u007f")
-            TextButton(onClick = { control = !control }, enabled = connected) { Text(if (control) "[CTRL]" else "CTRL") }
-            TextButton(onClick = { alt = !alt }, enabled = connected) { Text(if (alt) "[ALT]" else "ALT") }
-            keys.forEach { (label, code) -> TextButton(onClick = { send(code) }, enabled = connected) { Text(label) } }
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TerminalKey("CTRL", control, connected) { control = !control }
+                TerminalKey("ALT", alt, connected) { alt = !alt }
+                val keys = listOf("ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↑" to "\u001b[A",
+                    "↓" to "\u001b[B", "→" to "\u001b[C", "/" to "/", "-" to "-", "|" to "|",
+                    "~" to "~", "HOME" to "\u001b[H", "END" to "\u001b[F", "⌫" to "\u007f", "↵" to "\r")
+                keys.forEach { (label, code) ->
+                    TerminalKey(label, selected = false, enabled = connected) { send(code) }
+                }
+            }
         }
-        OutlinedTextField(input, { input = it.take(1024) }, label = { Text("Input (sent only when you tap Send or Enter)") },
-            enabled = connected, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { sendInput(false) }, enabled = connected && input.isNotEmpty()) { Text("Send") }
-            TextButton(onClick = { sendInput(true) }, enabled = connected) { Text("Enter") }
-        }
-        if (saturated) Text("Input was not sent. Check the connection or modifier input.")
+        OutlinedTextField(
+            input, { input = it.take(1024) },
+            label = { Text(stringResource(R.string.ssh_terminal_input_label)) },
+            enabled = connected, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { sendInput(true) }),
+            trailingIcon = {
+                IconButton(onClick = { sendInput(false) }, enabled = connected && input.isNotEmpty()) {
+                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ssh_terminal_send_input))
+                }
+            },
+        )
+        if (saturated) Text(stringResource(R.string.ssh_terminal_input_unsent), color = colors.error,
+            style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+private fun TerminalKey(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected, onClick = onClick, enabled = enabled,
+        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+        shape = RoundedCornerShape(50),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = colors.surfaceContainer,
+            labelColor = colors.onSurface,
+            selectedContainerColor = colors.primaryContainer,
+            selectedLabelColor = colors.onPrimaryContainer,
+        ),
+    )
 }
 
 private val paletteArgb = intArrayOf(
