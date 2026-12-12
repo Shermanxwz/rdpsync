@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -232,35 +233,26 @@ namespace _1RM.Service.Sync
 
         private async Task VerifyReadWriteAsync(string cleanBaseUrl, string username, string password, CancellationToken ct)
         {
-            var testUrl = cleanBaseUrl + ".rdpsync_webdav_test";
-            try
-            {
-                using (var putReq = CreateRequest(HttpMethod.Put, testUrl, username, password))
-                {
-                    putReq.Content = new StringContent("ok", Encoding.UTF8, "text/plain");
-                    using var putResp = await SendSafeAsync(putReq, ct).ConfigureAwait(false);
-                    EnsureDavSuccess(putResp);
-                }
+            var testUrl = cleanBaseUrl + ".rdpsync_webdav_test-" + Guid.NewGuid().ToString("N");
+            var marker = Guid.NewGuid().ToString("N");
+            using var putReq = CreateRequest(HttpMethod.Put, testUrl, username, password);
+            putReq.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+            putReq.Content = new StringContent(marker, Encoding.UTF8, "text/plain");
+            using var putResp = await SendSafeAsync(putReq, ct).ConfigureAwait(false);
+            EnsureDavSuccess(putResp);
 
-                using (var getReq = CreateRequest(HttpMethod.Get, testUrl, username, password))
-                {
-                    using var getResp = await SendSafeAsync(getReq, ct).ConfigureAwait(false);
-                    if (!getResp.IsSuccessStatusCode)
-                        throw WebDavSyncException.FromHttp((int)getResp.StatusCode);
-                }
-            }
-            finally
-            {
-                try
-                {
-                    using var delReq = CreateRequest(HttpMethod.Delete, testUrl, username, password);
-                    using var delResp = await _client.SendAsync(delReq, ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // Best-effort cleanup
-                }
-            }
+            using var getReq = CreateRequest(HttpMethod.Get, testUrl, username, password);
+            using var getResp = await SendSafeAsync(getReq, ct).ConfigureAwait(false);
+            EnsureDavSuccess(getResp);
+            if (await getResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false) != marker)
+                throw WebDavSyncException.InvalidFormat();
+
+            // A failed write or mismatched response must never lead to DELETE.
+            using var delReq = CreateRequest(HttpMethod.Delete, testUrl, username, password);
+            if (getResp.Headers.ETag is { IsWeak: false } tag && tag.Tag != "*")
+                delReq.Headers.IfMatch.Add(tag);
+            using var delResp = await SendSafeAsync(delReq, ct).ConfigureAwait(false);
+            EnsureDavSuccess(delResp);
         }
 
         private async Task EnsureCollectionExistsAsync(string cleanBaseUrl, string username, string password, CancellationToken ct)
@@ -332,6 +324,8 @@ namespace _1RM.Service.Sync
 
         private static HttpRequestMessage CreateRequest(HttpMethod method, string url, string username, string password)
         {
+            if (string.IsNullOrWhiteSpace(username) || username.Contains(':') || username.Any(char.IsControl))
+                throw WebDavSyncException.ConfigurationRequired();
             var req = new HttpRequestMessage(method, url);
             var rawCreds = Encoding.UTF8.GetBytes($"{username}:{password}");
             req.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(rawCreds));

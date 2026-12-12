@@ -38,6 +38,42 @@ class SafeSyncTest {
     }
     @After fun cleanup() { server.shutdown() }
 
+    @Test fun connectionTestOnlyDeletesItsOwnVerifiedRandomResource() {
+        val probes = mutableSetOf<String>()
+        var rejected = false
+        var changed = false
+        var marker = ""
+        val deletes = mutableListOf<String?>()
+        val expected = okhttp3.Credentials.basic("测试", "临时-ß", Charsets.UTF_8)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                "PROPFIND" -> MockResponse().setResponseCode(if (request.getHeader("Authorization") == expected) 207 else 401)
+                "PUT" -> {
+                    val path = request.path.orEmpty()
+                    if (request.getHeader("If-None-Match") == "*" && path.startsWith("/fixtures/.rdpsync_webdav_test-"))
+                        probes.add(path)
+                    marker = request.body.readUtf8()
+                    MockResponse().setResponseCode(if (rejected) 412 else 201)
+                }
+                "GET" -> MockResponse().setHeader("ETag", "\"owned\"").setBody(if (changed) "unrelated" else marker)
+                "DELETE" -> {
+                    deletes.add(request.getHeader("If-Match"))
+                    MockResponse().setResponseCode(204)
+                }
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+        fun probe() = WebDavSyncService.testConnection(server.url("/fixtures/").toString(), "测试", "临时-ß")
+        assertTrue(probe().isSuccess)
+        rejected = true
+        assertTrue(probe().isFailure)
+        rejected = false
+        changed = true
+        assertTrue(probe().isFailure)
+        assertEquals(3, probes.size)
+        assertEquals(listOf("\"owned\""), deletes)
+    }
+
     @Test fun mixedProtocolsCannotBeImportedAsRdpOrReuploaded() {
         val mixed = JSONObject().put("host", "fixture.invalid").put("username", "tester")
             .put("password", "local-only").put("windowsMeta", JSONObject().put("protocol", "SSH"))

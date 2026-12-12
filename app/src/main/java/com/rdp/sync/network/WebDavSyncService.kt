@@ -43,7 +43,7 @@ object WebDavSyncService {
         val request = Request.Builder()
             .url(targetUrl)
             .put(payload.toRequestBody(MEDIA_TYPE.toMediaType()))
-            .header("Authorization", Credentials.basic(username, password))
+            .header("Authorization", basicAuth(username, password))
             .header("Content-Type", MEDIA_TYPE)
             .build()
 
@@ -59,7 +59,7 @@ object WebDavSyncService {
         val request = Request.Builder()
             .url(buildFileUrl(cleanBaseUrl, file))
             .get()
-            .header("Authorization", Credentials.basic(username, password))
+            .header("Authorization", basicAuth(username, password))
             .build()
 
         return try {
@@ -90,44 +90,39 @@ object WebDavSyncService {
         return Result.success("WebDAV 连接正常，目录可读写。")
     }
 
-    private fun verifyReadWrite(baseUrl: String, username: String, password: String): Result<Unit> {
-        val auth = Credentials.basic(username, password)
-        val testUrl = normalizeCollectionUrl(baseUrl) + ".rdpsync_webdav_test"
-        val putRequest = Request.Builder()
-            .url(testUrl)
-            .put("ok".toRequestBody("text/plain; charset=utf-8".toMediaType()))
-            .header("Authorization", auth)
-            .build()
-        executeUnit(putRequest, "OK").getOrElse { return Result.failure(it) }
+    private fun basicAuth(username: String, password: String): String {
+        require(username.isNotBlank() && username.none { it == ':' || it.isISOControl() })
+        return Credentials.basic(username, password, Charsets.UTF_8)
+    }
 
-        val getRequest = Request.Builder()
-            .url(testUrl)
-            .get()
-            .header("Authorization", auth)
-            .build()
-        try {
-            client.newCall(getRequest).execute().use { response ->
-                if (!response.isSuccessful) return Result.failure(SyncFailure.http(response.code))
-            }
-        } catch (e: Exception) {
-            return Result.failure(e)
-        } finally {
-            val deleteRequest = Request.Builder()
-                .url(testUrl)
-                .delete()
-                .header("Authorization", auth)
-                .build()
-            try {
-                client.newCall(deleteRequest).execute().close()
-            } catch (e: Exception) {
-                // Best-effort cleanup; exception messages can contain URLs or credentials.
+    private fun verifyReadWrite(baseUrl: String, username: String, password: String): Result<Unit> {
+        val auth = basicAuth(username, password)
+        val testUrl = normalizeCollectionUrl(baseUrl) + ".rdpsync_webdav_test-" + java.util.UUID.randomUUID()
+        val marker = java.util.UUID.randomUUID().toString()
+        val put = Request.Builder().url(testUrl).header("Authorization", auth)
+            .header("If-None-Match", "*")
+            .put(marker.toRequestBody("text/plain; charset=utf-8".toMediaType())).build()
+        executeUnit(put, "OK").getOrElse { return Result.failure(it) }
+
+        val get = Request.Builder().url(testUrl).header("Authorization", auth).get().build()
+        val validator = client.newCall(get).execute().use { response ->
+            if (!response.isSuccessful) return Result.failure(SyncFailure.http(response.code))
+            // Never remove a resource on a failed write or mismatched read-back.
+            if (response.peekBody(marker.length + 1L).string() != marker)
+                return Result.failure(SyncFailure.invalidFormat())
+            response.header("ETag")?.takeIf { tag ->
+                tag.length >= 2 && tag.first() == '"' && tag.last() == '"' &&
+                    tag.substring(1, tag.lastIndex).none { it == '"' || it.isISOControl() }
             }
         }
-        return Result.success(Unit)
+        val delete = Request.Builder().url(testUrl).header("Authorization", auth)
+            .apply { if (validator != null) header("If-Match", validator) }
+            .delete().build()
+        return executeUnit(delete, "OK").map { Unit }
     }
 
     private fun ensureCollectionExists(baseUrl: String, username: String, password: String): Result<Unit> {
-        val auth = Credentials.basic(username, password)
+        val auth = basicAuth(username, password)
         propfind(baseUrl, auth).onSuccess { return Result.success(Unit) }
 
         // 目录不存在时逐级 MKCOL。409 通常代表父目录不存在；405 通常代表目录已存在或服务端不允许在文件路径 MKCOL。
