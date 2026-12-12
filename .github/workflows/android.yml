@@ -57,7 +57,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libssl-dev
-          bash scripts/test-native.sh
+          set -o pipefail
+          bash scripts/test-native.sh | tee build/native-checks.txt
+          printf 'PASS scripts/test-native.sh %s\n' "$(git rev-parse HEAD)" >> build/native-checks.txt
           python3 scripts/test-native-notices.py
           python3 scripts/collect-native-notices.py --check
           python3 scripts/fixtures/test_collect_android_evidence.py
@@ -142,12 +144,17 @@ jobs:
             build/freerdp-android/rdpsync-native-provenance-arm64-v8a.json
           if-no-files-found: error
       - name: Upload test and lint reports
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rdpsync-reports-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            app/build/reports
-            app/build/test-results
-            build/native-tests
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/tests/testDebugUnitTest/**/*.html
+            app/build/reports/tests/testDebugUnitTest/**/*.css
+            app/build/reports/tests/testDebugUnitTest/**/*.js
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+            build/native-checks.txt
             build/apk-verification.txt

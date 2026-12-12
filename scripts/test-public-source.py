@@ -82,6 +82,18 @@ class PublicSourceTests(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 0)
 
+    def test_android_reports_exclude_native_programs_and_gradle_state(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "android.yml"
+        step = workflow.read_text().split("name: rdpsync-reports-", 1)[1]
+        paths = re.search(r"(?m)^ +path: \|\n((?: {12}[^\n]+\n?)+)", step)
+        self.assertIsNotNone(paths)
+        includes = [line.strip() for line in paths[1].splitlines()]
+        self.assertIn("app/build/test-results/testDebugUnitTest/TEST-*.xml", includes)
+        self.assertIn("build/native-checks.txt", includes)
+        for path in includes:
+            self.assertRegex(path, r"^(?:app/build/(?:reports|test-results)/|build/).+\.(?:html|txt|xml|css|js)$")
+            self.assertNotIn("native-tests/", path)
+
     def test_public_build_inputs(self):
         self.assertFalse(inspect(b"-----BEGIN OPENSSH PRIVATE KEY-----"))
         self.assertFalse(inspect(b"123+dev@users.noreply.github.com /Users/runner/project"))
