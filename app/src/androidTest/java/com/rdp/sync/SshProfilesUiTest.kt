@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.rdp.sync.ui.MainActivity
@@ -50,6 +51,12 @@ class SshProfilesUiTest {
         compose.onNodeWithText(label(R.string.ssh_terminal_endpoint).format("fixture", "fixture.invalid", 22)).assertExists()
         compose.onNodeWithTag("ssh_terminal_review_cancel").performClick()
         compose.onNodeWithTag("ssh_terminal_preview").assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.sftp_open_preview)).performScrollTo().performClick()
+        compose.onNodeWithTag("sftp_confirm_browse").assertExists()
+        compose.onNodeWithText(label(R.string.sftp_target).format("fixture", "fixture.invalid", 22)).assertExists()
+        compose.onNodeWithTag("sftp_browse_error").assertDoesNotExist()
+        compose.onNodeWithTag("sftp_close_preview").performClick()
+        compose.onNodeWithTag("sftp_directory_preview").assertDoesNotExist()
         compose.onNodeWithTag("ssh_fingerprint_confirm").assertDoesNotExist()
     }
 }

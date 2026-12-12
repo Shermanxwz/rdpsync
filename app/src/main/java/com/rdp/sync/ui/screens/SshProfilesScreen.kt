@@ -51,6 +51,8 @@ import com.rdp.sync.network.ssh.HostPinRequired
 import com.rdp.sync.network.ssh.LocalSshCredentialStore
 import com.rdp.sync.network.ssh.LocalSshHostPins
 import com.rdp.sync.network.ssh.LocalSshProfiles
+import com.rdp.sync.network.ssh.SavedSftpDirectoryReader
+import com.rdp.sync.network.ssh.SftpBrowseFailed
 import com.rdp.sync.network.ssh.SshAuth
 import com.rdp.sync.network.ssh.SshDavConfirmationTarget
 import com.rdp.sync.network.ssh.SshDavConflict
@@ -98,6 +100,7 @@ internal fun SshProfilesScreen(
     var credentialTarget by remember { mutableStateOf<SshProfileWire?>(null) }
     var pin by remember { mutableStateOf<HostPinPrompt?>(null) }
     var terminalReview by remember { mutableStateOf<SshProfileWire?>(null) }
+    var sftpProfile by remember { mutableStateOf<SshProfileWire?>(null) }
     var terminalProfile by remember { mutableStateOf<SshProfileWire?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
     var sshSyncPrompt by remember { mutableStateOf<SshDavConfirmationTarget?>(null) }
@@ -202,6 +205,9 @@ internal fun SshProfilesScreen(
                             onClick = { terminalReview = host }, enabled = !busy,
                             modifier = Modifier.testTag("ssh_terminal_review_" + host.id),
                         ) { Text(stringResource(R.string.ssh_terminal_label)) }
+                        TextButton(onClick = { sftpProfile = host }, enabled = !busy,
+                            modifier = Modifier.testTag("ssh_sftp_open_" + host.id),
+                        ) { Text(stringResource(R.string.sftp_open_preview)) }
                     }
                 }
             }
@@ -301,6 +307,20 @@ internal fun SshProfilesScreen(
             }
         }
         SecureSshTerminalDialog(session, onClose = { session.close(); terminalProfile = null })
+    }
+
+    sftpProfile?.let { profile ->
+        val reader = remember(secrets, transport) { SavedSftpDirectoryReader(secrets, transport) }
+        SecureSftpDirectoryDialog(
+            host = profile,
+            list = { path ->
+                // Recheck the exact local target before accessing a stored credential.
+                if (profile !in withContext(Dispatchers.IO) { repo.list() }) throw SftpBrowseFailed()
+                reader.list(profile, path)
+            },
+            onPinRequired = { challenge -> sftpProfile = null; pin = challenge },
+            onClose = { sftpProfile = null },
+        )
     }
 
     edit?.let { draft ->

@@ -56,7 +56,7 @@ import com.rdp.sync.network.ssh.SshTerminalSession
 internal fun SecureSshTerminalDialog(session: SshTerminalSession, onClose: () -> Unit) {
     val context = LocalContext.current
     val latestClose by rememberUpdatedState(onClose)
-    val owner = remember(context) { context.findTerminalLifecycleOwner() }
+    val owner = remember(context) { context.findSshLifecycleOwner() }
     if (owner == null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
         // A foreground lifecycle is required before the preview may start a session.
         LaunchedEffect(session) { session.close(); latestClose() }
@@ -86,9 +86,9 @@ internal fun SecureSshTerminalDialog(session: SshTerminalSession, onClose: () ->
     }
 }
 
-private fun Context.findTerminalLifecycleOwner(): LifecycleOwner? = when (this) {
+internal fun Context.findSshLifecycleOwner(): LifecycleOwner? = when (this) {
     is LifecycleOwner -> this
-    is ContextWrapper -> baseContext.findTerminalLifecycleOwner()
+    is ContextWrapper -> baseContext.findSshLifecycleOwner()
     else -> null
 }
 

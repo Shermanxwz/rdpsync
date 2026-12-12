@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sftp_open_preview">SFTP 只读预览</string>
     <string name="sftp_browser_title">SFTP 文件 · 只读预览</string>
     <string name="sftp_target">服务器：%1$s@[%2$s]:%3$d</string>
     <string name="sftp_read_only">仅查看服务器主目录下的文件夹。不上传、不下载、不重命名、不删除。</string>
@@ -14,4 +15,5 @@
     <string name="sftp_folder">文件夹：%1$s</string>
     <string name="sftp_link">链接（不可打开）：%1$s</string>
     <string name="sftp_file">%1$s · %2$d 字节</string>
+    <string name="sftp_uses_saved_credential">确认后，仅使用本机保存的凭据连接上面这台服务器。</string>
 </resources>

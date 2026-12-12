@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sftp_open_preview">Read-only SFTP</string>
     <string name="sftp_browser_title">SFTP files · Read-only preview</string>
     <string name="sftp_target">Server: %1$s@[%2$s]:%3$d</string>
     <string name="sftp_read_only">Browse folders under the server’s home directory. No uploads, downloads, renames or deletes.</string>
@@ -14,4 +15,5 @@
     <string name="sftp_folder">Folder: %1$s</string>
     <string name="sftp_link">Link (cannot open): %1$s</string>
     <string name="sftp_file">%1$s · %2$d bytes</string>
+    <string name="sftp_uses_saved_credential">After you confirm, only this device’s saved credential is used for the server shown above.</string>
 </resources>
