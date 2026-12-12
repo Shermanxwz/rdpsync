@@ -5,13 +5,23 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyPairGenerator
 import java.util.UUID
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.apache.sshd.common.config.keys.KeyUtils
 import org.apache.sshd.common.digest.BuiltinDigests
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.common.keyprovider.KeyPairProvider
 import org.apache.sshd.server.SshServer
+import org.apache.sshd.server.session.ServerSession
+import org.apache.sshd.sftp.common.SftpConstants
+import org.apache.sshd.sftp.server.SftpEventListener
 import org.apache.sshd.sftp.server.SftpSubsystemFactory
 import org.junit.Assert.*
 import org.junit.Rule
@@ -93,5 +103,62 @@ class SftpDirectoryReaderLoopbackTest {
             assertTrue(attempts.get() > 0)
             assertArrayEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(docs.resolve("note.txt")))
         } finally { server.stop(true) }
+    }
+
+    @Test(timeout = 50_000)
+    fun cancelDuringReadDirClosesTransportBeforeTheServerReplies() {
+        val root = temp.newFolder("blocked-browse").toPath()
+        Files.createFile(root.resolve("fixture.txt"))
+        val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.public)
+        val password = UUID.randomUUID().toString()
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val factory = SftpSubsystemFactory.Builder().build().apply {
+            addSftpEventListener(object : SftpEventListener {
+                override fun received(session: ServerSession, type: Int, id: Int) {
+                    if (type != SftpConstants.SSH_FXP_READDIR) return
+                    session.addCloseFutureListener { closed.countDown() }
+                    reading.countDown()
+                    // Hold a real SFTP response until the assertions complete; never holds an OS shell.
+                    if (!release.await(25, TimeUnit.SECONDS)) throw IOException("fixture gate expired")
+                }
+            })
+        }
+        val server = SshServer.setUpDefaultServer()
+        server.setHost("127.0.0.1")
+        server.setPort(0)
+        server.setKeyPairProvider(KeyPairProvider.wrap(key))
+        server.setFileSystemFactory(VirtualFileSystemFactory(root))
+        server.setSubsystemFactories(listOf(factory))
+        server.setPasswordAuthenticator { user, input, _ -> user == "fixture" && input == password }
+        try {
+            server.start()
+            val endpoint = SshEndpoint.of("127.0.0.1", server.port)
+            val transport = AndroidSshTransport(object : SshHostPins {
+                override fun read(target: SshEndpoint): String? = if (target == endpoint) pin else null
+                override fun compareAndSet(target: SshEndpoint, previous: String?, replacement: String): Boolean = false
+            })
+            val id = UUID.randomUUID()
+            val reader = SavedSftpDirectoryReader({ SshAuth.Password(password.toByteArray()) }, transport)
+            val profile = SshProfileWire(id.toString(), "fixture", "127.0.0.1", server.port,
+                "fixture", "", emptyList(), "", "", 0)
+            runBlocking {
+                val result = async(Dispatchers.IO) { reader.list(profile, SftpPath.Root) }
+                try {
+                    assertTrue("server never received READDIR", reading.await(10, TimeUnit.SECONDS))
+                    assertFalse("server has not sent a reply", result.isCompleted)
+                    withTimeout(5_000) { result.cancelAndJoin() }
+                    assertTrue(result.isCancelled)
+                    assertTrue("SSH transport is still open", closed.await(5, TimeUnit.SECONDS))
+                } finally {
+                    release.countDown()
+                }
+            }
+        } finally {
+            release.countDown()
+            server.stop(true)
+        }
     }
 }
