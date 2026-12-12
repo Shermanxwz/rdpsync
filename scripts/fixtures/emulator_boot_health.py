@@ -22,6 +22,8 @@ import sys
 import time
 
 SERIAL = 'emulator-5554'
+# Retain a finite startup tail; a full buffer can truncate while being copied by adb.
+BOOT_LOG_TAIL = '1000'
 HOME_PACKAGES = {'com.google.android.apps.nexuslauncher', 'com.android.launcher3', 'com.android.launcher'}
 # Readiness-only identities, never healthy launchers or recovery targets. The
 # first was observed on our fresh API35 Google image; AOSP15 Settings
@@ -278,7 +280,7 @@ class Gate:
         if not self.device_authorized:
             return
         # Diagnostics are bounded and independent; they cannot turn failure into success.
-        for args, suffix, raw in [([*self.adb, 'logcat', '-b', 'all', '-d'], 'logcat', False),
+        for args, suffix, raw in [([*self.adb, 'logcat', '-b', 'all', '-t', BOOT_LOG_TAIL], 'logcat', False),
                                   ([*self.adb, 'exec-out', 'screencap', '-p'], 'screen', True),
                                   ([*self.adb, 'shell', 'dumpsys', 'activity', 'lastanr'], 'historical-lastanr', False)]:
             try:
@@ -323,7 +325,7 @@ class Gate:
             if not self.snapshot(home)['healthy']:
                 raise RuntimeError('Startup health changed before logcat preparation')
             name = f'logcat-clear-{attempt:02d}'
-            self.command([*self.adb, 'logcat', '-b', 'all', '-d'], name + '-before')
+            self.command([*self.adb, 'logcat', '-b', 'all', '-t', BOOT_LOG_TAIL], name + '-before')
             output = self.command([*self.adb, 'logcat', '-c'], name, allowed=(0, 1, 255))
             row = self.report['commands'][-1]
             error = self.out.joinpath(name + '.stderr.txt').read_text().strip()
