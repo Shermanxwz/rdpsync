@@ -8,6 +8,8 @@ The app stores profile names, RDP host/port, username/domain/server name, prefer
 
 SSH host metadata and trust fingerprints are stored locally. Saved SSH login material uses a device-bound Android Keystore key. A file selected for key import remains at its original location unless you remove it.
 
+The Android connector records operation names and fixed error categories for native exceptions. System and third-party logs can still include device or network information. Review logs before sharing them.
+
 Android backup and device-to-device transfer of application data are disabled. The 1.5.0 candidate uses the `com.rdp.sync` package. An earlier preview with a different package ID has separate storage. A build signed with a development key cannot update a release signed with a different key.
 
 ## Windows local data

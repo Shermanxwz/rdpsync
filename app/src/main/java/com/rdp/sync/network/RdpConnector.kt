@@ -233,11 +233,10 @@ object RdpConnector {
                 host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
                 width, height, enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled, effectiveDriveMode.nativeValue
             )
-            Log.d(TAG, "Connect result: $result")
             result == 1
         } catch (e: Throwable) {
-            lastKotlinError = "Native ${e::class.java.simpleName}: ${e.message}"
-            Log.e(TAG, lastKotlinError, e)
+            lastKotlinError = rdpFailureMessage(e)
+            Log.e(TAG, "connectDevice failed (" + rdpFailureCategory(e) + ")")
             false
         }
     }
@@ -348,7 +347,8 @@ object RdpConnector {
             cachedFrameId = copiedFrameId
             FrameBitmap(bitmap, copiedFrameId, Rect(x, y, x + dirtyWidth, y + dirtyHeight))
         } catch (e: Throwable) {
-            Log.e(TAG, "getFrameBitmap failed", e); null
+            Log.e(TAG, "getFrameBitmap failed (" + rdpFailureCategory(e) + ")")
+            null
         }
     }
 
@@ -409,6 +409,9 @@ object RdpConnector {
     private fun resetFrameCache() = synchronized(frameLock) { cachedBitmap = null; cachedFrameId = 0L }
 
     private inline fun <T> safeNative(name: String, fallback: T, block: () -> T): T {
-        return try { block() } catch (e: Throwable) { Log.e(TAG, "$name failed", e); fallback }
+        return try { block() } catch (e: Throwable) {
+            Log.e(TAG, "$name failed (" + rdpFailureCategory(e) + ")")
+            fallback
+        }
     }
 }
