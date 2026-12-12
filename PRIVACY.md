@@ -2,23 +2,37 @@
 
 RdpSync uses local storage and user-selected infrastructure. There is no project-operated cloud service, analytics, advertising or crash-reporting SDK.
 
-## Local Data
+## Android local data
 
 The app stores profile names, RDP host/port, username/domain/server name, preferred dimensions, display settings and per-profile certificate fingerprints. RDP and saved WebDAV passwords use Android Keystore-backed authenticated encryption; profile metadata and WebDAV URL/username remain readable within the app's private storage. Passwords exist in memory while needed. Details and migration/key-loss limitations are in [SECURITY.md](SECURITY.md).
 
 App backup and data transfer are disabled. The side-by-side preview has its own storage and does not automatically inherit the original app's profiles or credentials.
 
-## Network Data
+## Windows local data
+
+Windows stores profiles and UI settings locally. The current Windows account protects saved logins using DPAPI. Profile names, endpoints, tags, account names, trust fingerprints and ordering remain sensitive metadata. A user or process with access to that account may read them. Other users cannot import DPAPI-protected data as a portable password vault. Older 1Remote stores can require fresh credentials.
+
+The native terminal uses local xterm.js resources and WebView2. Terminal traffic goes to the chosen SSH server. The in-app SFTP preview lists directories in the remote home without downloading files or allowing writes. Legacy external runners have their own logging, settings and network behavior. Built-in command templates do not pass a saved password on the command line.
+
+Application diagnostics record operation categories and call sites. Before sharing a report, check it and any screenshots for local data. Changes to diagnostics do not erase old logs, past screenshots or previously exported backups.
+
+## Network data
 
 Only user-selected RDP connections and WebDAV operations send application data:
 
-- RDP authenticates to the selected server only after its certificate fingerprint is explicitly trusted and matches on subsequent connections.
-- WebDAV authentication goes to the configured endpoint. Use HTTPS.
+- Android checks the selected RDP certificate against the local trust decision. Windows uses the system RDP control and its certificate policy. Check any identity warning with the server administrator.
+- WebDAV authentication goes to the configured endpoint. Use HTTPS. Connection settings are local. Editing the URL or username clears the password in the draft.
+- Manual SSH sync can send names, host addresses, ports, usernames, groups, tags, icons, colors, order and stable IDs to `rdpsync_ssh_profiles.json`. Windows separates local-only profiles and the WebDAV account catalog. Android offers the local SSH list for manual reconciliation with the confirmed account. Check the destination and the list before confirming.
+- SSH login passwords, passphrases, private keys, local key references and host trust are excluded from the sync format. Do not put secrets in names, tags or other metadata.
 - Default profile-only sync uses `rdpsync_profiles.json`, including connection metadata but **omitting passwords**. Its download/import preserves matching local passwords.
 - Explicit legacy/password-inclusive sync uses `rdpsync_devices.json` and includes plaintext RDP passwords. It is not end-to-end encrypted. The default mode does not delete or modify an existing legacy file; old copies may still contain passwords.
-- WebDAV connection testing creates, reads and deletes a small `.rdpsync_webdav_test` file in the selected collection.
+- WebDAV connection testing creates a uniquely named file with a random marker, reads it back and deletes it after verification. A failed check may leave a small probe in the collection.
 
 Local render/network statistics support optional adaptive display quality; they are not uploaded to a project telemetry endpoint. Automated CI screenshots and logs use an isolated synthetic test desktop, not user servers.
+
+## Android app-private Shared Space
+
+The private sharing option exposes only the dedicated in-app space during a grant. Importing files copies their contents there. They can remain in the space between sessions. Read-only grants still allow the remote system to copy the data. A read/write grant also allows remote modification and deletion. Stop sharing before opening a different session. Revocation cannot retrieve a copy that has left the device.
 
 ## Phone Storage Redirection (`RdpSync on Android`)
 

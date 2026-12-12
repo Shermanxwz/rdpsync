@@ -50,7 +50,13 @@ For Gradle-only checks after native libraries are present:
 ./gradlew --no-daemon :app:testDebugUnitTest
 ```
 
-`build-apk.sh` runs unit tests, lint, preview packaging and ELF/JNI/dependency/signature/16 KiB alignment checks. This follow-up's debug builds have package suffix `.preview4`, preserving earlier preview installs and their app-private data. Never claim a fresh debug signer can upgrade existing releases. Emulator workflows build x86_64 and use isolated synthetic xrdp/GNOME fixtures on standard GitHub-hosted runners; never point them at a user host.
+`scripts/build-apk.sh` runs unit tests, lint, packaging and ELF, JNI, signature and alignment checks. This candidate uses `com.rdp.sync`. Keep development builds on test devices. Emulator workflows use synthetic xrdp and GNOME desktops on hosted runners.
+
+## Windows and cross-client tests
+
+Follow [the build instructions](README.md#build-the-windows-candidate) from a checkout with the pinned Dragablz submodule. Regenerate SDK interop references and verified xterm assets when setting up a clean checkout. Generated assemblies and dependency archives stay outside source control. Windows desktop tests run on a disposable hosted runner.
+
+The [Android CI workflow](.github/workflows/android.yml) builds the .NET protocol probe for the Kotlin cross-client test. The XML report must contain the executed loopback test. Do not substitute a real SSH server or personal WebDAV collection. Run `python3 scripts/test-public-source.py` for the privacy check fixtures. To inspect a candidate range locally, fetch the complete Git history and set `PRIVACY_BASE` to the full SHA of the target branch before running `python3 scripts/check-public-source.py`.
 
 ## RDP Debugging Notes
 
@@ -70,7 +76,7 @@ For Gradle-only checks after native libraries are present:
 
 ## Documentation Changes
 
-Documentation should describe current behavior accurately. In particular, do not claim encrypted credential storage until the implementation actually uses an encrypted store such as Android Keystore backed encryption.
+Describe the specific platform, signing identity, protected fields and test limits. Never include account exports or raw remote-desktop traces in examples.
 
 ## Release Checklist
 

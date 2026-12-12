@@ -2,9 +2,17 @@
 
 ## Reporting a Vulnerability
 
-Report the app version, Android version and minimal reproduction steps. Do not include passwords, tokens, private keys, private server addresses or screenshots containing personal desktop content. Use the repository's private vulnerability reporting option if available; public issues should contain only non-sensitive information.
+Report the app version, operating system version and minimal reproduction steps. Do not include passwords, tokens, private keys, private server addresses or screenshots containing personal desktop content. Use the repository's private vulnerability reporting option if available; public issues should contain only non-sensitive information.
 
-## RDP Server Identity
+## Windows and SSH identity checks
+
+The Windows client uses the installed RDP ActiveX control. Confirm unexpected certificate warnings independently. The Android certificate policy below is specific to the FreeRDP client.
+
+SSH host fingerprints are device-local. Compare the SHA-256 value with a trusted administrator or the server console. Reject a changed key until the replacement is confirmed independently. The built-in SSH path checks the key before using saved login material. Windows protects credentials with DPAPI for the current account. Android uses Android Keystore. Both depend on the security of the signed-in device.
+
+The SSH profile file has a strict metadata schema. Sync uses a separate resource and conditional writes, independent of the two RDP files. Review the destination first. The server can read profile metadata. Passwords, private keys and trust state must stay outside this file.
+
+## Android RDP server identity
 
 - TLS certificate verification is mandatory. Legacy non-TLS RDP security is disabled, including compatibility mode.
 - A first connection is rejected **before authentication** until the user explicitly trusts the displayed SHA-256 certificate fingerprint. Compare it using a separate trusted channel with the server administrator. Clicking trust without checking does not protect against a first-connection attacker.
@@ -24,7 +32,7 @@ certutil -hashfile "rdp-server.cer" SHA256
 
 Compare all 64 hexadecimal characters with the app. Windows' usual 40-character SHA-1 thumbprint is **not** this SHA-256 fingerprint. Hashing PEM text, a root certificate or a PFX file gives a different value. Do not accept a change merely because the displayed host/name looks familiar; investigate and verify it independently first. This procedure does not require changing the server's certificate or policy.
 
-## Local Credentials
+## Android local credentials
 
 RDP passwords and the saved WebDAV password are encrypted with a device-bound Android Keystore AES-256-GCM key and a fresh random IV. Profile metadata, usernames and certificate fingerprints are not secrets encrypted by this feature. Passwords are necessarily available in process memory while connecting or explicitly exporting them; protection against a compromised/rooted device is not claimed.
 
@@ -41,7 +49,9 @@ Android backup/data transfer of app data is disabled because device-bound encryp
 
 ## Build and Remaining Boundaries
 
-Preview APKs are development-signed, side-by-side test builds. The existing release uses `com.rdp.sync.preview`; the compatibility/file-transfer follow-up uses `com.rdp.sync.preview2` so a different CI signer does not replace it. Neither copies saved profiles automatically. Do not uninstall an app to bypass a signature mismatch. No production signing key is created or replaced by this project change. A dedicated release key and a reviewed distribution/update process remain necessary for production releases.
+The current Android candidate uses `com.rdp.sync`. Pull requests build with a development signer and cannot replace a release signed with a different key. Earlier preview packages had separate application IDs. Keep any installation that contains required local data. Windows CI generates interop references and exercises a disposable desktop without publishing binaries.
+
+RDP uploads write the selected file as a whole. Coordinate edits across devices. An HTTPS server account, backup reader or compromised device can read a legacy password export. When possible use the profile-only file and enter credentials locally.
 
 The pinned FreeRDP/OpenSSL build, tests and known coverage limits are documented in [verification notes](docs/VERIFICATION.md). Neither automated emulator testing nor these security improvements constitute a complete security audit or Microsoft Windows App parity certification.
 
@@ -54,7 +64,11 @@ The initial outbound file-data admission budget is 32 MiB **per connection lifet
 Private staging has file/count/disk-space limits and is not the credential-encrypted store. User cancellation is cooperative and cannot undo remote copies; native leases are closed before local snapshot cleanup. Export errors may leave only a newly created partial copy, with the complete staged source retained until session end. Process death, hostile document providers and filesystem remnants remain relevant boundaries; see [privacy notes](PRIVACY.md). Folder trees and large-file parity are deliberately outside this initial implementation.
 
 
-## Preview 3 Shared-space drive (development)
+## Android storage permissions
+
+Phone storage redirection requires a separate grant. It can expose every directory allowed by Android storage permissions. Prefer the private space for a small selection of files, or the explicit clipboard transfer for a single exchange. An Android permission alone does not start an RDP share.
+
+## Android app-private Shared Space
 
 The new filesystem device is confined to a persistent app-private workspace, not
 a server-selected path or direct SAF tree. A custom RDPDR implementation uses a

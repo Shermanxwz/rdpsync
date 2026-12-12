@@ -1,4 +1,4 @@
-# Third-party native notices
+# Third-party notices
 
 The project's [MIT license](LICENSE) is unchanged. Bundled third-party components retain their own licenses and copyright notices.
 
@@ -30,3 +30,12 @@ commit; the local addition is this project's code, not an upstream feature.
 ## Android/JVM dependencies
 
 JSch 2.28.9 ([upstream release](https://github.com/mwiede/jsch/releases/tag/jsch-2.28.9)) is pinned in [app/build.gradle.kts](app/build.gradle.kts). Its [BSD-style copyright and redistribution terms](app/src/main/assets/third_party/jsch-2.28.9-LICENSE.txt) are preserved in the APK. Existing packaged resources, including OkHttp's public-suffix NOTICE, are retained. New `org.json`, MockWebServer and coroutine-test dependencies are `testImplementation` only and are not bundled into the user APK. Test tools and their notices do not turn the preview APK into a production-signed release.
+
+## Windows desktop and SSH components
+
+- Windows derives from [1Remote](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). [Dragablz](https://github.com/1Remote/Dragablz/tree/b2b5f4b346809b324abc23d8ae73c3c7e7c90997) is pinned as a Git submodule.
+- The SSH transports are [mwiede JSch](https://github.com/mwiede/jsch) 2.28.9 on Android and [SSH.NET](https://github.com/sshnet/SSH.NET) 2026.0.1 on Windows. Dependency declarations are in [Gradle](app/build.gradle.kts) and [Ui.csproj](windows/Ui/Ui.csproj).
+- Windows restores [xterm.js](https://github.com/xtermjs/xterm.js/tree/5.5.0) 5.5.0 with the package license. [The restore script](windows/restore-terminal.py) checks both the archive and extracted files. The terminal uses Microsoft WebView2. The RDP interop references come from Windows SDK tools and the installed Microsoft RDP control.
+- [Apache MINA SSHD](https://github.com/apache/mina-sshd) 2.20.1 runs the disposable SSH and SFTP fixtures. The Android cross-client test and Windows test peer are development tools.
+
+Review the licenses and notices for all direct and transitive dependencies before distributing binaries. The source verification workflow does not grant redistribution rights to system components or independently installed external applications.
