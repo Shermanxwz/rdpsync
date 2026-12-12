@@ -10,6 +10,7 @@ using _1RM.Model.Protocol.Base;
 using _1RM.Model.ProtocolRunner;
 using _1RM.Model.ProtocolRunner.Default;
 using _1RM.Service.Locality;
+using _1RM.Service.Ssh;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View;
@@ -240,6 +241,28 @@ namespace _1RM.Service
             }
 
 
+
+            // Alternate credentials can change the target. Review the actual endpoint and
+            // bind every legacy SFTP transfer (including clones) to the same device-local key.
+            if (protocolClone is SFTP sftpProfile &&
+                RunnerHelper.GetRunner(IoC.Get<ProtocolConfigurationService>(), sftpProfile,
+                    SFTP.ProtocolName, assignRunnerName) is InternalDefaultRunner)
+            {
+                try
+                {
+                    var endpoint = SshEndpoint.Parse(sftpProfile.Address, sftpProfile.GetPort());
+                    var owner = await Application.Current.Dispatcher.InvokeAsync(() => Application.Current.MainWindow);
+                    using var review = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                    await new SshTrustCoordinator(new SshLocalHostPins()).ResolvePinAsync(endpoint,
+                        (challenge, token) => SshFingerprintDialog.AskAsync(owner, challenge, token), review.Token);
+                }
+                catch (OperationCanceledException) { return ""; }
+                catch (Exception)
+                {
+                    MessageBoxHelper.ErrorAlert("SFTP host verification did not complete. No login was attempted.");
+                    return "";
+                }
+            }
 
             // check if it needs password
             if (protocolClone is ProtocolBaseWithAddressPortUserPwd { AskPasswordWhenConnect: true } pb)

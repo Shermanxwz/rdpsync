@@ -125,7 +125,7 @@
                                         <colorPickerWpf:ColorSwatch HexColor="{Binding Server.ColorHex}"
                                                                           Foreground="{DynamicResource BackgroundTextBrush}" 
                                                                           HexVisible="Collapsed"
-                                                                          Name="ColorPick" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                                                          x:Name="ColorPick" HorizontalAlignment="Left" VerticalAlignment="Center" />
                                         <TextBlock Style="{StaticResource EditorRowGridTitle}" Width="Auto" HorizontalAlignment="Left" 
                                                    Text="{Binding Server.ColorHex}"></TextBlock>
                                     </StackPanel>

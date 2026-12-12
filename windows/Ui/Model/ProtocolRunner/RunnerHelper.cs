@@ -89,28 +89,7 @@ namespace _1RM.Model.ProtocolRunner
                     {
                         case SSH ssh when string.IsNullOrEmpty(ssh.PrivateKey) == false:
                         case SFTP sftp when string.IsNullOrEmpty(sftp.PrivateKey) == false:
-                            var pw = protocol as ProtocolBaseWithAddressPortUserPwd;
-                            // if private key is not all ascii, copy it to temp file
-                            if (pw?.IsPrivateKeyAllAscii() == false && File.Exists(pw.PrivateKey))
-                            {
-                                var pk = Path.Combine(Path.GetTempPath(), new FileInfo(pw.PrivateKey).Name);
-                                File.Copy(pw.PrivateKey, pk, true);
-                                var autoDelTask = new Task(() =>
-                                {
-                                    Thread.Sleep(30 * 1000);
-                                    try
-                                    {
-                                        if (File.Exists(pk))
-                                            File.Delete(pk);
-                                    }
-                                    catch
-                                    {
-                                        // ignored
-                                    }
-                                });
-                                autoDelTask.Start();
-                                pw.PrivateKey = pk;
-                            }
+                            // Always pass the selected Unicode path. Never duplicate a private key in TEMP.
                             exeArguments = runnerForSsh.ArgumentsForPrivateKey;
                             break;
                     }

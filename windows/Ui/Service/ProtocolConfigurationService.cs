@@ -232,7 +232,7 @@ namespace _1RM.Service
                         {
                             ExePath = @"C:\Program Files (x86)\WinSCP\WinSCP.exe",
                             Arguments = @"sftp://%1RM_USERNAME%@%1RM_HOSTNAME%:%1RM_PORT%",
-                            ArgumentsForPrivateKey = @"sftp://%1RM_USERNAME%@%1RM_HOSTNAME%:%1RM_PORT% /privatekey=%1RM_PRIVATE_KEY_PATH%",
+                            ArgumentsForPrivateKey = @"sftp://%1RM_USERNAME%@%1RM_HOSTNAME%:%1RM_PORT% /privatekey=""%1RM_PRIVATE_KEY_PATH%""",
                         });
                 }
                 if (SSH.ProtocolName == protocolName)
@@ -241,15 +241,15 @@ namespace _1RM.Service
                         c.Runners.Add(new ExternalRunnerForSSH("Putty", protocolName)
                         {
                             ExePath = @"D:\PuTTY.exe",
-                            Arguments = @"-ssh %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -%SSH_VERSION% -cmd ""%STARTUP_AUTO_COMMAND%""",
-                            ArgumentsForPrivateKey = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -i %1RM_PRIVATE_KEY_PATH%",
+                            Arguments = @"-ssh %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -%SSH_VERSION%",
+                            ArgumentsForPrivateKey = @"-ssh %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -%SSH_VERSION% -i ""%1RM_PRIVATE_KEY_PATH%""",
                         });
                     if (c.Runners.All(x => x.Name != "Windows Terminal"))
                         c.Runners.Add(new ExternalRunnerForSSH("Windows Terminal", protocolName)
                         {
                             ExePath = @"wt.exe",
                             Arguments = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME%",
-                            ArgumentsForPrivateKey = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -i %1RM_PRIVATE_KEY_PATH%",
+                            ArgumentsForPrivateKey = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -i ""%1RM_PRIVATE_KEY_PATH%""",
                         });
                 }
             }

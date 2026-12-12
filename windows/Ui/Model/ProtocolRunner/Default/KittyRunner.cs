@@ -175,11 +175,8 @@ namespace _1RM.Model.ProtocolRunner.Default
 
             if (p is SSH ssh)
             {
-                //var arg = $@" -load ""{ssh.SessionId}"" {ssh.Address} -P {ssh.Port} -l {ssh.UserName} -pw {ssh.Password} -{(int)(ssh.SshVersion ?? 2)} -cmd ""{ssh.StartupAutoCommand}""";
-                //var template = $@" -load ""{this.GetSessionId()}"" %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -pw %1RM_PASSWORD% -%SSH_VERSION% -cmd ""%STARTUP_AUTO_COMMAND%""";
-                //var arg = RunnerMacros.Replace(ssh, template);
                 var ipv6 = ValidateIPv6(ssh.Address) ? " -6 " : "";
-                var arg = $""" -load "{protocol.SessionId}" {ssh.Address} -P {ssh.Port} -l {ssh.UserName} -pw {ssh.Password} -{(int)(ssh.SshVersion ?? 2)} -cmd "{ssh.StartupAutoCommand}" {ipv6}""";
+                var arg = $""" -load "{protocol.SessionId}" {ssh.Address} -P {ssh.Port} -l {ssh.UserName} -{(int)(ssh.SshVersion ?? 2)} -cmd "{ssh.StartupAutoCommand}" {ipv6}""";
                 return " " + arg;
             }
 
