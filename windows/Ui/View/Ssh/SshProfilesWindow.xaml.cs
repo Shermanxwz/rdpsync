@@ -22,6 +22,36 @@ internal partial class SshProfilesWindow : Window
     private SshProfileWire? Selected => Hosts.SelectedItem as SshProfileWire;
     private bool _busy;
     private bool _readFailed;
+    private bool _populating;
+    private bool _dirty;
+    private bool _stale;
+
+    private bool HasChanges()
+    {
+        var row = Selected;
+        return HostName.Text != (row?.Name ?? "") || Address.Text != (row?.Host ?? "") ||
+            Port.Text != (row?.Port ?? 22).ToString(CultureInfo.InvariantCulture) ||
+            Username.Text != (row?.Username ?? "") || GroupInput.Text != (row?.Group ?? "") ||
+            Tags.Text != (row == null ? "" : string.Join(", ", row.Tags));
+    }
+
+    private void DraftEdited(object sender, TextChangedEventArgs args)
+    {
+        if (_populating) return;
+        bool pending = HasChanges() || _stale;
+        if (_dirty == pending) return;
+        _dirty = pending;
+        Controls();
+    }
+
+    private void Discard(object sender, RoutedEventArgs args) => DiscardChanges();
+
+    internal void DiscardChanges()
+    {
+        if (_stale) Reload(Selected?.Id);
+        else Populate();
+        if (!_readFailed) Status.Text = "未保存的修改已放弃。";
+    }
 
     internal SshProfilesWindow(Func<WebDavConfig> settings, string? directory = null)
     {
@@ -29,6 +59,12 @@ internal partial class SshProfilesWindow : Window
         _directory = directory ?? SshSessionWindows.Root;
         _store = SshProfileSyncCoordinator.LocalOnly(_directory);
         InitializeComponent();
+        foreach (var input in new[] { HostName, Address, Port, Username, GroupInput, Tags })
+            input.TextChanged += DraftEdited;
+        Closing += (_, args) =>
+        {
+            if (_dirty && !Confirm("主机资料还没有保存。放弃修改并关闭？")) args.Cancel = true;
+        };
         Closed += (_, _) => { _closed.Cancel(); _closed.Dispose(); };
         Reload();
     }
@@ -47,13 +83,20 @@ internal partial class SshProfilesWindow : Window
         ScopeLabel.Text = remote ? _store.Destination : "仅本机    ·    在 WebDAV 资料库中可手动同步";
         ScopeLabel.ToolTip = ScopeLabel.Text;
         ScopeButton.Content = remote ? "切换到本机" : "切换到 WebDAV";
-        ScopeButton.IsEnabled = !_busy;
+        ScopeButton.IsEnabled = !_busy && !_dirty;
+        DiscardButton.Visibility = _dirty ? Visibility.Visible : Visibility.Collapsed;
+        Search.IsEnabled = Hosts.IsEnabled = NewButton.IsEnabled = !_dirty;
+        LocalActions.IsEnabled = OrderButtons.IsEnabled = !_dirty;
+        TerminalButton.IsEnabled = SftpButton.IsEnabled = !_dirty && Selected != null;
         CopyButton.Visibility = SyncButton.Visibility = remote ? Visibility.Visible : Visibility.Collapsed;
-        Workspace.IsEnabled = CopyButton.IsEnabled = SyncButton.IsEnabled = !_busy && !_readFailed;
+        Workspace.IsEnabled = !_busy && !_readFailed;
+        CopyButton.IsEnabled = SyncButton.IsEnabled = Workspace.IsEnabled && !_dirty;
     }
 
     private void Reload(string? id = null)
     {
+        _stale = false;
+        _dirty = false;
         try
         {
             _rows = _store.ReadLocalMetadata();
@@ -87,13 +130,14 @@ internal partial class SshProfilesWindow : Window
 
     private void Filter(object sender, TextChangedEventArgs args)
     {
-        if (Hosts != null && CountLabel != null) Bind(Selected?.Id);
+        if (!_dirty && Hosts != null && CountLabel != null) Bind(Selected?.Id);
     }
 
     private void SelectHost(object sender, SelectionChangedEventArgs args) => Populate();
 
     private void Populate()
     {
+        _populating = true;
         var row = Selected;
         Heading.Text = row == null ? "新建主机" : "主机资料";
         HostName.Text = row?.Name ?? "";
@@ -104,7 +148,9 @@ internal partial class SshProfilesWindow : Window
         Tags.Text = row == null ? "" : string.Join(", ", row.Tags);
         Address.IsReadOnly = Port.IsReadOnly = Username.IsReadOnly = row != null;
         LocalActions.Visibility = OrderButtons.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
-        TerminalButton.IsEnabled = SftpButton.IsEnabled = row != null;
+        _populating = false;
+        _dirty = false;
+        Controls();
         IdentityHint.Text = row == null ? "请勿在主机资料里填写密码、口令或私钥。" :
             "更换地址、端口或用户名时，请新建主机。登录时可使用密码或本机私钥。";
     }
@@ -142,8 +188,16 @@ internal partial class SshProfilesWindow : Window
         try { _store.ReplaceLocalMetadata(next, _rows); }
         catch (SshProfileMergeConflict)
         {
-            Reload();
-            Status.Text = "资料已在其他窗口更改。已刷新，请重新确认。";
+            if (_dirty)
+            {
+                _stale = true;
+                Status.Text = "其他窗口已修改资料。草稿已保留，请复制所需内容后点击“放弃修改”重新载入。";
+            }
+            else
+            {
+                Reload();
+                Status.Text = "资料已在其他窗口更改。已刷新，请重新确认。";
+            }
             return false;
         }
         catch (Exception)
@@ -163,8 +217,11 @@ internal partial class SshProfilesWindow : Window
         if (Selected is not { } row) return;
         var next = _rows.ToArray();
         int index = Array.FindIndex(next, x => x.Id == row.Id);
-        int other = index + delta;
-        if (index < 0 || other < 0 || other >= next.Length) return;
+        int visibleIndex = Hosts.SelectedIndex + delta;
+        if (visibleIndex < 0 || visibleIndex >= Hosts.Items.Count ||
+            Hosts.Items[visibleIndex] is not SshProfileWire neighbor) return;
+        int other = Array.FindIndex(next, x => x.Id == neighbor.Id);
+        if (index < 0 || other < 0) return;
         (next[index], next[other]) = (next[other], next[index]);
         SaveChanges(next.Select((profile, order) => profile with { SortOrder = order }).ToArray(), row.Id);
     }

@@ -80,7 +80,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="43*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="57*"/></Grid.ColumnDefinitions>
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                    <Button DockPanel.Dock="Right" Content="＋ 新建" Margin="8,0,0,0" Click="NewHost"/>
+                    <Button x:Name="NewButton" DockPanel.Dock="Right" Content="＋ 新建" Margin="8,0,0,0" Click="NewHost"/>
                     <TextBox x:Name="Search" TextChanged="Filter" ToolTip="搜索名称、主机、用户名、分组和标签" AutomationProperties.Name="搜索 SSH 主机"/>
                 </DockPanel>
                 <TextBlock x:Name="CountLabel" DockPanel.Dock="Bottom" Style="{StaticResource Hint}"/>
@@ -166,6 +166,7 @@
                         <TextBlock x:Name="IdentityHint" Style="{StaticResource Hint}" Margin="0,10,0,14"/>
                         <WrapPanel>
                             <Button Content="保存" Click="SaveHost"/>
+                            <Button x:Name="DiscardButton" Content="放弃修改" Click="Discard" Visibility="Collapsed"/>
                             <Button x:Name="TerminalButton" Content="打开终端" Style="{StaticResource Accent}" Click="Connect"/>
                             <Button x:Name="SftpButton" Content="只读 SFTP" Click="Browse"/>
                         </WrapPanel>

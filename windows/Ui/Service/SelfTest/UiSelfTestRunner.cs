@@ -291,6 +291,13 @@ namespace _1RM.Service.SelfTest
                     Ensure(profiles.Hosts.Items.Count == 1 && profiles.TerminalButton.IsEnabled &&
                         profiles.SftpButton.IsEnabled && profiles.Address.IsReadOnly,
                         "SSH profile creation must enable the native actions and freeze the identity.");
+                    profiles.HostName.Text = "Uncommitted draft";
+                    Ensure(!profiles.Search.IsEnabled && !profiles.Hosts.IsEnabled && !profiles.ScopeButton.IsEnabled &&
+                        profiles.DiscardButton.IsVisible, "A draft must not be lost on navigation or sync.");
+                    profiles.DiscardChanges();
+                    Ensure(profiles.HostName.Text == "Loopback 终端" && profiles.Search.IsEnabled &&
+                        profiles.Hosts.IsEnabled && profiles.ScopeButton.IsEnabled,
+                        "Discard must restore the saved record and enable navigation.");
                     profiles.Search.Text = "no results";
                     Ensure(profiles.Hosts.Items.Count == 0, "SSH filter must remove non-matches.");
                     profiles.Search.Text = "test";
@@ -299,6 +306,7 @@ namespace _1RM.Service.SelfTest
                 }
                 finally
                 {
+                    profiles.DiscardChanges();
                     profiles.Close();
                     if (Directory.Exists(catalog)) Directory.Delete(catalog, recursive: true);
                 }
