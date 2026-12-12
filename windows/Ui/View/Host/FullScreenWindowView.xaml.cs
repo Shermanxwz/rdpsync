@@ -7,15 +7,11 @@ using _1RM.Model.Protocol;
 using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
-using Shawn.Utils.Interface;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.WpfResources.Theme.Styles;
 using Stylet;
 
 namespace _1RM.View.Host
 {
-    public partial class FullScreenWindowView : WindowBase
+    public partial class FullScreenWindowView : AppWindow
     {
         private HostBase? _host = null;
         public HostBase? Host
@@ -40,17 +36,17 @@ namespace _1RM.View.Host
                 view.LastTabToken = token;
 
                 // full screen placement
-                ScreenInfoEx? screenEx;
+                DisplayArea? screenEx;
                 if (fromTab != null)
-                    screenEx = ScreenInfoEx.GetCurrentScreen(fromTab);
+                    screenEx = DisplayArea.GetCurrentScreen(fromTab);
                 else if (host.ProtocolServer is RDP rdp
                          && rdp.RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullScreen
                          && LocalityConnectRecorder.RdpCacheGet(rdp.Id) is { } setting
                          && setting.FullScreenLastSessionScreenIndex >= 0
                          && setting.FullScreenLastSessionScreenIndex < System.Windows.Forms.Screen.AllScreens.Length)
-                    screenEx = ScreenInfoEx.GetCurrentScreen(setting.FullScreenLastSessionScreenIndex);
+                    screenEx = DisplayArea.GetCurrentScreen(setting.FullScreenLastSessionScreenIndex);
                 else
-                    screenEx = ScreenInfoEx.GetCurrentScreen(IoC.Get<MainWindowView>());
+                    screenEx = DisplayArea.GetCurrentScreen(IoC.Get<MainWindowView>());
                 if (screenEx != null)
                 {
                     view.Top = screenEx.VirtualWorkingAreaCenter.Y - view.Height / 2;

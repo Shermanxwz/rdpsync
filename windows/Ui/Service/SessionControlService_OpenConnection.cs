@@ -16,8 +16,6 @@ using _1RM.View;
 using _1RM.View.Editor;
 using _1RM.View.Host;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.Service
@@ -28,7 +26,7 @@ namespace _1RM.Service
         private static void ConnectRdpByMstsc(in RDP rdp)
         {
             var tmp = Path.GetTempPath();
-            var rdpFileName = $"{rdp.DisplayName}_{rdp.Port}_{MD5Helper.GetMd5Hash16BitString(rdp.UserName)}";
+            var rdpFileName = $"{rdp.DisplayName}_{rdp.Port}_{LocalIdentity.ShortId(rdp.UserName)}";
             var invalid = new string(Path.GetInvalidFileNameChars()) +
                           new string(Path.GetInvalidPathChars());
             rdpFileName = invalid.Aggregate(rdpFileName, (current, c) => current.Replace(c.ToString(), ""));
@@ -36,7 +34,7 @@ namespace _1RM.Service
             var text = rdp.ToRdpConfig().ToString();
 
             // write a .rdp file for mstsc.exe
-            if (RetryHelper.Try(() =>
+            if (FileRetry.Try(() =>
                 {
                     File.WriteAllText(rdpFile, text);
                 }, actionOnError: exception => UnifyTracing.Error(exception)))
@@ -91,7 +89,7 @@ namespace _1RM.Service
             // write a .rdp file for mstsc.exet.Replace(c.ToString(), ""));
             var text = remoteApp.ToRdpConfig().ToString();
             // write a .rdp file for mstsc.exe
-            if (RetryHelper.Try(() =>
+            if (FileRetry.Try(() =>
             {
                 File.WriteAllText(rdpFile, text);
             }, actionOnError: exception => UnifyTracing.Error(exception)))
@@ -357,7 +355,7 @@ namespace _1RM.Service
             }
             else if (protocolClone is LocalApp { RunWithHosting: false } localApp)
             {
-                var tmp = WinCmdRunner.CheckFileExistsAndFullName(localApp.GetExePath());
+                var tmp = LocalCommand.CheckFileExistsAndFullName(localApp.GetExePath());
                 if (tmp.Item1)
                 {
                     var process = Process.Start(tmp.Item2, localApp.GetArguments(false));

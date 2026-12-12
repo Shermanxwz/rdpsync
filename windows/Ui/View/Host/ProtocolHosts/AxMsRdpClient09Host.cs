@@ -8,9 +8,6 @@ using MSTSCLib;
 using _1RM.Model.Protocol;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Controls;
 using Stylet;
 using _1RM.Service;
 using _1RM.Utils.Tracing;
@@ -75,7 +72,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     int h = 0;
                     if (ParentWindow is TabWindowView tab)
                     {
-                        var size = tab.GetTabContentSize(ColorAndBrushHelper.ColorIsTransparent(this._rdpSettings.ColorHex) == true);
+                        var size = tab.GetTabContentSize(ColorPalette.ColorIsTransparent(this._rdpSettings.ColorHex) == true);
                         w = (int)size.Width;
                         h = (int)size.Height;
                     }
@@ -105,7 +102,7 @@ namespace _1RM.View.Host.ProtocolHosts
             ParentWindow.WindowState = WindowState.Normal;
             ParentWindow.Width = FullScreenWindowView.DESIGN_WIDTH / (_primaryScaleFactor / 100.0);
             ParentWindow.Height = FullScreenWindowView.DESIGN_HEIGHT / (_primaryScaleFactor / 100.0);
-            var screenEx = ScreenInfoEx.GetCurrentScreen(this.ParentWindow);
+            var screenEx = DisplayArea.GetCurrentScreen(this.ParentWindow);
             ParentWindow.Top = screenEx.VirtualWorkingAreaCenter.Y - ParentWindow.Height / 2;
             ParentWindow.Left = screenEx.VirtualWorkingAreaCenter.X - ParentWindow.Width / 2;
         }

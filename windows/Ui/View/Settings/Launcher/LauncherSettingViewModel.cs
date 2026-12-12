@@ -10,7 +10,6 @@ using _1RM.Model;
 using _1RM.Model.Protocol;
 using _1RM.Service;
 using MSTSCLib;
-using Shawn.Utils;
 
 namespace _1RM.View.Settings.Launcher
 {

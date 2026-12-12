@@ -3,9 +3,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using _1RM.Model.Protocol.Base;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
-using Shawn.Utils.Interface;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.View.Host
 {

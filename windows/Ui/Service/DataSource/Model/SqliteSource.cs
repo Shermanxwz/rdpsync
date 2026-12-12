@@ -3,7 +3,6 @@ using System.IO;
 using _1RM.Service.DataSource.DAO.Dapper;
 using _1RM.Service.DataSource.DAO;
 using Newtonsoft.Json;
-using Shawn.Utils;
 
 namespace _1RM.Service.DataSource.Model
 {

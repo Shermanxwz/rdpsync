@@ -4,7 +4,6 @@ using System.Windows;
 using _1RM.Model;
 using _1RM.Service;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 using _1RM.Service.DataSource;
 using _1RM.View.Settings.DataSource;
 using _1RM.View.Settings.General;

@@ -6,12 +6,9 @@ using System.Windows.Interop;
 using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils.Wpf.Controls;
 using Stylet;
 using System.Diagnostics;
 using System.Linq;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using _1RM.View.Host.ProtocolHosts;
 
 namespace _1RM.View.Host
@@ -164,7 +161,7 @@ namespace _1RM.View.Host
 
         private void InitWindowSizeOnLoaded()
         {
-            var screenEx = ScreenInfoEx.GetCurrentScreenBySystemPosition(ScreenInfoEx.GetMouseSystemPosition());
+            var screenEx = DisplayArea.GetCurrentScreenBySystemPosition(DisplayArea.GetMouseSystemPosition());
             var leftTopOfCurrentScreen = new Point(screenEx.VirtualWorkingArea.X, screenEx.VirtualWorkingArea.Y);
             var rightBottomOfCurrentScreen = new Point(screenEx.VirtualWorkingArea.X + screenEx.VirtualWorkingArea.Width, screenEx.VirtualWorkingArea.Y + screenEx.VirtualWorkingArea.Height);
             if (WindowState == System.Windows.WindowState.Maximized)
@@ -229,7 +226,7 @@ namespace _1RM.View.Host
                 var tabContentBorderWithColor = (Thickness)this.Resources["TabContentBorderWithColor"];
                 var tabContentBorderWithOutColor = (Thickness)this.Resources["TabContentBorderWithOutColor"];
 
-                var screenEx = ScreenInfoEx.GetCurrentScreen(this);
+                var screenEx = DisplayArea.GetCurrentScreen(this);
                 double actualWidth = TabablzControl.ActualWidth;
                 double actualHeight = this.WindowState == WindowState.Maximized ? screenEx.VirtualWorkingArea.Height : TabablzControl.ActualHeight;
                 double border1 = withoutBorderColor ? tabContentBorderWithOutColor.Left + tabContentBorderWithOutColor.Right : tabContentBorderWithColor.Left + tabContentBorderWithColor.Right;

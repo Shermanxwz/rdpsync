@@ -2,7 +2,7 @@ name: Windows CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, work/rdpsync-wpf]
     paths:
       - 'windows/**'
       - '.github/workflows/windows.yml'
@@ -33,12 +33,11 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Inventory tracked Windows dependency callers (not license clearance)
-        if: github.event_name == 'pull_request'
+      - name: Verify Windows source dependencies
         shell: pwsh
         env:
           RDPSYNC_PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: ./windows/audit-license-callers.ps1
+        run: ./windows/audit-license-callers.ps1 -RequireNoShawn
 
       - name: Upload Windows dependency caller inventory
         if: github.event_name == 'pull_request'

@@ -13,9 +13,6 @@ using _1RM.Utils.Tracing;
 using _1RM.Utils.WindowsApi.WindowsShortcutFactory;
 using _1RM.View;
 using _1RM.View.Settings.General;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Image;
 
 namespace _1RM.Service
 {
@@ -39,21 +36,21 @@ namespace _1RM.Service
         private static HashSet<string> _args = new HashSet<string>();
 
         public static bool IsStartMinimized { get; private set; } = false;
-        private static NamedPipeHelper? _namedPipeHelper;
-        private static NamedPipeHelper NamedPipeHelper => _namedPipeHelper ??= new NamedPipeHelper(
-            Assert.APP_DISPLAY_NAME + "_" + MD5Helper.GetMd5Hash16BitString(
+        private static InstanceChannel? _namedPipeHelper;
+        private static InstanceChannel Channel => _namedPipeHelper ??= new InstanceChannel(
+            Assert.APP_DISPLAY_NAME + "_" + LocalIdentity.ShortId(
                 Environment.UserName + "|" + (AppInitHelper.CustomDataDir ?? "") + "|" + (AppInitHelper.UiSelfTestReportDir ?? "")));
 
         public static void Init(List<string> args)
         {
             _args = new HashSet<string>(args.Select(x => x.TrimStart('-')).Where(x => string.IsNullOrWhiteSpace(x) == false).Distinct());
 
-            if (NamedPipeHelper.IsServer == false)
+            if (Channel.IsServer == false)
             {
                 if (_args.Count == 0) _args.Add(ACTIVATE);
                 try
                 {
-                    NamedPipeHelper.NamedPipeSendMessage(string.Join(SEPARATOR, _args));
+                    Channel.NamedPipeSendMessage(string.Join(SEPARATOR, _args));
                     Environment.Exit(0);
                 }
                 catch
@@ -62,7 +59,7 @@ namespace _1RM.Service
                 }
                 finally
                 {
-                    NamedPipeHelper?.Dispose();
+                    Channel.Dispose();
                 }
             }
             else
@@ -92,9 +89,9 @@ namespace _1RM.Service
             _generalSettingViewModel = generalViewModel;
             ProcessArg(_args);
             _args.Clear();
-            if (NamedPipeHelper.IsServer)
+            if (Channel.IsServer)
             {
-                NamedPipeHelper.OnMessageReceived += message =>
+                Channel.OnMessageReceived += message =>
                 {
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Info);
                     var strings = new HashSet<string>(message.Split(new[] { SEPARATOR }, StringSplitOptions.RemoveEmptyEntries).Distinct());
@@ -275,7 +272,7 @@ namespace _1RM.Service
             MakeFilenameValid(ref name);
             string? iconPath = null;
             iconPath = System.IO.Path.Combine(AppPathHelper.Instance.LocalityIconDirPath, $"{name}.ico");
-            Executor.TryCatch(() =>
+            BestEffort.TryCatch(() =>
             {
                 if (File.Exists(iconPath)) File.Delete(iconPath);
             });

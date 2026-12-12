@@ -6,7 +6,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Utils;
 using JsonKnownTypes;
 using Newtonsoft.Json;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.Base
 {
@@ -257,8 +256,9 @@ namespace _1RM.Model.Protocol.Base
         {
             var clone = (Credential)this.Clone();
             clone.DecryptToConnectLevel();
-            string all = $"{clone.Address}|{clone.Port}|{clone.UserName}|{UnSafeStringEncipher.DecryptOrReturnOriginalString(Password)}|{UnSafeStringEncipher.DecryptOrReturnOriginalString(PrivateKeyPath)}";
-            Hash = MD5Helper.GetMd5Hash32BitString(all);
+            Hash = LocalIdentity.Digest(clone.Address, clone.Port, clone.UserName,
+                UnSafeStringEncipher.DecryptOrReturnOriginalString(Password),
+                UnSafeStringEncipher.DecryptOrReturnOriginalString(PrivateKeyPath));
             return Hash;
         }
     }

@@ -7,7 +7,6 @@ using System.Windows.Media.Imaging;
 using _1RM.Model;
 using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
-using Shawn.Utils.Wpf.Image;
 
 namespace _1RM.Utils.mRemoteNG
 {

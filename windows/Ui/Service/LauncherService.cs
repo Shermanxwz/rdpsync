@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Service
 {
@@ -57,19 +56,19 @@ namespace _1RM.Service
         {
             // check if HOTKEY_ALREADY_REGISTERED
 #pragma warning disable CS8625
-            var r = GlobalHotkeyHooker.Instance.Register(null, (uint)modifier, key, () => { });
+            var r = DesktopHotKeys.Instance.Register(null, (uint)modifier, key, () => { });
 #pragma warning restore CS8625
             switch (r.Item1)
             {
-                case GlobalHotkeyHooker.RetCode.Success:
-                    GlobalHotkeyHooker.Instance.Unregist(r.Item3);
+                case DesktopHotKeys.RetCode.Success:
+                    DesktopHotKeys.Instance.Unregist(r.Item3);
                     return true;
 
-                case GlobalHotkeyHooker.RetCode.ERROR_HOTKEY_NOT_REGISTERED:
+                case DesktopHotKeys.RetCode.ERROR_HOTKEY_NOT_REGISTERED:
                     MessageBoxHelper.ErrorAlert(_languageService.Translate("hotkey_registered_fail") + ": " + r.Item2);
                     break;
 
-                case GlobalHotkeyHooker.RetCode.ERROR_HOTKEY_ALREADY_REGISTERED:
+                case DesktopHotKeys.RetCode.ERROR_HOTKEY_ALREADY_REGISTERED:
                     MessageBoxHelper.ErrorAlert(_languageService.Translate("hotkey_already_registered") + ": " + r.Item2);
                     break;
 

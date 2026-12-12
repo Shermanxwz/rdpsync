@@ -1,6 +1,5 @@
 ﻿using System.ComponentModel;
 using System.Linq;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.Base
 {
@@ -177,7 +176,7 @@ namespace _1RM.Model.Protocol.Base
         /// <returns></returns>
         public override string BuildConnectionId()
         {
-            return $"{Id}_{Address}:{Port}({MD5Helper.GetMd5Hash16BitString(Password)}@{UserName})";
+            return LocalIdentity.Digest(Id, Address, Port, Password, UserName);
         }
     }
 }

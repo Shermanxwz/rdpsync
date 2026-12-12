@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using _1RM.Service;
 using _1RM.Utils;
-using Shawn.Utils;
 using Stylet;
 
 namespace _1RM.View.Guidance

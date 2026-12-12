@@ -7,9 +7,6 @@ using _1RM.View.Utils;
 using _1RM.View.Utils.MaskAndPop;
 using Stylet;
 #if FOR_MICROSOFT_STORE_ONLY
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Controls;
 #endif
 
 namespace _1RM.View
@@ -131,7 +128,7 @@ namespace _1RM.View
                     else
                     {
 #if FOR_MICROSOFT_STORE_ONLY
-                        HyperlinkHelper.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
+                        ExternalLinks.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
 #else
                         RdpSyncReleaseCheck.OpenReleasePage(NewVersionUrl);
 #endif

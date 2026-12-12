@@ -9,8 +9,6 @@ using _1RM.Service;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.View.Settings.ProtocolConfig
 {

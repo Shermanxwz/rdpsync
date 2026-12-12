@@ -5,9 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using _1RM.Model;
 using _1RM.Model.Protocol.Base;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Controls;
 using Stylet;
 
 namespace _1RM.Controls.NoteDisplay
@@ -78,7 +75,7 @@ namespace _1RM.Controls.NoteDisplay
                 var url = e?.Parameter?.ToString();
                 if (url != null)
                 {
-                    HyperlinkHelper.OpenUriBySystem(url);
+                    ExternalLinks.OpenUriBySystem(url);
                 }
             }
             catch (Exception ex)
@@ -94,7 +91,7 @@ namespace _1RM.Controls.NoteDisplay
                 var url = e?.Parameter?.ToString();
                 if (url != null)
                 {
-                    HyperlinkHelper.OpenUriBySystem(url);
+                    ExternalLinks.OpenUriBySystem(url);
                 }
             }
             catch (Exception ex)

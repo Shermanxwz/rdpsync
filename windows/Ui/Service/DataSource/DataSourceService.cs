@@ -12,8 +12,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Utils.Tracing;
 using _1RM.View;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.Service.DataSource
 {
@@ -248,7 +246,7 @@ namespace _1RM.Service.DataSource
                         return;
                     }
                     if (IoPermissionHelper.HasWritePermissionOnFile(path))
-                        RetryHelper.Try(() =>
+                        FileRetry.Try(() =>
                         {
                             File.WriteAllText(path, JsonConvert.SerializeObject(sources, Formatting.Indented), Encoding.UTF8);
                         }, actionOnError: exception => UnifyTracing.Error(exception));

@@ -242,7 +242,7 @@
     <s:String x:Key="Give nice review">Dar uma avaliação positiva</s:String>
     <s:String x:Key="Do not show this again in current version">Não mostrar novamente nesta versão</s:String>
     <s:String x:Key="User profile">Perfil do utilizador</s:String>
-    <s:String x:Key="Selected runner">Executor selecionado</s:String>
+    <s:String x:Key="Selected runner">BestEffort selecionado</s:String>
     <s:String x:Key="Login with password">Iniciar sessão com palavra-passe</s:String>
     <s:String x:Key="Login with ssh private key">Iniciar sessão com chave privada SSH</s:String>
     <s:String x:Key="Supports the Putty-key only">Suporta apenas chave do Putty</s:String>

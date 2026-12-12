@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:controls="clr-namespace:Shawn.Utils.Wpf.Controls;assembly=Shawn.Utils.Wpf"
+             xmlns:controls="clr-namespace:RdpSync.Platform"
              xmlns:forms="clr-namespace:_1RM.View.Editor.Forms"
              xmlns:controls1="clr-namespace:_1RM.Controls"
              xmlns:s="https://github.com/canton7/Stylet"
@@ -72,7 +72,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource TextBlockBase}" TextWrapping="WrapWithOverflow" Foreground="{DynamicResource AccentMidBrush}">
                                 <Run>Caution: RFB protocol over 3.8 are proprietary. If you would like using RFB 3.8+, you have to try your own VNC runner:</Run>
-                                <Hyperlink NavigateUri="https://1remote.github.io/usage/protocol/runner/" TextDecorations="{x:Null}" controls:HyperlinkHelper.IsOpenExternal="True">
+                                <Hyperlink NavigateUri="https://1remote.github.io/usage/protocol/runner/" TextDecorations="{x:Null}" controls:ExternalLinks.IsOpenExternal="True">
                                     [More details]
                                 </Hyperlink>
                             </TextBlock>

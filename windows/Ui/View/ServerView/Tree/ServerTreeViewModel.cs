@@ -7,8 +7,6 @@ using _1RM.Service.Locality;
 using _1RM.Utils;
 using _1RM.View.Editor;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using System;
 using System.Collections.Generic;

@@ -9,8 +9,6 @@ using _1RM.Model;
 using _1RM.Service.Locality;
 using _1RM.Utils.Tracing;
 using _1RM.View.ServerView;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.View.ServerView
 {
@@ -51,7 +49,7 @@ namespace _1RM.View.ServerView
             {
                 if (e.OriginalSource is DependencyObject os)
                 {
-                    if (null != MyVisualTreeHelper.VisualUpwardSearch<NoteDisplayAndEditor>(os))
+                    if (null != Visuals.VisualUpwardSearch<NoteDisplayAndEditor>(os))
                     {
                         return;
                     }

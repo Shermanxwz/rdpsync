@@ -11,9 +11,6 @@ using System.Threading.Tasks;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
-using Shawn.Utils;
-using Shawn.Utils.Wpf.Image;
-using Shawn.Utils.Wpf.Native;
 
 namespace _1RM.Resources.Icons
 {
@@ -58,13 +55,12 @@ namespace _1RM.Resources.Icons
                     }
                 }
                 var keyArray = keys.ToArray();
-                Array.Sort(keyArray, NaturalCmpLogicalW.Get());
+                Array.Sort(keyArray, NaturalOrder.Get());
                 foreach (var key in keyArray)
                 {
                     var s = (UnmanagedMemoryStream)set.GetObject(key, true)!;
                     var img = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                    var bm = img.ToBitmap();
-                    IconsBase64.Add(bm.ToBitmapSource().ToBase64());
+                    IconsBase64.Add(img.ToBase64());
                 }
             });
         }
@@ -76,7 +72,7 @@ namespace _1RM.Resources.Icons
         {
             get
             {
-                _icons ??= new List<BitmapSource>(IconsBase64.Select(x => Convert.FromBase64String(x).BitmapFromBytes().ToBitmapSource()));
+                _icons ??= new List<BitmapSource>(IconsBase64.Select(x => Convert.FromBase64String(x).BitmapFromBytes()));
                 return _icons;
             }
         }

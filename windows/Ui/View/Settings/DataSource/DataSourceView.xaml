@@ -6,8 +6,8 @@
              xmlns:local="clr-namespace:_1RM.View.Settings.DataSource"
              xmlns:dataSource="clr-namespace:_1RM.Service.DataSource"
              xmlns:dao="clr-namespace:_1RM.Service.DataSource.DAO"
-             xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
-             xmlns:controls="clr-namespace:Shawn.Utils.Wpf.Controls;assembly=Shawn.Utils.Wpf"
+             xmlns:attachProperty="clr-namespace:RdpSync.Platform"
+             xmlns:controls="clr-namespace:RdpSync.Platform"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance local:DataSourceViewModel}"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -48,8 +48,8 @@
                             <!--Show database status-->
                             <Button Margin="0 0 0 0"
                                     Background="Transparent"
-                                    attachProperty:VisionElement.BackgroundAccent="Transparent"
-                                    attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                                    attachProperty:Interaction.BackgroundAccent="Transparent"
+                                    attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                                     Command="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=local:DataSourceView}, Path=DataContext.CmdRefreshDataSource}"
                                     CommandParameter="{Binding}"
                                     ToolTip="{Binding StatusInfo}">

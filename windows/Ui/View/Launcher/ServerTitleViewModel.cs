@@ -2,7 +2,6 @@
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Shawn.Utils;
 using System.Windows.Media;
 
 namespace _1RM.View.Launcher

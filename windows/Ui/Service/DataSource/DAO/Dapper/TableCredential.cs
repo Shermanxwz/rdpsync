@@ -2,7 +2,6 @@
 using _1RM.Model.Protocol.Base;
 using Newtonsoft.Json;
 using NUlid;
-using Shawn.Utils;
 
 namespace _1RM.Service.DataSource.DAO.Dapper
 {
@@ -27,7 +26,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
             {
                 Id = Ulid.NewUlid().ToString(),
                 Name = credential.Name,
-                Hash = credential.GetHash(),
+                Hash = "", // Legacy NOT NULL column. Matching is local to this process.
                 Json = JsonConvert.SerializeObject(credential),
             };
             if (string.IsNullOrEmpty(tableCredential.Name))
@@ -46,7 +45,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
                 {
                     c.DatabaseId = Id;
                     c.Name = Name;
-                    c.Hash = Hash;
+                    c.GetHash();
                 }
                 return c;
             }

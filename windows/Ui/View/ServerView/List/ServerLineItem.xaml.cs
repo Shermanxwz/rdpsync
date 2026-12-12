@@ -5,7 +5,6 @@ using System.Windows.Input;
 using _1RM.Model;
 using _1RM.View;
 using _1RM.View.ServerView;
-using Shawn.Utils;
 
 namespace _1RM.Controls
 {

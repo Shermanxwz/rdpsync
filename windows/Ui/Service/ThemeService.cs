@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Service
 {
@@ -73,7 +72,7 @@ namespace _1RM.Service
         {
             get
             {
-                var bg = ColorAndBrushHelper.HexColorToMediaColor(CurrentTheme.BackgroundColor);
+                var bg = ColorPalette.HexColorToMediaColor(CurrentTheme.BackgroundColor);
                 double lum = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) / 255.0;
                 return lum < 0.5;
             }
@@ -94,41 +93,41 @@ namespace _1RM.Service
 
             static SolidColorBrush FrozenBrush(string hex)
             {
-                var c = ColorAndBrushHelper.HexColorToMediaColor(hex);
+                var c = ColorPalette.HexColorToMediaColor(hex);
                 var b = new SolidColorBrush(c);
                 b.Freeze();
                 return b;
             }
 
-            var bgColor = ColorAndBrushHelper.HexColorToMediaColor(theme.BackgroundColor);
+            var bgColor = ColorPalette.HexColorToMediaColor(theme.BackgroundColor);
             bool isDark = ((0.299 * bgColor.R + 0.587 * bgColor.G + 0.114 * bgColor.B) / 255.0) < 0.5;
 
             var rd = new ResourceDictionary();
             SetKey(rd, resourceTypeKey, resourceTypeValue);
-            SetKey(rd, "PrimaryMidColor", ColorAndBrushHelper.HexColorToMediaColor(theme.PrimaryMidColor));
-            SetKey(rd, "PrimaryLightColor", ColorAndBrushHelper.HexColorToMediaColor(theme.PrimaryLightColor));
-            SetKey(rd, "PrimaryDarkColor", ColorAndBrushHelper.HexColorToMediaColor(theme.PrimaryDarkColor));
-            SetKey(rd, "PrimaryTextColor", ColorAndBrushHelper.HexColorToMediaColor(theme.PrimaryTextColor));
-            SetKey(rd, "AccentMidColor", ColorAndBrushHelper.HexColorToMediaColor(theme.AccentMidColor));
-            SetKey(rd, "AccentLightColor", ColorAndBrushHelper.HexColorToMediaColor(theme.AccentLightColor));
-            SetKey(rd, "AccentDarkColor", ColorAndBrushHelper.HexColorToMediaColor(theme.AccentDarkColor));
-            SetKey(rd, "AccentTextColor", ColorAndBrushHelper.HexColorToMediaColor(theme.AccentTextColor));
+            SetKey(rd, "PrimaryMidColor", ColorPalette.HexColorToMediaColor(theme.PrimaryMidColor));
+            SetKey(rd, "PrimaryLightColor", ColorPalette.HexColorToMediaColor(theme.PrimaryLightColor));
+            SetKey(rd, "PrimaryDarkColor", ColorPalette.HexColorToMediaColor(theme.PrimaryDarkColor));
+            SetKey(rd, "PrimaryTextColor", ColorPalette.HexColorToMediaColor(theme.PrimaryTextColor));
+            SetKey(rd, "AccentMidColor", ColorPalette.HexColorToMediaColor(theme.AccentMidColor));
+            SetKey(rd, "AccentLightColor", ColorPalette.HexColorToMediaColor(theme.AccentLightColor));
+            SetKey(rd, "AccentDarkColor", ColorPalette.HexColorToMediaColor(theme.AccentDarkColor));
+            SetKey(rd, "AccentTextColor", ColorPalette.HexColorToMediaColor(theme.AccentTextColor));
             SetKey(rd, "BackgroundColor", bgColor);
-            SetKey(rd, "BackgroundTextColor", ColorAndBrushHelper.HexColorToMediaColor(theme.BackgroundTextColor));
+            SetKey(rd, "BackgroundTextColor", ColorPalette.HexColorToMediaColor(theme.BackgroundTextColor));
 
-            SetKey(rd, "PrimaryMidBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.PrimaryMidColor));
-            SetKey(rd, "PrimaryLightBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.PrimaryLightColor));
-            SetKey(rd, "PrimaryDarkBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.PrimaryDarkColor));
-            SetKey(rd, "PrimaryTextBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.PrimaryTextColor));
-            SetKey(rd, "AccentMidBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.AccentMidColor));
-            SetKey(rd, "AccentLightBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.AccentLightColor));
-            SetKey(rd, "AccentDarkBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.AccentDarkColor));
-            SetKey(rd, "AccentTextBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.AccentTextColor));
-            SetKey(rd, "BackgroundBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.BackgroundColor));
-            SetKey(rd, "BackgroundTextBrush", ColorAndBrushHelper.ColorToMediaBrush(theme.BackgroundTextColor));
+            SetKey(rd, "PrimaryMidBrush", ColorPalette.ColorToMediaBrush(theme.PrimaryMidColor));
+            SetKey(rd, "PrimaryLightBrush", ColorPalette.ColorToMediaBrush(theme.PrimaryLightColor));
+            SetKey(rd, "PrimaryDarkBrush", ColorPalette.ColorToMediaBrush(theme.PrimaryDarkColor));
+            SetKey(rd, "PrimaryTextBrush", ColorPalette.ColorToMediaBrush(theme.PrimaryTextColor));
+            SetKey(rd, "AccentMidBrush", ColorPalette.ColorToMediaBrush(theme.AccentMidColor));
+            SetKey(rd, "AccentLightBrush", ColorPalette.ColorToMediaBrush(theme.AccentLightColor));
+            SetKey(rd, "AccentDarkBrush", ColorPalette.ColorToMediaBrush(theme.AccentDarkColor));
+            SetKey(rd, "AccentTextBrush", ColorPalette.ColorToMediaBrush(theme.AccentTextColor));
+            SetKey(rd, "BackgroundBrush", ColorPalette.ColorToMediaBrush(theme.BackgroundColor));
+            SetKey(rd, "BackgroundTextBrush", ColorPalette.ColorToMediaBrush(theme.BackgroundTextColor));
 
-            SetKey(rd, "PrimaryColor", ColorAndBrushHelper.HexColorToMediaColor(theme.AccentMidColor));
-            SetKey(rd, "DarkPrimaryColor", ColorAndBrushHelper.HexColorToMediaColor(theme.AccentDarkColor));
+            SetKey(rd, "PrimaryColor", ColorPalette.HexColorToMediaColor(theme.AccentMidColor));
+            SetKey(rd, "DarkPrimaryColor", ColorPalette.HexColorToMediaColor(theme.AccentDarkColor));
 
             // Semantic RdpSync Android-aligned Material-3 tokens (Theme.kt)
             if (isDark)

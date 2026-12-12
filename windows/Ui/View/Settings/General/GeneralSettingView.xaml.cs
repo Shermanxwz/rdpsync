@@ -6,7 +6,6 @@ using System.Windows.Data;
 using System.Windows.Input;
 using _1RM.Utils;
 using Stylet;
-using Shawn.Utils;
 
 namespace _1RM.View.Settings.General
 {

@@ -5,7 +5,6 @@ using JsonKnownTypes;
 using Newtonsoft.Json;
 using _1RM.Model.ProtocolRunner.Default;
 using _1RM.Service;
-using Shawn.Utils;
 
 namespace _1RM.Model.ProtocolRunner
 {

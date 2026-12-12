@@ -10,10 +10,6 @@ using _1RM.Utils.Tracing;
 using _1RM.View.Editor.Forms;
 using _1RM.View.Editor.Forms.AlternativeCredential;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
-using Shawn.Utils.Wpf.Image;
 using Stylet;
 using System;
 using System.Collections.Generic;
@@ -169,7 +165,7 @@ namespace _1RM.View.Editor
                 var type = types.First();
                 for (int i = 1; i < types.Count; i++)
                 {
-                    var type_new = AssemblyHelper.FindCommonBaseClass(type, types[i]);
+                    var type_new = TypeHierarchy.FindCommonBaseClass(type, types[i]);
                     if (type != type_new && type_new != null)
                     {
                         type = type_new;

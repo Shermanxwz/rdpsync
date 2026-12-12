@@ -16,8 +16,6 @@ using _1RM.View;
 using _1RM.View.ServerView;
 using _1RM.View.Settings.General;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM
 {

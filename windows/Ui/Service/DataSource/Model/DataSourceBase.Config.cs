@@ -10,7 +10,6 @@ using _1RM.Service.DataSource.DAO;
 using _1RM.View;
 using JsonKnownTypes;
 using Newtonsoft.Json;
-using Shawn.Utils;
 using Stylet;
 
 namespace _1RM.Service.DataSource.Model

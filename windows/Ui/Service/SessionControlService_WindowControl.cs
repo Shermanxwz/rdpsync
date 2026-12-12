@@ -4,8 +4,6 @@ using System.Linq;
 using System.Threading;
 using _1RM.View.Host;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.Service
@@ -33,7 +31,7 @@ namespace _1RM.Service
             // full screen placement
             if (fromTab != null)
             {
-                var screenEx = ScreenInfoEx.GetCurrentScreen(fromTab);
+                var screenEx = DisplayArea.GetCurrentScreen(fromTab);
                 full.Top = screenEx.VirtualWorkingAreaCenter.Y - full.Height / 2;
                 full.Left = screenEx.VirtualWorkingAreaCenter.X - full.Width / 2;
                 full.LastTabToken = _lastTabToken;

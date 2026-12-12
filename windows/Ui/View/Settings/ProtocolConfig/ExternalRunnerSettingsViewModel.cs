@@ -7,9 +7,6 @@ using _1RM.Model.Protocol;
 using _1RM.Model.ProtocolRunner;
 using _1RM.Service;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Controls;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.View.Settings.ProtocolConfig;
 
@@ -273,7 +270,7 @@ Runner for {ExternalRunner.OwnerProtocolName}
                         );
                     if (MessageBoxHelper.Confirm($"You runner({ExternalRunner.Name}) is copied to clipboard, do you want to share to Github?", "Share", ownerViewModel: IoC.Get<MainWindowViewModel>()))
                     {
-                        HyperlinkHelper.OpenUriBySystem("https://github.com/1Remote/1Remote/issues/new?assignees=VShawn&labels=area-config&template=runner_sharing.md&title=");
+                        ExternalLinks.OpenUriBySystem("https://github.com/1Remote/1Remote/issues/new?assignees=VShawn&labels=area-config&template=runner_sharing.md&title=");
                     }
                 }
                 catch

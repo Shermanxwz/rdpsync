@@ -10,7 +10,6 @@ using _1RM.Model.Protocol.Base;
 using _1RM.Utils;
 using _1RM.View.Host;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
 using Stylet;
 using ProtocolHostStatus = _1RM.View.Host.ProtocolHosts.ProtocolHostStatus;
 using _1RM.Service.DataSource;

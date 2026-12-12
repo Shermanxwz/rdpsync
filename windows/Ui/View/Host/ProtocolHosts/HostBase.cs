@@ -7,9 +7,6 @@ using System.Windows.Interop;
 using _1RM.Model;
 using _1RM.Model.Protocol.Base;
 using _1RM.View.Settings;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View.Host.ProtocolHosts
 {
@@ -34,10 +31,10 @@ namespace _1RM.View.Host.ProtocolHosts
     {
         public ProtocolBase ProtocolServer { get; }
 
-        private WindowBase? _parentWindow;
-        public WindowBase? ParentWindow => _parentWindow;
+        private AppWindow? _parentWindow;
+        public AppWindow? ParentWindow => _parentWindow;
 
-        public virtual void SetParentWindow(WindowBase? value)
+        public virtual void SetParentWindow(AppWindow? value)
         {
             if (_parentWindow == value) return;
             _parentWindow = value;

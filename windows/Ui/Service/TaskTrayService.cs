@@ -8,9 +8,6 @@ using _1RM.Model;
 using _1RM.Utils;
 using _1RM.View;
 using Dragablz.Dockablz;
-using Shawn.Utils.Interface;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Controls;
 using Stylet;
 using Application = System.Windows.Application;
 
@@ -29,11 +26,11 @@ namespace _1RM.Service
         private System.Windows.Forms.NotifyIcon? _taskTrayIcon = null;
         public void TaskTrayInit()
         {
-            Debug.Assert(Application.GetResourceStream(ResourceUriHelper.GetUriFromCurrentAssembly("LOGO.ico"))?.Stream != null);
+            Debug.Assert(Application.GetResourceStream(AppResources.GetUriFromCurrentAssembly("LOGO.ico"))?.Stream != null);
 #if DEBUG
-            var icon = new System.Drawing.Icon(Application.GetResourceStream(ResourceUriHelper.GetUriFromCurrentAssembly("LOGO_D.ico")).Stream);
+            var icon = new System.Drawing.Icon(Application.GetResourceStream(AppResources.GetUriFromCurrentAssembly("LOGO_D.ico")).Stream);
 #else
-            var icon = new System.Drawing.Icon(Application.GetResourceStream(ResourceUriHelper.GetUriFromCurrentAssembly("LOGO.ico")).Stream);
+            var icon = new System.Drawing.Icon(Application.GetResourceStream(AppResources.GetUriFromCurrentAssembly("LOGO.ico")).Stream);
 #endif
             Debug.Assert(icon != null);
             Execute.OnUIThreadSync(() =>
@@ -88,19 +85,19 @@ namespace _1RM.Service
                 var about = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("About"));
                 about.Click += (sender, args) =>
                 {
-                    //HyperlinkHelper.OpenUriBySystem("https://github.com/1Remote/1Remote");
+                    //ExternalLinks.OpenUriBySystem("https://github.com/1Remote/1Remote");
                     IoC.Get<MainWindowViewModel>().ShowMe(true);
                     IoC.Get<MainWindowViewModel>().CmdGoAboutPage.Execute();
                 };
                 var linkHowToUse = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("about_page_how_to_use"));
                 linkHowToUse.Click += (sender, args) =>
                 {
-                    HyperlinkHelper.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync#readme");
+                    ExternalLinks.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync#readme");
                 };
                 var linkFeedback = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("about_page_feedback"));
                 linkFeedback.Click += (sender, args) =>
                 {
-                    HyperlinkHelper.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
+                    ExternalLinks.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
                 };
                 var exit = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("Exit"));
                 exit.Click += (sender, args) =>

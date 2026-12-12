@@ -13,8 +13,6 @@ using _1RM.Utils;
 using _1RM.Utils.PuTTY;
 using _1RM.View.Host;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Model.ProtocolRunner
 {
@@ -148,7 +146,7 @@ namespace _1RM.Model.ProtocolRunner
             }
 
             // check exe path exists
-            var tmp = WinCmdRunner.CheckFileExistsAndFullName(exePath);
+            var tmp = LocalCommand.CheckFileExistsAndFullName(exePath);
             if (tmp.Item1 == false)
             {
                 MessageBoxHelper.ErrorAlert($"Exe file '{exePath}' of runner '{runner.Name}' does not existed!");
@@ -192,7 +190,7 @@ namespace _1RM.Model.ProtocolRunner
             {
                 case RDP rdp:
                     {
-                        var size = tab?.GetTabContentSize(ColorAndBrushHelper.ColorIsTransparent(protocol.ColorHex) == true);
+                        var size = tab?.GetTabContentSize(ColorPalette.ColorIsTransparent(protocol.ColorHex) == true);
                         return AxMsRdpClient09Host.Create(rdp, (int)(size?.Width ?? 0), (int)(size?.Height ?? 0));
                     }
                 case VNC:

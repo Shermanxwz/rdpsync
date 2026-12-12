@@ -4,8 +4,8 @@
                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
                 xmlns:local="clr-namespace:_1RM.View.ServerView.Tree"
-                xmlns:controls="clr-namespace:Shawn.Utils.Wpf.Controls;assembly=Shawn.Utils.Wpf"
-                xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
+                xmlns:controls="clr-namespace:RdpSync.Platform"
+                xmlns:attachProperty="clr-namespace:RdpSync.Platform"
                 xmlns:s="https://github.com/canton7/Stylet"
                 xmlns:model="clr-namespace:_1RM.Model"
                 xmlns:serverTree="clr-namespace:_1RM.View.ServerView.Tree"
@@ -134,8 +134,8 @@
                                             Command="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=serverView:ServerViewBase}, Path=DataContext.CmdTagRemove}"
                                             CommandParameter="{Binding TagName}"
                                             Style="{StaticResource ButtonBarAccentStyle}"
-                                            attachProperty:VisionElement.Opacity="0.5"
-                                            attachProperty:VisionElement.OpacityAccent="0.9">
+                                            attachProperty:Interaction.Opacity="0.5"
+                                            attachProperty:Interaction.OpacityAccent="0.9">
                                         <Grid Height="10" Width="8">
                                             <Path Data="F1 M 47.910156 -44.000000 L 87.183594 -4.683594 L 83.316406 -0.816406 L 44.000000 -40.089844 L 4.683594 -0.816406 L 0.816406 -4.683594 L 40.089844 -44.000000 L 0.816406 -83.316406 L 4.683594 -87.183594 L 44.000000 -47.910156 L 83.316406 -87.183594 L 87.183594 -83.316406 Z "
                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}"
@@ -632,9 +632,9 @@
                     <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Auto" 
                                       Margin="10 0 0 0"
                                       Height="{Binding RelativeSource={RelativeSource FindAncestor,AncestorType=Grid}, Path=Height}"
-                                      controls:ScrollViewerExtensions.IsHorizontalScrollOnWheelEnabled="true"
-                                      attachProperty:VisionElement.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
-                                      attachProperty:VisionElement.BackgroundAccent="{DynamicResource PrimaryTextBrush}"
+                                      controls:HorizontalWheel.IsHorizontalScrollOnWheelEnabled="true"
+                                      attachProperty:Interaction.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
+                                      attachProperty:Interaction.BackgroundAccent="{DynamicResource PrimaryTextBrush}"
                                       Style="{StaticResource ScrollViewMiniStyle}">
                         <StackPanel Orientation="Horizontal">
                             <ItemsControl Name="ListBoxTags"

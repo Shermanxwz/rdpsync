@@ -12,7 +12,6 @@ using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
 using _1RM.Model.ProtocolRunner;
 using _1RM.Model.ProtocolRunner.Default;
-using Shawn.Utils;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 
@@ -275,7 +274,7 @@ namespace _1RM.Service
                 var protocolName = kv.Key;
                 var config = kv.Value;
                 var file = Path.Combine(AppPathHelper.Instance.ProtocolRunnerDirPath, $"{protocolName}.json");
-                RetryHelper.Try(() =>
+                FileRetry.Try(() =>
                 {
                     File.WriteAllText(file, JsonConvert.SerializeObject(config, Formatting.Indented), Encoding.UTF8);
                 }, actionOnError: exception => UnifyTracing.Error(exception));

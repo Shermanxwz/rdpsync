@@ -12,9 +12,6 @@ using _1RM.Model;
 using _1RM.Model.Protocol.Base;
 using _1RM.Service;
 using _1RM.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.PageHost;
 using Stylet;
 #if DEBUG
 using System.Diagnostics;
@@ -63,7 +60,7 @@ namespace _1RM.View.Launcher
             SelectedIndex = 0;
         }
 
-        private readonly DebounceDispatcher _debounceDispatcher = new();
+        private readonly UiDebounce _debounceDispatcher = new();
         private string _filter = "";
         public string Filter
         {

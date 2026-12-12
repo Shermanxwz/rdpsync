@@ -6,8 +6,6 @@ using System.Windows.Input;
 using System.Windows.Media.Animation;
 using _1RM.Model;
 using _1RM.Service;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.PageHost;
 
 namespace _1RM.View.Launcher
 {
@@ -275,7 +273,7 @@ namespace _1RM.View.Launcher
             if (IoC.Get<LauncherWindowViewModel>().View is LauncherWindowView { IsClosing: true }) return;
             if (this.DataContext is not ServerSelectionsViewModel vm) return;
 
-            if (MyVisualTreeHelper.VisualUpwardSearch<ListBoxItem>(e.OriginalSource as DependencyObject) is { Content: ProtocolBaseViewModel protocol }
+            if (Visuals.VisualUpwardSearch<ListBoxItem>(e.OriginalSource as DependencyObject) is { Content: ProtocolBaseViewModel protocol }
                 && protocol != vm.SelectedItem)
             {
                 vm.SelectedIndex = vm.VmServerList.IndexOf(protocol);
@@ -294,7 +292,7 @@ namespace _1RM.View.Launcher
         {
             if (IoC.Get<LauncherWindowViewModel>().View is LauncherWindowView { IsClosing: true }) return;
             // 鼠标右键打开菜单时，SelectedIndex 还未改变，打开的菜单实际是上一个选中项目的菜单，可以通过listbox item 中绑定右键action来修复，也可以向上搜索虚拟树找到右键时所选的项
-            if (MyVisualTreeHelper.VisualUpwardSearch<ListBoxItem>(e.OriginalSource as DependencyObject) is ListBoxItem { Content: ProtocolBaseViewModel baseViewModel })
+            if (Visuals.VisualUpwardSearch<ListBoxItem>(e.OriginalSource as DependencyObject) is ListBoxItem { Content: ProtocolBaseViewModel baseViewModel })
             {
                 ShowActionsList(baseViewModel);
                 e.Handled = true;

@@ -9,7 +9,6 @@ using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using Renci.SshNet;
 using Renci.SshNet.Sftp;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters
 {
@@ -291,7 +290,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
             {
                 if (IsConnected() != true)
                 {
-                    RetryHelper.Try(() =>
+                    FileRetry.Try(() =>
                     {
                         ReleaseSftp();
                         if (string.IsNullOrEmpty(Password)

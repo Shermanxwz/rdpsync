@@ -5,9 +5,6 @@ using _1RM.Utils;
 using _1RM.Utils.RdpFile;
 using _1RM.Utils.WindowsApi;
 using MSTSCLib;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.WpfResources.Theme.Styles;
 using Stylet;
 using System;
 using System.Collections.Generic;
@@ -489,7 +486,7 @@ namespace _1RM.View.Host.ProtocolHosts
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
             #region Display
 
-            _primaryScaleFactor = ScreenInfoEx.GetPrimaryScreenScaleFactor();
+            _primaryScaleFactor = DisplayArea.GetPrimaryScreenScaleFactor();
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             if (this._rdpSettings.IsScaleFactorFollowSystem == false && this._rdpSettings.ScaleFactorCustomValue != null)
@@ -563,7 +560,7 @@ namespace _1RM.View.Host.ProtocolHosts
                                         75 => 2,
                                         _ => 0
                                     };
-                                    if (ColorAndBrushHelper.ColorIsTransparent(_rdpSettings.ColorHex) != true)
+                                    if (ColorPalette.ColorIsTransparent(_rdpSettings.ColorHex) != true)
                                     {
                                         c *= 2;
                                     }
@@ -1031,7 +1028,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 if (_canAutoResizeByWindowSizeChanged == false) return;
             }
 
-            _primaryScaleFactor = ScreenInfoEx.GetPrimaryScreenScaleFactor();
+            _primaryScaleFactor = DisplayArea.GetPrimaryScreenScaleFactor();
             var newScaleFactor = _primaryScaleFactor;
             if (this._rdpSettings is { IsScaleFactorFollowSystem: false, ScaleFactorCustomValue: { } })
                 newScaleFactor = this._rdpSettings.ScaleFactorCustomValue ?? _primaryScaleFactor;
@@ -1072,14 +1069,14 @@ namespace _1RM.View.Host.ProtocolHosts
             if (_rdpSettings.RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullAllScreens)
             {
                 LocalityConnectRecorder.RdpCacheUpdate(_rdpSettings.Id, true, -1);
-                return ScreenInfoEx.GetAllScreensSize();
+                return DisplayArea.GetAllScreensSize();
             }
 
             int screenIndex = LocalityConnectRecorder.RdpCacheGet(_rdpSettings.Id)?.FullScreenLastSessionScreenIndex ?? -1;
             if (screenIndex < 0
                 || screenIndex >= System.Windows.Forms.Screen.AllScreens.Length)
             {
-                screenIndex = this.ParentWindow != null ? ScreenInfoEx.GetCurrentScreen(this.ParentWindow).Index : ScreenInfoEx.GetCurrentScreenBySystemPosition(ScreenInfoEx.GetMouseSystemPosition()).Index;
+                screenIndex = this.ParentWindow != null ? DisplayArea.GetCurrentScreen(this.ParentWindow).Index : DisplayArea.GetCurrentScreenBySystemPosition(DisplayArea.GetMouseSystemPosition()).Index;
             }
             LocalityConnectRecorder.RdpCacheUpdate(_rdpSettings.Id, true, screenIndex);
             return System.Windows.Forms.Screen.AllScreens[screenIndex].Bounds;
@@ -1089,7 +1086,7 @@ namespace _1RM.View.Host.ProtocolHosts
         /// set the parent window of rdp, if parent window is FullScreenWindowView and it's loaded, go full screen
         /// </summary>
         /// <param name="value"></param>
-        public override void SetParentWindow(WindowBase? value)
+        public override void SetParentWindow(AppWindow? value)
         {
             base.SetParentWindow(value);
             if (value is FullScreenWindowView && value.IsLoaded && value.IsClosed == false)

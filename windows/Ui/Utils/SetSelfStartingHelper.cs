@@ -18,7 +18,6 @@ using System.IO;
 using System.Linq;
 using _1RM.Service;
 using _1RM.Utils.WindowsApi.WindowsShortcutFactory;
-using Shawn.Utils;
 #endif
 
 

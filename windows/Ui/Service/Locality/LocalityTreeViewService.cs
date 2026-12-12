@@ -1,6 +1,5 @@
 ﻿using _1RM.Utils.Tracing;
 using Newtonsoft.Json;
-using Shawn.Utils;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -59,7 +58,7 @@ namespace _1RM.Service.Locality
         public static void Save()
         {
             AppPathHelper.CreateDirIfNotExist(AppPathHelper.Instance.LocalityDirPath, false);
-            RetryHelper.Try(() => { File.WriteAllText(JsonPath, JsonConvert.SerializeObject(Settings, Formatting.Indented), Encoding.UTF8); }, actionOnError: exception => UnifyTracing.Error(exception));
+            FileRetry.Try(() => { File.WriteAllText(JsonPath, JsonConvert.SerializeObject(Settings, Formatting.Indented), Encoding.UTF8); }, actionOnError: exception => UnifyTracing.Error(exception));
         }
 
         public static void ServerOrderBySet(EnumServerOrderBy value)

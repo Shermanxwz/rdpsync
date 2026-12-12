@@ -5,11 +5,9 @@ using Newtonsoft.Json;
 using _1RM.Model.Protocol.Base;
 using _1RM.Service;
 using _1RM.Utils.RdpFile;
-using Shawn.Utils;
 using System.Collections.Generic;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 using MSTSCLib;
 using System.Reflection;
 using AxMSTSCLib;
@@ -1012,11 +1010,11 @@ namespace _1RM.Model.Protocol
 
             // for those people using 2+ monitors in different scale factors, we will try "mstsc.exe" instead of internal runner.
             // check if screens are in different scale factors
-            int factor = (int)(new ScreenInfoEx(System.Windows.Forms.Screen.PrimaryScreen).ScaleFactor * 100);
+            int factor = (int)(new DisplayArea(System.Windows.Forms.Screen.PrimaryScreen).ScaleFactor * 100);
             if (IsThisTimeConnWithFullScreen()
                 && System.Windows.Forms.Screen.AllScreens.Length > 1
                 && RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullAllScreens
-                && System.Windows.Forms.Screen.AllScreens.Select(screen => (int)(new ScreenInfoEx(screen).ScaleFactor * 100)).Any(factor2 => factor != factor2)
+                && System.Windows.Forms.Screen.AllScreens.Select(screen => (int)(new DisplayArea(screen).ScaleFactor * 100)).Any(factor2 => factor != factor2)
                 )
             {
                 return true;

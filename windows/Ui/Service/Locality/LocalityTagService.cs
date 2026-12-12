@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
-using Shawn.Utils;
 using _1RM.Model;
 using _1RM.Utils.Tracing;
 
@@ -49,7 +48,7 @@ namespace _1RM.Service.Locality
                 if (!CanSave) return;
                 CanSave = false;
                 AppPathHelper.CreateDirIfNotExist(AppPathHelper.Instance.LocalityDirPath, false);
-                RetryHelper.Try(() => { File.WriteAllText(JsonPath, JsonConvert.SerializeObject(_settings, Formatting.Indented), Encoding.UTF8); },
+                FileRetry.Try(() => { File.WriteAllText(JsonPath, JsonConvert.SerializeObject(_settings, Formatting.Indented), Encoding.UTF8); },
                     actionOnError: exception => UnifyTracing.Error(exception));
                 CanSave = true;
             }

@@ -1,15 +1,13 @@
 ﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
-using Shawn.Utils.Wpf.PageHost;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View.Guidance
 {
     /// <summary>
     /// GuidanceWindow.xaml 的交互逻辑
     /// </summary>
-    public partial class GuidanceWindow : WindowBase
+    public partial class GuidanceWindow : AppWindow
     {
         public GuidanceWindowViewModel SettingsPageViewModel { get; }
         public GuidanceWindow(GuidanceWindowViewModel vm)

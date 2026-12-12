@@ -16,9 +16,6 @@ using _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController;
 using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
 using Stylet;
 using Application = System.Windows.Application;
 using Clipboard = System.Windows.Clipboard;
@@ -339,8 +336,8 @@ namespace _1RM.View.Host.ProtocolHosts
             if (sender is ListView lv)
             {
                 view = lv;
-                var ip = MyVisualTreeHelper.FindVisualChild<ItemsPresenter>(view);
-                p = MyVisualTreeHelper.VisualUpwardSearch<ScrollContentPresenter>((DependencyObject)ip!);
+                var ip = Visuals.FindVisualChild<ItemsPresenter>(view);
+                p = Visuals.VisualUpwardSearch<ScrollContentPresenter>((DependencyObject)ip!);
             }
             if (view == null || p == null)
                 return;
@@ -420,7 +417,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 }
             }
 
-            var curSelectedItem = MyVisualTreeHelper.GetItemOnPosition(p, e.GetPosition(p));
+            var curSelectedItem = Visuals.GetItemOnPosition(p, e.GetPosition(p));
             if (curSelectedItem == null)
             {
                 ((ListView)sender).SelectedItem = null;
@@ -456,7 +453,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     aMenu.Items.Add(menu);
                 }
             }
-            else if (MyVisualTreeHelper.VisualUpwardSearch<ListViewItem>((DependencyObject)e.OriginalSource) is ListViewItem item)
+            else if (Visuals.VisualUpwardSearch<ListViewItem>((DependencyObject)e.OriginalSource) is ListViewItem item)
             {
                 {
                     var menu = new System.Windows.Controls.MenuItem { Header = IoC.Translate("Rename") };

@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using _1RM.Model.Protocol.Base;
-using Shawn.Utils;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;

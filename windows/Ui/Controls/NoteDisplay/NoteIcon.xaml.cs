@@ -6,8 +6,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using _1RM.Model.Protocol.Base;
 using _1RM.Service.DataSource;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.Controls.NoteDisplay

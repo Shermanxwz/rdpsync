@@ -10,7 +10,6 @@ using System.Windows;
 using _1RM.Service;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
 {

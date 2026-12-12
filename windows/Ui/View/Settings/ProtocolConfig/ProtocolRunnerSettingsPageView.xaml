@@ -3,11 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
-             xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
+             xmlns:attachProperty="clr-namespace:RdpSync.Platform"
              xmlns:protocolConfig="clr-namespace:_1RM.View.Settings.ProtocolConfig"
              xmlns:default="clr-namespace:_1RM.Model.ProtocolRunner.Default"
              xmlns:runner="clr-namespace:_1RM.Model.ProtocolRunner"
-             xmlns:controls="clr-namespace:Shawn.Utils.Wpf.Controls;assembly=Shawn.Utils.Wpf"
+             xmlns:controls="clr-namespace:RdpSync.Platform"
              d:DataContext="{d:DesignInstance protocolConfig:ProtocolRunnerSettingsPageViewModel}"
              mc:Ignorable="d" 
              d:DesignHeight="450" d:DesignWidth="800">
@@ -223,8 +223,8 @@
                     <Button Grid.Column="2" Width="auto" Height="30" 
                             Margin="10 0 0 0"
                             Background="Transparent"
-                            attachProperty:VisionElement.BackgroundAccent="Transparent"
-                            attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                            attachProperty:Interaction.BackgroundAccent="Transparent"
+                            attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                             Style="{StaticResource ButtonBarBackgroundStyle}"
                             HorizontalAlignment="Right"
                             Command="{Binding CmdAddRunner}"
@@ -238,7 +238,7 @@
                             </Grid>
                             <TextBlock VerticalAlignment="Center" Margin="2 0">
                                 <Hyperlink NavigateUri="https://1remote.github.io/usage/protocol/runner/" TextDecorations="{x:Null}" 
-                                           controls:HyperlinkHelper.IsOpenExternal="True">
+                                           controls:ExternalLinks.IsOpenExternal="True">
                                     (?)
                                 </Hyperlink>
                             </TextBlock>

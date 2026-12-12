@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
-using Shawn.Utils;
-using Shawn.Utils.Wpf.Image;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters
 {
@@ -19,10 +17,10 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
             lock (_locker)
             {
                 if (_fileIcons.ContainsKey(".tmz") == false)
-                    _fileIcons.Add(".tmz", SystemIconHelper.GetIcon(".tmz")!);
+                    _fileIcons.Add(".tmz", ShellIcons.GetIcon(".tmz")!);
                 if (_fileIcons.ContainsKey(key))
                     return _fileIcons[key];
-                var icon = SystemIconHelper.GetIcon(key, isFile: true);
+                var icon = ShellIcons.GetIcon(key, isFile: true);
                 _fileIcons.Add(key, icon ?? _fileIcons[".tmz"]);
                 return _fileIcons[key];
             }
@@ -34,11 +32,11 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
             {
                 if (_dictIcons.ContainsKey("") == false)
                 {
-                    _dictIcons.Add("", SystemIconHelper.GetIcon("", isDir: true)!);
+                    _dictIcons.Add("", ShellIcons.GetIcon("", isDir: true)!);
                 }
                 if (_dictIcons.ContainsKey(key))
                     return _dictIcons[key];
-                var icon = SystemIconHelper.GetIcon(key, isDir: true);
+                var icon = ShellIcons.GetIcon(key, isDir: true);
                 _dictIcons.Add(key, icon ?? _dictIcons[""]);
                 return _dictIcons[key];
             }

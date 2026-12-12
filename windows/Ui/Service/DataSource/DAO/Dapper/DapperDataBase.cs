@@ -8,7 +8,6 @@ using System.Data.SQLite;
 
 
 using NUlid;
-using Shawn.Utils;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 
@@ -324,7 +323,13 @@ VALUES
                         {
                             var hash = credential.GetHash();
                             // check if already exists
-                            if (credentialsInDb.Any(x => string.Equals(x.Hash, hash, StringComparison.OrdinalIgnoreCase))) continue;
+                            var matched = credentialsInDb.Concat(credentialsToAdd).FirstOrDefault(x =>
+                                string.Equals(x.GetHash(), hash, StringComparison.Ordinal));
+                            if (matched != null)
+                            {
+                                foreach (var server in cred2Servers[hash]) server.InheritedCredentialName = matched.Name;
+                                continue;
+                            }
                             string candidate = credential.Name;
                             int i = 2;
                             while (credentialsInDb.Any(x => x.Name == candidate) || credentialsToAdd.Any(x => x.Name == candidate))

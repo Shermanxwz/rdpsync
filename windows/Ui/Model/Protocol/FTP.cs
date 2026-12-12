@@ -2,7 +2,6 @@
 using _1RM.Model.Protocol.Base;
 using _1RM.Model.Protocol.FileTransmit;
 using _1RM.Model.Protocol.FileTransmit.Transmitters;
-using Shawn.Utils;
 using _1RM.Service;
 
 namespace _1RM.Model.Protocol

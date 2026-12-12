@@ -4,7 +4,6 @@ using _1RM.Model.Protocol.Base;
 using _1RM.Service;
 using _1RM.Utils;
 using _1RM.Utils.RdpFile;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol
 {

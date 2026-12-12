@@ -6,9 +6,9 @@
                 xmlns:system="clr-namespace:System;assembly=mscorlib"
                 xmlns:view="clr-namespace:_1RM.View"
                 xmlns:controls="clr-namespace:_1RM.Controls"
-                xmlns:controls1="clr-namespace:Shawn.Utils.Wpf.Controls;assembly=Shawn.Utils.Wpf"
+                xmlns:controls1="clr-namespace:RdpSync.Platform"
                 xmlns:model="clr-namespace:_1RM.Model"
-                xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
+                xmlns:attachProperty="clr-namespace:RdpSync.Platform"
                 xmlns:s="https://github.com/canton7/Stylet"
                 xmlns:controls2="clr-namespace:WpfToolkit.Controls;assembly=VirtualizingWrapPanel"
                 xmlns:serverView="clr-namespace:_1RM.View.ServerView"
@@ -244,8 +244,8 @@
                                             Command="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=serverView:ServerViewBase}, Path=DataContext.CmdTagRemove}"
                                             CommandParameter="{Binding TagName}"
                                             Style="{StaticResource ButtonBarAccentStyle}"
-                                            attachProperty:VisionElement.Opacity="0.5"
-                                            attachProperty:VisionElement.OpacityAccent="0.9">
+                                            attachProperty:Interaction.Opacity="0.5"
+                                            attachProperty:Interaction.OpacityAccent="0.9">
                                         <Grid Height="10" Width="8">
                                             <Path Data="F1 M 47.910156 -44.000000 L 87.183594 -4.683594 L 83.316406 -0.816406 L 44.000000 -40.089844 L 4.683594 -0.816406 L 0.816406 -4.683594 L 40.089844 -44.000000 L 0.816406 -83.316406 L 4.683594 -87.183594 L 44.000000 -47.910156 L 83.316406 -87.183594 L 87.183594 -83.316406 Z "
                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}"
@@ -324,7 +324,7 @@
                         <Grid Grid.Column="1">
                             <Button HorizontalContentAlignment="Left" Style="{StaticResource ButtonBarPrimaryStyle}"
                                 Margin="0 0 10 0"
-                                attachProperty:VisionElement.BorderCornerRadius="{StaticResource DefaultCornerRadius}"
+                                attachProperty:Interaction.BorderCornerRadius="{StaticResource DefaultCornerRadius}"
                                 Background="{DynamicResource BackgroundBrush}"
                                 Foreground="{DynamicResource BackgroundTextBrush}"
                                 Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.ProtocolAsc}">
@@ -349,7 +349,7 @@
                         <!--display name-->
                         <Grid Grid.Column="3" SizeChanged="ServerName_SizeChanged">
                             <Button Grid.Column="3" HorizontalContentAlignment="Left" Margin="0 0 10 0" Style="{StaticResource ButtonBarPrimaryStyle}"
-                                attachProperty:VisionElement.BorderCornerRadius="{StaticResource DefaultCornerRadius}"
+                                attachProperty:Interaction.BorderCornerRadius="{StaticResource DefaultCornerRadius}"
                                 Background="{DynamicResource BackgroundBrush}"
                                 Foreground="{DynamicResource BackgroundTextBrush}"
                                 Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.NameAsc}">
@@ -386,15 +386,15 @@
                                     <Button Width="20" Height="20"
                                             Style="{StaticResource ButtonBarPrimaryStyle}"
                                             Background="Transparent"
-                                            attachProperty:VisionElement.BackgroundAccent="Transparent"
-                                            attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                                            attachProperty:Interaction.BackgroundAccent="Transparent"
+                                            attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                                             HorizontalAlignment="Right"
                                             Visibility="{Binding BriefNoteVisibility}"
                                             Foreground="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.ForegroundAccent="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.ForegroundOnMouseDown="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.Opacity="0.5"
-                                            attachProperty:VisionElement.OpacityAccent="0.9"
+                                            attachProperty:Interaction.ForegroundAccent="{DynamicResource BackgroundTextBrush}"
+                                            attachProperty:Interaction.ForegroundOnMouseDown="{DynamicResource BackgroundTextBrush}"
+                                            attachProperty:Interaction.Opacity="0.5"
+                                            attachProperty:Interaction.OpacityAccent="0.9"
                                             Command="{Binding CmdHideNoteField}" >
                                         <Grid Width="18">
                                             <Path Data="M989.866667 234.666667h-490.666667c-17.066667 0-34.133333-21.333333-34.133333-42.666667 0-25.6 12.8-42.666667 34.133333-42.666667h490.666667c17.066667 0 34.133333 17.066667 34.133333 42.666667 0 21.333333-12.8 42.666667-34.133333 42.666667z m-473.6 128h465.066666c25.6 0 46.933333 21.333333 46.933334 42.666666 0 25.6-21.333333 42.666667-46.933334 42.666667H516.266667c-25.6 0-46.933333-17.066667-46.933334-42.666667s21.333333-42.666667 46.933334-42.666666z m0 298.666666c-25.6 0-46.933333-21.333333-46.933334-42.666666 0-25.6 21.333333-42.666667 46.933334-42.666667h465.066666c25.6 0 46.933333 17.066667 46.933334 42.666667s-21.333333 42.666667-46.933334 42.666666H516.266667z m4.266666 128h452.266667c29.866667 0 51.2 17.066667 51.2 42.666667s-21.333333 42.666667-51.2 42.666667h-452.266667c-29.866667 0-51.2-17.066667-51.2-42.666667s21.333333-42.666667 51.2-42.666667z m-192 25.6c-17.066667 17.066667-46.933333 17.066667-64 0l-251.733333-273.066666c-17.066667-17.066667-17.066667-51.2 0-68.266667l251.733333-273.066667c17.066667-17.066667 46.933333-17.066667 64 0s17.066667 51.2 0 68.266667l-221.866666 238.933333 221.866666 238.933334c17.066667 21.333333 17.066667 51.2 0 68.266666z"
@@ -406,14 +406,14 @@
                                     <Button Width="20" Height="20" Margin="5 0 0 0"
                                             ToolTip="{DynamicResource Note}"
                                             Background="Transparent"
-                                            attachProperty:VisionElement.BackgroundAccent="Transparent"
-                                            attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                                            attachProperty:Interaction.BackgroundAccent="Transparent"
+                                            attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                                             HorizontalAlignment="Right"
                                             Foreground="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.ForegroundAccent="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.ForegroundOnMouseDown="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.Opacity="0.5"
-                                            attachProperty:VisionElement.OpacityAccent="0.9"
+                                            attachProperty:Interaction.ForegroundAccent="{DynamicResource BackgroundTextBrush}"
+                                            attachProperty:Interaction.ForegroundOnMouseDown="{DynamicResource BackgroundTextBrush}"
+                                            attachProperty:Interaction.Opacity="0.5"
+                                            attachProperty:Interaction.OpacityAccent="0.9"
                                             Command="{Binding CmdShowNoteField}"
                                             Style="{StaticResource ButtonBarPrimaryStyle}"
                                             Visibility="{Binding BriefNoteVisibility, Converter={StaticResource ConverterEqual2Collapsed}, ConverterParameter={x:Static Visibility.Visible}}"
@@ -434,7 +434,7 @@
                         <Grid Grid.Column="5">
                             <Button HorizontalContentAlignment="Left" Style="{StaticResource ButtonBarPrimaryStyle}"
                                     Margin="0 0 10 0"
-                                    attachProperty:VisionElement.BorderCornerRadius="{StaticResource DefaultCornerRadius}"
+                                    attachProperty:Interaction.BorderCornerRadius="{StaticResource DefaultCornerRadius}"
                                     Background="{DynamicResource BackgroundBrush}"
                                     Foreground="{DynamicResource BackgroundTextBrush}"
                                     Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.AddressAsc}">
@@ -534,8 +534,8 @@
                                                                     <Button Margin="10 0 0 0"
                                                                             x:Name="ButtonDbStatus"
                                                                             Background="Transparent"
-                                                                            attachProperty:VisionElement.BackgroundAccent="Transparent"
-                                                                            attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                                                                            attachProperty:Interaction.BackgroundAccent="Transparent"
+                                                                            attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                                                                             Command="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=serverView:ServerViewBase}, Path=DataContext.CmdRefreshDataSource}"
                                                                             CommandParameter="{Binding Name}"
                                                                             ToolTip="{Binding Name.StatusInfo}">
@@ -608,8 +608,8 @@
                                                                             Visibility="{Binding Name.Status, Converter={StaticResource ConverterEqual2Visible}, ConverterParameter={x:Static dao:EnumDatabaseStatus.OK}}"
                                                                             Background="Transparent"
                                                                             Margin="5 0 0 0"
-                                                                            attachProperty:VisionElement.BackgroundAccent="Transparent"
-                                                                            attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                                                                            attachProperty:Interaction.BackgroundAccent="Transparent"
+                                                                            attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                                                                             Style="{StaticResource ButtonBarAccentStyle}">
                                                                         <Grid Height="12" Width="12" >
                                                                             <Path Data="{StaticResource GeometryCross}" 
@@ -988,9 +988,9 @@
                     <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Auto" 
                                   Margin="10 0 0 0"
                                   Height="{Binding RelativeSource={RelativeSource FindAncestor,AncestorType=Grid}, Path=Height}"
-                                  controls1:ScrollViewerExtensions.IsHorizontalScrollOnWheelEnabled="true"
-                                  attachProperty:VisionElement.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
-                                  attachProperty:VisionElement.BackgroundAccent="{DynamicResource PrimaryTextBrush}"
+                                  controls1:HorizontalWheel.IsHorizontalScrollOnWheelEnabled="true"
+                                  attachProperty:Interaction.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
+                                  attachProperty:Interaction.BackgroundAccent="{DynamicResource PrimaryTextBrush}"
                                   Style="{StaticResource ScrollViewMiniStyle}">
                         <StackPanel Orientation="Horizontal">
                             <ItemsControl Name="ListBoxTags"

@@ -11,9 +11,6 @@ using _1RM.Service;
 using _1RM.Service.DataSource.Model;
 using _1RM.Utils;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Image;
 
 namespace _1RM.Model.Protocol.Base
 {
@@ -164,7 +161,7 @@ namespace _1RM.Model.Protocol.Base
                     return _iconCache;
                 try
                 {
-                    _iconCache = Convert.FromBase64String(_iconBase64).BitmapFromBytes().ToBitmapSource();
+                    _iconCache = Convert.FromBase64String(_iconBase64).BitmapFromBytes();
                 }
                 catch (Exception)
                 {
@@ -357,7 +354,7 @@ namespace _1RM.Model.Protocol.Base
             {
                 if (!string.IsNullOrWhiteSpace(CommandBeforeConnected))
                 {
-                    var tuple = WinCmdRunner.DisassembleOneLineScriptCmd(CommandBeforeConnected);
+                    var tuple = LocalCommand.DisassembleOneLineScriptCmd(CommandBeforeConnected);
 
                     if (isTestRun)
                     {
@@ -367,7 +364,7 @@ namespace _1RM.Model.Protocol.Base
                             MessageBoxHelper.Info($"We will run: '{CommandBeforeConnected}'");
                     }
 
-                    exitCode = WinCmdRunner.RunFile(tuple.Item1, arguments: tuple.Item2, isAsync: false,
+                    exitCode = LocalCommand.RunFile(tuple.Item1, arguments: tuple.Item2, isAsync: false,
                         isHideWindow: HideCommandBeforeConnectedWindow && isTestRun != true,
                         workingDirectory: tuple.Item3,
                         useShellExcute: tuple.Item4,
@@ -394,7 +391,7 @@ namespace _1RM.Model.Protocol.Base
             {
                 if (!string.IsNullOrWhiteSpace(CommandAfterDisconnected))
                 {
-                    var tuple = WinCmdRunner.DisassembleOneLineScriptCmd(CommandAfterDisconnected);
+                    var tuple = LocalCommand.DisassembleOneLineScriptCmd(CommandAfterDisconnected);
 
                     if (isTestRun)
                     {
@@ -404,7 +401,7 @@ namespace _1RM.Model.Protocol.Base
                             MessageBoxHelper.Info($"We will run: '{CommandBeforeConnected}'");
                     }
 
-                    var exitCode = WinCmdRunner.RunFile(tuple.Item1, arguments: tuple.Item2, isAsync: true,
+                    var exitCode = LocalCommand.RunFile(tuple.Item1, arguments: tuple.Item2, isAsync: true,
                         isHideWindow: isTestRun != true,
                         workingDirectory: tuple.Item3,
                         useShellExcute: tuple.Item4,

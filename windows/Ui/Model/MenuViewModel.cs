@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Model
 {

@@ -12,8 +12,6 @@ using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View.Editor;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using File = System.IO.File;
 
@@ -94,7 +92,7 @@ namespace _1RM.View.Launcher
         }
 
 
-        private readonly DebounceDispatcher _debounceDispatcher = new();
+        private readonly UiDebounce _debounceDispatcher = new();
         private string _filter = "";
         public string Filter
         {

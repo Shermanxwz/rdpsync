@@ -11,8 +11,6 @@ using _1RM.View.ServerView;
 using _1RM.View.Settings;
 using _1RM.View.Settings.General;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using System;
 using System.Collections.Generic;
@@ -789,8 +787,8 @@ namespace _1RM.View
         public void HideMe()
         {
             if (this.View is not MainWindowView { IsClosing: false } window) return;
-            if (ConsoleManager.HasConsole)
-                ConsoleManager.Hide();
+            if (ConsoleWindow.HasConsole)
+                ConsoleWindow.Hide();
             Execute.OnUIThread(() =>
             {
                 window.ShowInTaskbar = false;
@@ -818,7 +816,7 @@ namespace _1RM.View
             set => SetAndNotifyIfChanged(ref _mainFilterCaretIndex, value);
         }
 
-        private readonly DebounceDispatcher _debounceDispatcher = new();
+        private readonly UiDebounce _debounceDispatcher = new();
         private string _mainFilterString = "";
         public string MainFilterString
         {

@@ -2,12 +2,9 @@
 using System.Windows;
 using System.Windows.Interop;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 using System.Windows.Media.Imaging;
 using _1RM.Resources.Icons;
 using _1RM.View.Utils.MaskAndPop;
-using Shawn.Utils.Wpf.FileSystem;
-using Shawn.Utils.Wpf.Image;
 
 namespace _1RM.View.Editor
 {
@@ -82,7 +79,7 @@ namespace _1RM.View.Editor
                         }
                         else
                         {
-                            img = NetImageProcessHelper.ReadImgFile(path)?.ToBitmapSource();
+                            img = DesktopImages.ReadImgFile(path);
                         }
                         if (img != null)
                         {

@@ -6,8 +6,6 @@ using System.Windows.Media;
 using _1RM.Service;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using _1RM.View.Launcher;
 
@@ -154,8 +152,8 @@ namespace _1RM.View
                     ReSetWindowHeight();
 
                     // show position
-                    var p = ScreenInfoEx.GetMouseSystemPosition();
-                    var screenEx = ScreenInfoEx.GetCurrentScreenBySystemPosition(p);
+                    var p = DisplayArea.GetMouseSystemPosition();
+                    var screenEx = DisplayArea.GetCurrentScreenBySystemPosition(p);
                     window.Top = screenEx.VirtualWorkingAreaCenter.Y - GridMainHeight / 2 - 40; // 40: margin of BorderMainContent
                     window.Left = screenEx.VirtualWorkingAreaCenter.X - window.BorderMainContent.ActualWidth / 2;
 
@@ -206,22 +204,22 @@ namespace _1RM.View
         public bool SetHotKey(bool launcherEnabled, HotkeyModifierKeys hotKeyModifierKeys, Key hotKeyKey)
         {
             if (this.View is not LauncherWindowView window) return false;
-            GlobalHotkeyHooker.Instance.Unregist(window);
+            DesktopHotKeys.Instance.Unregist(window);
             if (launcherEnabled == false)
                 return false;
-            var r = GlobalHotkeyHooker.Instance.Register(window, (uint)hotKeyModifierKeys, hotKeyKey, this.ShowMe);
+            var r = DesktopHotKeys.Instance.Register(window, (uint)hotKeyModifierKeys, hotKeyKey, this.ShowMe);
             switch (r.Item1)
             {
-                case GlobalHotkeyHooker.RetCode.Success:
+                case DesktopHotKeys.RetCode.Success:
                     return true;
-                case GlobalHotkeyHooker.RetCode.ERROR_HOTKEY_NOT_REGISTERED:
+                case DesktopHotKeys.RetCode.ERROR_HOTKEY_NOT_REGISTERED:
                 {
                     var msg = $"{IoC.Translate("hotkey_registered_fail")}: {r.Item2}";
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                     MessageBoxHelper.Warning(msg);
                     break;
                 }
-                case GlobalHotkeyHooker.RetCode.ERROR_HOTKEY_ALREADY_REGISTERED:
+                case DesktopHotKeys.RetCode.ERROR_HOTKEY_ALREADY_REGISTERED:
                 {
                     var msg = $"{IoC.Translate("hotkey_already_registered")}: {r.Item2}";
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
