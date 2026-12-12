@@ -180,7 +180,10 @@ namespace _1RM.Service
 #endif
             }
 
-            _applicationResourceDictionary.ChangeLanguage(resource);
+            var merged = _applicationResourceDictionary.MergedDictionaries;
+            for (int i = merged.Count - 1; i >= 0; i--)
+                if (merged[i].Contains("language_code-ISO")) merged.RemoveAt(i);
+            merged.Add(resource);
             GlobalEventHelper.OnLanguageChanged?.Invoke();
             return true;
         }

@@ -421,13 +421,13 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                     foreach (var subDi in subDis)
                     {
                         dis.Enqueue(subDi);
-                        var dst = ServerPathCombine(_destinationDirectoryPath, subDi.FullName.RemoveFirst(srcParentDirPath).Replace('\\', '/').Trim(new char[] { '/', '\\' }));
+                        var dst = ServerPathCombine(_destinationDirectoryPath, subDi.FullName.RelativeChild(srcParentDirPath).Replace('\\', '/').Trim(new char[] { '/', '\\' }));
                         allItems.Enqueue(new TransmitItem(subDi, dst));
                     }
                     var subFis = di.GetFiles();
                     foreach (var fi in subFis)
                     {
-                        var dst = ServerPathCombine(_destinationDirectoryPath, fi.FullName.RemoveFirst(srcParentDirPath).Replace('\\', '/').Trim(new char[] { '/', '\\' }));
+                        var dst = ServerPathCombine(_destinationDirectoryPath, fi.FullName.RelativeChild(srcParentDirPath).Replace('\\', '/').Trim(new char[] { '/', '\\' }));
                         allItems.Enqueue(new TransmitItem(fi, dst));
                     }
                 }
@@ -481,7 +481,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                         {
                             dirPaths.Enqueue(item.FullName);
                         }
-                        var dst = Path.Combine(_destinationDirectoryPath, item.FullName.RemoveFirst(srcParentDirPath).Replace('/', '\\').Trim(new char[] { '/', '\\' }));
+                        var dst = Path.Combine(_destinationDirectoryPath, item.FullName.RelativeChild(srcParentDirPath).Replace('/', '\\').Trim(new char[] { '/', '\\' }));
                         allItems.Enqueue(new TransmitItem(item, dst));
                     }
                 }

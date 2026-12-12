@@ -14,6 +14,7 @@ namespace _1RM.View.Launcher
         public ServerSelectionsView()
         {
             InitializeComponent();
+            GridActionsList.RenderTransform = new System.Windows.Media.TranslateTransform();
         }
 
 

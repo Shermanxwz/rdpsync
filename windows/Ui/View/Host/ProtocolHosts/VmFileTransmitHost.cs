@@ -876,8 +876,8 @@ namespace _1RM.View.Host.ProtocolHosts
                         );
                         if (path == null) return;
                         destinationDirectoryPath = new FileInfo(path).DirectoryName!;
-                        if (!IoPermissionHelper.HasWritePermissionOnFile(path)
-                            || !IoPermissionHelper.HasWritePermissionOnDir(destinationDirectoryPath))
+                        if (!FileAccessChecks.HasWritePermissionOnFile(path)
+                            || !FileAccessChecks.HasWritePermissionOnDir(destinationDirectoryPath))
                         {
                             IoMessage = IoC.Translate("string_permission_denied") + $": {path}";
                             IoMessageLevel = IoMessageLevelError;
@@ -932,8 +932,8 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (path == null) return;
                     {
                         var destinationDirectoryPath = new FileInfo(path).DirectoryName!;
-                        if (!IoPermissionHelper.HasWritePermissionOnFile(path)
-                            || !IoPermissionHelper.HasWritePermissionOnDir(destinationDirectoryPath))
+                        if (!FileAccessChecks.HasWritePermissionOnFile(path)
+                            || !FileAccessChecks.HasWritePermissionOnDir(destinationDirectoryPath))
                         {
                             IoMessage = IoC.Translate("string_permission_denied") + $": {path}";
                             IoMessageLevel = IoMessageLevelError;

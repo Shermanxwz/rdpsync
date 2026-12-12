@@ -82,6 +82,32 @@ internal static class Visuals
     public static object? GetItemOnPosition(UIElement control, Point point) =>
         VisualUpwardSearch<System.Windows.Controls.ListViewItem>(control.InputHitTest(point) as DependencyObject)?.DataContext;
 
+    public static FrameworkElement? FindElementByName(this DependencyObject parent, string name) =>
+        FindVisualChilds<FrameworkElement>(parent).FirstOrDefault(child => child.Name == name);
+
+    private static void Slide(Storyboard story, double seconds, double initial, double final)
+    {
+        var animation = new DoubleAnimation(initial, final, TimeSpan.FromSeconds(seconds))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTargetProperty(animation, new PropertyPath("(0).(1)",
+            UIElement.RenderTransformProperty, TranslateTransform.XProperty));
+        story.Children.Add(animation);
+    }
+
+    public static void AddSlideFromLeft(this Storyboard story, double seconds, double width) => Slide(story, seconds, -width, 0);
+    public static void AddSlideFromRight(this Storyboard story, double seconds, double width) => Slide(story, seconds, width, 0);
+    public static void AddSlideToLeft(this Storyboard story, double seconds, double width) => Slide(story, seconds, 0, -width);
+    public static void AddSlideToRight(this Storyboard story, double seconds, double width) => Slide(story, seconds, 0, width);
+
+    public static void AddFadeIn(this Storyboard story, double seconds)
+    {
+        var opacity = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(seconds));
+        Storyboard.SetTargetProperty(opacity, new PropertyPath(UIElement.OpacityProperty));
+        story.Children.Add(opacity);
+    }
+
     public static void AddFadeOut(this Storyboard story, double seconds)
     {
         var opacity = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(seconds));

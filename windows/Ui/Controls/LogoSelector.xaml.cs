@@ -450,7 +450,7 @@ namespace _1RM.Controls
                         }
                     }
                 }
-                return new ImageBrush(bg.ToBitmapImage())
+                return new ImageBrush(bg.ToBitmapSource())
                 {
                     Stretch = Stretch.UniformToFill,
                     TileMode = TileMode.Tile,

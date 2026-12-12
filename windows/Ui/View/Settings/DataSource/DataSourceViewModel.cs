@@ -104,7 +104,7 @@ namespace _1RM.View.Settings.DataSource
                         }
                     });
                 }, _ =>
-                        IoPermissionHelper.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath)
+                        FileAccessChecks.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath)
                     );
             }
         }
@@ -175,7 +175,7 @@ namespace _1RM.View.Settings.DataSource
                         }
                     }
                 }, _ =>
-                    IoPermissionHelper.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath));
+                    FileAccessChecks.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath));
             }
         }
         

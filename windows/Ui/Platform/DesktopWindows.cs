@@ -22,6 +22,27 @@ public class AppWindow : Window
     public bool IsClosing { get; private set; }
     public bool IsClosed { get; private set; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FlashInfo
+    {
+        public uint Size;
+        public nint Handle;
+        public uint Flags;
+        public uint Count;
+        public uint Timeout;
+    }
+    [DllImport("user32.dll")] private static extern bool FlashWindowEx(ref FlashInfo info);
+    private void Notify(uint flags)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0) return;
+        var info = new FlashInfo { Size = (uint)Marshal.SizeOf<FlashInfo>(), Handle = handle, Flags = flags, Count = 3 };
+        FlashWindowEx(ref info);
+    }
+
+    public void FlashIfNotActive() { if (!IsActive && !IsClosing) Notify(2); }
+    public void StopFlashingWindow() => Notify(0);
+
     protected override void OnClosing(CancelEventArgs e)
     {
         IsClosing = true;
@@ -39,12 +60,13 @@ public class AppWindow : Window
 
 public class AppChromeWindow : AppWindow
 {
+    public event Action? OnDragEnd;
     private Point? _press;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        if (AllowsTransparency || ResizeMode is ResizeMode.NoResize or ResizeMode.CanMinimize) return;
+        if (WindowChrome.GetWindowChrome(this) != null || AllowsTransparency || ResizeMode is ResizeMode.NoResize or ResizeMode.CanMinimize) return;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
             CaptionHeight = 0,
@@ -90,7 +112,11 @@ public class AppChromeWindow : AppWindow
             Left = desktop.X - ActualWidth * fraction;
             Top = desktop.Y - origin.Y;
         }
-        if (IsVisible && Mouse.LeftButton == MouseButtonState.Pressed) DragMove();
+        if (IsVisible && Mouse.LeftButton == MouseButtonState.Pressed)
+        {
+            DragMove();
+            OnDragEnd?.Invoke();
+        }
     }
 }
 

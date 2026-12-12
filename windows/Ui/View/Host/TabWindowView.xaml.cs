@@ -64,6 +64,7 @@ namespace _1RM.View.Host
                 {
                     IoC.Get<LocalityService>().TabWindowTop = this.Top;
                     IoC.Get<LocalityService>().TabWindowLeft = this.Left;
+                    RunForIntegrate();
                 };
 
 
@@ -260,21 +261,6 @@ namespace _1RM.View.Host
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // focus to be on the integrated exe after clicking on the WPF window.
             RunForIntegrate();
-        }
-
-        public override void WinTitleBar_OnPreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-        {
-            var isDragging = _isDragging;
-            base.WinTitleBar_OnPreviewMouseMove(sender, e);
-            if (Vm?.SelectedItem?.Content?.GetProtocolHostType() != ProtocolHostType.Integrate)
-            {
-                // When stop dragging, focus on the integrated exe
-                if (isDragging && !_isDragging)
-                {
-                    // focus to be on the integrated exe after drag on the WPF window.
-                    RunForIntegrate();
-                }
-            }
         }
     }
 }

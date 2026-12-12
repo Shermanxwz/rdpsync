@@ -33,7 +33,7 @@ namespace _1RM
 
         private static bool WritePermissionCheck(string path, bool isFile, bool alert, bool exitIfError)
         {
-            var flag = isFile == false ? IoPermissionHelper.HasWritePermissionOnDir(path) : IoPermissionHelper.HasWritePermissionOnFile(path);
+            var flag = isFile == false ? FileAccessChecks.HasWritePermissionOnDir(path) : FileAccessChecks.HasWritePermissionOnFile(path);
             if (flag)
             {
                 var di = new DirectoryInfo(isFile ? new FileInfo(path).DirectoryName! : path);
