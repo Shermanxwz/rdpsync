@@ -7,7 +7,24 @@ mkdir -p "$OUT"
 sha256sum app/src/androidTest/java/com/rdp/sync/FixtureAppLocaleRule.kt >"$OUT/fixture-app-locale-source.sha256"
 sha256sum app/src/androidTest/java/com/rdp/sync/BoundedFixtureScroll.kt >"$OUT/bounded-scroll-source.sha256"
 sha256sum app/src/androidTest/java/com/rdp/sync/transfer/*Diagnostic*.kt >"$OUT/transport-diagnostic-source.sha256"
-python3 scripts/fixtures/emulator_boot_health.py "$OUT/boot-health" --fixture-network gnome
+# Only this pre-install branch can request a different, fresh virtual device.
+# Both the original boot receipt and every instrumentation failure are retained.
+trial=${1:-single}
+[[ ! -e "$OUT/instrumentation-start.marker" && ! -e "$OUT/verified-android-tests.json" ]]
+if [[ "$trial" == replacement ]]; then
+  [[ -s "$OUT/unrouted-boot/boot-health.json" && "$RDPSYNC_REPLACE_GNOME_AVD" == 1 ]]
+else
+  [[ ! -e "$OUT/unrouted-boot" ]]
+fi
+python3 scripts/fixtures/emulator_boot_health.py "$OUT/boot-health" --fixture-network gnome || {
+  status=$?
+  if [[ "$trial" != primary || "$status" != 75 ]]; then exit "$status"; fi
+  [[ -s "$OUT/boot-health/boot-health.json" && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+  mv "$OUT/boot-health" "$OUT/unrouted-boot"
+  echo 'RDPSYNC_REPLACE_GNOME_AVD=1' >> "$GITHUB_ENV"
+  echo '::warning::All 30 route checks failed before instrumentation. Replacing this disposable guest once.'
+  exit 0
+}
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
 adb shell getprop ro.build.fingerprint >"$OUT/emulator-fingerprint.txt"

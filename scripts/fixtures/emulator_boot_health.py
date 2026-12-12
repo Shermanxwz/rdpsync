@@ -47,6 +47,10 @@ NETWORK_UNREACHABLE = {'RTNETLINK answers: Network is unreachable',
                        'ip: RTNETLINK answers: Network is unreachable'}
 
 
+class PersistentRouteFailure(TimeoutError):
+    """Only an entirely unrouted, otherwise healthy API 35 preflight."""
+
+
 def network_route_state(addresses, route, route_rc, route_error):
     if addresses and not addresses.endswith('\n'):
         raise ValueError('Truncated IPv4 address output')
@@ -405,6 +409,14 @@ class Gate:
                 receipt['ready'] = True
                 return
             if attempt == 30:
+                # Reserve a distinct exit only for 30 explicit kernel rejections.
+                # A missing address, malformed dump, deadline, launcher error or
+                # mixed evidence must remain a hard failure on this guest.
+                if (self.now() <= self.deadline and self.report['recovery_count'] == 0
+                        and all(item['healthy'] for item in self.report['observations'][-30:])
+                        and all(item['reason'] == 'target_route_unreachable'
+                                for item in receipt['observations'])):
+                    raise PersistentRouteFailure('Guest route explicitly unreachable in all 30 observations')
                 raise TimeoutError('Guest target route/address not ready after 30 observations')
             self.sleep(min(1, max(0, self.deadline - self.now())))
         raise AssertionError('Unreachable route loop exit')
@@ -504,6 +516,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     try:
         Gate(args.out, fixture_network=args.fixture_network).execute()
+    except PersistentRouteFailure as error:
+        print(f'BOOT_INFRASTRUCTURE_FAILURE: {error}', file=sys.stderr)
+        sys.exit(75)
     except Exception as error:
         print(f'BOOT_INFRASTRUCTURE_FAILURE: {error}', file=sys.stderr)
         sys.exit(4)

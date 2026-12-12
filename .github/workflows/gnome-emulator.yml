@@ -86,8 +86,45 @@ jobs:
           ram-size: 2048M
           heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash scripts/fixtures/gnome/run-android.sh
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          avd-name: gnome_primary
+          force-avd-creation: true
+          script: bash scripts/fixtures/gnome/run-android.sh primary
+      - name: Confirm the unrouted guest has terminated before replacing it
+        if: env.RDPSYNC_REPLACE_GNOME_AVD == '1'
+        run: |
+          set -euo pipefail
+          for attempt in {1..30}; do
+            guests="$(timeout 5 adb devices | tail -n +2 | tr -d '[:space:]')"
+            if [[ -z "$guests" ]]; then exit 0; fi
+            sleep 1
+          done
+          echo 'An ADB transport is still present' >&2
+          exit 1
+      - name: Run GNOME instrumentation on a fresh guest after a route-only startup failure
+        if: env.RDPSYNC_REPLACE_GNOME_AVD == '1'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 2048M
+          heap-size: 512M
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          avd-name: gnome_replacement
+          force-avd-creation: true
+          script: bash scripts/fixtures/gnome/run-android.sh replacement
+      - name: Require completed GNOME instrumentation on this run
+        run: |
+          cd build/gnome-evidence
+          test -s boot-health/boot-health.json
+          test -f instrumentation-start.marker
+          test -s verified-android-tests.json
+          test verified-android-tests.json -nt instrumentation-start.marker
+          jq -e '.success == true and .fixture_route.ready == true' boot-health/boot-health.json
+          jq -e '.tests == 7 and .failures == 0 and .skipped == 0 and .errors == 0' verified-android-tests.json
       - name: Stop only owned fixture processes
         if: always()
         run: bash scripts/fixtures/gnome/stop.sh >gnome-cleanup.log 2>&1
