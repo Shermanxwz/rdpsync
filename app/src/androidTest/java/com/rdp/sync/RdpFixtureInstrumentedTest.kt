@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
@@ -38,7 +39,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.ui.rdp.RdpDesktopView
 import com.rdp.sync.ui.rdp.ViewportTransform
@@ -199,9 +202,18 @@ class RdpFixtureInstrumentedTest {
         val main = Looper.getMainLooper()
         val entryTid = android.os.Process.myTid()
         check(main.isCurrentThread) { "RDP effect did not start on the main looper" }
-        // Sample Linux thread IDs at the actual execution sites instead of carrying a
-        // Thread instance through the continuation. Retain only the assertion result.
-        val ioTid = withContext(Dispatchers.IO) { android.os.Process.myTid() }
+        // A withContext block in this Compose test can run on its virtual dispatcher.
+        // Submit a real IO callback independently. Posting the submission to the next
+        // Looper turn guarantees that the effect has suspended before the callback.
+        val ioTid = suspendCancellableCoroutine<Int> { waiting ->
+            check(Handler(main).post {
+                if (waiting.isActive) {
+                    Dispatchers.IO.asExecutor().execute {
+                        waiting.resume(android.os.Process.myTid())
+                    }
+                }
+            }) { "Cannot submit the IO resumption probe" }
+        }
         check(ioTid != entryTid) { "RDP IO probe never left the UI thread" }
         check(main.isCurrentThread && android.os.Process.myTid() == entryTid) {
             "RDP composition did not return to the original main looper after IO"
