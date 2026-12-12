@@ -3,6 +3,8 @@ package com.rdp.sync.network.ssh
 
 import com.rdp.sync.data.Device
 import com.rdp.sync.manager.SyncManager
+import com.rdp.sync.network.SyncFile
+import com.rdp.sync.network.SyncFailure
 import com.rdp.sync.network.WebDavSyncService
 import okhttp3.Credentials
 import okhttp3.mockwebserver.Dispatcher
@@ -87,19 +89,34 @@ class CrossClientLoopbackTest {
             } finally { bytes.fill(0) }
             assertEquals(1, attempts.get())
 
-            // Never place ephemeral secrets in argv, GitHub output, the workspace, or an artifact.
-            val process = ProcessBuilder("dotnet", checkNotNull(dll)).redirectErrorStream(true).start()
-            try {
-                process.outputStream.bufferedWriter(Charsets.UTF_8).use { pipe ->
-                    listOf(peer.port.toString(), web.port.toString(), pin, secret).forEach { pipe.appendLine(it) }
+            fun runWindowsClient() {
+                // Never place ephemeral secrets in argv, GitHub output, the workspace, or an artifact.
+                val process = ProcessBuilder("dotnet", checkNotNull(dll)).redirectErrorStream(true).start()
+                try {
+                    process.outputStream.bufferedWriter(Charsets.UTF_8).use { pipe ->
+                        listOf(peer.port.toString(), web.port.toString(), pin, secret).forEach { pipe.appendLine(it) }
+                    }
+                    check(process.waitFor(55, TimeUnit.SECONDS)) { "Cross-client probe timed out" }
+                    val result = process.inputStream.bufferedReader().readText().trim()
+                    if (process.exitValue() != 0 || !result.endsWith("RDP_SSH_INTEROP_OK")) {
+                        val stage = Regex("Interop failed at [a-z-]+ [(][a-zA-Z0-9]+[)]").find(result)?.value
+                        error(stage ?: "Probe did not confirm interoperation")
+                    }
+                } finally { if (process.isAlive) process.destroyForcibly().waitFor(5, TimeUnit.SECONDS) }
+            }
+
+            // Deterministically interleave two real merges against a shared HTTP resource.
+            // Windows reads v1 and writes v2 while Kotlin is still preparing its v1 PUT.
+            val staleRdp = WebDavSyncService.mergeCloud(url, "fixture", secret, SyncFile.PROFILES) { rows ->
+                val originalRdp = SyncManager.parseDevices(rows, false).single()
+                assertEquals(device.name, originalRdp.name)
+                try { runWindowsClient() } catch (failure: Exception) {
+                    throw AssertionError("Windows client did not complete the concurrent edit", failure)
                 }
-                check(process.waitFor(55, TimeUnit.SECONDS)) { "Cross-client probe timed out" }
-                val result = process.inputStream.bufferedReader().readText().trim()
-                if (process.exitValue() != 0 || !result.endsWith("RDP_SSH_INTEROP_OK")) {
-                    val stage = Regex("Interop failed at [a-z-]+ [(][a-zA-Z0-9]+[)]").find(result)?.value
-                    error(stage ?: "Probe did not confirm interoperation")
-                }
-            } finally { if (process.isAlive) process.destroyForcibly().waitFor(5, TimeUnit.SECONDS) }
+                SyncManager.devicesToJsonArray(listOf(device.copy(name = "Stale change"))) to Unit
+            }
+            assertTrue(staleRdp.exceptionOrNull() is SyncFailure)
+            assertEquals(1, fixture.staleRdpWrites)
 
             assertEquals(Triple("xterm-256color", "80", "24"), opened.get(3, TimeUnit.SECONDS))
             assertEquals("105" to "36", resized.get(3, TimeUnit.SECONDS))
@@ -132,6 +149,7 @@ class CrossClientLoopbackTest {
         private var ssh: String? = null
         @Volatile var sshWrites = 0
         @Volatile var rdpWrites = 0
+        @Volatile var staleRdpWrites = 0
         @Volatile var rejected = 0
 
         @Synchronized
@@ -144,7 +162,7 @@ class CrossClientLoopbackTest {
                 "/shared/rdpsync_profiles.json" -> false
                 else -> return response(403)
             }
-            val etag = "\"v" + sshWrites + "\""
+            val etag = if (profile) "\"ssh-" + sshWrites + "\"" else "\"rdp-" + rdpWrites + "\""
             if (request.method == "GET") {
                 val body = (if (profile) ssh else rdp) ?: return response(404)
                 return response(200).setHeader("ETag", etag).setBody(body)
@@ -161,6 +179,10 @@ class CrossClientLoopbackTest {
                 ssh = data
                 sshWrites++
             } else {
+                if (rdp != null && request.getHeader("If-Match") != etag) {
+                    if (rdpWrites == 2 && request.getHeader("If-Match") == "\"rdp-1\"") staleRdpWrites++
+                    return response(412)
+                }
                 rdp = data
                 rdpWrites++
             }

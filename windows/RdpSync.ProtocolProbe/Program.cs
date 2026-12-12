@@ -20,17 +20,20 @@ try
     var url = $"http://127.0.0.1:{web}/shared/";
     stage = "read-android-rdp";
     var rdp = new WebDavSyncService();
-    var records = RdpSyncWebDavManager.ParseRemoteRecords(
-        await rdp.SyncFromCloudAsync(url, user, password, ct: token), false);
-    var first = records.Single();
-    Require(first is { Name: "Android 远程", Port: 3390, Host: "desktop.invalid", Username: "fixture",
-        Domain: "LAB", RdpServerName: "farm", PasswordProvided: false, Password: "" });
-    stage = "write-windows-rdp";
-    first.Name = "Windows 远程";
-    first.Password = password; // Deliberate canary; the fixture rejects this in any PUT.
-    first.SortOrder = 2;
-    records.Add(new WebDavDeviceRecord { Name = "First", Username = user, Host = "added.invalid", SortOrder = 1 });
-    await rdp.SyncToCloudAsync(RdpSyncWebDavManager.RecordsToJsonArray(records, false), url, user, password, ct: token);
+    int count = await rdp.MergeCloudAsync(url, user, password, SyncFile.Profiles, rows =>
+    {
+        var records = RdpSyncWebDavManager.ParseRemoteRecords(rows, false);
+        var first = records.Single();
+        Require(first is { Name: "Android 远程", Port: 3390, Host: "desktop.invalid", Username: "fixture",
+            Domain: "LAB", RdpServerName: "farm", PasswordProvided: false, Password: "" });
+        stage = "write-windows-rdp";
+        first.Name = "Windows 远程";
+        first.Password = password; // Deliberate canary. The fixture rejects this in any PUT.
+        first.SortOrder = 2;
+        records.Add(new WebDavDeviceRecord { Name = "First", Username = user, Host = "added.invalid", SortOrder = 1 });
+        return (RdpSyncWebDavManager.RecordsToJsonArray(records, false), records.Count);
+    }, token);
+    Require(count == 2);
 
     stage = "read-android-ssh";
     var dav = new SshProfileDav(url, user, password);
