@@ -82,6 +82,10 @@ jobs:
         run: |
           dotnet build windows/RdpSync.ProtocolProbe -c Release -o "$RUNNER_TEMP/rdpsync-probe"
           echo "RDPSYNC_PROTOCOL_PROBE=$RUNNER_TEMP/rdpsync-probe/RdpSync.ProtocolProbe.dll" >> "$GITHUB_ENV"
+      # Stop the test and lint JVM before packaging. Tests run before any
+      # persistent signing material is written to the hosted runner.
+      - name: Unit tests, lint and debug APK
+        run: ./gradlew --no-daemon --max-workers=2 --stacktrace "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Configure persistent official release keystore
         if: github.ref == 'refs/heads/main'
         env:
@@ -97,16 +101,16 @@ jobs:
             echo "::error::Official release keystore is not configured; refusing a development-signed release."
             exit 1
           fi
-      - name: Unit tests, lint, debug and development-signed release APKs
+      - name: Build development-signed release APK
         if: github.ref != 'refs/heads/main'
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
-      - name: Unit tests, lint, debug and officially signed release APKs
+        run: ./gradlew --no-daemon --max-workers=2 --stacktrace "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" :app:assembleRelease
+      - name: Build officially signed release APK
         if: github.ref == 'refs/heads/main'
         env:
           RDPSYNC_RELEASE_STORE_PASSWORD: ${{ secrets.RDPSYNC_RELEASE_STORE_PASSWORD }}
           RDPSYNC_RELEASE_KEY_ALIAS: ${{ secrets.RDPSYNC_RELEASE_KEY_ALIAS }}
           RDPSYNC_RELEASE_KEY_PASSWORD: ${{ secrets.RDPSYNC_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" :app:assembleRelease
       - name: Remove temporary signing material
         if: always() && github.ref == 'refs/heads/main'
         run: rm -f -- "$RUNNER_TEMP/keystore/rdpsync-release.p12"

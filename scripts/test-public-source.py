@@ -82,6 +82,23 @@ class PublicSourceTests(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 0)
 
+    def test_android_tests_run_before_release_secrets(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/android.yml").read_text()
+        sections = workflow.split("      - name: ")
+        tests, = [step for step in sections if ":app:testDebugUnitTest" in step]
+        self.assertIn(":app:lintDebug", tests)
+        self.assertIn(":app:assembleDebug", tests)
+        self.assertNotIn(":app:assembleRelease", tests)
+        self.assertLess(workflow.index(":app:testDebugUnitTest"), workflow.index("secrets.RDPSYNC_RELEASE_"))
+        signing = [step for step in sections if "secrets.RDPSYNC_RELEASE_" in step]
+        self.assertEqual(len(signing), 2)
+        for step in signing:
+            self.assertIn("if: github.ref == 'refs/heads/main'", step)
+            self.assertNotIn("--stacktrace", step)
+        development, = [step for step in sections if ":app:assembleRelease" in step and step not in signing]
+        self.assertIn("if: github.ref != 'refs/heads/main'", development)
+        self.assertNotIn("secrets.", development)
+
     def test_android_reports_exclude_native_programs_and_gradle_state(self):
         workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "android.yml"
         step = workflow.read_text().split("name: rdpsync-reports-", 1)[1]
