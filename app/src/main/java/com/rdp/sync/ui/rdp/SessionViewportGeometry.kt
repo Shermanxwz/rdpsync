@@ -13,6 +13,9 @@ internal data class SessionViewportGeometry(
     val desktopTop: Int,
     val imeOccluded: Boolean
 ) {
+    fun fitsImeQuickBar(heightPx: Int): Boolean =
+        imeOccluded && heightPx in 1..(localDesktopHeight / 10)
+
     companion object {
         /**
          * Remote geometry uses the full window and non-IME chrome only. Local geometry

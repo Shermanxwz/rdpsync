@@ -308,7 +308,7 @@ internal fun MagneticEdgeHud(
                     Column(
                         modifier = Modifier
                             .verticalScroll(menuScroll)
-                            .padding(14.dp),
+                            .padding(horizontal = 14.dp, vertical = if (imeVisible) 6.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Tier 1: Status & One-Tap Disconnect Header
@@ -490,7 +490,7 @@ internal fun SessionImeQuickBar(
             border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(SessionQuickBarHeight)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
