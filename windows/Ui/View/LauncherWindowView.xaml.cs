@@ -7,14 +7,10 @@ using System.Windows.Interop;
 using _1RM.Resources.Icons;
 using _1RM.Service;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.Controls;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View
 {
-    public partial class LauncherWindowView : WindowChromeBase
+    public partial class LauncherWindowView : AppChromeWindow
     {
         private readonly LauncherWindowViewModel _vm;
         public LauncherWindowView(LauncherWindowViewModel vm)

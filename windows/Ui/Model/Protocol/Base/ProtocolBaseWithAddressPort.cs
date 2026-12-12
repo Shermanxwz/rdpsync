@@ -3,7 +3,6 @@ using System.Collections.ObjectModel;
 using Newtonsoft.Json;
 using System.ComponentModel;
 using _1RM.Service;
-using Shawn.Utils;
 using static System.Windows.Forms.VisualStyles.VisualStyleElement.StartPanel;
 
 namespace _1RM.Model.Protocol.Base
@@ -18,7 +17,7 @@ namespace _1RM.Model.Protocol.Base
 
         public const string MACRO_HOST_NAME = "%1RM_HOSTNAME%";
         private string _address = "";
-        [OtherName(Name = "1RM_HOSTNAME")]
+        [RunnerField(Name = "1RM_HOSTNAME")]
         public string Address
         {
             get => _address;
@@ -45,7 +44,7 @@ namespace _1RM.Model.Protocol.Base
 
         public const string MACRO_PORT = "%1RM_PORT%";
         private string _port = "3389";
-        [OtherName(Name = "1RM_PORT")]
+        [RunnerField(Name = "1RM_PORT")]
         public string Port
         {
             get => _port;

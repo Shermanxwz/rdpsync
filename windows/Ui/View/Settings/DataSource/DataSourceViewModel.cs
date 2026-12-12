@@ -9,9 +9,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Utils;
 using _1RM.View.Utils;
 using _1RM.View.Utils.MaskAndPop;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.View.Settings.DataSource
 {
@@ -107,7 +104,7 @@ namespace _1RM.View.Settings.DataSource
                         }
                     });
                 }, _ =>
-                        IoPermissionHelper.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath)
+                        FileAccessChecks.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath)
                     );
             }
         }
@@ -178,7 +175,7 @@ namespace _1RM.View.Settings.DataSource
                         }
                     }
                 }, _ =>
-                    IoPermissionHelper.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath));
+                    FileAccessChecks.HasWritePermissionOnFile(AppPathHelper.Instance.ProfileAdditionalDataSourceJsonPath));
             }
         }
         

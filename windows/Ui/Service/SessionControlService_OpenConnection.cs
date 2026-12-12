@@ -10,14 +10,13 @@ using _1RM.Model.Protocol.Base;
 using _1RM.Model.ProtocolRunner;
 using _1RM.Model.ProtocolRunner.Default;
 using _1RM.Service.Locality;
+using _1RM.Service.Ssh;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View;
 using _1RM.View.Editor;
 using _1RM.View.Host;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.Service
@@ -28,7 +27,7 @@ namespace _1RM.Service
         private static void ConnectRdpByMstsc(in RDP rdp)
         {
             var tmp = Path.GetTempPath();
-            var rdpFileName = $"{rdp.DisplayName}_{rdp.Port}_{MD5Helper.GetMd5Hash16BitString(rdp.UserName)}";
+            var rdpFileName = $"{rdp.DisplayName}_{rdp.Port}_{LocalIdentity.ShortId(rdp.UserName)}";
             var invalid = new string(Path.GetInvalidFileNameChars()) +
                           new string(Path.GetInvalidPathChars());
             rdpFileName = invalid.Aggregate(rdpFileName, (current, c) => current.Replace(c.ToString(), ""));
@@ -36,7 +35,7 @@ namespace _1RM.Service
             var text = rdp.ToRdpConfig().ToString();
 
             // write a .rdp file for mstsc.exe
-            if (RetryHelper.Try(() =>
+            if (FileRetry.Try(() =>
                 {
                     File.WriteAllText(rdpFile, text);
                 }, actionOnError: exception => UnifyTracing.Error(exception)))
@@ -91,7 +90,7 @@ namespace _1RM.Service
             // write a .rdp file for mstsc.exet.Replace(c.ToString(), ""));
             var text = remoteApp.ToRdpConfig().ToString();
             // write a .rdp file for mstsc.exe
-            if (RetryHelper.Try(() =>
+            if (FileRetry.Try(() =>
             {
                 File.WriteAllText(rdpFile, text);
             }, actionOnError: exception => UnifyTracing.Error(exception)))
@@ -243,6 +242,28 @@ namespace _1RM.Service
 
 
 
+            // Alternate credentials can change the target. Review the actual endpoint and
+            // bind every legacy SFTP transfer (including clones) to the same device-local key.
+            if (protocolClone is SFTP sftpProfile &&
+                RunnerHelper.GetRunner(IoC.Get<ProtocolConfigurationService>(), sftpProfile,
+                    SFTP.ProtocolName, assignRunnerName) is InternalDefaultRunner)
+            {
+                try
+                {
+                    var endpoint = SshEndpoint.Parse(sftpProfile.Address, sftpProfile.GetPort());
+                    var owner = await Application.Current.Dispatcher.InvokeAsync(() => Application.Current.MainWindow);
+                    using var review = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                    await new SshTrustCoordinator(new SshLocalHostPins()).ResolvePinAsync(endpoint,
+                        (challenge, token) => SshFingerprintDialog.AskAsync(owner, challenge, token), review.Token);
+                }
+                catch (OperationCanceledException) { return ""; }
+                catch (Exception)
+                {
+                    MessageBoxHelper.ErrorAlert("SFTP host verification did not complete. No login was attempted.");
+                    return "";
+                }
+            }
+
             // check if it needs password
             if (protocolClone is ProtocolBaseWithAddressPortUserPwd { AskPasswordWhenConnect: true } pb)
             {
@@ -357,7 +378,7 @@ namespace _1RM.Service
             }
             else if (protocolClone is LocalApp { RunWithHosting: false } localApp)
             {
-                var tmp = WinCmdRunner.CheckFileExistsAndFullName(localApp.GetExePath());
+                var tmp = LocalCommand.CheckFileExistsAndFullName(localApp.GetExePath());
                 if (tmp.Item1)
                 {
                     var process = Process.Start(tmp.Item2, localApp.GetArguments(false));

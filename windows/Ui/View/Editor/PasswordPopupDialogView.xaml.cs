@@ -5,16 +5,13 @@ using System.Windows.Input;
 using _1RM.Model;
 using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View.Editor
 {
     /// <summary>
     /// PasswordPopupDialogView.xaml 的交互逻辑
     /// </summary>
-    public partial class PasswordPopupDialogView : WindowChromeBase
+    public partial class PasswordPopupDialogView : AppChromeWindow
     {
         public PasswordPopupDialogView()
         {

@@ -12,9 +12,6 @@ using _1RM.Service;
 using _1RM.Utils;
 using _1RM.View.Utils.MaskAndPop;
 using Newtonsoft.Json;
-using Shawn.Utils.Interface;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.View.Editor.Forms.AlternativeCredential
 {

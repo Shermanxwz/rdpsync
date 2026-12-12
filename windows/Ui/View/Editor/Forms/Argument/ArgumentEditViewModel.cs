@@ -10,7 +10,6 @@ using _1RM.Service;
 using _1RM.Utils;
 using _1RM.View.Utils.MaskAndPop;
 using Newtonsoft.Json;
-using Shawn.Utils.Wpf;
 using Enum = System.Enum;
 
 namespace _1RM.View.Editor.Forms.Argument

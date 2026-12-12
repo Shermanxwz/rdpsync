@@ -47,7 +47,8 @@ namespace _1RM.Service.SelfTest
             report["steps"] = steps;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(75));
-            using var webDavServer = new LocalWebDavTestServer("devuser", "RdpSync#2026!");
+            var testLogin = Guid.NewGuid().ToString("N");
+            using var webDavServer = new LocalWebDavTestServer("devuser", testLogin);
             using var rdpListener = new LocalX224RdpListener();
 
             try
@@ -128,7 +129,7 @@ namespace _1RM.Service.SelfTest
                 mvm.OpenWebDavDialog();
                 mvm.WebDavEditUrl = webDavServer.BaseUrl + "dav/rdpsync/";
                 mvm.WebDavEditUserName = "devuser";
-                mvm.WebDavEditPassword = "RdpSync#2026!";
+                mvm.WebDavEditPassword = testLogin;
                 await WaitUiSettledAsync(250);
 
                 bool testOk = await mvm.TestWebDavSettingsAsync(mvm.WebDavEditUrl, mvm.WebDavEditUserName, mvm.WebDavEditPassword);
@@ -136,11 +137,30 @@ namespace _1RM.Service.SelfTest
                 await WaitUiSettledAsync(350);
                 CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "01-webdav-dialog-dark.png"));
 
-                mvm.SaveWebDavSettings(mvm.WebDavEditUrl, mvm.WebDavEditUserName, mvm.WebDavEditPassword, includePasswords: false);
+                string testMessage = mvm.WebDavDialogMessage;
+                mvm.SaveWebDavSettings();
+                Ensure(!mvm.IsWebDavDialogOpen && mvm.WebDavEditPassword.Length == 0, "Saving must clear the draft.");
+                mvm.OpenWebDavDialog();
+                Ensure(mainWin.WebDavPasswordBox.Password == testLogin, "Restore WebDAV password for original destination.");
+                mvm.WebDavEditIncludePasswords = true;
+                mvm.WebDavEditUrl = "https://example.invalid/changed/";
+                Ensure(!mvm.WebDavEditIncludePasswords && mvm.WebDavEditPassword.Length == 0 && mainWin.WebDavPasswordBox.Password.Length == 0,
+                    "Changing the server must reset both credentials and export consent.");
+                mvm.WebDavEditPassword = testLogin;
+                mvm.WebDavEditIncludePasswords = true;
+                mvm.WebDavEditUserName = "another-user";
+                Ensure(!mvm.WebDavEditIncludePasswords && mainWin.WebDavPasswordBox.Password.Length == 0,
+                    "Changing the account must reset both credentials and export consent.");
+                mvm.WebDavEditIncludePasswords = true;
+                mvm.IsWebDavDialogOpen = false;
+                mvm.OpenWebDavDialog();
+                Ensure(!mvm.WebDavEditIncludePasswords && mvm.WebDavEditPassword == testLogin && mvm.WebDavEditUserName == "devuser",
+                    "Cancelled settings must never update saved credentials or password export.");
+                mvm.IsWebDavDialogOpen = false;
                 var profileDiskJson = File.ReadAllText(AppPathHelper.Instance.ProfileJsonPath, Encoding.UTF8);
                 Ensure(profileDiskJson.Contains("DPAPI:v1:", StringComparison.Ordinal), "WebDAV password must be DPAPI encrypted on disk.");
-                Ensure(!profileDiskJson.Contains("RdpSync#2026!", StringComparison.Ordinal), "Plaintext WebDAV password must NEVER appear on disk.");
-                steps.Add(new JObject { ["step"] = "01-webdav-dialog-and-dpapi", ["ok"] = true, ["testMessage"] = mvm.WebDavDialogMessage });
+                Ensure(!profileDiskJson.Contains(testLogin, StringComparison.Ordinal), "Plaintext WebDAV password must NEVER appear on disk.");
+                steps.Add(new JObject { ["step"] = "01-webdav-dialog-and-dpapi", ["ok"] = true, ["testMessage"] = testMessage, ["destinationResetAndCancel"] = true });
 
                 // Step 3: Add 1 Local RDP Server pointing to Live X.224 Listener + Execute Bidirectional WebDAV Merge
                 var localSource = IoC.Get<DataSourceService>().LocalDataSource!;
@@ -300,6 +320,11 @@ namespace _1RM.Service.SelfTest
                         await renderer.RenderBytesAsync(Encoding.UTF8.GetBytes("offline renderer ready\r\n"), cts.Token);
                         steps.Add(new JObject { ["step"] = "06-offline-terminal", ["ok"] = true,
                             ["acknowledgedFrames"] = 2, ["columns"] = renderer.Columns, ["rows"] = renderer.Rows });
+                        if (Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_PORT") != null)
+                        {
+                            report["stage"] = "live-ssh-terminal";
+                            steps.Add(await SshDesktopAcceptance.RunAsync(terminal, renderer, cts.Token));
+                        }
                     }
                     finally { terminal.Close(); }
                 }

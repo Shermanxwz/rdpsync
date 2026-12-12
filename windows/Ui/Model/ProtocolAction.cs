@@ -1,4 +1,3 @@
-﻿using Shawn.Utils;
 using System;
 
 namespace _1RM.Model

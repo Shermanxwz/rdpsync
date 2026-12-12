@@ -1,21 +1,16 @@
 using System;
 using System.IO;
 using System.Text;
-using Shawn.Utils;
 using System.Windows;
 using System.Windows.Media.Animation;
 using _1RM.Utils;
-using Shawn.Utils.Wpf.Controls;
-using Shawn.Utils.Wpf.FileSystem;
-using Shawn.Utils.Wpf.PageHost;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View.ErrorReport
 {
     /// <summary>
     /// Interaction logic for ErrorReportWindow.xaml
     /// </summary>
-    public partial class ErrorReportWindow : WindowChromeBase
+    public partial class ErrorReportWindow : AppChromeWindow
     {
         public ErrorReportWindow(Exception e)
         {
@@ -78,7 +73,7 @@ namespace _1RM.View.ErrorReport
         {
             try
             {
-                HyperlinkHelper.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
+                ExternalLinks.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
             }
             catch
             {

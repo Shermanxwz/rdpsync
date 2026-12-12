@@ -8,8 +8,6 @@ using System.Windows;
 using _1RM.Model;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Service
 {
@@ -76,7 +74,7 @@ namespace _1RM.Service
             code = code.ToLower();
             if (code.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
                 code = code.Replace(".xaml", "");
-            var path = ResourceUriHelper.GetUriPathFromCurrentAssembly($"Resources/Languages/{code}.xaml");
+            var path = AppResources.GetUriPathFromCurrentAssembly($"Resources/Languages/{code}.xaml");
             if (LanguageCode2Name.ContainsKey(code)) return;
             var r = GetResourceDictionaryByXamlUri(path);
             Debug.Assert(r != null);
@@ -91,7 +89,7 @@ namespace _1RM.Service
         {
             try
             {
-                var resourceDictionary = MultiLanguageHelper.LangDictFromXamlUri(new Uri(path));
+                var resourceDictionary = TranslationFiles.LangDictFromXamlUri(new Uri(path));
                 if (resourceDictionary != null)
                 {
                     foreach (var key in resourceDictionary.Keys)
@@ -120,7 +118,7 @@ namespace _1RM.Service
             Debug.Assert(path.EndsWith(".xaml", true, CultureInfo.InstalledUICulture));
             try
             {
-                var resourceDictionary = MultiLanguageHelper.LangDictFromXamlFile(path);
+                var resourceDictionary = TranslationFiles.LangDictFromXamlFile(path);
                 if (resourceDictionary != null)
                 {
                     foreach (var key in resourceDictionary.Keys)
@@ -168,7 +166,7 @@ namespace _1RM.Service
             var resource = Resources[code];
 
             var en = Resources["en-us"];
-            var missingFields = MultiLanguageHelper.FindMissingFields(en, resource);
+            var missingFields = TranslationFiles.FindMissingFields(en, resource);
             if (missingFields.Count > 0)
             {
                 foreach (var field in missingFields)
@@ -182,7 +180,10 @@ namespace _1RM.Service
 #endif
             }
 
-            _applicationResourceDictionary.ChangeLanguage(resource);
+            var merged = _applicationResourceDictionary.MergedDictionaries;
+            for (int i = merged.Count - 1; i >= 0; i--)
+                if (merged[i].Contains("language_code-ISO")) merged.RemoveAt(i);
+            merged.Add(resource);
             GlobalEventHelper.OnLanguageChanged?.Invoke();
             return true;
         }

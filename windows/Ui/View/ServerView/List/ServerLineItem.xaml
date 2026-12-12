@@ -138,7 +138,7 @@
     </UserControl.Resources>
 
     <Grid Name="Grid" Background="Transparent">
-        <Grid Opacity="0.4" Background="{Binding Server.ColorHex,Converter={StaticResource ConverterColorHexString2Brush}, Mode=OneWay}"></Grid>
+        <Grid Opacity="0.4" Background="{Binding Server.ColorHex,Converter={StaticResource HexBrushConverter}, Mode=OneWay}"></Grid>
 
         <Grid>
             <Grid.Margin>

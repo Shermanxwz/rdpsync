@@ -6,7 +6,7 @@
              xmlns:local="clr-namespace:_1RM.View.Launcher"
              xmlns:view="clr-namespace:_1RM.View"
              xmlns:model="clr-namespace:_1RM.Model"
-             xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
+             xmlns:attachProperty="clr-namespace:RdpSync.Platform"
              d:DataContext="{d:DesignInstance local:QuickConnectionViewModel}"
              mc:Ignorable="d" 
              d:DesignHeight="450" d:DesignWidth="800">
@@ -83,9 +83,9 @@
 
                         <Button Grid.Column="2" Width="10" Height="10" 
                                 Background="Transparent"
-                                attachProperty:VisionElement.Opacity="0.5"
-                                attachProperty:VisionElement.OpacityAccent="0.9"
-                                attachProperty:VisionElement.BackgroundAccent="Transparent"
+                                attachProperty:Interaction.Opacity="0.5"
+                                attachProperty:Interaction.OpacityAccent="0.9"
+                                attachProperty:Interaction.BackgroundAccent="Transparent"
                                 Margin="5 0 10 0"
                                 Tag="{Binding}"
                                 PreviewMouseLeftButtonUp="ButtonDeleteItem_OnClick">

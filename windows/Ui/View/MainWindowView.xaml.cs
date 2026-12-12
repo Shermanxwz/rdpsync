@@ -5,15 +5,12 @@ using System.Windows.Input;
 using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.WpfResources.Theme.Styles;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace _1RM.View
 {
-    public partial class MainWindowView : WindowChromeBase
+    public partial class MainWindowView : AppChromeWindow
     {
         public MainWindowViewModel Vm { get; }
         private readonly ConfigurationService _configurationService;
@@ -24,6 +21,7 @@ namespace _1RM.View
             Vm = vm;
             _configurationService = configurationService;
             this.DataContext = Vm;
+            PropertyChangedEventManager.AddHandler(Vm, OnWebDavPasswordChanged, nameof(Vm.WebDavEditPassword));
             Title = Assert.APP_DISPLAY_NAME;
 
             this.Width = localityService.MainWindowWidth;
@@ -114,21 +112,16 @@ namespace _1RM.View
             }
         }
 
-        private void WebDavDialog_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        private void OnWebDavPasswordChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.NewValue is true && DataContext is MainWindowViewModel vm && WebDavPasswordBox != null)
-            {
-                if (WebDavPasswordBox.Password != vm.WebDavEditPassword)
-                {
-                    WebDavPasswordBox.Password = vm.WebDavEditPassword ?? string.Empty;
-                }
-            }
+            if (WebDavPasswordBox.Password != Vm.WebDavEditPassword)
+                WebDavPasswordBox.Password = Vm.WebDavEditPassword;
         }
 
         public void ResetLocation()
         {
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            var screenEx = ScreenInfoEx.GetCurrentScreenBySystemPosition(ScreenInfoEx.GetMouseSystemPosition());
+            var screenEx = DisplayArea.GetCurrentScreenBySystemPosition(DisplayArea.GetMouseSystemPosition());
             this.WindowState = WindowState.Normal;
             if (this.Width > screenEx.VirtualWorkingArea.Width)
                 this.Width = System.Math.Min(screenEx.VirtualWorkingArea.Width * 0.85, this.Width);

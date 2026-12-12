@@ -1,6 +1,5 @@
 ﻿using _1RM.Model;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;

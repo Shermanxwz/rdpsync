@@ -1,15 +1,13 @@
 ﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
-using Shawn.Utils.Wpf.PageHost;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View.Guidance
 {
     /// <summary>
     /// GuidanceWindow.xaml 的交互逻辑
     /// </summary>
-    public partial class GuidanceWindow : WindowBase
+    public partial class GuidanceWindow : AppChromeWindow
     {
         public GuidanceWindowViewModel SettingsPageViewModel { get; }
         public GuidanceWindow(GuidanceWindowViewModel vm)
@@ -17,7 +15,8 @@ namespace _1RM.View.Guidance
             SettingsPageViewModel = vm;
             DataContext = this;
             InitializeComponent();
-            _step = 0;
+            Grid1.RenderTransform = new System.Windows.Media.TranslateTransform();
+            Grid2.RenderTransform = new System.Windows.Media.TranslateTransform();
             Grid1.Visibility = Visibility.Visible;
             Grid2.Visibility = Visibility.Collapsed;
 
@@ -33,11 +32,12 @@ namespace _1RM.View.Guidance
 
 
 
-        private int _step = 0;
+        public static readonly DependencyProperty StepProperty = DependencyProperty.Register(
+            nameof(Step), typeof(int), typeof(GuidanceWindow), new PropertyMetadata(0));
         public int Step
         {
-            get => _step;
-            set => SetAndNotifyIfChanged(ref _step, value);
+            get => (int)GetValue(StepProperty);
+            set => SetValue(StepProperty, value);
         }
 
         private void ButtonNext_OnClick(object sender, RoutedEventArgs e)

@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
 {

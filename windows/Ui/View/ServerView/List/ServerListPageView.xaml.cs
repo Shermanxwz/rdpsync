@@ -5,8 +5,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Service.Locality;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using System;
 using System.Collections.Generic;
@@ -78,7 +76,7 @@ namespace _1RM.View.ServerView
 
             if (checkBox == _checkBoxSelectedAll)
             {
-                var expanderList = MyVisualTreeHelper.FindVisualChilds<Expander>(_lvServerCards);
+                var expanderList = Visuals.FindVisualChilds<Expander>(_lvServerCards);
                 foreach (var expander in expanderList)
                 {
                     if (expander.FindName("HeaderCheckBox") is CheckBox headerCheckBox)
@@ -98,7 +96,7 @@ namespace _1RM.View.ServerView
             }
             else
             {
-                var expander = MyVisualTreeHelper.VisualUpwardSearch<Expander>(checkBox);
+                var expander = Visuals.VisualUpwardSearch<Expander>(checkBox);
                 RefreshCheckExpanderHeaderCheckBoxState(expander);
             }
         }
@@ -122,7 +120,7 @@ namespace _1RM.View.ServerView
             }
         }
 
-        private readonly DebounceDispatcher _debounceDispatcher = new();
+        private readonly UiDebounce _debounceDispatcher = new();
         public void RefreshHeaderCheckBox()
         {
             if (_lvServerCards == null) return;
@@ -132,7 +130,7 @@ namespace _1RM.View.ServerView
                 {
                     if (_lvServerCards != null)
                     {
-                        var expanderList = MyVisualTreeHelper.FindVisualChilds<Expander>(_lvServerCards);
+                        var expanderList = Visuals.FindVisualChilds<Expander>(_lvServerCards);
                         foreach (var expander in expanderList)
                         {
                             RefreshCheckExpanderHeaderCheckBoxState(expander);
@@ -149,7 +147,7 @@ namespace _1RM.View.ServerView
 
             if (e.ClickCount == 1 && sender is DependencyObject obj)
             {
-                if (MyVisualTreeHelper.VisualUpwardSearch<ListBoxItem>(obj) is { DataContext: ProtocolBaseViewModel vm })
+                if (Visuals.VisualUpwardSearch<ListBoxItem>(obj) is { DataContext: ProtocolBaseViewModel vm })
                 {
                     if (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl))
                     {
@@ -187,7 +185,7 @@ namespace _1RM.View.ServerView
         {
             if (sender is DependencyObject obj)
             {
-                if (MyVisualTreeHelper.VisualUpwardSearch<GroupItem>(obj) != null)
+                if (Visuals.VisualUpwardSearch<GroupItem>(obj) != null)
                 {
                     e.Handled = true;
                 }
@@ -205,7 +203,7 @@ namespace _1RM.View.ServerView
             // Do not hijack button/checkbox clicks or tiny sub-threshold jitter before double-click!
             if (e.OriginalSource is DependencyObject origSource)
             {
-                if (MyVisualTreeHelper.VisualUpwardSearch<ButtonBase>(origSource) != null)
+                if (Visuals.VisualUpwardSearch<ButtonBase>(origSource) != null)
                     return;
             }
 
@@ -231,11 +229,11 @@ namespace _1RM.View.ServerView
                 else if (sender is DependencyObject obj)
                 {
                     if (e.OriginalSource is DependencyObject os
-                        && MyVisualTreeHelper.VisualUpwardSearch<NoteDisplayAndEditor>(os) != null)
+                        && Visuals.VisualUpwardSearch<NoteDisplayAndEditor>(os) != null)
                     {
                         return;
                     }
-                    GroupItem? groupItem = sender as GroupItem ?? MyVisualTreeHelper.VisualUpwardSearch<GroupItem>(obj);
+                    GroupItem? groupItem = sender as GroupItem ?? Visuals.VisualUpwardSearch<GroupItem>(obj);
                     if (groupItem != null)
                     {
                         _dragStartPoint = null;
@@ -256,7 +254,7 @@ namespace _1RM.View.ServerView
             try
             {
                 if (e.OriginalSource is DependencyObject os
-                    && MyVisualTreeHelper.VisualUpwardSearch<NoteDisplayAndEditor>(os) != null)
+                    && Visuals.VisualUpwardSearch<NoteDisplayAndEditor>(os) != null)
                 {
                     return;
                 }

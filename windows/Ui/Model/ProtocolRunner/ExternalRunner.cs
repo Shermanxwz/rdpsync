@@ -5,8 +5,6 @@ using System.Linq;
 using _1RM.Model.Protocol.Base;
 using _1RM.Service;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Model.ProtocolRunner
 {
@@ -63,7 +61,7 @@ namespace _1RM.Model.ProtocolRunner
                     return false;
                 try
                 {
-                    return WinCmdRunner.CheckFileExistsAndFullName(_exePath).Item1;
+                    return LocalCommand.CheckFileExistsAndFullName(_exePath).Item1;
                 }
                 catch
                 {

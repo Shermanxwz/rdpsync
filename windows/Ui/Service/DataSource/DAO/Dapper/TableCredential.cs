@@ -1,8 +1,8 @@
 ﻿using System;
 using _1RM.Model.Protocol.Base;
+using _1RM.Service;
 using Newtonsoft.Json;
 using NUlid;
-using Shawn.Utils;
 
 namespace _1RM.Service.DataSource.DAO.Dapper
 {
@@ -23,12 +23,14 @@ namespace _1RM.Service.DataSource.DAO.Dapper
 
         public static TableCredential FromCredential(Credential credential)
         {
+            var stored = credential.CloneMe();
+            stored.EncryptToDatabaseLevel();
             var tableCredential = new TableCredential()
             {
                 Id = Ulid.NewUlid().ToString(),
                 Name = credential.Name,
-                Hash = credential.GetHash(),
-                Json = JsonConvert.SerializeObject(credential),
+                Hash = "", // Legacy NOT NULL column. Matching is local to this process.
+                Json = JsonConvert.SerializeObject(stored),
             };
             if (string.IsNullOrEmpty(tableCredential.Name))
             {
@@ -46,7 +48,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
                 {
                     c.DatabaseId = Id;
                     c.Name = Name;
-                    c.Hash = Hash;
+                    c.GetHash();
                 }
                 return c;
             }

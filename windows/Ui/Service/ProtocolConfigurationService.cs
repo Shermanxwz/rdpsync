@@ -12,7 +12,6 @@ using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
 using _1RM.Model.ProtocolRunner;
 using _1RM.Model.ProtocolRunner.Default;
-using Shawn.Utils;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 
@@ -203,7 +202,7 @@ namespace _1RM.Service
         private static ProtocolSettings InitProtocol<T, T2>(string protocolFolderName, T protocolBase, T2 defaultRunner, string defaultRunnerName) where T : ProtocolBase where T2 : Runner
         {
             var protocolName = protocolBase.Protocol;
-            var macros = OtherNameAttributeExtensions.GetOtherNames(protocolBase.GetType()); // get property name for auto complete
+            var macros = RunnerMacros.GetOtherNames(protocolBase.GetType()); // get property name for auto complete
             var c = LoadConfig(protocolFolderName, protocolName) ?? new ProtocolSettings();
             c.Init(macros.Select(x => x.Value).ToList(), macros.Select(x => x.Key).ToList());
             if (c.Runners.Count == 0 || c.Runners.All(x => x is InternalDefaultRunner))
@@ -215,16 +214,15 @@ namespace _1RM.Service
                         c.Runners.Add(new ExternalRunner("UltraVNC", protocolName)
                         {
                             ExePath = @"C:\Program Files (x86)\uvnc\vncviewer.exe",
-                            Arguments = @"%1RM_HOSTNAME%:%1RM_PORT% -password %1RM_PASSWORD%",
+                            Arguments = @"%1RM_HOSTNAME%:%1RM_PORT%",
                             RunWithHosting = false,
                         });
                     if (c.Runners.All(x => x.Name != "TightVNC"))
                         c.Runners.Add(new ExternalRunner("TightVNC", protocolName)
                         {
                             ExePath = @"C:\Program Files\TightVNC\tvnviewer.exe",
-                            Arguments = @"%1RM_HOSTNAME%::%1RM_PORT% -password=%1RM_PASSWORD% -scale=auto",
+                            Arguments = @"%1RM_HOSTNAME%::%1RM_PORT% -scale=auto",
                             RunWithHosting = true,
-                            EnvironmentVariables = new ObservableCollection<ExternalRunner.ObservableKvp<string, string>>(new[] { new ExternalRunner.ObservableKvp<string, string>("VNC_PASSWORD", "%1RM_PASSWORD%") }),
                         });
                 }
                 if (SFTP.ProtocolName == protocolName)
@@ -233,8 +231,8 @@ namespace _1RM.Service
                         c.Runners.Add(new ExternalRunnerForSSH("WinSCP", protocolName)
                         {
                             ExePath = @"C:\Program Files (x86)\WinSCP\WinSCP.exe",
-                            Arguments = @"sftp://%1RM_USERNAME%:%1RM_PASSWORD%@%1RM_HOSTNAME%:%1RM_PORT%",
-                            ArgumentsForPrivateKey = @"sftp://%1RM_USERNAME%@%1RM_HOSTNAME%:%1RM_PORT% /privatekey=%1RM_PRIVATE_KEY_PATH%",
+                            Arguments = @"sftp://%1RM_USERNAME%@%1RM_HOSTNAME%:%1RM_PORT%",
+                            ArgumentsForPrivateKey = @"sftp://%1RM_USERNAME%@%1RM_HOSTNAME%:%1RM_PORT% /privatekey=""%1RM_PRIVATE_KEY_PATH%""",
                         });
                 }
                 if (SSH.ProtocolName == protocolName)
@@ -243,15 +241,15 @@ namespace _1RM.Service
                         c.Runners.Add(new ExternalRunnerForSSH("Putty", protocolName)
                         {
                             ExePath = @"D:\PuTTY.exe",
-                            Arguments = @"-ssh %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -pw %1RM_PASSWORD% -%SSH_VERSION% -cmd ""%STARTUP_AUTO_COMMAND%""",
-                            ArgumentsForPrivateKey = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -i %1RM_PRIVATE_KEY_PATH%",
+                            Arguments = @"-ssh %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -%SSH_VERSION%",
+                            ArgumentsForPrivateKey = @"-ssh %1RM_HOSTNAME% -P %1RM_PORT% -l %1RM_USERNAME% -%SSH_VERSION% -i ""%1RM_PRIVATE_KEY_PATH%""",
                         });
                     if (c.Runners.All(x => x.Name != "Windows Terminal"))
                         c.Runners.Add(new ExternalRunnerForSSH("Windows Terminal", protocolName)
                         {
                             ExePath = @"wt.exe",
-                            Arguments = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -pw %1RM_PASSWORD%",
-                            ArgumentsForPrivateKey = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -i %1RM_PRIVATE_KEY_PATH%",
+                            Arguments = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME%",
+                            ArgumentsForPrivateKey = @"-w 1 new-tab --title ""%1RM_HOSTNAME%"" --suppressApplicationTitle plink -ssh %1RM_HOSTNAME% -P %1RM_PORT% -%SSH_VERSION% -C -X -no-antispoof -l %1RM_USERNAME% -i ""%1RM_PRIVATE_KEY_PATH%""",
                         });
                 }
             }
@@ -275,7 +273,7 @@ namespace _1RM.Service
                 var protocolName = kv.Key;
                 var config = kv.Value;
                 var file = Path.Combine(AppPathHelper.Instance.ProtocolRunnerDirPath, $"{protocolName}.json");
-                RetryHelper.Try(() =>
+                FileRetry.Try(() =>
                 {
                     File.WriteAllText(file, JsonConvert.SerializeObject(config, Formatting.Indented), Encoding.UTF8);
                 }, actionOnError: exception => UnifyTracing.Error(exception));

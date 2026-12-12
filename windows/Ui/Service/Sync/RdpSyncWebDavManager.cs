@@ -182,6 +182,10 @@ namespace _1RM.Service.Sync
             DataSourceService sourceService,
             CancellationToken ct = default)
         {
+            // Keep one destination for both legs of a merge, and resume on the
+            // caller's UI context before modifying bound collections.
+            string url = config.Url;
+            string userName = config.UserName;
             var password = config.GetPlainPassword(out var unavailable);
             if (unavailable || string.IsNullOrWhiteSpace(config.Url) || string.IsNullOrWhiteSpace(config.UserName) || string.IsNullOrEmpty(password))
                 throw WebDavSyncException.ConfigurationRequired();
@@ -211,7 +215,7 @@ namespace _1RM.Service.Sync
             if (direction == SyncDirection.Upload)
             {
                 var payload = RecordsToJsonArray(localRecords, includePasswords);
-                await _webDav.SyncToCloudAsync(payload, config.Url, config.UserName, password, syncFile, ct).ConfigureAwait(false);
+                await _webDav.SyncToCloudAsync(payload, url, userName, password, syncFile, ct);
                 var msg = $"已上传 {localRecords.Count} 台设备至 {syncFile.FileName()}（{(includePasswords ? "含密码" : "仅配置不含密码")}）";
                 RecordSyncSuccess(config, msg);
                 return new DeviceSyncResult(msg, localRecords.Count);
@@ -219,7 +223,7 @@ namespace _1RM.Service.Sync
 
             if (direction == SyncDirection.Download)
             {
-                var rawRemote = await _webDav.SyncFromCloudAsync(config.Url, config.UserName, password, syncFile, missingIsEmpty: false, ct).ConfigureAwait(false);
+                var rawRemote = await _webDav.SyncFromCloudAsync(url, userName, password, syncFile, missingIsEmpty: false, ct);
                 var remoteRecords = ParseRemoteRecords(rawRemote, includePasswords)
                     .OrderBy(r => r.SortOrder)
                     .ThenBy(r => r.Name.ToLowerInvariant(), StringComparer.Ordinal)
@@ -266,7 +270,7 @@ namespace _1RM.Service.Sync
 
             // Merge: bidirectional merge (local edits win on conflict, new remote devices imported, merged list pushed to cloud)
             {
-                var rawRemote = await _webDav.SyncFromCloudAsync(config.Url, config.UserName, password, syncFile, missingIsEmpty: true, ct).ConfigureAwait(false);
+                var rawRemote = await _webDav.SyncFromCloudAsync(url, userName, password, syncFile, missingIsEmpty: true, ct);
                 var remoteRecords = ParseRemoteRecords(rawRemote, includePasswords);
                 var merged = MergeRecords(localRecords, remoteRecords);
 
@@ -288,7 +292,7 @@ namespace _1RM.Service.Sync
 
                 orderedIds.AddRange(currentVms.Where(vm => vm.Server is not RDP).Select(vm => vm.Id));
                 var payload = RecordsToJsonArray(merged, includePasswords);
-                await _webDav.SyncToCloudAsync(payload, config.Url, config.UserName, password, syncFile, ct).ConfigureAwait(false);
+                await _webDav.SyncToCloudAsync(payload, url, userName, password, syncFile, ct);
 
                 PersistCustomOrderAndReload(orderedIds, appData);
                 var msg = $"已双向合并 {merged.Count} 台设备并同步排序至 {syncFile.FileName()}";

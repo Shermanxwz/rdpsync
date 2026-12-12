@@ -20,8 +20,6 @@ using _1RM.View.Settings.Launcher;
 using _1RM.View.Settings.ProtocolConfig;
 using _1RM.View.Settings.Theme;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using StyletIoC;
 using MessageBoxViewModel = _1RM.View.Utils.MessageBoxViewModel;
@@ -32,7 +30,7 @@ namespace _1RM
 {
     public class Bootstrapper : Bootstrapper<LauncherWindowViewModel>
     {
-        private readonly DesktopResolutionWatcher _desktopResolutionWatcher = new();
+        private readonly DisplayChanges _desktopResolutionWatcher = new();
 
         protected override void OnStart()
         {
@@ -113,6 +111,7 @@ namespace _1RM
 
         protected override void OnExit(ExitEventArgs e)
         {
+            _desktopResolutionWatcher.Dispose();
             // workaround
             Task.Factory.StartNew(() =>
             {

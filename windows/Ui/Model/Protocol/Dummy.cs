@@ -1,7 +1,6 @@
 ﻿using System;
 using Newtonsoft.Json;
 using _1RM.Model.Protocol.Base;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol
 {

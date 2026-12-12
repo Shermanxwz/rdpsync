@@ -6,8 +6,6 @@ using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -163,18 +161,18 @@ namespace _1RM.Service
         public int FontSize = 12;
 
         #region GetColor
-        public System.Windows.Media.Color GetPrimaryMidColor => ColorAndBrushHelper.HexColorToMediaColor(PrimaryMidColor);
-        public System.Windows.Media.Color GetPrimaryLightColor => ColorAndBrushHelper.HexColorToMediaColor(PrimaryLightColor);
-        public System.Windows.Media.Color GetPrimaryDarkColor => ColorAndBrushHelper.HexColorToMediaColor(PrimaryDarkColor);
-        public System.Windows.Media.Color GetPrimaryTextColor => ColorAndBrushHelper.HexColorToMediaColor(PrimaryTextColor);
+        public System.Windows.Media.Color GetPrimaryMidColor => ColorPalette.HexColorToMediaColor(PrimaryMidColor);
+        public System.Windows.Media.Color GetPrimaryLightColor => ColorPalette.HexColorToMediaColor(PrimaryLightColor);
+        public System.Windows.Media.Color GetPrimaryDarkColor => ColorPalette.HexColorToMediaColor(PrimaryDarkColor);
+        public System.Windows.Media.Color GetPrimaryTextColor => ColorPalette.HexColorToMediaColor(PrimaryTextColor);
 
-        public System.Windows.Media.Color GetAccentMidColor => ColorAndBrushHelper.HexColorToMediaColor(AccentMidColor);
-        public System.Windows.Media.Color GetAccentLightColor => ColorAndBrushHelper.HexColorToMediaColor(AccentLightColor);
-        public System.Windows.Media.Color GetAccentDarkColor => ColorAndBrushHelper.HexColorToMediaColor(AccentDarkColor);
-        public System.Windows.Media.Color GetAccentTextColor => ColorAndBrushHelper.HexColorToMediaColor(AccentTextColor);
+        public System.Windows.Media.Color GetAccentMidColor => ColorPalette.HexColorToMediaColor(AccentMidColor);
+        public System.Windows.Media.Color GetAccentLightColor => ColorPalette.HexColorToMediaColor(AccentLightColor);
+        public System.Windows.Media.Color GetAccentDarkColor => ColorPalette.HexColorToMediaColor(AccentDarkColor);
+        public System.Windows.Media.Color GetAccentTextColor => ColorPalette.HexColorToMediaColor(AccentTextColor);
 
-        public System.Windows.Media.Color GetBackgroundColor => ColorAndBrushHelper.HexColorToMediaColor(BackgroundColor);
-        public System.Windows.Media.Color GetBackgroundTextColor => ColorAndBrushHelper.HexColorToMediaColor(BackgroundTextColor);
+        public System.Windows.Media.Color GetBackgroundColor => ColorPalette.HexColorToMediaColor(BackgroundColor);
+        public System.Windows.Media.Color GetBackgroundTextColor => ColorPalette.HexColorToMediaColor(BackgroundTextColor);
         #endregion
     }
 
@@ -347,7 +345,7 @@ namespace _1RM.Service
                         return;
                     }
 
-                    RetryHelper.Try(() =>
+                    FileRetry.Try(() =>
                     {
                         File.WriteAllText(AppPathHelper.Instance.ProfileJsonPath, JsonConvert.SerializeObject(this._cfg, Formatting.Indented), Encoding.UTF8);
                     }, actionOnError: exception => UnifyTracing.Error(exception));

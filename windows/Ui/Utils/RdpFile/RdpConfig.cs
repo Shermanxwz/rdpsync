@@ -9,7 +9,6 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
-using Shawn.Utils;
 
 namespace _1RM.Utils.RdpFile
 {
@@ -443,7 +442,7 @@ namespace _1RM.Utils.RdpFile
             bool flag = false;
             if (fi.Exists)
             {
-                rdpConfig = new RdpConfig(fi.Name.ReplaceLast(fi.Extension, ""), "", "", "");
+                rdpConfig = new RdpConfig(System.IO.Path.GetFileNameWithoutExtension(fi.Name), "", "", "");
                 foreach (var line in System.IO.File.ReadLines(rdpFilePath))
                 {
                     //var ss = line.Split(":", StringSplitOptions.TrimEntries);

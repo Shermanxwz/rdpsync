@@ -10,8 +10,6 @@ using _1RM.Utils;
 using _1RM.View.Editor;
 using _1RM.View.Editor.Forms.AlternativeCredential;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.View.Settings.CredentialVault

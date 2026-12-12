@@ -2,10 +2,10 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:model="clr-namespace:_1RM.Model"
                     xmlns:view="clr-namespace:_1RM.View"
-                    xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
-                    xmlns:converter="clr-namespace:Shawn.Utils.WpfResources.Converter;assembly=Shawn.Utils.WpfResources">
+                    xmlns:attachProperty="clr-namespace:RdpSync.Platform"
+                    xmlns:converter="clr-namespace:RdpSync.Platform">
 
-    <converter:ConverterColorHexString2Brush x:Key="ConverterColorHexString2Brush"></converter:ConverterColorHexString2Brush>
+    <converter:HexBrushConverter x:Key="HexBrushConverter"></converter:HexBrushConverter>
 
 
 
@@ -46,13 +46,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Grid>
-                        <Grid x:Name="GridColor" Opacity="0.4" Background="{Binding Server.ColorHex,Converter={StaticResource ConverterColorHexString2Brush}, Mode=OneWay}"></Grid>
+                        <Grid x:Name="GridColor" Opacity="0.4" Background="{Binding Server.ColorHex,Converter={StaticResource HexBrushConverter}, Mode=OneWay}"></Grid>
                         <Border x:Name="GridHighLight"></Border>
                         <Grid x:Name="GridColorOnSelected" 
                               Visibility="Collapsed"
                               Width="40" 
                               HorizontalAlignment="Left" 
-                              Background="{Binding Server.ColorHex, Converter={StaticResource ConverterColorHexString2Brush}, Mode=OneWay}"></Grid>
+                              Background="{Binding Server.ColorHex, Converter={StaticResource HexBrushConverter}, Mode=OneWay}"></Grid>
                         <ContentPresenter x:Name="ContentPresenter"/>
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -82,8 +82,8 @@
                     <Border x:Name="Bd" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}" Padding="0" SnapsToDevicePixels="true">
                         <ScrollViewer Focusable="false" Padding="{TemplateBinding Padding}" 
                                       Background="{DynamicResource PrimaryMidBrush}"
-                                      attachProperty:VisionElement.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
-                                      attachProperty:VisionElement.BackgroundAccent="{DynamicResource PrimaryTextBrush}"
+                                      attachProperty:Interaction.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
+                                      attachProperty:Interaction.BackgroundAccent="{DynamicResource PrimaryTextBrush}"
                                       Style="{StaticResource ScrollViewAccentStyle}">
                             <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                         </ScrollViewer>

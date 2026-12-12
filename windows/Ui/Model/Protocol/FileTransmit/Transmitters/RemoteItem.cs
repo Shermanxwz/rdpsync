@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Windows.Media.Imaging;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters
 {

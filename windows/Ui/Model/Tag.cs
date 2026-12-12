@@ -1,7 +1,6 @@
 ﻿using _1RM.Service.Locality;
 using _1RM.View.ServerView;
 using Newtonsoft.Json;
-using Shawn.Utils;
 
 namespace _1RM.Model
 {

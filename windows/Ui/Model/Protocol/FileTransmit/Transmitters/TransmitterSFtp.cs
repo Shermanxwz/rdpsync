@@ -6,10 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using _1RM.Utils;
+using _1RM.Service.Ssh;
 using _1RM.Utils.Tracing;
 using Renci.SshNet;
 using Renci.SshNet.Sftp;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters
 {
@@ -20,7 +20,11 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
         public readonly string Username;
         public readonly string Password;
         public readonly string SshKeyPath;
-        private Task SFtpConnection;
+        private readonly Task SFtpConnection;
+        private readonly CancellationTokenSource _lifetime = new();
+        private PrivateKeyFile? _key;
+        private AuthenticationMethod? _auth;
+        private int _released;
         private SftpClient? _sftp = null;
 
         public TransmitterSFtp(string host, int port, string username, string key, bool keyIsPassword)
@@ -38,12 +42,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
                 Password = "";
                 SshKeyPath = key;
             }
-            SFtpConnection = InitClient();
-        }
-
-        ~TransmitterSFtp()
-        {
-            Release();
+            SFtpConnection = Task.Run(() => InitClient(_lifetime.Token));
         }
 
         public async Task Conn()
@@ -268,52 +267,55 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
 
         public void Release()
         {
-            if (SFtpConnection?.IsCompleted == true)
-            {
-                SFtpConnection?.Dispose();
-            }
-            ReleaseSftp();
-        }
-
-        private void ReleaseSftp()
-        {
+            if (Interlocked.Exchange(ref _released, 1) != 0) return;
+            _lifetime.Cancel();
             lock (this)
             {
-                _sftp?.Disconnect();
                 _sftp?.Dispose();
                 _sftp = null;
+                _auth?.Dispose();
+                _key?.Dispose();
             }
+            _ = SFtpConnection.ContinueWith(_ => _lifetime.Dispose(), TaskScheduler.Default);
         }
 
-        private async Task InitClient()
+        private async Task InitClient(CancellationToken token)
         {
-            await Task.Run(() =>
+            var endpoint = SshEndpoint.Parse(Hostname, Port);
+            var pin = new SshLocalHostPins().Read(endpoint)
+                ?? throw new SshHostTrustException("Review the SFTP host key before connecting.");
+            PrivateKeyFile? key = null;
+            AuthenticationMethod? auth = null;
+            SftpClient? client = null;
+            try
             {
-                if (IsConnected() != true)
+                if (!string.IsNullOrEmpty(SshKeyPath))
                 {
-                    RetryHelper.Try(() =>
-                    {
-                        ReleaseSftp();
-                        if (string.IsNullOrEmpty(Password)
-                            && string.IsNullOrEmpty(SshKeyPath) == false
-                            && File.Exists(SshKeyPath))
-                        {
-                            try
-                            {
-                                var connectionInfo = new ConnectionInfo(Hostname, Port, Username, new PrivateKeyAuthenticationMethod(Username, new PrivateKeyFile(SshKeyPath)));
-                                _sftp = new SftpClient(connectionInfo);
-                            }
-                            catch (Exception e)
-                            {
-                                UnifyTracing.Error(e);
-                            }
-                        }
-                        _sftp ??= new SftpClient(new ConnectionInfo(Hostname, Port, Username, new PasswordAuthenticationMethod(Username, Password)));
-                        //_sftp.KeepAliveInterval = new TimeSpan(0, 0, 10);
-                        _sftp.Connect();
-                    });
+                    using var login = new SshLogin("", SshDeviceCredentials.ReadSelectedKey(SshKeyPath));
+                    using var stream = new MemoryStream(login.Key!, writable: false);
+                    key = new PrivateKeyFile(stream);
+                    auth = new PrivateKeyAuthenticationMethod(Username, key);
                 }
-            });
+                else auth = new PasswordAuthenticationMethod(Username, Password);
+                client = await NativeSshSession.ConnectVerifiedAsync(endpoint.Host, endpoint.Port, Username, auth,
+                    pin, info => new SftpClient(info), token).ConfigureAwait(false);
+                lock (this)
+                {
+                    token.ThrowIfCancellationRequested();
+                    _key = key;
+                    _auth = auth;
+                    _sftp = client;
+                    key = null;
+                    auth = null;
+                    client = null;
+                }
+            }
+            finally
+            {
+                client?.Dispose();
+                auth?.Dispose();
+                key?.Dispose();
+            }
         }
     }
 }

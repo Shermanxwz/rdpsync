@@ -5,7 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:_1RM.View.ServerView"
              xmlns:model="clr-namespace:_1RM.Model"
-             xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
+             xmlns:attachProperty="clr-namespace:RdpSync.Platform"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance local:TagsPanelViewModel}"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -33,7 +33,7 @@
                            ></TextBlock>
             </StackPanel>
             <TextBox Grid.Column="0" Name="TbFilter"
-                     attachProperty:FocusExtension.IsFocused="{Binding FilterIsFocused}"
+                     attachProperty:FocusRequest.IsFocused="{Binding FilterIsFocused}"
                      Height="40"
                      Text="{Binding FilterString, UpdateSourceTrigger=PropertyChanged}" 
                      Tag="{DynamicResource 'Search (Ctrl+F)'}"

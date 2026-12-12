@@ -7,7 +7,6 @@ using System.Windows.Input;
 using _1RM.Model.Protocol;
 using _1RM.Service;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
 using Stylet;
 using ProtocolHostType = _1RM.View.Host.ProtocolHosts.ProtocolHostType;
 using Timer = System.Timers.Timer;

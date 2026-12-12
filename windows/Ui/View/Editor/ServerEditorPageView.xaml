@@ -6,9 +6,9 @@
              xmlns:system="clr-namespace:System;assembly=mscorlib"
              xmlns:controls="clr-namespace:_1RM.Controls"
              xmlns:icons="clr-namespace:_1RM.Resources.Icons"
-             xmlns:attachProperty="clr-namespace:Shawn.Utils.WpfResources.Theme.AttachProperty;assembly=Shawn.Utils.WpfResources"
-             xmlns:colorPickerWpf="clr-namespace:ColorPickerWPF;assembly=Shawn.Utils.Wpf"
-             xmlns:controls1="clr-namespace:Shawn.Utils.Wpf.Controls;assembly=Shawn.Utils.Wpf"
+             xmlns:attachProperty="clr-namespace:RdpSync.Platform"
+             xmlns:colorPickerWpf="clr-namespace:RdpSync.Platform"
+             xmlns:controls1="clr-namespace:RdpSync.Platform"
              xmlns:editor="clr-namespace:_1RM.View.Editor"
              xmlns:noteDisplay="clr-namespace:_1RM.Controls.NoteDisplay"
              xmlns:dao="clr-namespace:_1RM.Service.DataSource.DAO"
@@ -122,10 +122,10 @@
                                             </Border>
                                         </Grid>
                                         <TextBlock Style="{StaticResource EditorRowGridTitle}" Width="50" Text="{DynamicResource Color}"></TextBlock>
-                                        <colorPickerWpf:ColorPickRowPopup HexColor="{Binding Server.ColorHex}"
+                                        <colorPickerWpf:ColorSwatch HexColor="{Binding Server.ColorHex}"
                                                                           Foreground="{DynamicResource BackgroundTextBrush}" 
                                                                           HexVisible="Collapsed"
-                                                                          Name="ColorPick" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                                                          x:Name="ColorPick" HorizontalAlignment="Left" VerticalAlignment="Center" />
                                         <TextBlock Style="{StaticResource EditorRowGridTitle}" Width="Auto" HorizontalAlignment="Left" 
                                                    Text="{Binding Server.ColorHex}"></TextBlock>
                                     </StackPanel>
@@ -253,16 +253,16 @@
                                     <Button Name="ButtonShowNote"
                                             Width="16" Height="16"
                                             Background="Transparent"
-                                            attachProperty:VisionElement.BackgroundAccent="Transparent"
-                                            attachProperty:VisionElement.BackgroundOnMouseDown="Transparent"
+                                            attachProperty:Interaction.BackgroundAccent="Transparent"
+                                            attachProperty:Interaction.BackgroundOnMouseDown="Transparent"
                                             Foreground="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.ForegroundAccent="{DynamicResource BackgroundTextBrush}"
-                                            attachProperty:VisionElement.ForegroundOnMouseDown="{DynamicResource BackgroundTextBrush}"
+                                            attachProperty:Interaction.ForegroundAccent="{DynamicResource BackgroundTextBrush}"
+                                            attachProperty:Interaction.ForegroundOnMouseDown="{DynamicResource BackgroundTextBrush}"
                                             HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Opacity="0.7"
                                             ToolTip="{DynamicResource Preview}"
-                                            attachProperty:VisionElement.Opacity="0.8"
-                                            attachProperty:VisionElement.OpacityAccent="0.9"
+                                            attachProperty:Interaction.Opacity="0.8"
+                                            attachProperty:Interaction.OpacityAccent="0.9"
                                             MouseEnter="ButtonShowNote_OnMouseEnter"
                                             Style="{StaticResource ButtonBarPrimaryStyle}"
                                             Visibility="{Binding Server.Note, Converter={StaticResource ConverterNoteToVisibility}}"
@@ -384,9 +384,9 @@
                     <!-- protocols list -->
                     <ScrollViewer HorizontalScrollBarVisibility="Auto"
                                   Height="{Binding RelativeSource={RelativeSource FindAncestor,AncestorType=Grid}, Path=Height}"
-                                  controls1:ScrollViewerExtensions.IsHorizontalScrollOnWheelEnabled="true"
-                                  attachProperty:VisionElement.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
-                                  attachProperty:VisionElement.BackgroundAccent="{DynamicResource PrimaryTextBrush}">
+                                  controls1:HorizontalWheel.IsHorizontalScrollOnWheelEnabled="true"
+                                  attachProperty:Interaction.ForegroundAccent="{DynamicResource PrimaryTextBrush}"
+                                  attachProperty:Interaction.BackgroundAccent="{DynamicResource PrimaryTextBrush}">
                         <ScrollViewer.Style>
                             <Style TargetType="ScrollViewer" BasedOn="{StaticResource ScrollViewMiniStyle}">
                                 <Setter Property="Visibility" Value="Visible"></Setter>
@@ -488,7 +488,7 @@
                                                 </TextBlock.Style>
                                                 <Hyperlink NavigateUri="{Binding HelpUrl}" 
                                                            Foreground="{Binding Path=Foreground,RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}"
-                                                           TextDecorations="{x:Null}" controls1:HyperlinkHelper.IsOpenExternal="True">
+                                                           TextDecorations="{x:Null}" controls1:ExternalLinks.IsOpenExternal="True">
                                                     ?
                                                 </Hyperlink>
                                             </TextBlock>
@@ -515,8 +515,8 @@
                         <Button Name="ButtonSave" MinWidth="80" MinHeight="25"
                                 Padding="0 1 0 0"
                                 HorizontalAlignment="Left"
-                                attachProperty:VisionElement.BorderBrushOnMouseOver="{DynamicResource AccentMidBrush}"
-                                attachProperty:VisionElement.BorderBrushOnMouseDown="{DynamicResource AccentMidBrush}"
+                                attachProperty:Interaction.BorderBrushOnMouseOver="{DynamicResource AccentMidBrush}"
+                                attachProperty:Interaction.BorderBrushOnMouseDown="{DynamicResource AccentMidBrush}"
                                 Command="{Binding CmdSave}"
                                 Style="{StaticResource ButtonPrimaryStyle}">
                             <StackPanel Orientation="Horizontal" Margin="0 0 5 0">

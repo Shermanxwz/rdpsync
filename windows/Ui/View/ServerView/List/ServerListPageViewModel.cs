@@ -13,8 +13,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Service.Locality;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.View.ServerView

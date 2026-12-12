@@ -1,8 +1,6 @@
 ﻿using _1RM.Service.DataSource;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -45,7 +43,7 @@ namespace _1RM.View.ServerView.Tree
         private void TreeViewItemGrid_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (sender is not UIElement uie) return;
-            _draggedItem = MyVisualTreeHelper.VisualUpwardSearch<TreeViewItem>(uie);
+            _draggedItem = Visuals.VisualUpwardSearch<TreeViewItem>(uie);
             if (_draggedItem?.DataContext is not ServerView.Tree.ServerTreeViewModel.TreeNode node) return;
             // Don't allow dragging root folders
             if (node.IsRootFolder) return;
@@ -269,7 +267,7 @@ namespace _1RM.View.ServerView.Tree
             {
                 if (_lastElement == uie) return;
                 _lastElement = uie;
-                var ti = MyVisualTreeHelper.VisualUpwardSearch<TreeViewItem>(uie);
+                var ti = Visuals.VisualUpwardSearch<TreeViewItem>(uie);
                 if (ti?.DataContext is ServerView.Tree.ServerTreeViewModel.TreeNode td)
                 {
                     viewModel.SelectedServerViewModel = td.Server;
@@ -287,9 +285,9 @@ namespace _1RM.View.ServerView.Tree
         {
             if (DataContext is not ServerView.Tree.ServerTreeViewModel viewModel) return;
             if (e.ClickCount != 1 || sender is not DependencyObject obj) return;
-            if (null != MyVisualTreeHelper.VisualUpwardSearch<CheckBox>(obj)) return;
+            if (null != Visuals.VisualUpwardSearch<CheckBox>(obj)) return;
             // shift or ctrl + mouse button down to select item
-            var treeViewItem = MyVisualTreeHelper.VisualUpwardSearch<TreeViewItem>(obj);
+            var treeViewItem = Visuals.VisualUpwardSearch<TreeViewItem>(obj);
             if (treeViewItem?.DataContext is ServerView.Tree.ServerTreeViewModel.TreeNode mouseDownNode)
             {
                 if (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl))
@@ -337,7 +335,7 @@ namespace _1RM.View.ServerView.Tree
         {
             if (DataContext is not ServerView.Tree.ServerTreeViewModel viewModel) return;
             if (e.OriginalSource is not UIElement uie) return;
-            var ti = MyVisualTreeHelper.VisualUpwardSearch<TreeViewItem>(uie);
+            var ti = Visuals.VisualUpwardSearch<TreeViewItem>(uie);
             if (ti?.DataContext is ServerView.Tree.ServerTreeViewModel.TreeNode td)
             {
                 SyncCheckboxSelected(td);

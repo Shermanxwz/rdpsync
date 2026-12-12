@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using _1RM.Model.Protocol.Base;
-using Shawn.Utils;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -128,7 +127,7 @@ namespace _1RM.Model.Protocol
 
         public string GetExePath()
         {
-            var path = OtherNameAttributeExtensions.Replace(this, ExePath);
+            var path = RunnerMacros.Replace(this, ExePath);
             path = Environment.ExpandEnvironmentVariables(path);
             return path;
         }

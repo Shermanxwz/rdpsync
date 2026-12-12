@@ -8,8 +8,6 @@ using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Media;
 using _1RM.Service;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.View.Settings.Theme
 {
@@ -82,7 +80,7 @@ namespace _1RM.View.Settings.Theme
                 {
                     if (SetAndNotifyIfChanged(ref _configurationService.Theme.PrimaryMidColor, value))
                     {
-                        var color = ColorAndBrushHelper.HexColorToMediaColor(value);
+                        var color = ColorPalette.HexColorToMediaColor(value);
                         _configurationService.Theme.PrimaryLightColor = System.Drawing.ColorTranslator.ToHtml(System.Drawing.Color.FromArgb(Math.Min(color.R + 50, 255), Math.Min(color.G + 45, 255), Math.Min(color.B + 40, 255)));
                         _configurationService.Theme.PrimaryDarkColor = System.Drawing.ColorTranslator.ToHtml(System.Drawing.Color.FromArgb((int)(color.R * 0.8), (int)(color.G * 0.8), (int)(color.B * 0.8)));
                         RaisePropertyChanged(nameof(PrimaryLightColor));
@@ -135,7 +133,7 @@ namespace _1RM.View.Settings.Theme
                 {
                     if (SetAndNotifyIfChanged(ref _configurationService.Theme.AccentMidColor, value))
                     {
-                        var color = ColorAndBrushHelper.HexColorToMediaColor(value);
+                        var color = ColorPalette.HexColorToMediaColor(value);
                         _configurationService.Theme.AccentLightColor = System.Drawing.ColorTranslator.ToHtml(System.Drawing.Color.FromArgb(Math.Min(color.R + 50, 255), Math.Min(color.G + 45, 255), Math.Min(color.B + 40, 255)));
                         _configurationService.Theme.AccentDarkColor = System.Drawing.ColorTranslator.ToHtml(System.Drawing.Color.FromArgb((int)(color.R * 0.8), (int)(color.G * 0.8), (int)(color.B * 0.8)));
                         RaisePropertyChanged(nameof(AccentLightColor));

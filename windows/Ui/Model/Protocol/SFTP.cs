@@ -4,7 +4,6 @@ using _1RM.Model.Protocol.Base;
 using _1RM.Model.Protocol.FileTransmit;
 using _1RM.Model.Protocol.FileTransmit.Transmitters;
 using _1RM.Utils;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol
 {
@@ -19,7 +18,7 @@ namespace _1RM.Model.Protocol
         }
 
         private string _startupPath = "/";
-        [OtherName(Name = "STARTUP_PATH")]
+        [RunnerField(Name = "STARTUP_PATH")]
         public string StartupPath
         {
             get => _startupPath;

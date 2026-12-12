@@ -14,7 +14,6 @@ using _1RM.Utils.Tracing;
 using _1RM.View;
 using _1RM.View.Launcher;
 using Newtonsoft.Json;
-using Shawn.Utils;
 
 namespace _1RM.Service.Locality
 {
@@ -66,7 +65,7 @@ namespace _1RM.Service.Locality
                 if (!CanSave) return;
                 CanSave = false;
                 AppPathHelper.CreateDirIfNotExist(AppPathHelper.Instance.LocalityDirPath, false);
-                RetryHelper.Try(() => { File.WriteAllText(JsonPath, JsonConvert.SerializeObject(this._localitySettings, Formatting.Indented), Encoding.UTF8); },
+                FileRetry.Try(() => { File.WriteAllText(JsonPath, JsonConvert.SerializeObject(this._localitySettings, Formatting.Indented), Encoding.UTF8); },
                     actionOnError: exception => UnifyTracing.Error(exception));
                 CanSave = true;
             }

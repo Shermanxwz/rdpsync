@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
 using _1RM.Utils;
-using Shawn.Utils;
 using Stylet;
 using _1RM.View.Utils;
 using _1RM.Model;

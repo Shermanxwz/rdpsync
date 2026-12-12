@@ -15,8 +15,6 @@ using _1RM.View;
 using _1RM.View.Utils;
 using Dapper;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.Utils.PRemoteM
 {

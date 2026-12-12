@@ -7,7 +7,6 @@ using System.Threading;
 using _1RM.Service;
 using _1RM.Utils.Tracing;
 using Microsoft.Win32;
-using Shawn.Utils;
 
 namespace _1RM.Utils.PuTTY.Model
 {
@@ -423,7 +422,7 @@ namespace _1RM.Utils.PuTTY.Model
                 if (fi?.Directory?.Exists == false)
                     fi.Directory.Create();
 
-                RetryHelper.Try(() =>
+                FileRetry.Try(() =>
                 {
                     File.WriteAllText(configPath, sb.ToString(), Encoding.UTF8);
                 }, actionOnError: exception => UnifyTracing.Error(exception));
@@ -486,7 +485,7 @@ namespace _1RM.Utils.PuTTY.Model
             if (fi?.Directory?.Exists == false)
                 fi.Directory.Create();
 
-            RetryHelper.Try(() =>
+            FileRetry.Try(() =>
             {
                 File.WriteAllText(Path.Combine(fi!.Directory!.FullName, "kitty.ini"),
                     @"

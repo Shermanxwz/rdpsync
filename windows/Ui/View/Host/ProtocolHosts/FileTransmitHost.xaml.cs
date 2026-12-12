@@ -13,8 +13,6 @@ using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
 using _1RM.Model.Protocol.FileTransmit;
 using _1RM.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.View.Host.ProtocolHosts
@@ -160,7 +158,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
         private void TvFileList_OnMouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (MyVisualTreeHelper.VisualUpwardSearch<ListViewItem>((DependencyObject)e.OriginalSource) != null)
+            if (Visuals.VisualUpwardSearch<ListViewItem>((DependencyObject)e.OriginalSource) != null)
             {
                 _vmRemote.CmdListViewDoubleClick.Execute();
             }

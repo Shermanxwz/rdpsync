@@ -2,11 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
-using Shawn.Utils.WpfResources.Theme.Styles;
 
 namespace _1RM.View.Utils
 {
-    public partial class AlternateAddressSwitchingView : WindowChromeBase
+    public partial class AlternateAddressSwitchingView : AppChromeWindow
     {
         public double TopFrom
         {

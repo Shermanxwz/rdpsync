@@ -1,6 +1,3 @@
 [submodule "windows/Dragablz"]
 	path = windows/Dragablz
 	url = https://github.com/1Remote/Dragablz.git
-[submodule "windows/Shawn.Utils"]
-	path = windows/Shawn.Utils
-	url = https://github.com/VShawn/Shawn.Utils.git

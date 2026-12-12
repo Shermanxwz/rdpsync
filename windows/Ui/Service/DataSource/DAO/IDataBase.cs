@@ -7,7 +7,6 @@ using _1RM.Utils;
 using _1RM.View;
 
 
-using Shawn.Utils;
 using System;
 using System.Collections.Generic;
 using static System.Windows.Forms.VisualStyles.VisualStyleElement;

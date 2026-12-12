@@ -11,8 +11,6 @@ using _1RM.View.ServerView;
 using _1RM.View.Settings;
 using _1RM.View.Settings.General;
 using _1RM.View.Utils;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 using System;
 using System.Collections.Generic;
@@ -169,18 +167,31 @@ namespace _1RM.View
             ? (IsWebDavConfigured ? $"已连接：{ConfigurationService.WebDav.Url}" : "尚未配置 WebDAV 服务器")
             : ConfigurationService.WebDav.LastSyncSummary;
 
-        public bool WebDavIncludePasswords
+        public string WebDavFileSummary => ConfigurationService.WebDav.IncludePasswords
+            ? "含明文密码 · 上传前需确认"
+            : "仅同步 RDP 配置";
+
+        private bool _webDavEditIncludePasswords;
+        public bool WebDavEditIncludePasswords
         {
-            get => ConfigurationService.WebDav.IncludePasswords;
-            set
-            {
-                if (ConfigurationService.WebDav.IncludePasswords != value)
-                {
-                    ConfigurationService.WebDav.IncludePasswords = value;
-                    ConfigurationService.Save();
-                    RaisePropertyChanged();
-                }
-            }
+            get => _webDavEditIncludePasswords;
+            set => SetAndNotifyIfChanged(ref _webDavEditIncludePasswords, value);
+        }
+
+        private void DestinationEdited()
+        {
+            if (!IsWebDavDialogOpen) return;
+            WebDavEditPassword = string.Empty;
+            WebDavEditIncludePasswords = false;
+            InvalidateWebDavTest();
+        }
+
+        private int _webDavEditRevision;
+        private void InvalidateWebDavTest()
+        {
+            _webDavEditRevision++;
+            WebDavDialogMessage = string.Empty;
+            IsWebDavDialogError = false;
         }
 
         private string _syncBannerText = string.Empty;
@@ -209,28 +220,45 @@ namespace _1RM.View
         public bool IsWebDavDialogOpen
         {
             get => _isWebDavDialogOpen;
-            set => SetAndNotifyIfChanged(ref _isWebDavDialogOpen, value);
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _isWebDavDialogOpen, value) && !value)
+                {
+                    WebDavEditPassword = string.Empty;
+                    WebDavEditIncludePasswords = false;
+                    _webDavEditRevision++;
+                }
+            }
         }
 
         private string _webDavEditUrl = string.Empty;
         public string WebDavEditUrl
         {
             get => _webDavEditUrl;
-            set => SetAndNotifyIfChanged(ref _webDavEditUrl, value);
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _webDavEditUrl, value)) DestinationEdited();
+            }
         }
 
         private string _webDavEditUserName = string.Empty;
         public string WebDavEditUserName
         {
             get => _webDavEditUserName;
-            set => SetAndNotifyIfChanged(ref _webDavEditUserName, value);
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _webDavEditUserName, value)) DestinationEdited();
+            }
         }
 
         private string _webDavEditPassword = string.Empty;
         public string WebDavEditPassword
         {
             get => _webDavEditPassword;
-            set => SetAndNotifyIfChanged(ref _webDavEditPassword, value);
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _webDavEditPassword, value)) InvalidateWebDavTest();
+            }
         }
 
         private bool _webDavShowPassword = false;
@@ -280,10 +308,12 @@ namespace _1RM.View
         public void OpenWebDavDialog()
         {
             IsWebDavMenuOpen = false;
+            if (IsWebDavSyncing || IsWebDavDialogOpen) return;
             var cfg = ConfigurationService.WebDav;
             WebDavEditUrl = cfg.Url;
             WebDavEditUserName = cfg.UserName;
             WebDavEditPassword = cfg.GetPlainPassword(out var unavailable);
+            WebDavEditIncludePasswords = cfg.IncludePasswords;
             WebDavDialogMessage = unavailable && !string.IsNullOrEmpty(cfg.EncryptedPassword)
                 ? "当前 Windows 账户无法解密旧的 WebDAV 密码，请重新输入并保存。"
                 : string.Empty;
@@ -293,20 +323,24 @@ namespace _1RM.View
 
         public async Task<bool> TestWebDavSettingsAsync(string url, string username, string password)
         {
+            if (IsWebDavTesting) return false;
+            int revision = _webDavEditRevision;
             IsWebDavTesting = true;
             WebDavDialogMessage = string.Empty;
             try
             {
                 var svc = new WebDavSyncService();
                 var msg = await svc.TestConnectionAsync(url, username, password);
+                if (revision != _webDavEditRevision) return false;
                 IsWebDavDialogError = false;
                 WebDavDialogMessage = msg;
                 return true;
             }
             catch (Exception ex)
             {
+                if (revision != _webDavEditRevision) return false;
                 IsWebDavDialogError = true;
-                WebDavDialogMessage = ex.Message;
+                WebDavDialogMessage = ex is WebDavSyncException ? ex.Message : "WebDAV 连接测试失败。";
                 return false;
             }
             finally
@@ -315,24 +349,45 @@ namespace _1RM.View
             }
         }
 
-        public void SaveWebDavSettings(string url, string username, string password, bool? includePasswords = null)
+        public void SaveWebDavSettings()
         {
+            if (IsWebDavSyncing || IsWebDavTesting || !IsWebDavDialogOpen) return;
             var cfg = ConfigurationService.WebDav;
-            cfg.Url = (url ?? string.Empty).Trim();
-            cfg.UserName = (username ?? string.Empty).Trim();
-            cfg.SetPlainPassword(password ?? string.Empty);
-            if (includePasswords.HasValue)
-                cfg.IncludePasswords = includePasswords.Value;
-            ConfigurationService.Save();
-
+            try
+            {
+                string url = WebDavSyncService.NormalizeCollectionUrl(WebDavEditUrl);
+                string userName = WebDavEditUserName.Trim();
+                if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(WebDavEditPassword))
+                    throw WebDavSyncException.ConfigurationRequired();
+                // Protect before changing the destination. A DPAPI error must not pair
+                // the previous password with a newly entered server.
+                var draft = new WebDavConfig();
+                draft.SetPlainPassword(WebDavEditPassword);
+                if (cfg.Url != url || cfg.UserName != userName)
+                {
+                    cfg.LastSyncSummary = string.Empty;
+                    cfg.LastSyncTime = null;
+                }
+                cfg.Url = url;
+                cfg.UserName = userName;
+                cfg.EncryptedPassword = draft.EncryptedPassword;
+                cfg.IncludePasswords = WebDavEditIncludePasswords;
+                ConfigurationService.Save();
+            }
+            catch (Exception ex)
+            {
+                IsWebDavDialogError = true;
+                WebDavDialogMessage = ex is WebDavSyncException ? ex.Message : "保存失败，请检查本机凭据保护和写入权限。";
+                return;
+            }
             RaisePropertyChanged(nameof(IsWebDavConfigured));
             RaisePropertyChanged(nameof(WebDavStatusSummary));
-            RaisePropertyChanged(nameof(WebDavIncludePasswords));
+            RaisePropertyChanged(nameof(WebDavFileSummary));
             IsWebDavDialogOpen = false;
-            ShowSyncBanner("WebDAV 设置已加密保存至本机。", isError: false);
+            ShowSyncBanner("WebDAV 密码已加密保存至本机。", isError: false);
         }
 
-        public async Task<DeviceSyncResult?> RunWebDavSyncAsync(SyncDirection direction, bool? includePasswordsOverride = null)
+        public async Task<DeviceSyncResult?> RunWebDavSyncAsync(SyncDirection direction)
         {
             IsWebDavMenuOpen = false;
             if (!ConfigurationService.WebDav.IsConfigured)
@@ -343,15 +398,27 @@ namespace _1RM.View
                 return null;
             }
 
-            if (IsWebDavSyncing) return null;
+            if (IsWebDavSyncing || IsWebDavDialogOpen) return null;
             IsWebDavSyncing = true;
             try
             {
-                bool includePw = includePasswordsOverride ?? ConfigurationService.WebDav.IncludePasswords;
+                var target = ConfigurationService.WebDav;
+                var url = WebDavSyncService.NormalizeCollectionUrl(target.Url);
+                var user = target.UserName;
+                bool includePw = target.IncludePasswords;
+                if (includePw && direction != SyncDirection.Download)
+                {
+                    var consent = System.Windows.MessageBox.Show(
+                        $"将以 {user} 把 RDP 登录密码以明文写入以下文件。\n\n{url}rdpsync_devices.json\n\n有权读取文件或备份的人均可看到这些密码。继续上传吗？",
+                        "确认上传明文密码", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (consent != MessageBoxResult.Yes || target.UserName != user ||
+                        WebDavSyncService.NormalizeCollectionUrl(target.Url) != url || !target.IncludePasswords)
+                        return null;
+                }
                 var result = await _webDavManager.ExecuteSyncAsync(
                     direction,
                     includePw,
-                    ConfigurationService.WebDav,
+                    target,
                     _appData,
                     SourceService);
 
@@ -622,16 +689,7 @@ namespace _1RM.View
         });
 
         private RelayCommand? _cmdSaveWebDav;
-        public RelayCommand CmdSaveWebDav => _cmdSaveWebDav ??= new RelayCommand(_ =>
-        {
-            if (string.IsNullOrWhiteSpace(WebDavEditUrl) || string.IsNullOrWhiteSpace(WebDavEditUserName) || string.IsNullOrEmpty(WebDavEditPassword))
-            {
-                IsWebDavDialogError = true;
-                WebDavDialogMessage = "请完整填写 WebDAV 目录地址、用户名与密码。";
-                return;
-            }
-            SaveWebDavSettings(WebDavEditUrl, WebDavEditUserName, WebDavEditPassword);
-        });
+        public RelayCommand CmdSaveWebDav => _cmdSaveWebDav ??= new RelayCommand(_ => SaveWebDavSettings());
 
         private RelayCommand? _cmdWebDavMerge;
         public RelayCommand CmdWebDavMerge => _cmdWebDavMerge ??= new RelayCommand(async _ =>
@@ -789,8 +847,8 @@ namespace _1RM.View
         public void HideMe()
         {
             if (this.View is not MainWindowView { IsClosing: false } window) return;
-            if (ConsoleManager.HasConsole)
-                ConsoleManager.Hide();
+            if (ConsoleWindow.HasConsole)
+                ConsoleWindow.Hide();
             Execute.OnUIThread(() =>
             {
                 window.ShowInTaskbar = false;
@@ -818,7 +876,7 @@ namespace _1RM.View
             set => SetAndNotifyIfChanged(ref _mainFilterCaretIndex, value);
         }
 
-        private readonly DebounceDispatcher _debounceDispatcher = new();
+        private readonly UiDebounce _debounceDispatcher = new();
         private string _mainFilterString = "";
         public string MainFilterString
         {

@@ -6,7 +6,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Utils;
 using JsonKnownTypes;
 using Newtonsoft.Json;
-using Shawn.Utils;
 
 namespace _1RM.Model.Protocol.Base
 {
@@ -64,7 +63,7 @@ namespace _1RM.Model.Protocol.Base
 
 
         private string _address = "";
-        [OtherName(Name = "1RM_HOSTNAME")]
+        [RunnerField(Name = "1RM_HOSTNAME")]
         public string Address
         {
             get => _address;
@@ -78,7 +77,7 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _port = "";
-        [OtherName(Name = "1RM_PORT")]
+        [RunnerField(Name = "1RM_PORT")]
         public string Port
         {
             get => _port;
@@ -92,7 +91,7 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _userName = "";
-        [OtherName(Name = "1RM_USERNAME")]
+        [RunnerField(Name = "1RM_USERNAME")]
         public string UserName
         {
             get => _userName;
@@ -106,7 +105,6 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _password = "";
-        [OtherName(Name = "1RM_PASSWORD")]
         public string Password
         {
             get => _password;
@@ -120,7 +118,7 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _privateKeyPath = "";
-        [OtherName(Name = "1RM_PRIVATE_KEY_PATH")]
+        [RunnerField(Name = "1RM_PRIVATE_KEY_PATH")]
         public string PrivateKeyPath
         {
             get => _privateKeyPath;
@@ -255,10 +253,9 @@ namespace _1RM.Model.Protocol.Base
 
         public string GetHash()
         {
-            var clone = (Credential)this.Clone();
-            clone.DecryptToConnectLevel();
-            string all = $"{clone.Address}|{clone.Port}|{clone.UserName}|{UnSafeStringEncipher.DecryptOrReturnOriginalString(Password)}|{UnSafeStringEncipher.DecryptOrReturnOriginalString(PrivateKeyPath)}";
-            Hash = MD5Helper.GetMd5Hash32BitString(all);
+            Hash = LocalIdentity.Digest(Address, Port, UserName,
+                UnSafeStringEncipher.DecryptOrReturnOriginalString(Password),
+                UnSafeStringEncipher.DecryptOrReturnOriginalString(PrivateKeyPath));
             return Hash;
         }
     }

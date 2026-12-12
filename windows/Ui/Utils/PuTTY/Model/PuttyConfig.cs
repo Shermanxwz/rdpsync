@@ -1,6 +1,5 @@
 ﻿using _1RM.Service;
 using Microsoft.Win32;
-using Shawn.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;

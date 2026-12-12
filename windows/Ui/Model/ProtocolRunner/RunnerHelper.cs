@@ -13,8 +13,6 @@ using _1RM.Utils;
 using _1RM.Utils.PuTTY;
 using _1RM.View.Host;
 using _1RM.View.Host.ProtocolHosts;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Model.ProtocolRunner
 {
@@ -91,37 +89,21 @@ namespace _1RM.Model.ProtocolRunner
                     {
                         case SSH ssh when string.IsNullOrEmpty(ssh.PrivateKey) == false:
                         case SFTP sftp when string.IsNullOrEmpty(sftp.PrivateKey) == false:
-                            var pw = protocol as ProtocolBaseWithAddressPortUserPwd;
-                            // if private key is not all ascii, copy it to temp file
-                            if (pw?.IsPrivateKeyAllAscii() == false && File.Exists(pw.PrivateKey))
-                            {
-                                var pk = Path.Combine(Path.GetTempPath(), new FileInfo(pw.PrivateKey).Name);
-                                File.Copy(pw.PrivateKey, pk, true);
-                                var autoDelTask = new Task(() =>
-                                {
-                                    Thread.Sleep(30 * 1000);
-                                    try
-                                    {
-                                        if (File.Exists(pk))
-                                            File.Delete(pk);
-                                    }
-                                    catch
-                                    {
-                                        // ignored
-                                    }
-                                });
-                                autoDelTask.Start();
-                                pw.PrivateKey = pk;
-                            }
+                            // Always pass the selected Unicode path. Never duplicate a private key in TEMP.
                             exeArguments = runnerForSsh.ArgumentsForPrivateKey;
                             break;
                     }
                 }
 
                 // make environment variables
+                if (RunnerMacros.UsesPassword(exeArguments) || er.EnvironmentVariables.Any(v => RunnerMacros.UsesPassword(v.Value)))
+                {
+                    MessageBoxHelper.ErrorAlert("Edit this external runner to remove the password placeholder and sign in inside the client.");
+                    return new Tuple<bool, string, string, Dictionary<string, string>>(false, "", "", new Dictionary<string, string>());
+                }
                 foreach (var kv in er.EnvironmentVariables)
                 {
-                    environmentVariables.Add(kv.Key, OtherNameAttributeExtensions.Replace(protocol, kv.Value.Replace("%SSH_PRIVATE_KEY_PATH%", "%1RM_PRIVATE_KEY_PATH%")));
+                    environmentVariables.Add(kv.Key, RunnerMacros.Replace(protocol, kv.Value.Replace("%SSH_PRIVATE_KEY_PATH%", "%1RM_PRIVATE_KEY_PATH%")));
                 }
 
 
@@ -148,7 +130,7 @@ namespace _1RM.Model.ProtocolRunner
             }
 
             // check exe path exists
-            var tmp = WinCmdRunner.CheckFileExistsAndFullName(exePath);
+            var tmp = LocalCommand.CheckFileExistsAndFullName(exePath);
             if (tmp.Item1 == false)
             {
                 MessageBoxHelper.ErrorAlert($"Exe file '{exePath}' of runner '{runner.Name}' does not existed!");
@@ -156,7 +138,7 @@ namespace _1RM.Model.ProtocolRunner
                     new Dictionary<string, string>());
             }
             exePath = tmp.Item2;
-            exeArguments = OtherNameAttributeExtensions.Replace(protocol, exeArguments);
+            exeArguments = RunnerMacros.Replace(protocol, exeArguments);
             return new Tuple<bool, string, string, Dictionary<string, string>>(true, exePath, exeArguments, environmentVariables);
         }
 
@@ -192,7 +174,7 @@ namespace _1RM.Model.ProtocolRunner
             {
                 case RDP rdp:
                     {
-                        var size = tab?.GetTabContentSize(ColorAndBrushHelper.ColorIsTransparent(protocol.ColorHex) == true);
+                        var size = tab?.GetTabContentSize(ColorPalette.ColorIsTransparent(protocol.ColorHex) == true);
                         return AxMsRdpClient09Host.Create(rdp, (int)(size?.Width ?? 0), (int)(size?.Height ?? 0));
                     }
                 case VNC:

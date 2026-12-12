@@ -9,9 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 using _1RM.Service;
-using Shawn.Utils.Wpf.Controls;
 
 namespace _1RM.View.Utils
 {
@@ -31,7 +29,7 @@ namespace _1RM.View.Utils
                 return _cmdUpdate ??= new RelayCommand((o) =>
                 {
 #if FOR_MICROSOFT_STORE_ONLY
-                        HyperlinkHelper.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
+                        ExternalLinks.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
 #else
                     RdpSyncReleaseCheck.OpenReleasePage(AboutPageViewModel.NewVersionUrl);
 #endif

@@ -6,12 +6,9 @@ using System.Windows.Interop;
 using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Utils;
-using Shawn.Utils.Wpf.Controls;
 using Stylet;
 using System.Diagnostics;
 using System.Linq;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 using _1RM.View.Host.ProtocolHosts;
 
 namespace _1RM.View.Host
@@ -67,6 +64,7 @@ namespace _1RM.View.Host
                 {
                     IoC.Get<LocalityService>().TabWindowTop = this.Top;
                     IoC.Get<LocalityService>().TabWindowLeft = this.Left;
+                    RunForIntegrate();
                 };
 
 
@@ -164,7 +162,7 @@ namespace _1RM.View.Host
 
         private void InitWindowSizeOnLoaded()
         {
-            var screenEx = ScreenInfoEx.GetCurrentScreenBySystemPosition(ScreenInfoEx.GetMouseSystemPosition());
+            var screenEx = DisplayArea.GetCurrentScreenBySystemPosition(DisplayArea.GetMouseSystemPosition());
             var leftTopOfCurrentScreen = new Point(screenEx.VirtualWorkingArea.X, screenEx.VirtualWorkingArea.Y);
             var rightBottomOfCurrentScreen = new Point(screenEx.VirtualWorkingArea.X + screenEx.VirtualWorkingArea.Width, screenEx.VirtualWorkingArea.Y + screenEx.VirtualWorkingArea.Height);
             if (WindowState == System.Windows.WindowState.Maximized)
@@ -229,7 +227,7 @@ namespace _1RM.View.Host
                 var tabContentBorderWithColor = (Thickness)this.Resources["TabContentBorderWithColor"];
                 var tabContentBorderWithOutColor = (Thickness)this.Resources["TabContentBorderWithOutColor"];
 
-                var screenEx = ScreenInfoEx.GetCurrentScreen(this);
+                var screenEx = DisplayArea.GetCurrentScreen(this);
                 double actualWidth = TabablzControl.ActualWidth;
                 double actualHeight = this.WindowState == WindowState.Maximized ? screenEx.VirtualWorkingArea.Height : TabablzControl.ActualHeight;
                 double border1 = withoutBorderColor ? tabContentBorderWithOutColor.Left + tabContentBorderWithOutColor.Right : tabContentBorderWithColor.Left + tabContentBorderWithColor.Right;
@@ -263,21 +261,6 @@ namespace _1RM.View.Host
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // focus to be on the integrated exe after clicking on the WPF window.
             RunForIntegrate();
-        }
-
-        public override void WinTitleBar_OnPreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-        {
-            var isDragging = _isDragging;
-            base.WinTitleBar_OnPreviewMouseMove(sender, e);
-            if (Vm?.SelectedItem?.Content?.GetProtocolHostType() != ProtocolHostType.Integrate)
-            {
-                // When stop dragging, focus on the integrated exe
-                if (isDragging && !_isDragging)
-                {
-                    // focus to be on the integrated exe after drag on the WPF window.
-                    RunForIntegrate();
-                }
-            }
         }
     }
 }

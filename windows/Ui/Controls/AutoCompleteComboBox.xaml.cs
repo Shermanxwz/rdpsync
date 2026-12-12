@@ -6,8 +6,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.Controls
 {
@@ -30,7 +28,7 @@ namespace _1RM.Controls
 
         protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
         {
-            var item = MyVisualTreeHelper.VisualUpwardSearch<ComboBoxItem>(((UIElement)e.OriginalSource));
+            var item = Visuals.VisualUpwardSearch<ComboBoxItem>(((UIElement)e.OriginalSource));
             var value = item?.Content?.ToString();
             if (string.IsNullOrEmpty(value) == false)
             {

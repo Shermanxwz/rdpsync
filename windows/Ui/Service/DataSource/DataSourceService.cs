@@ -12,8 +12,6 @@ using _1RM.Service.DataSource.Model;
 using _1RM.Utils.Tracing;
 using _1RM.View;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.Service.DataSource
 {
@@ -136,7 +134,7 @@ namespace _1RM.Service.DataSource
             LocalDataSource?.Database_CloseConnection();
             sqliteConfig.DataSourceName = LOCAL_DATA_SOURCE_NAME;
             sqliteConfig.ClearReadTimestamp();
-            if (!IoPermissionHelper.HasWritePermissionOnFile(sqliteConfig.Path))
+            if (!FileAccessChecks.HasWritePermissionOnFile(sqliteConfig.Path))
             {
                 LocalDataSource = null;
                 return DatabaseStatus.New(EnumDatabaseStatus.AccessDenied, $"write permission denied for `{sqliteConfig.Path}`");
@@ -247,8 +245,8 @@ namespace _1RM.Service.DataSource
                         LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         return;
                     }
-                    if (IoPermissionHelper.HasWritePermissionOnFile(path))
-                        RetryHelper.Try(() =>
+                    if (FileAccessChecks.HasWritePermissionOnFile(path))
+                        FileRetry.Try(() =>
                         {
                             File.WriteAllText(path, JsonConvert.SerializeObject(sources, Formatting.Indented), Encoding.UTF8);
                         }, actionOnError: exception => UnifyTracing.Error(exception));

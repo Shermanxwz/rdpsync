@@ -8,9 +8,6 @@ using _1RM.Service;
 using _1RM.Utils;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.Model.Protocol;
 
@@ -212,7 +209,7 @@ public class AppArgument : NotifyPropertyChangedBase, ICloneable, IDataErrorInfo
 
         if (app != null)
         {
-            value = OtherNameAttributeExtensions.Replace(app, value);
+            value = RunnerMacros.Replace(app, value);
         }
         value = Environment.ExpandEnvironmentVariables(value);
 

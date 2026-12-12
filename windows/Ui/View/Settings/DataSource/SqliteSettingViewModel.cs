@@ -10,9 +10,6 @@ using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View.Utils.MaskAndPop;
 using Newtonsoft.Json;
-using Shawn.Utils;
-using Shawn.Utils.Wpf;
-using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.View.Settings.DataSource
 {
@@ -109,7 +106,7 @@ namespace _1RM.View.Settings.DataSource
                     if (string.Equals(newPath, oldPath, StringComparison.CurrentCultureIgnoreCase))
                         return;
 
-                    if (!IoPermissionHelper.HasWritePermissionOnFile(newPath))
+                    if (!FileAccessChecks.HasWritePermissionOnFile(newPath))
                     {
                         MessageBoxHelper.ErrorAlert(IoC.Translate("string_database_error_permission_denied"), ownerViewModel: this);
                         return;

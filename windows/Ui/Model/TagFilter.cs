@@ -1,6 +1,5 @@
 ﻿using System;
 using _1RM.Service.Locality;
-using Shawn.Utils;
 
 namespace _1RM.Model
 {

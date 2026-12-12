@@ -1,7 +1,6 @@
 ﻿using System.Windows.Data;
 using _1RM.Model;
 using _1RM.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.View.ServerView
@@ -17,7 +16,7 @@ namespace _1RM.View.ServerView
             set => SetAndNotifyIfChanged(ref _filterIsFocused, value);
         }
 
-        private readonly DebounceDispatcher _debounceDispatcher = new();
+        private readonly UiDebounce _debounceDispatcher = new();
         private string _filterString = "";
         public string FilterString
         {

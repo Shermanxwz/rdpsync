@@ -12,7 +12,6 @@ using ICSharpCode.AvalonEdit.CodeCompletion;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Editing;
 using _1RM.Model.Protocol;
-using Shawn.Utils;
 
 namespace _1RM.View.Editor.Forms
 {
@@ -91,7 +90,7 @@ namespace _1RM.View.Editor.Forms
             if (DataContext is not RdpAppFormViewModel viewModel) return;
             var rdp = viewModel.New;
             var tmp = Path.GetTempPath();
-            var rdpFileName = $"{rdp.DisplayName}_{rdp.Port}_{MD5Helper.GetMd5Hash16BitString(rdp.UserName)}";
+            var rdpFileName = $"{rdp.DisplayName}_{rdp.Port}_{LocalIdentity.ShortId(rdp.UserName)}";
             var invalid = new string(Path.GetInvalidFileNameChars()) +
                           new string(Path.GetInvalidPathChars());
             rdpFileName = invalid.Aggregate(rdpFileName, (current, c) => current.Replace(c.ToString(), ""));

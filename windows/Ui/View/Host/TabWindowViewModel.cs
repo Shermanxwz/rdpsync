@@ -12,7 +12,6 @@ using _1RM.Utils.WindowsApi;
 using _1RM.View.Host.ProtocolHosts;
 using _1RM.View.Settings;
 using _1RM.View.Utils;
-using Shawn.Utils.Wpf;
 using Stylet;
 
 namespace _1RM.View.Host

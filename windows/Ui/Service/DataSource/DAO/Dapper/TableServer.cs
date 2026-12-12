@@ -1,4 +1,5 @@
 ﻿using _1RM.Model.Protocol;
+using _1RM.Service;
 using _1RM.Model.Protocol.Base;
 using _1RM.Utils;
 
@@ -48,11 +49,15 @@ namespace _1RM.Service.DataSource.DAO.Dapper
     {
         public static TableServer ToTableServer(this ProtocolBase s)
         {
+            // Bulk imports resolve alternate credentials on decrypted clones.
+            // Protect the final row here as well as at the higher-level data source.
+            var stored = s.Clone();
+            stored.EncryptToDatabaseLevel();
             var ret = new TableServer()
             {
                 Id = s.Id,
                 ClassVersion = s.ClassVersion,
-                Json = s.ToJsonString(),
+                Json = stored.ToJsonString(),
                 Protocol = s.Protocol,
             };
             return ret;

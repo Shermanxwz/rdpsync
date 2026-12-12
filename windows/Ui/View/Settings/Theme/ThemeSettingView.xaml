@@ -4,7 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:_1RM.View.Settings.Theme"
-             xmlns:colorPickerWpf="clr-namespace:ColorPickerWPF;assembly=Shawn.Utils.Wpf"
+             xmlns:colorPickerWpf="clr-namespace:RdpSync.Platform"
              xmlns:controls="clr-namespace:_1RM.Controls"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance local:ThemeSettingViewModel}"
@@ -57,7 +57,7 @@
                         <Setter Property="VerticalAlignment" Value="Center"></Setter>
                         <Setter Property="HorizontalAlignment" Value="Left"></Setter>
                     </Style>
-                    <Style TargetType="{x:Type colorPickerWpf:ColorPickRowPopup}">
+                    <Style TargetType="{x:Type colorPickerWpf:ColorSwatch}">
                         <Setter Property="VerticalAlignment" Value="Center"></Setter>
                         <Setter Property="HorizontalAlignment" Value="Left"></Setter>
                         <Setter Property="HexVisible" Value="Collapsed"></Setter>
@@ -70,20 +70,20 @@
                 <TextBlock Grid.Row="0" Grid.Column="5" Text="{DynamicResource Font}"></TextBlock>
 
                 <TextBlock Style="{StaticResource TextBlockTitleColumn}" Grid.Row="1" Grid.Column="0" Text="{DynamicResource Color1}"></TextBlock>
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="1" Grid.Column="2" HexColor="{Binding PrimaryMidColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="1" Grid.Column="3" HexColor="{Binding PrimaryLightColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="1" Grid.Column="4" HexColor="{Binding PrimaryDarkColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="1" Grid.Column="5" HexColor="{Binding PrimaryTextColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="1" Grid.Column="2" HexColor="{Binding PrimaryMidColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="1" Grid.Column="3" HexColor="{Binding PrimaryLightColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="1" Grid.Column="4" HexColor="{Binding PrimaryDarkColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="1" Grid.Column="5" HexColor="{Binding PrimaryTextColor}" />
 
                 <TextBlock Style="{StaticResource TextBlockTitleColumn}" Grid.Row="2" Grid.Column="0" Text="{DynamicResource Color2}"></TextBlock>
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="2" Grid.Column="2" HexColor="{Binding AccentMidColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="2" Grid.Column="3" HexColor="{Binding AccentLightColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="2" Grid.Column="4" HexColor="{Binding AccentDarkColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="2" Grid.Column="5" HexColor="{Binding AccentTextColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="2" Grid.Column="2" HexColor="{Binding AccentMidColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="2" Grid.Column="3" HexColor="{Binding AccentLightColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="2" Grid.Column="4" HexColor="{Binding AccentDarkColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="2" Grid.Column="5" HexColor="{Binding AccentTextColor}" />
 
                 <TextBlock Style="{StaticResource TextBlockTitleColumn}" Grid.Row="3" Grid.Column="0" Text="{DynamicResource Background}"></TextBlock>
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="3" Grid.Column="2" HexColor="{Binding BackgroundColor}" />
-                <colorPickerWpf:ColorPickRowPopup Grid.Row="3" Grid.Column="5" HexColor="{Binding BackgroundTextColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="3" Grid.Column="2" HexColor="{Binding BackgroundColor}" />
+                <colorPickerWpf:ColorSwatch Grid.Row="3" Grid.Column="5" HexColor="{Binding BackgroundTextColor}" />
             </Grid>
 
 

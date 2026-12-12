@@ -15,19 +15,22 @@ namespace _1RM.Service
             if (server is ProtocolBaseWithAddressPortUserPwd s)
             {
                 s.Password = UnSafeStringEncipher.EncryptOnce(s.Password);
-                foreach (var credential in s.AlternateCredentials)
+            }
+            if (server is ProtocolBaseWithAddressPort endpoint)
+            {
+                foreach (var credential in endpoint.AlternateCredentials)
                 {
                     credential.EncryptToDatabaseLevel();
                 }
             }
             switch (server)
             {
-                case SSH ssh when !string.IsNullOrWhiteSpace(ssh.PrivateKey):
+                case ProtocolBaseWithAddressPortUserPwd ssh when (ssh is SSH or SFTP) && !string.IsNullOrEmpty(ssh.PrivateKey):
                     {
                         ssh.PrivateKey = UnSafeStringEncipher.EncryptOnce(ssh.PrivateKey);
                         break;
                     }
-                case RDP rdp when !string.IsNullOrWhiteSpace(rdp.GatewayPassword):
+                case RDP rdp when !string.IsNullOrEmpty(rdp.GatewayPassword):
                     {
                         rdp.GatewayPassword = UnSafeStringEncipher.EncryptOnce(rdp.GatewayPassword);
                         break;
@@ -50,18 +53,21 @@ namespace _1RM.Service
             if (server is ProtocolBaseWithAddressPortUserPwd s)
             {
                 s.Password = UnSafeStringEncipher.DecryptOrReturnOriginalString(s.Password);
-                foreach (var credential in s.AlternateCredentials)
+            }
+            if (server is ProtocolBaseWithAddressPort endpoint)
+            {
+                foreach (var credential in endpoint.AlternateCredentials)
                 {
                     credential.DecryptToConnectLevel();
                 }
             }
             switch (server)
             {
-                case SSH ssh when !string.IsNullOrWhiteSpace(ssh.PrivateKey):
+                case ProtocolBaseWithAddressPortUserPwd ssh when (ssh is SSH or SFTP) && !string.IsNullOrEmpty(ssh.PrivateKey):
                     ssh.PrivateKey = UnSafeStringEncipher.DecryptOrReturnOriginalString(ssh.PrivateKey);
                     break;
 
-                case RDP rdp when !string.IsNullOrWhiteSpace(rdp.GatewayPassword):
+                case RDP rdp when !string.IsNullOrEmpty(rdp.GatewayPassword):
                     rdp.GatewayPassword = UnSafeStringEncipher.DecryptOrReturnOriginalString(rdp.GatewayPassword);
                     break;
 

@@ -11,10 +11,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using _1RM.Utils;
 using Microsoft.Win32;
-using Shawn.Utils;
-using Shawn.Utils.Interface;
-using Shawn.Utils.Wpf.FileSystem;
-using Shawn.Utils.Wpf.Image;
 
 namespace _1RM.Controls
 {
@@ -186,7 +182,7 @@ namespace _1RM.Controls
 
                 if (roiWidth > 0 && roiHeight > 0)
                 {
-                    var roi = resize.Roi(new Rectangle((int)startPoint.X, (int)startPoint.Y, (int)roiWidth, (int)roiHeight)).ToBitmapSource();
+                    var roi = resize.Roi(new Rectangle((int)startPoint.X, (int)startPoint.Y, (int)roiWidth, (int)roiHeight));
                     var result = new WriteableBitmap((int)CanvasWhiteBoard.Width, (int)CanvasWhiteBoard.Height, roi.DpiX, roi.DpiY, resize.Format, null);
                     var stride = roi.PixelWidth * (roi.Format.BitsPerPixel / 8);
                     var data = new byte[roi.PixelHeight * stride];
@@ -402,7 +398,7 @@ namespace _1RM.Controls
                 }
                 else
                 {
-                    var icon = NetImageProcessHelper.ReadImgFile(path)?.ToBitmapSource();
+                    var icon = DesktopImages.ReadImgFile(path);
                     if (icon != null)
                     {
                         var scale = Math.Min(CanvasWhiteBoard.Width * 0.9 / icon.Width, CanvasWhiteBoard.Height * 0.9 / icon.Height);
@@ -454,7 +450,7 @@ namespace _1RM.Controls
                         }
                     }
                 }
-                return new ImageBrush(bg.ToBitmapImage())
+                return new ImageBrush(bg.ToBitmapSource())
                 {
                     Stretch = Stretch.UniformToFill,
                     TileMode = TileMode.Tile,

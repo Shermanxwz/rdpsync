@@ -1,6 +1,5 @@
 ﻿using _1RM.Service.Locality;
 using _1RM.View.Utils.MaskAndPop;
-using Shawn.Utils.Wpf;
 
 namespace _1RM.View.Editor
 {
