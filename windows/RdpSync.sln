@@ -1,0 +1,30 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Dragablz", "Dragablz\Dragablz\Dragablz.csproj", "{1BA79605-1EAB-4C1B-84FA-978031F9C646}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Ui", "Ui\Ui.csproj", "{800C1D39-9E9D-4273-B6E4-E9BD8F2B7D04}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RdpSync.Tests", "RdpSync.Tests\RdpSync.Tests.csproj", "{6B58B19A-8E4B-4F3D-9E12-7A4F2C819D01}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{1BA79605-1EAB-4C1B-84FA-978031F9C646}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1BA79605-1EAB-4C1B-84FA-978031F9C646}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1BA79605-1EAB-4C1B-84FA-978031F9C646}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1BA79605-1EAB-4C1B-84FA-978031F9C646}.Release|Any CPU.Build.0 = Release|Any CPU
+		{800C1D39-9E9D-4273-B6E4-E9BD8F2B7D04}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{800C1D39-9E9D-4273-B6E4-E9BD8F2B7D04}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{800C1D39-9E9D-4273-B6E4-E9BD8F2B7D04}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{800C1D39-9E9D-4273-B6E4-E9BD8F2B7D04}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6B58B19A-8E4B-4F3D-9E12-7A4F2C819D01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6B58B19A-8E4B-4F3D-9E12-7A4F2C819D01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6B58B19A-8E4B-4F3D-9E12-7A4F2C819D01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6B58B19A-8E4B-4F3D-9E12-7A4F2C819D01}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

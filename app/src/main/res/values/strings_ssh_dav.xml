@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_dav_title">Sync SSH hosts with WebDAV</string>
+    <string name="ssh_dav_unconfigured">Set up or unlock an HTTPS WebDAV account under RDP home › Settings first. SSH sync is never automatic.</string>
+    <string name="ssh_dav_destination">File: %1$s</string>
+    <string name="ssh_dav_account">Account: %1$s</string>
+    <string name="ssh_dav_count">Hosts after last sync: %1$d</string>
+    <string name="ssh_dav_review">Review sync</string>
+    <string name="ssh_dav_confirm_title">Sync SSH host details?</string>
+    <string name="ssh_dav_confirm_body">Sync may upload all %1$d local SSH host records, including names, addresses and usernames, and update this list from WebDAV. Passwords, private keys, passphrases and trusted host fingerprints stay on this device.</string>
+    <string name="ssh_dav_confirm">Confirm and sync</string>
+    <string name="ssh_dav_uploaded">SSH metadata synced to WebDAV and the local list refreshed.</string>
+    <string name="ssh_dav_synced">SSH host list refreshed. No remote update was needed.</string>
+    <string name="ssh_dav_settings_changed">WebDAV settings changed or are locked. Review the destination again or unlock Settings.</string>
+    <string name="ssh_dav_conflict">Sync found concurrent changes or the remote file disappeared. Compare the two copies before retrying.</string>
+    <string name="ssh_dav_identity">A saved SSH host ID points to a different address, port or user. Sync stopped to protect local credentials.</string>
+    <string name="ssh_dav_no_etag">The WebDAV server provided no strong ETag. No update was attempted.</string>
+    <string name="ssh_dav_uncertain">The remote write may have completed but could not be verified. Check WebDAV before retrying.</string>
+    <string name="ssh_dav_failed">Could not sync SSH host metadata. Check the HTTPS WebDAV settings.</string>
+</resources>

@@ -1,0 +1,179 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - '.gitmodules'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+      - '.gitmodules'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify Windows source dependencies
+        shell: pwsh
+        env:
+          RDPSYNC_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: ./windows/audit-license-callers.ps1 -RequireNoShawn
+
+      - name: Upload Windows dependency caller inventory
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rdpsync-windows-dependency-callers-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/rdpsync-windows-license-callers.json
+          if-no-files-found: error
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Generate RDP interop wrappers with Windows SDK
+        shell: pwsh
+        run: ./windows/lib/BuildAxMSTSCLib.ps1
+
+      - name: Restore and verify the three pinned offline terminal assets
+        run: python windows/restore-terminal.py
+
+      - name: Restore NuGet dependencies
+        run: dotnet restore windows/RdpSync.sln
+
+      - name: Build RdpSync Windows solution (Release)
+        run: dotnet build windows/RdpSync.sln -c Release --no-restore
+
+      - name: Run unit, DPAPI, security audit & live WebDAV integration tests
+        run: dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish self-contained win-x64 portable executable
+        shell: pwsh
+        run: |
+          dotnet publish windows/Ui/Ui.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=embedded `
+            -o "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
+          Get-ChildItem "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
+
+      - name: Ensure the disposable Windows runner has the WebView2 Runtime
+        shell: pwsh
+        run: |
+          $runtime = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application\*\msedgewebview2.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Microsoft\EdgeWebView\Application\*\msedgewebview2.exe')
+          )
+          if (-not ($runtime | Where-Object { Test-Path -Path $_ -PathType Leaf })) {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+              throw 'WebView2 Runtime bootstrapper signature was not verified.'
+            }
+            $setup = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw 'WebView2 Runtime setup failed.' }
+          }
+
+      - name: Prepare the disposable loopback SSH fixture
+        run: python windows/fixtures/ssh/restore_peer.py
+
+      - name: Check out the pinned Rust test server workspace
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Devolutions/IronRDP
+          ref: 0db28d5d2925fc6c4b2fbdb81d6d067d5f5a164f
+          path: .ci-ironrdp
+          persist-credentials: false
+
+      - name: Build the isolated RDP display and keyboard fixture
+        shell: pwsh
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          Copy-Item windows/fixtures/rdp/rdpsync_loopback.rs .ci-ironrdp/crates/ironrdp/examples/
+          Set-Location .ci-ironrdp
+          cargo +stable build --locked --package ironrdp --features server,connector --example rdpsync_loopback --target-dir "$env:RUNNER_TEMP\rdpsync-cargo"
+
+      - name: Exercise WebDAV, authenticated RDP, remote pixels, keyboard, SSH PTY, WebView2 and SFTP
+        shell: pwsh
+        run: |
+          $dataDir = Join-Path $env:RUNNER_TEMP "rdpsync-e2e-data"
+          $reportDir = Join-Path $env:RUNNER_TEMP "rdpsync-e2e-report"
+          New-Item -ItemType Directory -Force -Path $dataDir, $reportDir | Out-Null
+
+          $exePath = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64\RdpSync.exe"
+          Write-Host "Launching live GUI acceptance on $exePath ..."
+          ./windows/fixtures/rdp/Run-DesktopFixture.ps1 -App $exePath -DataDir $dataDir -ReportDir $reportDir
+
+          $reportPath = Join-Path $reportDir "ui-acceptance-report.json"
+          if (-not (Test-Path $reportPath)) {
+            throw "Missing ui-acceptance-report.json!"
+          }
+          $reportRaw = Get-Content $reportPath -Raw
+          Write-Host "=== UI ACCEPTANCE REPORT ==="
+          Write-Host $reportRaw
+
+          $report = $reportRaw | ConvertFrom-Json
+          $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
+          $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
+          $peer = @($report.steps | Where-Object { $_.step -eq '08-windows-ssh-loopback' -and $_.ok -eq $true })
+          $rdp = @($report.steps | Where-Object { $_.step -eq '05b-authenticated-rdp-pixels-and-input' -and $_.ok -and $_.matchingFrames -eq 2 })
+          if (-not $report.ok -or -not $report.rdpCapturedPostInput -or $rdp.Count -ne 1 -or $ssh.Count -ne 1 -or $editor.Count -ne 1 -or $peer.Count -ne 1) {
+            throw "Live GUI acceptance failed."
+          }
+
+          foreach ($png in @(
+            "00-empty-state-dark.png",
+            "01-webdav-dialog-dark.png",
+            "02-home-cards-dark.png",
+            "03-reorder-mode-dark.png",
+            "04-home-cards-light.png",
+            "05-rdp-tabwindow-live.png"
+          )) {
+            $p = Join-Path $reportDir $png
+            if (-not (Test-Path $p)) { throw "Missing screenshot: $png" }
+            $len = (Get-Item $p).Length
+            if ($len -lt 5000) { throw "Screenshot $png too small ($len bytes)" }
+            Write-Host ("Verified screenshot {0}: {1} bytes" -f $png, $len)
+          }
+
+      - name: Upload live GUI acceptance screenshots & report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rdpsync-windows-gui-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/rdpsync-e2e-report/ui-acceptance-report.json
+            ${{ runner.temp }}/rdpsync-e2e-report/00-empty-state-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/01-webdav-dialog-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/02-home-cards-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/03-reorder-mode-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/04-home-cards-light.png
+            ${{ runner.temp }}/rdpsync-e2e-report/05-rdp-tabwindow-live.png
+          if-no-files-found: warn

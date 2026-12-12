@@ -1,17 +1,40 @@
-# RDPsync
+# RdpSync for Android and Windows
 
-Android RDP remote desktop client with WebDAV device synchronization and mobile-first touch controls.
+RdpSync manages remote desktop connections, SSH terminals and read-only SFTP browsing. Both clients can work locally. To share profiles and card order between devices, give them the same private HTTPS WebDAV collection. No public database listener is required.
 
-RDPsync is an open Android RDP client that combines remote desktop connections, WebDAV profile portability and mobile touch controls.
+**Release status.** [v1.4.0](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.4.0) is the published Android release. The source on this branch is the **1.5.0 candidate**. Windows builds and development APKs are tested on disposable runners. There is no official Windows installer or signed 1.5.0 upgrade in this pull request.
+
+## What is in the candidate
+
+- Android uses Jetpack Compose and FreeRDP. Windows uses .NET 9 WPF, the system RDP ActiveX control, a local SQLite database and a tabbed desktop.
+- Both clients support local RDP cards, custom order, SSH profile groups, search, host-key review and an interactive terminal. The SSH catalog is separate from legacy RDP profiles.
+- Windows uses SSH.NET and a locally packaged xterm.js page in WebView2. The new SSH catalog does not require PuTTY. Optional external runners remain separately installed.
+- See [verification and limitations](docs/VERIFICATION.md), [the SSH wire format](docs/SSH_SYNC_PROTOCOL.md) and [privacy](PRIVACY.md).
+
+## Connect two devices
+
+1. Create a private HTTPS WebDAV collection. Use a dedicated application password and limit access to that collection.
+2. Open WebDAV settings on each device, enter the same directory and account and test the connection. Changing either field clears the password in the editor. Save the new settings explicitly.
+3. For RDP, upload the first device’s profiles. On the other device, download or merge them. Matching local passwords survive a profile-only import. Merge checks for changes when the server supplies a strong ETag. Avoid simultaneous edits on servers without version checks. Upload replaces the whole selected file.
+4. For SSH, choose the WebDAV catalog on Windows. On Android, review the number of local hosts offered for sync. Confirm the displayed file and account before proceeding. Review the server fingerprint independently on every device before providing local credentials. A synced profile alone does not confer trust.
+
+| File in the collection | Contents | Use |
+| --- | --- | --- |
+| `rdpsync_profiles.json` | RDP connection metadata and order | Default, passwords omitted |
+| `rdpsync_devices.json` | Legacy RDP data including **plaintext passwords** | Explicit, with an upload warning |
+| `rdpsync_ssh_profiles.json` | SSH metadata only | Independent manual sync with conditional writes |
+
+HTTPS protects data in transit. The server and its backups can read these files. Changing modes leaves old files in place. Keep secrets out of names, groups and tags.
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-green)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue)](https://kotlinlang.org)
 [![FreeRDP](https://img.shields.io/badge/FreeRDP-3.x-orange)](https://www.freerdp.com)
-[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![Android License](https://img.shields.io/badge/Android-MIT-yellow)](LICENSE)
+[![Windows License](https://img.shields.io/badge/Windows-GPL--3.0-blue)](windows/LICENSE)
 
-## Release 1.4.0: Linux/GNOME Pipeline, MediaCodec H.264/AVC444 & Custom Device Ordering
+## Android 1.4.0 highlights
 
-The latest official release is **RDPsync v1.4.0** (`com.rdp.sync`, `versionCode = 22`, `versionName = "1.4.0"`), shipping verified 16 KiB ELF page-aligned `arm64-v8a` APKs signed with the persistent `RDPsync Official` V1+V2+V3 certificate for seamless in-place upgrades over `v1.3.x`.
+The latest official release is **RDPsync v1.4.0** (`com.rdp.sync`, `versionCode = 22`, `versionName = "1.4.0"`), shipping verified 16 KiB ELF page-aligned `arm64-v8a` APKs signed with the persistent `RDPsync Official` V1+V2+V3 certificate for in-place upgrades from builds with the same signing identity.
 
 - **Ubuntu GNOME Virtual Display & Safe GDM Handover**: Allows verified same-endpoint, same-pinned-certificate GNOME Remote Login (`gnome-remote-desktop` GDM → user Wayland session) redirection while strictly rejecting cross-endpoint, port-changed, gateway, legacy, or changed-certificate handovers. Sends real `ORIENTATION_PORTRAIT` / `ORIENTATION_LANDSCAPE` hints in initial profiles and `MS-RDPEDISP` `SendMonitorLayout` requests, and automatically clears stale `ResizeCoordinator` `failedTarget` state when the server confirms a new framebuffer size.
 - **Linux Touch, Drag & Gesture Pipeline**: Adds zero-wait double-tap-and-drag left-button latch in both Trackpad/Pointer and Direct-Touch modes (eliminating the 500ms long-press wait) with haptic confirmation, density-normalized wheel scrolling across 160–560dpi screens, and 2-finger tap right-click in Direct-Touch mode.
@@ -19,9 +42,9 @@ The latest official release is **RDPsync v1.4.0** (`com.rdp.sync`, `versionCode 
 - **Custom Device List Ordering & Cleaner Icons**: Adds Room migration `v3 → v4` (`sortOrder`), TopAppBar reorder mode (pin to top, move up/down) without touching encrypted credentials, backward-compatible WebDAV `sortOrder` sync, and refined Android 8–15 adaptive launcher icons.
 - **Zero-Occlusion `MagneticEdgeHud` & Automatic Chinese IME**: Keeps the translucent auto-tucking edge capsule (`MAX_FRACTION = 0.78f`) that never blocks the remote taskbar or system tray, plus zero-configuration automatic detection across Windows, Ubuntu GNOME Remote Desktop (Wayland, wire-synchronized 3-phase ISO-14755), and Ubuntu `xrdp` (X11, `CB_FORMAT_LIST_RESPONSE(OK)`-gated `CF_UNICODETEXT` paste) for direct mobile CJK input and **Send text / 发送文字**.
 
-## Direct Phone Storage Redirection (`RdpSync on Android`)
+## File sharing on Android
 
-Since `v1.3.1`, RDPsync replaced the earlier Preview 3 app-private Shared Space screen with direct Microsoft Windows App–style phone storage redirection over RDPDR:
+Sharing starts off. The session menu lets you choose an app-private Shared Space or explicitly authorize accessible phone storage. Select read-only access unless the remote desktop needs to modify files. Read/write includes rename and deletion. Stopping the share or disconnecting revokes future access. A remote file manager may retain a stale drive icon.
 
 - **Opt-in by default**: Phone storage sharing starts **off**. When enabled in the session drive dialog and granted Android file access (`MANAGE_EXTERNAL_STORAGE` on Android 11+ or external storage permissions on Android 8–10), the remote desktop mounts real phone directories (`Download`, `DCIM`, `Documents`, `Pictures`, etc.) directly as **`RdpSync on Android` / `Android 上的 RdpSync`**.
 - **Immediate revocation**: Choose **Stop sharing / 停止共享** or disconnect to revoke future remote access for the session (remote file managers such as Windows Explorer may keep a stale icon until refreshed or reconnected).
@@ -32,6 +55,7 @@ Since `v1.3.1`, RDPsync replaced the earlier Preview 3 app-private Shared Space 
 Every session starts in **direct-touch, fullscreen mode**, with the **MagneticEdgeHud** edge handle opening keyboard, disconnect, **Rotate screen / 旋转屏幕** (in-session phone portrait/landscape orientation request without rotating the remote bitmap), input, drive, and display controls; bordered toolbars remain opt-in. Android system bars can be revealed with an edge swipe. Display settings offer **fit window**, saved profile dimensions, 1280×720, and 1920×1080, with economy/balanced/sharp quality ceilings, opt-in adaptive quality, and opt-in MediaCodec H.264/AVC444 hardware decode.
 
 - Live resolution and orientation changes use the RDP Display Control channel (`MS-RDPEDISP`) after server capability negotiation. The displayed size is the **actual received framebuffer**, not a stretched approximation. Unsupported or unacknowledged requests retain the current session and offer an explicit reconnect.
+- On older xrdp 0.9.24 servers, live resizing can interrupt the session. Use a fixed profile resolution with adaptive mode off if the server cannot be updated. The [comparison tests](docs/VERIFICATION.md) record these failures separately from successful resizes.
 - Fit-window sizing preserves aspect ratio and safely bounds memory; rotation/window changes are debounced. Opening the Android keyboard does not request a remote desktop resize.
 - Adaptive mode uses genuine server-reported RTT/bandwidth plus local bitmap-copy/draw-submission timings with sustained samples and asymmetric cooldowns; idle, absent, and stale network reports are never guessed from Wi-Fi/cellular state.
 - Quality changes adjust **remote pixel count and local presentation FPS**, keeping fixed manual resolutions exact when adaptive mode is off.
@@ -41,7 +65,7 @@ Every session starts in **direct-touch, fullscreen mode**, with the **MagneticEd
 - Mandatory TLS with explicit per-profile SHA-256 fingerprint pinning (TOFU): new or changed certificates stop before login and require explicit approval. Saved passwords use device-bound Android Keystore AES-GCM encryption; unavailable credentials remain visible and require deliberate re-entry.
 - Default WebDAV sync uses password-free `rdpsync_profiles.json` (preserving custom `sortOrder`); explicit legacy sync uses the separate secret-bearing `rdpsync_devices.json`, without silently overwriting old backups.
 
-Published historical releases ([v1.3.4](https://github.com/Shermanxwz/rdpsync-android/releases/tag/v1.3.4), [Preview 4](https://github.com/Shermanxwz/rdpsync-android/releases/tag/v1.2.0-preview.4), [Preview 3](https://github.com/Shermanxwz/rdpsync-android/releases/tag/v1.2.0-preview.3), and earlier) remain preserved unchanged on the [Releases](https://github.com/Shermanxwz/rdpsync-android/releases) page. Historical architecture and verification notes are kept in [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/SHARED_DRIVE_DESIGN.md](docs/SHARED_DRIVE_DESIGN.md).
+Published historical releases ([v1.3.4](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.3.4), [Preview 4](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.2.0-preview.4), [Preview 3](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.2.0-preview.3), and earlier) remain preserved unchanged on the [Releases](https://github.com/Shermanxwz/rdpsync/releases) page. Historical architecture and verification notes are kept in [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/SHARED_DRIVE_DESIGN.md](docs/SHARED_DRIVE_DESIGN.md).
 
 ## Highlights
 
@@ -100,8 +124,8 @@ Published historical releases ([v1.3.4](https://github.com/Shermanxwz/rdpsync-an
 
 - Custom device list ordering (`sortOrder`, Room schema v4) with TopAppBar reorder controls (pin to top, move up, move down) that preserve encrypted local credentials untouched.
 - Default profile-only sync uses `rdpsync_profiles.json` (including backward-compatible `sortOrder`); explicit legacy/password-inclusive sync uses `rdpsync_devices.json`. These are independent files; the safe default never erases the legacy backup.
-- WebDAV upload, download, merge, and connection-test flows are implemented with OkHttp.
-- The connection test validates collection creation and read/write/delete behavior.
+- Android uses OkHttp for WebDAV. Windows uses HttpClient.
+- The connection test checks a unique random file and verifies its contents before deleting it.
 - URLs are normalized so a mistakenly entered file URL can be treated as its parent collection.
 - Merge uses a stable connection/account key including host, port, username, domain and server name. Omitted passwords preserve matching local secrets; imports retain unmatched local profiles.
 
@@ -113,7 +137,7 @@ Published historical releases ([v1.3.4](https://github.com/Shermanxwz/rdpsync-an
 - The initial send allowance is **32 MiB cumulatively per RDP connection**, including repeated range requests. Incoming files are limited to 128 MiB each, 64 files and 256 MiB total private staging, with a 64 MiB free-space reserve.
 - Only ordinary files are supported; folders, shortcuts and virtual documents are rejected. Closing the file dialog does not withdraw an explicitly published snapshot; **停止共享**, leaving the session or disconnecting does.
 
-## Architecture
+## Android architecture
 
 | Area | Implementation |
 | --- | --- |
@@ -132,8 +156,8 @@ RdpSync is designed to avoid project-owned cloud services.
 
 - No analytics SDK or uploaded telemetry is included. Local session counters are used for diagnostics and optional adaptive quality.
 - No advertising SDK is included.
-- RDP passwords are stored locally using device-bound Android Keystore authenticated encryption.
-- The saved WebDAV password uses the same encrypted storage; endpoint and account metadata are not encrypted.
+- Android protects saved secrets with Android Keystore. Windows uses DPAPI for the current account. Connection metadata, including endpoints and usernames, remains locally readable.
+- SSH credentials, local key references and host trust stay on the device. The two clients do not sync a portable credential vault.
 - Default WebDAV JSON includes connection metadata but omits passwords. Explicit legacy sync includes plaintext passwords.
 
 For more detail, see [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
@@ -142,23 +166,40 @@ For more detail, see [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 ### Download
 
-Get the latest `RDPsync-v1.4.0-arm64-v8a.apk` (`com.rdp.sync`, `versionCode 22`) from the project's [GitHub Releases](https://github.com/Shermanxwz/rdpsync-android/releases) page.
+Get the latest `RDPsync-v1.4.0-arm64-v8a.apk` (`com.rdp.sync`, `versionCode 22`) from the project's [GitHub Releases](https://github.com/Shermanxwz/rdpsync/releases) page.
 
 - Minimum Android version: Android 8.0, API 26
 - Packaged ABI target: `arm64-v8a` (16 KiB ELF page-aligned)
 
-### Build Commands
+### Build the Android candidate
 
 ```bash
-git clone https://github.com/Shermanxwz/rdpsync-android.git
-cd rdpsync-android
+git clone https://github.com/Shermanxwz/rdpsync.git
+cd rdpsync
+git fetch origin pull/11/head
+git switch --detach FETCH_HEAD
 
 export ANDROID_HOME=/path/to/android-sdk
 export JAVA_HOME=/path/to/jdk-21
 bash scripts/build-apk.sh
 ```
 
-`scripts/build-apk.sh` builds pinned FreeRDP 3.32.2 and OpenSSL 3.5.9 LTS from verified source, runs unit tests and Lint, builds and verifies the `com.rdp.sync` release APK (`versionName = "1.4.0"`, `versionCode = 22` in `app/build.gradle.kts`), and outputs its SHA-256 digest.
+The script builds FreeRDP and OpenSSL from pinned sources, runs tests and lint, verifies APKs and writes a checksum. The candidate is `com.rdp.sync`, version 1.5.0, code 23. A development signer cannot upgrade an official installation. Test on a disposable emulator or a separate device and keep your existing installation intact.
+
+### Build the Windows candidate
+
+Use the same source revision on 64-bit Windows with the .NET 9 SDK, the Windows SDK, .NET Framework SDK tools including AxImp, PowerShell 7, Python 3 and the WebView2 Runtime. In the checkout, run these commands in PowerShell.
+
+```powershell
+git submodule update --init --recursive
+./windows/lib/BuildAxMSTSCLib.ps1
+python windows/restore-terminal.py
+dotnet restore windows/RdpSync.sln
+dotnet build windows/RdpSync.sln -c Release --no-restore
+dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build
+```
+
+The interop assemblies come from the installed Windows RDP control. The terminal restore verifies the downloaded archive and the individual files before packaging them. Neither step requires committing generated binaries. [Windows CI](.github/workflows/windows.yml) also runs the desktop against temporary local services.
 
 ## Contributing
 
@@ -166,7 +207,7 @@ Issues and pull requests are welcome. Keep reports free of private server addres
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+The Android project is [MIT licensed](LICENSE). The Windows source derives from [1Remote 1.3.0](https://github.com/1Remote/1Remote/tree/1.3.0) under [GPL-3.0](windows/LICENSE). Dragablz is the pinned Git submodule. See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency details.
 
 ## Acknowledgements
 

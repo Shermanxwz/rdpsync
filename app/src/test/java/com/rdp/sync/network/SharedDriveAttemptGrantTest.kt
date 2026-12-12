@@ -9,6 +9,15 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 class SharedDriveAttemptGrantTest {
+    @Test fun phonePermissionCannotPromoteAnAppOnlyGrantOrRestoreRevokedAccess() {
+        for (mode in SharedDriveMode.entries) {
+            assertEquals(mode, grantedDriveMode(mode, SharedDriveSource.APP_SPACE, phonePermission = false))
+            assertEquals(mode, grantedDriveMode(mode, SharedDriveSource.APP_SPACE, phonePermission = true))
+            assertEquals(SharedDriveMode.OFF, grantedDriveMode(mode, SharedDriveSource.PHONE_STORAGE, phonePermission = false))
+            assertEquals(mode, grantedDriveMode(mode, SharedDriveSource.PHONE_STORAGE, phonePermission = true))
+        }
+    }
+
     @Test fun stopBeforeFirstConnectNeverIssuesDrive() {
         val grant = SharedDriveAttemptGrant(SharedDriveMode.READ_WRITE)
         grant.requestRevocation()

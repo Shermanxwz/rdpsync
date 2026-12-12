@@ -3,8 +3,14 @@ name: Android CI
 on:
   push:
     branches: [ master, main ]
+    paths-ignore:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
   pull_request:
     branches: [ master, main ]
+    paths-ignore:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 permissions:
@@ -22,36 +28,40 @@ jobs:
       ANDROID_NDK: /usr/local/lib/android/sdk/ndk/28.0.13004108
       JOBS: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Install Android packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Cache pinned native dependency sources and build intermediates
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/freerdp-android
-          key: native-arm64-${{ runner.os }}-${{ hashFiles('scripts/native-env.sh', 'scripts/build-openssl-android.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py') }}
+          key: native-v2-${{ github.repository }}-arm64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/native-env.sh', 'scripts/build-openssl-android.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py') }}
           # Reuse only intermediates; the pinned source check and CMake/native build always run.
           restore-keys: |
-            native-arm64-${{ runner.os }}-
+            native-v2-${{ github.repository }}-arm64-${{ runner.os }}-
       - name: Build real FreeRDP/OpenSSL/JNI runtime
         run: bash scripts/build-native.sh
       - name: Native production-source regression tests
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libssl-dev
-          bash scripts/test-native.sh
+          set -o pipefail
+          bash scripts/test-native.sh | tee build/native-checks.txt
+          printf 'PASS scripts/test-native.sh %s\n' "$(git rev-parse HEAD)" >> build/native-checks.txt
           python3 scripts/test-native-notices.py
+          python3 scripts/test-apk-icons.py
           python3 scripts/collect-native-notices.py --check
           python3 scripts/fixtures/test_collect_android_evidence.py
           python3 scripts/test-ime-setting-readiness.py
@@ -64,44 +74,96 @@ jobs:
           python3 scripts/test-freerdp-flow-patch.py
           python3 scripts/test-product-ui.py
           python3 scripts/fixtures/test_collect_product_ui.py
+          python3 windows/fixtures/ssh/test_restore_peer.py
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build Windows protocol sources for the two-client loopback test
+        run: |
+          dotnet build windows/RdpSync.ProtocolProbe -c Release -o "$RUNNER_TEMP/rdpsync-probe"
+          echo "RDPSYNC_PROTOCOL_PROBE=$RUNNER_TEMP/rdpsync-probe/RdpSync.ProtocolProbe.dll" >> "$GITHUB_ENV"
+      # Stop the test and lint JVM before packaging. Tests run before any
+      # persistent signing material is written to the hosted runner.
+      - name: Unit tests, lint and debug APK
+        run: ./gradlew --no-daemon --max-workers=2 --stacktrace "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Configure persistent official release keystore
+        if: github.ref == 'refs/heads/main'
         env:
           KEYSTORE_B64: ${{ secrets.RDPSYNC_RELEASE_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
+            umask 077
             mkdir -p "$RUNNER_TEMP/keystore"
             printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/keystore/rdpsync-release.p12"
             echo "RDPSYNC_RELEASE_STORE_FILE=$RUNNER_TEMP/keystore/rdpsync-release.p12" >> "$GITHUB_ENV"
             echo "RDPSYNC_REQUIRE_OFFICIAL_SIGNER=1" >> "$GITHUB_ENV"
+          else
+            echo "::error::Official release keystore is not configured; refusing a development-signed release."
+            exit 1
           fi
-      - name: Unit tests, lint, debug and release APKs
+      - name: Build development-signed release APK
+        if: github.ref != 'refs/heads/main'
+        run: ./gradlew --no-daemon --max-workers=2 --stacktrace "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" :app:assembleRelease
+      - name: Build officially signed release APK
+        if: github.ref == 'refs/heads/main'
         env:
           RDPSYNC_RELEASE_STORE_PASSWORD: ${{ secrets.RDPSYNC_RELEASE_STORE_PASSWORD }}
           RDPSYNC_RELEASE_KEY_ALIAS: ${{ secrets.RDPSYNC_RELEASE_KEY_ALIAS }}
           RDPSYNC_RELEASE_KEY_PASSWORD: ${{ secrets.RDPSYNC_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
-      - name: Verify JNI exports, launcher activity, official signature and 16 KiB alignment
+        run: ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8" :app:assembleRelease
+      - name: Remove temporary signing material
+        if: always() && github.ref == 'refs/heads/main'
+        run: rm -f -- "$RUNNER_TEMP/keystore/rdpsync-release.p12"
+      - name: Require a fresh successful Android to Windows to Android round trip
         run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          folder = pathlib.Path("app/build/test-results/testDebugUnitTest")
+          report, = folder.glob("TEST-*.CrossClientLoopbackTest.xml")
+          cases = ET.parse(report).findall(".//testcase[@name='androidWindowsAndroid']")
+          if len(cases) != 1 or any(len(case) for case in cases):
+              raise SystemExit("Cross-client acceptance failed, was skipped or did not run")
+          print("Both transports completed SSH and SFTP. RDP and SSH metadata round trips and stale writes verified.")
+          PY
+      - name: Verify both APKs, packaged launcher icons, JNI, signatures and 16 KiB alignment
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 -u scripts/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
-          python3 -u scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk | tee build/apk-verification.txt
-          cp app/build/outputs/apk/release/app-release.apk RDPsync-v1.4.0-arm64-v8a.apk
-          sha256sum RDPsync-v1.4.0-arm64-v8a.apk | tee RDPsync-v1.4.0-arm64-v8a.apk.sha256
-      - name: Upload installable release APK and evidence
-        uses: actions/upload-artifact@v4
+          python3 -u scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk > build/apk-verification.txt
+          cat build/apk-verification.txt
+          grep -q '^APK verification passed' build/apk-verification.txt
+          package_line="$(grep '^package: ' build/apk-verification.txt)"
+          [[ "$package_line" == *"versionCode='23'"* && "$package_line" == *"versionName='1.5.0'"* ]]
+      - name: Stage the verified official APK
+        if: github.ref == 'refs/heads/main'
+        run: |
+          test "$RDPSYNC_REQUIRE_OFFICIAL_SIGNER" = 1
+          cp app/build/outputs/apk/release/app-release.apk RdpSync-v1.5.0-android-release.apk
+          sha256sum RdpSync-v1.5.0-android-release.apk > RdpSync-v1.5.0-android-release.apk.sha256
+      - name: Upload officially signed release APK and evidence
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rdpsync-release-arm64-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            RDPsync-v1.4.0-arm64-v8a.apk
-            RDPsync-v1.4.0-arm64-v8a.apk.sha256
+            RdpSync-v1.5.0-android-release.apk
+            RdpSync-v1.5.0-android-release.apk.sha256
             build/apk-verification.txt
             build/freerdp-android/rdpsync-native-provenance-arm64-v8a.json
           if-no-files-found: error
       - name: Upload test and lint reports
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rdpsync-reports-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            app/build/reports
-            app/build/test-results
-            build/native-tests
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/tests/testDebugUnitTest/**/*.html
+            app/build/reports/tests/testDebugUnitTest/**/*.css
+            app/build/reports/tests/testDebugUnitTest/**/*.js
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+            build/native-checks.txt
+            build/apk-verification.txt

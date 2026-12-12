@@ -1,0 +1,194 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                    xmlns:p="clr-namespace:RdpSync.Platform">
+    <!-- Before the selected desktop theme is loaded. ThemeService replaces the dynamic colors. -->
+    <FontFamily x:Key="GlobalFontFamily">Segoe UI, Microsoft YaHei UI</FontFamily>
+    <sys:Double x:Key="GlobalFontSizeBody">13</sys:Double>
+    <sys:Double x:Key="GlobalFontSizeSmall">11</sys:Double>
+    <sys:Double x:Key="GlobalFontSizeTitle">19</sys:Double>
+    <sys:Double x:Key="GlobalFontSizeSubtitle">15</sys:Double>
+    <sys:Double x:Key="HeadFontSize">18</sys:Double>
+    <sys:Double x:Key="TextFontSize">13</sys:Double>
+    <sys:Double x:Key="DefaultCornerRadiusValue">6</sys:Double>
+    <sys:Double x:Key="ScrollBarWidthMouseOver">12</sys:Double>
+    <CornerRadius x:Key="DefaultCornerRadius">6</CornerRadius>
+    <SolidColorBrush x:Key="DefaultBorderBrush" Color="#63788182" />
+    <SolidColorBrush x:Key="PrimaryMidBrush" Color="#17262A" />
+    <SolidColorBrush x:Key="PrimaryLightBrush" Color="#273A3D" />
+    <SolidColorBrush x:Key="PrimaryDarkBrush" Color="#0D181B" />
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#E6EFEE" />
+    <SolidColorBrush x:Key="BackgroundBrush" Color="#111B1E" />
+    <SolidColorBrush x:Key="BackgroundTextBrush" Color="#E2EBEA" />
+    <SolidColorBrush x:Key="AccentMidBrush" Color="#7DDBC9" />
+    <SolidColorBrush x:Key="AccentLightBrush" Color="#B0F2E2" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#00382F" />
+
+    <p:ConditionConverter x:Key="ConverterBool2Visible" Mode="TrueVisible" />
+    <p:ConditionConverter x:Key="ConverterBool2VisibleInv" Mode="FalseVisible" />
+    <p:ConditionConverter x:Key="ConverterBoolInverse" Mode="Invert" />
+    <p:ConditionConverter x:Key="ConverterColorIsTransparent" Mode="Transparent" />
+    <p:ConditionConverter x:Key="ConverterEqual2Collapsed" Mode="Collapsed" />
+    <p:ConditionConverter x:Key="ConverterEqual2Visible" Mode="Visible" />
+    <p:ConditionConverter x:Key="ConverterIsEqual2Static" Mode="Equal" />
+    <p:HexBrushConverter x:Key="HexBrushConverter" />
+    <p:EqualValues x:Key="ConverterIsEqual" />
+    <p:FitText x:Key="ConverterTextWidthAndContent2PresentationSize" />
+
+    <Geometry x:Key="GeometryArrowDown">M1,4 L7,10 L13,4 L11,2 L7,6 L3,2 Z</Geometry>
+    <Geometry x:Key="GeometryArrowUp">M1,9 L7,3 L13,9 L11,11 L7,7 L3,11 Z</Geometry>
+    <Geometry x:Key="GeometryCloseCross">M1,3 L3,1 L8,6 L13,1 L15,3 L10,8 L15,13 L13,15 L8,10 L3,15 L1,13 L6,8 Z</Geometry>
+    <Geometry x:Key="GeometryCross">M7,1 H9 V7 H15 V9 H9 V15 H7 V9 H1 V7 H7 Z</Geometry>
+    <Geometry x:Key="GeometryCopy">M1,1 H11 V3 H3 V11 H1 Z M5,5 H15 V15 H5 Z M7,7 H13 V13 H7 Z</Geometry>
+    <Geometry x:Key="GeometryDelete">M2,3 H6 V1 H10 V3 H14 V5 H2 Z M3,6 H13 L12,15 H4 Z M6,7 H7 V13 H6 Z M9,7 H10 V13 H9 Z</Geometry>
+    <Geometry x:Key="GeometryEdit">M2,10 L10,2 L14,6 L6,14 L1,15 Z M11,1 L12,0 L16,4 L15,5 Z</Geometry>
+    <Geometry x:Key="GeometryHook">M1,8 L3,6 L6,9 L13,2 L15,4 L6,13 Z</Geometry>
+    <Geometry x:Key="GeometryPlay">M3,1 L15,8 L3,15 Z</Geometry>
+    <Geometry x:Key="GeometryShare">M6,2 H14 V10 H12 V5.4 L6,11.4 L4.6,10 L10.6,4 H6 Z M1,5 H3 V13 H11 V15 H1 Z</Geometry>
+
+    <Style x:Key="WindowChromeBaseBaseStyle" TargetType="p:AppChromeWindow">
+        <Setter Property="WindowStyle" Value="None" />
+        <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}" />
+        <Setter Property="FontFamily" Value="{DynamicResource GlobalFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource GlobalFontSizeBody}" />
+    </Style>
+    <Style x:Key="TextBlockBase" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource GlobalFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource GlobalFontSizeBody}" />
+        <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}" />
+    </Style>
+    <Style x:Key="ControlBase" TargetType="Control">
+        <Setter Property="FontFamily" Value="{DynamicResource GlobalFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource GlobalFontSizeBody}" />
+        <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}" />
+    </Style>
+    <Style x:Key="ButtonPrimaryStyle" TargetType="Button" BasedOn="{StaticResource ControlBase}">
+        <Setter Property="MinHeight" Value="24"/>
+        <Setter Property="Padding" Value="10,4"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Background" Value="{DynamicResource PrimaryMidBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="p:Interaction.BackgroundAccent" Value="{DynamicResource RsCardHoverBrush}"/>
+        <Setter Property="p:Interaction.BackgroundOnMouseDown" Value="{DynamicResource RsPrimaryContainerBrush}"/>
+        <Setter Property="p:Interaction.ForegroundAccent" Value="{DynamicResource RsTextPrimaryBrush}"/>
+        <Setter Property="p:Interaction.ForegroundOnMouseDown" Value="{DynamicResource RsOnPrimaryContainerBrush}"/>
+        <Setter Property="p:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource RsPrimaryBrush}"/>
+        <Setter Property="p:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource RsPrimaryBrush}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent" SnapsToDevicePixels="True">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                Opacity="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BorderOpacity)}"
+                                CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BorderCornerRadius)}"/>
+                        <ContentPresenter x:Name="Label" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                            Opacity="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.Opacity)}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Frame" Property="Background" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BackgroundAccent)}" />
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BorderBrushOnMouseOver)}" />
+                            <Setter TargetName="Label" Property="TextElement.Foreground" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.ForegroundAccent)}" />
+                            <Setter TargetName="Label" Property="Opacity" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.OpacityAccent)}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Frame" Property="Background" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BackgroundOnMouseDown)}"/>
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BorderBrushOnMouseDown)}"/>
+                            <Setter TargetName="Frame" Property="Opacity" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.BorderOpacityOnMouseDown)}"/>
+                            <Setter TargetName="Label" Property="TextElement.Foreground" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.ForegroundOnMouseDown)}"/>
+                            <Setter TargetName="Label" Property="Opacity" Value="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(p:Interaction.OpacityOnMouseDown)}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="ButtonAccentStyle" TargetType="Button" BasedOn="{StaticResource ButtonPrimaryStyle}">
+        <Setter Property="Background" Value="{DynamicResource RsPrimaryBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryBrush}"/>
+        <Setter Property="p:Interaction.BackgroundAccent" Value="{DynamicResource RsPrimaryContainerBrush}"/>
+        <Setter Property="p:Interaction.ForegroundAccent" Value="{DynamicResource RsOnPrimaryContainerBrush}"/>
+    </Style>
+    <Style x:Key="ButtonBarPrimaryStyle" TargetType="Button" BasedOn="{StaticResource ButtonPrimaryStyle}">
+        <Setter Property="Padding" Value="4"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="p:Interaction.BorderCornerRadius" Value="0"/>
+    </Style>
+    <Style x:Key="ButtonBarAccentStyle" TargetType="Button" BasedOn="{StaticResource ButtonBarPrimaryStyle}">
+        <Setter Property="Background" Value="{DynamicResource AccentMidBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+    </Style>
+    <Style x:Key="ButtonBarBackgroundStyle" TargetType="Button" BasedOn="{StaticResource ButtonBarPrimaryStyle}">
+        <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"/>
+    </Style>
+    <Style x:Key="ButtonBarTransparentStyle" TargetType="Button" BasedOn="{StaticResource ButtonBarBackgroundStyle}">
+        <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <ControlTemplate x:Key="ErrorTemplate">
+        <Border BorderBrush="#E06054" BorderThickness="1" CornerRadius="3"><AdornedElementPlaceholder /></Border>
+    </ControlTemplate>
+    <Style x:Key="Input" TargetType="Control" BasedOn="{StaticResource ControlBase}">
+        <Setter Property="Background" Value="{DynamicResource RsSurfaceHighBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="6,3"/>
+        <Setter Property="Validation.ErrorTemplate" Value="{StaticResource ErrorTemplate}"/>
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="TextBoxBaseStyle" TargetType="TextBox" BasedOn="{StaticResource Input}">
+        <Setter Property="CaretBrush" Value="{DynamicResource BackgroundTextBrush}"/>
+    </Style>
+    <Style x:Key="TextBoxAccentStyle" TargetType="TextBox" BasedOn="{StaticResource TextBoxBaseStyle}"/>
+    <Style x:Key="PasswordBoxBaseStyleWithoutEye" TargetType="PasswordBox" BasedOn="{StaticResource Input}">
+        <Setter Property="CaretBrush" Value="{DynamicResource BackgroundTextBrush}"/>
+    </Style>
+    <Style x:Key="PasswordBoxAccentStyle" TargetType="PasswordBox" BasedOn="{StaticResource PasswordBoxBaseStyleWithoutEye}"/>
+    <Style x:Key="CheckBoxBaseStyle" TargetType="CheckBox" BasedOn="{StaticResource ControlBase}">
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="CheckBoxAccentStyle" TargetType="CheckBox" BasedOn="{StaticResource CheckBoxBaseStyle}"/>
+    <Style x:Key="ComboBoxAccentStyle" TargetType="ComboBox">
+        <Setter Property="Padding" Value="5,3"/>
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
+    </Style>
+    <Style x:Key="ComboBoxItemAccentStyle" TargetType="ComboBoxItem">
+        <Setter Property="Padding" Value="8,4"/>
+    </Style>
+    <Style x:Key="ScrollBarAccentStyle" TargetType="ScrollBar"><Setter Property="Width" Value="12"/></Style>
+    <Style x:Key="ScrollViewAccentStyle" TargetType="ScrollViewer"><Setter Property="VerticalScrollBarVisibility" Value="Auto"/></Style>
+    <Style x:Key="ScrollViewMiniStyle" TargetType="ScrollViewer" BasedOn="{StaticResource ScrollViewAccentStyle}"/>
+    <Style x:Key="SeparatorBaseStyle" TargetType="Separator"><Setter Property="Background" Value="{DynamicResource RsBorderBrush}"/></Style>
+    <Style x:Key="ExpanderWithAnEye" TargetType="Expander" BasedOn="{StaticResource ControlBase}"/>
+    <Style x:Key="DataGridColumnHeaderBaseStyle" TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="{DynamicResource RsSurfaceHighBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource RsTextPrimaryBrush}"/>
+        <Setter Property="Padding" Value="8,4"/>
+    </Style>
+    <Style x:Key="ThumbStyleForDataGrid" TargetType="Thumb"><Setter Property="Background" Value="{DynamicResource RsBorderBrush}"/></Style>
+    <Style x:Key="BusyAnimationStyle" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Grid Background="{TemplateBinding Background}">
+                        <ProgressBar IsIndeterminate="True" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Height="4" Width="108" Foreground="{DynamicResource RsPrimaryBrush}" BorderThickness="0"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

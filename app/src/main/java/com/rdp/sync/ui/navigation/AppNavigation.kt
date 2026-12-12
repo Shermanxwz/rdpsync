@@ -19,6 +19,7 @@ import com.rdp.sync.ui.screens.DeviceDetailScreen
 import com.rdp.sync.ui.screens.DeviceEditScreen
 import com.rdp.sync.ui.screens.DeviceListScreen
 import com.rdp.sync.ui.screens.RdpConnectionScreen
+import com.rdp.sync.ui.screens.SshProfilesScreen
 import com.rdp.sync.viewmodel.DeviceViewModel
 
 @Composable
@@ -44,7 +45,16 @@ fun AppNavigation() {
                 onTestWebDavSettings = { url, username, password -> viewModel.testWebDavSettings(url, username, password) },
                 onMessageShown = { viewModel.clearTransientMessages() },
                 onMoveDevice = { deviceId, delta -> viewModel.moveDevice(deviceId, delta) },
-                onPinDeviceTop = { deviceId -> viewModel.pinDeviceToTop(deviceId) }
+                onPinDeviceTop = { deviceId -> viewModel.pinDeviceToTop(deviceId) },
+                onSshHosts = { navController.navigate("ssh_profiles") { launchSingleTop = true } }
+            )
+        }
+
+        composable("ssh_profiles") {
+            SshProfilesScreen(
+                onBack = { navController.popBackStack() },
+                davTarget = viewModel.sshDavTargetFor(uiState),
+                onSyncMetadata = viewModel::syncSshProfiles,
             )
         }
 

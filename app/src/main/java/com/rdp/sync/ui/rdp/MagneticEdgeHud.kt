@@ -189,7 +189,7 @@ internal fun MagneticEdgeHud(
     val handleHeight = if (idleTucked && !expanded) 52.dp else 48.dp
     val handleWidthPx = with(density) { handleWidth.toPx() }
 
-    val popupPositionProvider = remember(density) {
+    val popupPositionProvider = remember(density, imeVisible, viewportHeightPx) {
         val marginPx = with(density) { 8.dp.roundToPx() }
         val gapPx = with(density) { 8.dp.roundToPx() }
         object : PopupPositionProvider {
@@ -207,7 +207,8 @@ internal fun MagneticEdgeHud(
                 }
                 val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
                 val x = rawX.coerceIn(marginPx, maxX)
-                val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+                val visibleHeight = if (imeVisible && viewportHeightPx > 0) minOf(windowSize.height, viewportHeightPx) else windowSize.height
+                val maxY = (visibleHeight - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
                 val y = anchorBounds.top.coerceIn(marginPx, maxY)
                 return IntOffset(x, y)
             }
@@ -281,9 +282,14 @@ internal fun MagneticEdgeHud(
 
         if (expanded) {
             val menuInsets = WindowInsets.safeDrawing
-            val maxCardHeight = (configuration.screenHeightDp.dp -
-                with(density) { (menuInsets.getTop(density) + menuInsets.getBottom(density)).toDp() } -
-                48.dp).coerceAtLeast(120.dp)
+            val maxCardHeight = if (imeVisible && viewportHeightPx > 0) {
+                // The measured desktop already excludes the IME and the optional quick bar.
+                with(density) { (viewportHeightPx.toDp() - 16.dp).coerceAtLeast(48.dp) }
+            } else {
+                (configuration.screenHeightDp.dp -
+                    with(density) { (menuInsets.getTop(density) + menuInsets.getBottom(density)).toDp() } -
+                    48.dp).coerceAtLeast(120.dp)
+            }
             val cardWidth = minOf(296.dp, (configuration.screenWidthDp - 16).coerceAtLeast(220).dp)
             Popup(
                 popupPositionProvider = popupPositionProvider,
@@ -302,7 +308,7 @@ internal fun MagneticEdgeHud(
                     Column(
                         modifier = Modifier
                             .verticalScroll(menuScroll)
-                            .padding(14.dp),
+                            .padding(horizontal = 14.dp, vertical = if (imeVisible) 6.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Tier 1: Status & One-Tap Disconnect Header
@@ -430,6 +436,15 @@ internal fun MagneticEdgeHud(
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
                             expanded = false; onSettings()
                         }
+                        HudActionRow(Icons.Default.UploadFile, context.getString(R.string.send_files), connected) {
+                            expanded = false; onSendFiles()
+                        }
+                        HudActionRow(Icons.Default.Download, context.getString(R.string.receive_files), connected) {
+                            expanded = false; onReceiveFiles()
+                        }
+                        HudActionRow(Icons.Default.Folder, context.getString(R.string.space_title), connected) {
+                            expanded = false; onSharedSpace()
+                        }
                         HudActionRow(Icons.Default.FolderShared, context.getString(R.string.drive_status_title), true) {
                             expanded = false; onSharedDrive()
                         }
@@ -475,7 +490,7 @@ internal fun SessionImeQuickBar(
             border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(SessionQuickBarHeight)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

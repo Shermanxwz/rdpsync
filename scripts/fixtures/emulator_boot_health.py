@@ -22,6 +22,8 @@ import sys
 import time
 
 SERIAL = 'emulator-5554'
+# Retain a finite startup tail; a full buffer can truncate while being copied by adb.
+BOOT_LOG_TAIL = '1000'
 HOME_PACKAGES = {'com.google.android.apps.nexuslauncher', 'com.android.launcher3', 'com.android.launcher'}
 # Readiness-only identities, never healthy launchers or recovery targets. The
 # first was observed on our fresh API35 Google image; AOSP15 Settings
@@ -43,6 +45,10 @@ APP_PROCESS = re.compile(r'^com\.rdp\.sync(?:\.preview\d*)?(?:\.test)?(?::|$)')
 NETWORK_TARGET = '10.0.2.2'
 NETWORK_UNREACHABLE = {'RTNETLINK answers: Network is unreachable',
                        'ip: RTNETLINK answers: Network is unreachable'}
+
+
+class PersistentRouteFailure(TimeoutError):
+    """Only an entirely unrouted, otherwise healthy API 35 preflight."""
 
 
 def network_route_state(addresses, route, route_rc, route_error):
@@ -278,7 +284,7 @@ class Gate:
         if not self.device_authorized:
             return
         # Diagnostics are bounded and independent; they cannot turn failure into success.
-        for args, suffix, raw in [([*self.adb, 'logcat', '-b', 'all', '-d'], 'logcat', False),
+        for args, suffix, raw in [([*self.adb, 'logcat', '-b', 'all', '-t', BOOT_LOG_TAIL], 'logcat', False),
                                   ([*self.adb, 'exec-out', 'screencap', '-p'], 'screen', True),
                                   ([*self.adb, 'shell', 'dumpsys', 'activity', 'lastanr'], 'historical-lastanr', False)]:
             try:
@@ -323,7 +329,7 @@ class Gate:
             if not self.snapshot(home)['healthy']:
                 raise RuntimeError('Startup health changed before logcat preparation')
             name = f'logcat-clear-{attempt:02d}'
-            self.command([*self.adb, 'logcat', '-b', 'all', '-d'], name + '-before')
+            self.command([*self.adb, 'logcat', '-b', 'all', '-t', BOOT_LOG_TAIL], name + '-before')
             output = self.command([*self.adb, 'logcat', '-c'], name, allowed=(0, 1, 255))
             row = self.report['commands'][-1]
             error = self.out.joinpath(name + '.stderr.txt').read_text().strip()
@@ -403,6 +409,14 @@ class Gate:
                 receipt['ready'] = True
                 return
             if attempt == 30:
+                # Reserve a distinct exit only for 30 explicit kernel rejections.
+                # A missing address, malformed dump, deadline, launcher error or
+                # mixed evidence must remain a hard failure on this guest.
+                if (self.now() <= self.deadline and self.report['recovery_count'] == 0
+                        and all(item['healthy'] for item in self.report['observations'][-30:])
+                        and all(item['reason'] == 'target_route_unreachable'
+                                for item in receipt['observations'])):
+                    raise PersistentRouteFailure('Guest route explicitly unreachable in all 30 observations')
                 raise TimeoutError('Guest target route/address not ready after 30 observations')
             self.sleep(min(1, max(0, self.deadline - self.now())))
         raise AssertionError('Unreachable route loop exit')
@@ -502,6 +516,9 @@ if __name__ == '__main__':
     args = parser.parse_args()
     try:
         Gate(args.out, fixture_network=args.fixture_network).execute()
+    except PersistentRouteFailure as error:
+        print(f'BOOT_INFRASTRUCTURE_FAILURE: {error}', file=sys.stderr)
+        sys.exit(75)
     except Exception as error:
         print(f'BOOT_INFRASTRUCTURE_FAILURE: {error}', file=sys.stderr)
         sys.exit(4)

@@ -132,8 +132,19 @@ class PhoneRotationTests(unittest.TestCase):
             with self.assertRaises(AssertionError): m.rotation_frames(value)
 
     def test_navigation_requires_actual_back_restore(self):
-        value = dict(passed=True, original_orientation=1, restored_orientation=1, scope='synthetic validator', fixture_password_format=1, fixture_id=1)
+        before = dict(system_overlay_absent=True, activity_decor_focused=True, custom_readiness=True,
+                      readiness_satisfied=True, acknowledged=True)
+        value = dict(passed=True, original_orientation=1, restored_orientation=1, scope='synthetic validator',
+                     fixture_password_format=1, fixture_id=1, back_sent=True,
+                     landscape_readiness=before, system_immersive_coachmark=dict(acknowledged=False))
         m.validate_navigation_rotation(value)
+        for field in ('system_overlay_absent','activity_decor_focused','custom_readiness','readiness_satisfied'):
+            with self.subTest(field=field), self.assertRaises(AssertionError):
+                m.validate_navigation_rotation(dict(value, landscape_readiness=dict(before, **{field: False})))
+        with self.assertRaises(AssertionError):
+            m.validate_navigation_rotation(dict(value, system_immersive_coachmark=dict(acknowledged=True)))
+        with self.assertRaises(AssertionError):
+            m.validate_navigation_rotation(dict(value, back_sent=False))
         value['restored_orientation'] = 0
         with self.assertRaises(AssertionError): m.validate_navigation_rotation(value)
 
@@ -278,11 +289,24 @@ class Tests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 m.validate_ledger('rdpsync-shared-drive-evidence',dict(drive(),**{key:[]}))
 
+    def test_certificate_rotation_requires_main_thread_and_full_review(self):
+        receipt = dict(io_returned_to_main=True, native_changed=True, matches_rotated_fingerprint=True,
+                       dialog_visible=True, cancel_released_challenge=True, approved_new_session=True)
+        m.validate_certificate_rotation({'certificate_rotation_review': receipt})
+        for key in receipt:
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                m.validate_certificate_rotation({'certificate_rotation_review': dict(receipt, **{key:False})})
+        with self.assertRaises(AssertionError):
+            m.validate_certificate_rotation({})
+
     def test_frame_selection_error_receipt_is_not_complete(self):
         value={key:True for key in ('no_auth_before_first_trust','ime_tools_touch_and_software_typing_passed',
             'transient_system_bar_reveal_verified','same_pin_reconnect_without_prompt',
             'changed_certificate_blocked_until_explicit_reapproval','unsupported_resize_preserved_session')}
         value['touch_attempts']=[{'passed':True}]
+        value['certificate_rotation_review'] = dict(io_returned_to_main=True, native_changed=True,
+            matches_rotated_fingerprint=True, dialog_visible=True, cancel_released_challenge=True,
+            approved_new_session=True)
         value['untrusted_certificate_phases']=[{'phase':'unexpected','system_immersive_coachmark':{'acknowledged':True}}]
         ime = 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'
         initial = dict(selected_ime=[ime], bound_ime=[ime], observer_cache=['1'],

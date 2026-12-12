@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.selection.toggleable
@@ -45,7 +46,8 @@ fun DeviceListScreen(
     onMessageShown: () -> Unit,
     onSharedSpace: () -> Unit = {},
     onMoveDevice: (Long, Int) -> Unit = { _, _ -> },
-    onPinDeviceTop: (Long) -> Unit = {}
+    onPinDeviceTop: (Long) -> Unit = {},
+    onSshHosts: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val compact = LocalConfiguration.current.screenWidthDp <= 400
@@ -65,6 +67,11 @@ fun DeviceListScreen(
     }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
+            onSshHosts?.let { openSsh ->
+                IconButton(onClick = openSsh) {
+                    Icon(Icons.Default.Terminal, stringResource(R.string.ssh_hosts_title))
+                }
+            }
             if (uiState.devices.size >= 2) {
                 IconButton(onClick = { reorderMode = !reorderMode }) {
                     Icon(
@@ -170,6 +177,12 @@ internal fun WebDavSettingsDialog(initialUrl: String, initialUsername: String, i
     var showPassword by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var submittedAtCompletion by remember { mutableLongStateOf(completionId) }
+    var showResult by remember { mutableStateOf(true) }
+    fun destinationChanged() {
+        password = ""
+        showPassword = false
+        showResult = false
+    }
     val busy = isTesting || submitted
     LaunchedEffect(isTesting, completionId) {
         // A completion identity also changes for repeated identical fast results.
@@ -180,19 +193,19 @@ internal fun WebDavSettingsDialog(initialUrl: String, initialUsername: String, i
         title = { Text(stringResource(R.string.webdav_title)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(R.string.webdav_subtitle))
-                OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.webdav_url)) },
-                    placeholder = { Text("https://example.com/dav/") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.username)) }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.password)) }, singleLine = true, enabled = !busy,
+                OutlinedTextField(url, { if (url != it) destinationChanged(); url = it }, label = { Text(stringResource(R.string.webdav_url)) },
+                    placeholder = { Text("https://example.com/dav/") }, singleLine = true, enabled = !busy, modifier = Modifier.testTag("webdav-url").fillMaxWidth())
+                OutlinedTextField(username, { if (username != it) destinationChanged(); username = it }, label = { Text(stringResource(R.string.username)) }, singleLine = true, enabled = !busy, modifier = Modifier.testTag("webdav-username").fillMaxWidth())
+                OutlinedTextField(password, { password = it; showResult = false }, label = { Text(stringResource(R.string.password)) }, singleLine = true, enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = { IconButton(onClick = { showPassword = !showPassword }, enabled = !busy) {
                         Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                             stringResource(if (showPassword) R.string.hide_password else R.string.show_password))
-                    } }, modifier = Modifier.fillMaxWidth())
+                    } }, modifier = Modifier.testTag("webdav-password").fillMaxWidth())
                 if (passwordUnavailable) ProductNotice(stringResource(R.string.webdav_locked), error = true)
-                if (!resultMessage.isNullOrBlank()) ProductNotice(UiMessages.text(context, resultMessage), error = resultError)
-                OutlinedButton(onClick = { if (!isTesting && !submitted) { submittedAtCompletion = completionId; submitted = true; onTest(url, username, password) } }, enabled = !busy && url.isNotBlank() && username.isNotBlank(),
+                if (showResult && !resultMessage.isNullOrBlank()) ProductNotice(UiMessages.text(context, resultMessage), error = resultError)
+                OutlinedButton(onClick = { if (!isTesting && !submitted) { submittedAtCompletion = completionId; submitted = true; showResult = true; onTest(url, username, password) } }, enabled = !busy && url.isNotBlank() && username.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     if (busy) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
                     Text(stringResource(if (busy) R.string.testing_connection else R.string.test_connection))

@@ -12,7 +12,7 @@ esac
 OUT="build/product-ui-evidence/$LAYOUT"
 mkdir -p "$OUT"
 git rev-parse HEAD >"$OUT/source-commit.txt"
-sha256sum app/src/androidTest/java/com/rdp/sync/ProductUiInstrumentedTest.kt scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
+sha256sum app/src/androidTest/java/com/rdp/sync/ProductUiInstrumentedTest.kt app/src/androidTest/java/com/rdp/sync/SshProfilesUiTest.kt app/src/androidTest/java/com/rdp/sync/SshDeviceLoopbackTest.kt scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
 export ANDROID_SERIAL=emulator-5554
 adb_owned() { timeout 10 adb -s "$ANDROID_SERIAL" "$@"; }
 timeout 10 adb devices >"$OUT/adb-devices-before.txt"
@@ -77,7 +77,10 @@ adb_owned shell date +%s >"$OUT/evidence-start-device-seconds.txt"
 touch "$OUT/instrumentation-start.marker"
 FILTER=""
 for method in "${METHODS[@]}"; do FILTER+="${FILTER:+,}com.rdp.sync.ProductUiInstrumentedTest#$method"; done
-./gradlew --no-daemon -PnativeAbis=x86_64 \
+FILTER+=",com.rdp.sync.SshProfilesUiTest#localMetadataPersistsWhenReopeningItsRoute"
+FILTER+=",com.rdp.sync.SshDeviceLoopbackTest#verifiedTerminalAndSftpWithDeviceKeystore"
+java --class-path "$RUNNER_TEMP/rdpsync-ssh-jars/*" windows/fixtures/ssh/WindowsSshFixture.java --emulator \
+  ./gradlew --no-daemon -PnativeAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.disposableSsh=true \
   -Pandroid.testInstrumentationRunnerArguments.class="$FILTER" \
   -Pandroid.testInstrumentationRunnerArguments.sourceCommit="$(cat "$OUT/source-commit.txt")" \
   :app:connectedDebugAndroidTest

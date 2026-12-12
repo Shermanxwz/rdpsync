@@ -10,6 +10,16 @@ class SessionViewportGeometryTest {
         1920, 1080, 1920, availableHeight, 0, 0, safe, ime, 0, 147
     )
 
+    @Test fun quickBarFitsOnlyAboveTheKeyboardWithNinetyPercentStillUsable() {
+        val short = compact(ime = 623)
+        assertEquals(394, short.localDesktopHeight)
+        assertFalse(short.fitsImeQuickBar(105))
+        assertFalse(short.fitsImeQuickBar(0))
+        assertTrue(short.copy(localDesktopHeight = 1050).fitsImeQuickBar(105))
+        assertFalse(short.copy(localDesktopHeight = 1049).fitsImeQuickBar(105))
+        assertFalse(compact().fitsImeQuickBar(40))
+    }
+
     @Test fun fullViewportReservesUnconsumedSystemBars() {
         val g = compact()
         assertEquals(63, g.top)

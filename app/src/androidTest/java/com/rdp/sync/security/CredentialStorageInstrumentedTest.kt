@@ -29,7 +29,7 @@ class CredentialStorageInstrumentedTest {
     private fun db(name: String = "credential-test-$suffix"): DeviceDatabase {
         names += name
         return Room.databaseBuilder(context, DeviceDatabase::class.java, name)
-            .addMigrations(DeviceDatabase.MIGRATION_1_2, DeviceDatabase.MIGRATION_2_3).build().also { databases += it }
+            .addMigrations(*DeviceDatabase.migrations()).build().also { databases += it }
     }
     private fun device(id: Long = 0, password: String = "synthetic-password-$suffix") =
         Device(id=id, name="Fixture", host="fixture.invalid", username="fixture", password=password, width=1440, height=900)
@@ -71,6 +71,7 @@ class CredentialStorageInstrumentedTest {
         val raw = db.deviceDao().getDeviceById(41)!!
         assertEquals(1, raw.passwordFormat); assertNotEquals(device().password, raw.password)
         assertEquals(1440, raw.width); assertEquals("server", raw.rdpServerName)
+        assertEquals(0, raw.sortOrder)
         repo.migrateLegacy(); assertEquals(raw, db.deviceDao().getDeviceById(41))
         assertEquals(device().password, repo.getDeviceById(41)!!.password)
     }

@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.sharedspace.SharedDriveStatusDialog
+import com.rdp.sync.ui.sharedspace.SharedDriveConsentDialog
+import com.rdp.sync.ui.sharedspace.SharedSpaceRoute
+import com.rdp.sync.network.SharedDriveSource
 import com.rdp.sync.network.SharedDriveAttemptGrant
 import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.network.SharedDriveState
@@ -137,6 +140,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var fileTransferEnabled by remember(endpoint) { mutableStateOf(false) }
     // Ephemeral consent only: never persisted in the profile or restored from a route argument.
     var sharedDriveMode by remember(endpoint) { mutableStateOf(initialSharedDriveMode) }
+    var driveSource by remember(endpoint) { mutableStateOf(
+        if (initialSharedDriveMode == SharedDriveMode.OFF) SharedDriveSource.APP_SPACE else SharedDriveSource.PHONE_STORAGE
+    ) }
+    var showSharedSpace by remember(endpoint) { mutableStateOf(false) }
+    var showPhoneConsent by remember(endpoint) { mutableStateOf(false) }
+    var showSpaceConsent by remember(endpoint) { mutableStateOf(false) }
     var showDriveStatus by remember(endpoint) { mutableStateOf(false) }
     var sharedDriveState by remember(endpoint, attempt) { mutableStateOf(SharedDriveState(
         mode = sharedDriveMode, status = if (sharedDriveMode == SharedDriveMode.OFF) SharedDriveStatus.OFF else SharedDriveStatus.REQUESTED)) }
@@ -189,6 +198,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     LaunchedEffect(endpoint, attempt, credentialsUnavailable) {
         val connectionFileTransferEnabled = fileTransferEnabled
         val connectionSharedDriveMode = sharedDriveMode
+        val connectionSource = driveSource
         if (credentialsUnavailable) {
             status = if (device.passwordFormat == 2) context.getString(R.string.connect_missing_password)
                 else context.getString(R.string.connect_locked_password)
@@ -220,6 +230,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             touch, compatibility, expectedFingerprint.orEmpty(),
                             fileTransferEnabled = connectionFileTransferEnabled,
                             sharedDriveMode = grantedMode,
+                            driveSource = connectionSource,
                             hardwareDecode = hwDecode && !compatibility
                         )
                         connected to RdpConnector.sessionGeneration()
@@ -235,13 +246,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 var hwFallbackRetried = false
                 var previouslyConnected = false
                 var transferSetupTried = false
-                while (isActive) {
+                // Cancellation is terminal for this attempt. A late read must never
+                // overwrite the cancellation message or resurrect the rejected session.
+                while (isActive && trustGuard.isActive()) {
                     val snapshot = withContext(Dispatchers.IO) { Triple(RdpConnector.getStatus(), RdpConnector.isConnected(), RdpConnector.certificateChallenge()) }
+                    if (!trustGuard.isActive()) break
                     status = snapshot.first
                     if (input.overloadCount > 0) inputWarning = context.getString(R.string.input_busy)
                     if (input.failedTextSends > 0) inputWarning = context.getString(R.string.text_interrupted)
                     isConnected = snapshot.second
                     sharedDriveState = withContext(Dispatchers.IO) { RdpConnector.sharedDriveState() }
+                    if (!trustGuard.isActive()) break
                     val challenge = snapshot.third
                     if (challenge != null) {
                         connecting = false
@@ -351,9 +366,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val legacyDrivePermLauncher = if (registryOwner != null) {
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestMultiplePermissions()
-        ) { results ->
-            if (results.values.all { it } || PhoneStorageAccess.hasAllFilesAccess(context)) {
-                PhoneStorageAccess.setSharePhoneStorageEnabled(context, true)
+        ) { _ ->
+            if (PhoneStorageAccess.hasAllFilesAccess(context)) {
+                driveSource = SharedDriveSource.PHONE_STORAGE
                 showDriveStatus = false
                 sharedDriveMode = SharedDriveMode.READ_WRITE
                 reconnect()
@@ -378,6 +393,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         if (fileTransferEnabled) showFileTransfer = true else showFileEnable = true
     }
 
+    fun openSharedSpace() {
+        desktopView?.hideKeyboard()
+        input.releasePressedInputs()
+        showSharedSpace = true
+    }
     fun openSharedDrive() {
         desktopView?.hideKeyboard()
         input.releasePressedInputs()
@@ -537,27 +557,58 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onSendFiles = { openFiles(FileTransferDirection.SEND) },
                 onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
                 onExit = ::exitSession,
+                onSharedSpace = ::openSharedSpace,
                 onSharedDrive = ::openSharedDrive,
                 onRotateScreen = rotateScreen
             )
         }
     )
+    if (showSharedSpace) Dialog(onDismissRequest = { showSharedSpace = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            SharedSpaceRoute(onBack = { showSharedSpace = false })
+        }
+    }
+    if (showPhoneConsent) AlertDialog(
+        onDismissRequest = { showPhoneConsent = false },
+        title = { Text(context.getString(R.string.phone_drive_consent_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(device.name + " · " + device.host + ":" + device.port)
+                Text(context.getString(R.string.phone_drive_consent_scope))
+                ProductNotice(context.getString(R.string.phone_drive_write_warning), error = true)
+                ProductNotice(context.getString(R.string.drive_reconnect_warning))
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            showPhoneConsent = false
+            if (PhoneStorageAccess.hasAllFilesAccess(context)) {
+                driveSource = SharedDriveSource.PHONE_STORAGE
+                sharedDriveMode = SharedDriveMode.READ_WRITE
+                reconnect()
+            } else {
+                showDriveStatus = true
+                driveActionError = context.getString(R.string.phone_storage_permission_needed)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) PhoneStorageAccess.openManageAllFilesSettings(context)
+                else legacyDrivePermLauncher?.launch(PhoneStorageAccess.legacyPermissions())
+            }
+        }) { Text(context.getString(R.string.phone_drive_confirm)) } },
+        dismissButton = { TextButton(onClick = { showPhoneConsent = false }) { Text(context.getString(R.string.cancel)) } }
+    )
+    if (showSpaceConsent) SharedDriveConsentDialog(
+        serverLabel = device.name + " · " + device.host + ":" + device.port,
+        onConfirm = { readOnly ->
+            showSpaceConsent = false
+            driveSource = SharedDriveSource.APP_SPACE
+            sharedDriveMode = if (readOnly) SharedDriveMode.READ_ONLY else SharedDriveMode.READ_WRITE
+            reconnect()
+        }, onDismiss = { showSpaceConsent = false })
     if (showDriveStatus) SharedDriveStatusDialog(
         state = sharedDriveState,
         onStopSharing = ::revokeSharedDrive,
-        onReconnect = {
-            if (PhoneStorageAccess.hasAllFilesAccess(context)) {
-                PhoneStorageAccess.setSharePhoneStorageEnabled(context, true)
-                showDriveStatus = false
-                sharedDriveMode = SharedDriveMode.READ_WRITE
-                reconnect()
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                PhoneStorageAccess.openManageAllFilesSettings(context)
-                driveActionError = context.getString(R.string.phone_storage_permission_needed)
-            } else {
-                legacyDrivePermLauncher?.launch(PhoneStorageAccess.legacyPermissions())
-            }
-        },
+        phoneStorage = driveSource == SharedDriveSource.PHONE_STORAGE,
+        onReconnect = { showDriveStatus = false; showSpaceConsent = true },
+        onSharePhone = { showDriveStatus = false; showPhoneConsent = true },
         onDismiss = { showDriveStatus = false },
         actionError = driveActionError,
         busy = driveActionBusy,
@@ -609,6 +660,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         onSendFiles = { showSettings = false; openFiles(FileTransferDirection.SEND) },
         onReceiveFiles = { showSettings = false; openFiles(FileTransferDirection.RECEIVE) },
         onReconnect = { showSettings = false; showReconnect = true },
+        onSharedSpace = { showSettings = false; openSharedSpace() },
         onSharedDrive = { showSettings = false; openSharedDrive() },
         onChange = ::saveSettings, onDismiss = { showSettings = false }, onDiagnostics = {
         diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true
@@ -709,7 +761,12 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
             Spacer(Modifier.height(8.dp))
             Text(context.getString(R.string.drive_status_title), style = MaterialTheme.typography.titleSmall)
             TextButton(onClick = onSharedDrive, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(context.getString(R.string.phone_storage_share_title))
+                Text(context.getString(R.string.drive_status_title))
+            }
+            TextButton(onClick = onSharedSpace, enabled = fileTransferConnected) { Text(context.getString(R.string.space_title)) }
+            Row {
+                TextButton(onClick = onSendFiles, enabled = fileTransferConnected) { Text(context.getString(R.string.send_files)) }
+                TextButton(onClick = onReceiveFiles, enabled = fileTransferConnected) { Text(context.getString(R.string.receive_files)) }
             }
             Spacer(Modifier.height(8.dp))
             Text(context.getString(R.string.remote_resolution), style = MaterialTheme.typography.titleSmall)
@@ -770,6 +827,9 @@ internal fun CertificateTrustDialog(pending: PendingCertificateTrust, saving: Bo
     val context = LocalContext.current
     var independentlyChecked by remember(pending) { mutableStateOf(false) }
     AlertDialog(
+        // A late touch outside the window, e.g. during a full-screen transition,
+        // is not a decision about this certificate. Cancel and Back remain available.
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         onDismissRequest = { if (!saving) onCancel() },
         icon = { Icon(if (pending.changed) Icons.Default.WarningAmber else Icons.Default.VerifiedUser, null, tint = if (pending.changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) },
         title = { Text(if (pending.changed) context.getString(R.string.certificate_changed) else context.getString(R.string.certificate_confirm)) },

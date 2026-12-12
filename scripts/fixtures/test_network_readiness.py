@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from emulator_boot_health import Gate, network_route_state
+from emulator_boot_health import Gate, PersistentRouteFailure, network_route_state
 from test_emulator_boot_health import FakeAdb, HOME
 
 ADDRESS = '3: wlan0    inet 10.0.2.16/24 brd 10.0.2.255 scope global wlan0\\       valid_lft forever preferred_lft forever\n'
@@ -60,6 +60,22 @@ class NetworkTests(unittest.TestCase):
         self.assertNotIn('fixture_route',old_report)
         f=NetworkFake([UNREACHABLE]);r=self.exercise(f,True)
         self.assertFalse(r['fixture_route']['ready']);self.assertEqual(30,f.route_attempts)
+    def test_replacement_only_for_all_thirty_explicit_unreachable_results(self):
+        incomplete = (0, ROUTE.replace(' src 10.0.2.16', ''), '')
+        for responses, eligible in (([UNREACHABLE], True), ([incomplete], False),
+                                    ([incomplete, UNREACHABLE], False)):
+            with self.subTest(eligible=eligible), tempfile.TemporaryDirectory() as d:
+                fake = NetworkFake(responses)
+                gate = Gate(Path(d)/'health', fake.run, lambda:fake.clock, fake.sleep,
+                            {'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted'},
+                            fixture_network='gnome')
+                with self.assertRaises(TimeoutError) as error:
+                    gate.execute()
+                self.assertEqual(eligible, isinstance(error.exception, PersistentRouteFailure))
+                self.assertEqual(30, fake.route_attempts)
+                self.assertFalse(gate.report['success'])
+                self.assertFalse(gate.report['fixture_route']['ready'])
+
     def test_explicit_unreachable_then_actual_matched_route(self):
         f=NetworkFake([UNREACHABLE,(0,ROUTE,'')]);r=self.exercise(f)
         self.assertEqual(2,f.route_attempts);self.assertEqual('target_route_unreachable',r['fixture_route']['observations'][0]['reason'])

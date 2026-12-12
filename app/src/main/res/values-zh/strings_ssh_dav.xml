@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_dav_title">通过 WebDAV 同步 SSH 主机</string>
+    <string name="ssh_dav_unconfigured">请先在 RDP 首页的设置中配置或解锁 HTTPS WebDAV 账号。SSH 不会自动同步。</string>
+    <string name="ssh_dav_destination">目标文件：%1$s</string>
+    <string name="ssh_dav_account">账号：%1$s</string>
+    <string name="ssh_dav_count">上次同步后的主机数：%1$d</string>
+    <string name="ssh_dav_review">核对同步</string>
+    <string name="ssh_dav_confirm_title">同步 SSH 主机资料？</string>
+    <string name="ssh_dav_confirm_body">同步可能会上传本机全部 %1$d 条 SSH 主机资料，包括名称、地址和用户名，并从 WebDAV 更新列表。密码、私钥、口令和已信任的主机指纹仅保存在本机。</string>
+    <string name="ssh_dav_confirm">确认并同步</string>
+    <string name="ssh_dav_uploaded">SSH 主机资料已同步到 WebDAV，本机列表已刷新。</string>
+    <string name="ssh_dav_synced">SSH 主机列表已刷新，本次无需更新远端文件。</string>
+    <string name="ssh_dav_settings_changed">WebDAV 设置已变更或锁定。请重新核对目标，或在设置中解锁。</string>
+    <string name="ssh_dav_conflict">SSH 同步发现两端同时修改，或远端文件已消失。请核对两端副本后再试。</string>
+    <string name="ssh_dav_identity">同一 SSH 主机 ID 对应不同地址、端口或用户。为保护本机凭据，已停止同步。</string>
+    <string name="ssh_dav_no_etag">WebDAV 未提供强 ETag，未尝试更新。</string>
+    <string name="ssh_dav_uncertain">远端写入可能已完成，但未能核实。请先检查 WebDAV，再决定是否重试。</string>
+    <string name="ssh_dav_failed">SSH 主机资料同步失败，请检查 HTTPS WebDAV 设置。</string>
+</resources>

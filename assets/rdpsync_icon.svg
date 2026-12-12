@@ -24,6 +24,4 @@
     <rect x="232" y="316" width="48" height="38" rx="10" fill="#0F172A"/>
     <rect x="184" y="348" width="144" height="30" rx="15" fill="#0F172A"/>
   </g>
-  <circle cx="394" cy="118" r="44" fill="#22C55E" stroke="#DCFCE7" stroke-width="12"/>
-  <path d="M376 118l13 13 27-30" fill="none" stroke="#052E16" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

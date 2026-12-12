@@ -8,5 +8,12 @@ bash scripts/build-native.sh
 python3 scripts/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
 python3 scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk
 mkdir -p releases
-cp app/build/outputs/apk/release/app-release.apk releases/RDPsync-v1.3.4-arm64-v8a.apk
-sha256sum releases/RDPsync-v1.3.4-arm64-v8a.apk | tee releases/RDPsync-v1.3.4-arm64-v8a.apk.sha256
+version="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' app/build.gradle.kts)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+flavor=development
+if [[ "${RDPSYNC_REQUIRE_OFFICIAL_SIGNER:-0}" == 1 ]]; then
+    flavor=official
+fi
+artifact="RdpSync-v${version}-android-${flavor}.apk"
+cp app/build/outputs/apk/release/app-release.apk "releases/$artifact"
+(cd releases && sha256sum "$artifact" | tee "$artifact.sha256")

@@ -200,7 +200,8 @@ object RdpConnector {
 
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
-    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false): Boolean {
+    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false,
+        driveSource: SharedDriveSource = SharedDriveSource.APP_SPACE): Boolean {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
             return false
@@ -221,27 +222,21 @@ object RdpConnector {
             touchFailedCode = 0
             nativeEnableNextTextBridge(!compatibilityMode)
             nativeEnableNextHardwareDecode(!compatibilityMode && hardwareDecode)
-            var effectiveDriveMode = sharedDriveMode
-            val ctx = appContext
-            if (effectiveDriveMode != SharedDriveMode.OFF && ctx != null) {
-                if (PhoneStorageAccess.hasAllFilesAccess(ctx)) {
-                    nativeSetPhoneStorageRoot(PhoneStorageAccess.storageRootPath())
-                } else {
-                    nativeSetPhoneStorageRoot("")
-                    effectiveDriveMode = SharedDriveMode.OFF
-                }
-            } else if (effectiveDriveMode == SharedDriveMode.OFF && ctx != null) {
-                nativeSetPhoneStorageRoot("")
-            }
+            val phoneRequested = sharedDriveMode != SharedDriveMode.OFF &&
+                driveSource == SharedDriveSource.PHONE_STORAGE
+            val phoneGranted = phoneRequested && appContext?.let(PhoneStorageAccess::hasAllFilesAccess) == true
+            val effectiveDriveMode = grantedDriveMode(sharedDriveMode, driveSource, phoneGranted)
+            // Reset the native selector on every attempt, even after a previous phone mount.
+            // An invalid selector must never reuse the old directory or broaden the grant.
+            check(nativeSetPhoneStorageRoot(if (phoneGranted) PhoneStorageAccess.storageRootPath() else ""))
             val result = nativeConnect7(
                 host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
                 width, height, enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled, effectiveDriveMode.nativeValue
             )
-            Log.d(TAG, "Connect result: $result")
             result == 1
         } catch (e: Throwable) {
-            lastKotlinError = "Native ${e::class.java.simpleName}: ${e.message}"
-            Log.e(TAG, lastKotlinError, e)
+            lastKotlinError = rdpFailureMessage(e)
+            Log.e(TAG, "connectDevice failed (" + rdpFailureCategory(e) + ")")
             false
         }
     }
@@ -352,7 +347,8 @@ object RdpConnector {
             cachedFrameId = copiedFrameId
             FrameBitmap(bitmap, copiedFrameId, Rect(x, y, x + dirtyWidth, y + dirtyHeight))
         } catch (e: Throwable) {
-            Log.e(TAG, "getFrameBitmap failed", e); null
+            Log.e(TAG, "getFrameBitmap failed (" + rdpFailureCategory(e) + ")")
+            null
         }
     }
 
@@ -413,6 +409,9 @@ object RdpConnector {
     private fun resetFrameCache() = synchronized(frameLock) { cachedBitmap = null; cachedFrameId = 0L }
 
     private inline fun <T> safeNative(name: String, fallback: T, block: () -> T): T {
-        return try { block() } catch (e: Throwable) { Log.e(TAG, "$name failed", e); fallback }
+        return try { block() } catch (e: Throwable) {
+            Log.e(TAG, "$name failed (" + rdpFailureCategory(e) + ")")
+            fallback
+        }
     }
 }

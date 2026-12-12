@@ -27,6 +27,8 @@ internal fun SharedDriveStatusDialog(
     onDismiss: () -> Unit,
     actionError: String = "",
     busy: Boolean = false,
+    phoneStorage: Boolean = false,
+    onSharePhone: (() -> Unit)? = null,
     canStop: Boolean = state.mayRevoke
 ) {
     var confirmStop by remember(state.generation) { mutableStateOf(false) }
@@ -53,13 +55,14 @@ internal fun SharedDriveStatusDialog(
                 if (actionError.isNotBlank()) ProductNotice(actionError, error = true)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (state.mode != SharedDriveMode.OFF) {
-                    SectionHeading(stringResource(R.string.drive_scope_title), stringResource(R.string.drive_scope_value))
+                    SectionHeading(stringResource(R.string.drive_scope_title), stringResource(if (phoneStorage) R.string.phone_drive_scope_value else R.string.drive_scope_value))
                     Text(
-                        stringResource(if (state.mode == SharedDriveMode.READ_WRITE) R.string.drive_mode_rw else R.string.drive_mode_ro),
+                        stringResource(if (phoneStorage) R.string.phone_drive_mode_rw
+                            else if (state.mode == SharedDriveMode.READ_WRITE) R.string.drive_mode_rw else R.string.drive_mode_ro),
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
-                if (state.accepted) Text(stringResource(R.string.drive_explorer_help), style = MaterialTheme.typography.bodyMedium)
+                if (state.accepted) Text(stringResource(if (phoneStorage) R.string.phone_drive_explorer_help else R.string.drive_explorer_help), style = MaterialTheme.typography.bodyMedium)
                 if (state.status in setOf(
                         SharedDriveStatus.REVOKED,
                         SharedDriveStatus.TRANSPORT_UNAVAILABLE,
@@ -69,7 +72,7 @@ internal fun SharedDriveStatusDialog(
                 ) {
                     Text(stringResource(R.string.drive_stale_icon), style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(stringResource(R.string.drive_status_lifetime), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (phoneStorage) R.string.phone_drive_status_lifetime else R.string.drive_status_lifetime), style = MaterialTheme.typography.bodySmall)
                 if (canStop) {
                     TextButton(
                         onClick = { confirmStop = true },
@@ -78,9 +81,20 @@ internal fun SharedDriveStatusDialog(
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) { Text(stringResource(R.string.stop_sharing)) }
                 }
-                if (!state.accepted && !state.mayRevoke) {
+                if (state.accepted || state.mayRevoke) {
+                    if (!phoneStorage) {
+                        TextButton(onClick = onReconnect, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.drive_change_access))
+                        }
+                    }
+                } else {
                     TextButton(onClick = onReconnect, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(stringResource(if (state.mode == SharedDriveMode.OFF) R.string.drive_enable_action else R.string.reconnect))
+                    }
+                    if (onSharePhone != null) {
+                        TextButton(onClick = onSharePhone, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.phone_drive_enable_action))
+                        }
                     }
                 }
             }
@@ -95,7 +109,7 @@ internal fun SharedDriveStatusDialog(
         AlertDialog(
             onDismissRequest = { confirmStop = false },
             title = { Text(stringResource(R.string.drive_stop_title)) },
-            text = { Text(stringResource(R.string.drive_stop_warning), modifier = Modifier.verticalScroll(rememberScrollState())) },
+            text = { Text(stringResource(if (phoneStorage) R.string.phone_drive_stop_warning else R.string.drive_stop_warning), modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(
                     onClick = { confirmStop = false; onStopSharing() },

@@ -103,6 +103,11 @@ def validate_navigation_rotation(value):
     assert value.get('scope'), 'Missing actual navigation scope'
     assert value.get('fixture_password_format') == 1
     assert type(value.get('fixture_id')) is int and value['fixture_id'] > 0
+    assert value.get('back_sent') is True
+    before = value['landscape_readiness']
+    assert all(before.get(k) is True for k in ('system_overlay_absent', 'activity_decor_focused',
+                                               'custom_readiness', 'readiness_satisfied'))
+    assert not (before.get('acknowledged') and value['system_immersive_coachmark'].get('acknowledged'))
 
 
 def directories(kind):
@@ -113,12 +118,21 @@ def directories(kind):
         f'rdpsync-{prefix}-transfer-evidence', f'rdpsync-{prefix}-transport-diagnostic'] + (['rdpsync-shared-drive-evidence'] if kind == 'xrdp' else [])
 
 
+def validate_certificate_rotation(value):
+    rotation = value.get('certificate_rotation_review')
+    assert isinstance(rotation, dict), 'Missing certificate rotation evidence'
+    for key in ('io_returned_to_main', 'native_changed', 'matches_rotated_fingerprint',
+                'dialog_visible', 'cancel_released_challenge', 'approved_new_session'):
+        assert rotation.get(key) is True, f'Incomplete certificate rotation evidence for {key}'
+
+
 def validate_ledger(directory, value):
     if directory == 'rdpsync-evidence':
         for key in ('no_auth_before_first_trust', 'ime_tools_touch_and_software_typing_passed',
                     'transient_system_bar_reveal_verified', 'same_pin_reconnect_without_prompt',
                     'changed_certificate_blocked_until_explicit_reapproval', 'unsupported_resize_preserved_session'):
             assert value.get(key) is True, f'Missing classic completion: {key}'
+        validate_certificate_rotation(value)
         rotation_frames(value)
         assert value.get('touch_attempts') and all(t.get('passed') is True for t in value['touch_attempts'])
     else:
@@ -366,6 +380,10 @@ class Collector:
                     frames += ['diagnostics.txt', 'navigation-rotation-before-back.png', 'navigation-rotation-back-restored.png']
                     if navigation.get('system_immersive_coachmark', {}).get('acknowledged'):
                         frames.append('navigation-system-immersive-coachmark.png')
+                    if navigation.get('landscape_readiness', {}).get('acknowledged'):
+                        frames.append('navigation-landscape-system-immersive-coachmark.png')
+                    if self.best_effort and navigation.get('failure'):
+                        frames.append('navigation-rotation-failure.png')
                     if self.best_effort:
                         for index, row in enumerate(values.get(directory, {}).get('phone_screen_rotations', []), 1):
                             filename = f'rotation-{index}-failure.png'

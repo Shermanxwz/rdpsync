@@ -37,3 +37,53 @@ freerdp_test3
 # Python fixture syntax-check outputs
 __pycache__/
 *.pyc
+
+# Windows (.NET 9 WPF) build outputs
+windows/**/bin/
+windows/**/obj/
+windows/.vs/
+windows/TestResults/
+windows-dist/
+
+# Locally generated Windows SDK interop wrappers
+/windows/lib/AxMSTSCLib.dll
+/windows/lib/MSTSCLib.dll
+
+# Never put local connection state, credential stores or personal configuration in source control.
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.jks
+*.p12
+*.keystore
+*.pfx
+*.ppk
+*.key
+*.kdbx
+*.rdp
+*.rdg
+*.ovpn
+*.db
+*.sqlite
+*.sqlite3
+rdpsync_devices.json
+rdpsync_profiles.json
+rdpsync_ssh_profiles.json
+.ssh/
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+known_hosts
+authorized_keys
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite3-journal
+*.db-journal

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sftp_open_preview">SFTP 只读预览</string>
+    <string name="sftp_browser_title">SFTP 文件 · 只读预览</string>
+    <string name="sftp_target">服务器：%1$s@[%2$s]:%3$d</string>
+    <string name="sftp_read_only">仅查看服务器主目录下的文件夹。不上传、不下载、不重命名、不删除。</string>
+    <string name="sftp_close">关闭</string>
+    <string name="sftp_browse_home">确认并查看主目录</string>
+    <string name="sftp_up">上一级</string>
+    <string name="sftp_refresh">刷新</string>
+    <string name="sftp_saved_credential_required">请先在本机配置已保存的 SSH 凭据。</string>
+    <string name="sftp_browser_failed">无法列出该文件夹。请检查连接或选择其他文件夹。</string>
+    <string name="sftp_listing_limited">最多显示前 200 项。</string>
+    <string name="sftp_empty">此文件夹没有可显示的项目。</string>
+    <string name="sftp_folder">文件夹：%1$s</string>
+    <string name="sftp_link">链接（不可打开）：%1$s</string>
+    <string name="sftp_file">%1$s · %2$d 字节</string>
+    <string name="sftp_uses_saved_credential">确认后，仅使用本机保存的凭据连接上面这台服务器。</string>
+    <string name="sftp_link_unavailable">软链接，不可打开</string>
+    <string name="sftp_folder_kind">文件夹</string>
+    <string name="sftp_size_bytes">%1$d 字节</string>
+</resources>

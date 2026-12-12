@@ -1,0 +1,229 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using _1RM.Service;
+using _1RM.Service.Locality;
+using _1RM.Utils;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using TextBox = System.Windows.Controls.TextBox;
+
+namespace _1RM.View
+{
+    public partial class MainWindowView : AppChromeWindow
+    {
+        public MainWindowViewModel Vm { get; }
+        private readonly ConfigurationService _configurationService;
+
+        public MainWindowView(MainWindowViewModel vm, LocalityService localityService, ConfigurationService configurationService)
+        {
+            InitializeComponent();
+            Vm = vm;
+            _configurationService = configurationService;
+            this.DataContext = Vm;
+            PropertyChangedEventManager.AddHandler(Vm, OnWebDavPasswordChanged, nameof(Vm.WebDavEditPassword));
+            Title = Assert.APP_DISPLAY_NAME;
+
+            this.Width = localityService.MainWindowWidth;
+            this.Height = localityService.MainWindowHeight;
+            this.WindowState = localityService.MainWindowState;
+
+            this.SizeChanged += (sender, args) =>
+            {
+                if (this.WindowState == WindowState.Normal)
+                {
+                    localityService.MainWindowState = this.WindowState;
+                    localityService.MainWindowHeight = this.Height;
+                    localityService.MainWindowWidth = this.Width;
+                }
+            };
+
+            this.LocationChanged += (sender, args) =>
+            {
+                localityService.MainWindowTop = this.Top;
+                localityService.MainWindowLeft = this.Left;
+            };
+
+            this.StateChanged += (sender, args) =>
+            {
+                localityService.MainWindowState = this.WindowState;
+            };
+
+            WinTitleBar.PreviewMouseDown += WinTitleBar_OnPreviewMouseDown;
+            WinTitleBar.PreviewMouseMove += WinTitleBar_OnPreviewMouseMove;
+
+            if (double.IsNaN(localityService.MainWindowTop) || double.IsNaN(localityService.MainWindowLeft)
+                || localityService.MainWindowTop < SystemParameters.VirtualScreenTop
+                || localityService.MainWindowTop + this.Height > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight
+                || localityService.MainWindowLeft < SystemParameters.VirtualScreenLeft
+                || localityService.MainWindowLeft + this.Width > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth)
+            {
+                ResetLocation();
+            }
+            else
+            {
+                this.Top = localityService.MainWindowTop;
+                this.Left = localityService.MainWindowLeft;
+            }
+
+            // Clean close behavior — zero RequestRatingView nag popups!
+            BtnClose.Click += (sender, args) =>
+            {
+                vm.HideMe();
+#if DEBUG
+                App.Close();
+#else
+                if (IoC.Get<ConfigurationService>().General.CloseButtonBehavior == (int)GeneralConfig.EnumCloseButtonBehavior.Exit)
+                {
+                    App.Close();
+                }
+#endif
+            };
+
+            BtnMaximize.Click += (sender, args) => this.WindowState = (this.WindowState == WindowState.Normal) ? WindowState.Maximized : WindowState.Normal;
+            BtnMinimize.Click += (sender, args) => { this.WindowState = WindowState.Minimized; };
+        }
+
+        private Ssh.SshProfilesWindow? _sshProfiles;
+
+        private void OpenSshProfiles(object sender, RoutedEventArgs e)
+        {
+            if (_sshProfiles == null)
+            {
+                _sshProfiles = new Ssh.SshProfilesWindow(() => _configurationService.WebDav) { Owner = this };
+                _sshProfiles.Closed += (_, _) => _sshProfiles = null;
+                _sshProfiles.Show();
+            }
+            else
+            {
+                if (_sshProfiles.WindowState == WindowState.Minimized) _sshProfiles.WindowState = WindowState.Normal;
+                _sshProfiles.Activate();
+            }
+        }
+
+        private void WebDavPasswordBox_OnPasswordChanged(object sender, RoutedEventArgs e)
+        {
+            if (sender is PasswordBox pb && DataContext is MainWindowViewModel vm)
+            {
+                if (vm.WebDavEditPassword != pb.Password)
+                {
+                    vm.WebDavEditPassword = pb.Password;
+                }
+            }
+        }
+
+        private void OnWebDavPasswordChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (WebDavPasswordBox.Password != Vm.WebDavEditPassword)
+                WebDavPasswordBox.Password = Vm.WebDavEditPassword;
+        }
+
+        public void ResetLocation()
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            var screenEx = DisplayArea.GetCurrentScreenBySystemPosition(DisplayArea.GetMouseSystemPosition());
+            this.WindowState = WindowState.Normal;
+            if (this.Width > screenEx.VirtualWorkingArea.Width)
+                this.Width = System.Math.Min(screenEx.VirtualWorkingArea.Width * 0.85, this.Width);
+            if (this.Height > screenEx.VirtualWorkingArea.Height)
+                this.Height = System.Math.Min(screenEx.VirtualWorkingArea.Height * 0.85, this.Height);
+            this.Top = screenEx.VirtualWorkingAreaCenter.Y - this.Height / 2;
+            this.Left = screenEx.VirtualWorkingAreaCenter.X - this.Width / 2;
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (this.ShowInTaskbar)
+            {
+#if !DEBUG
+                if (IoC.Get<ConfigurationService>().General.CloseButtonBehavior == (int)GeneralConfig.EnumCloseButtonBehavior.Exit)
+                {
+                    Vm.HideMe();
+                    App.Close();
+                    return;
+                }
+#endif
+                Vm.HideMe();
+                e.Cancel = true;
+            }
+            else
+            {
+                base.OnClosing(e);
+            }
+        }
+
+        private void CommandFocusFilter_OnExecuted(object sender, ExecutedRoutedEventArgs e)
+        {
+            if (Vm.IsWebDavDialogOpen) return;
+            if (Vm.IsShownList && Vm.ActiveServerViewModel != null)
+            {
+                if (Vm.ActiveServerViewModel.TagListViewModel == null)
+                    Vm.MainFilterIsFocused = true;
+                else
+                    Vm.ActiveServerViewModel.TagsPanelViewModel.FilterIsFocused = true;
+            }
+        }
+
+        private void MainWindow_OnKeyDown(object sender, KeyEventArgs e)
+        {
+            if (this.DataContext is not MainWindowViewModel vm) return;
+
+            if (vm.IsWebDavDialogOpen)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    vm.IsWebDavDialogOpen = false;
+                    e.Handled = true;
+                }
+                return;
+            }
+
+            if (Keyboard.FocusedElement is TextBox or PasswordBox)
+            {
+                return;
+            }
+
+            if (e.Key == Key.Escape)
+            {
+                if (vm.IsReorderMode)
+                {
+                    vm.CmdToggleReorderMode.Execute();
+                    e.Handled = true;
+                }
+                else if (!vm.IsShownList)
+                {
+                    vm.ShowList(false);
+                    e.Handled = true;
+                }
+            }
+            else if (e.Key != Key.LeftCtrl && e.Key != Key.RightCtrl && e.Key != Key.LeftAlt && e.Key != Key.RightAlt && vm.IsShownList && Vm.ActiveServerViewModel != null)
+            {
+                if (Vm.ActiveServerViewModel.TagListViewModel == null)
+                    Vm.MainFilterIsFocused = true;
+                else
+                    Vm.ActiveServerViewModel.TagsPanelViewModel.FilterIsFocused = true;
+            }
+        }
+
+        private void ProcessingRing_OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ClickCount >= 2)
+                return;
+            WinTitleBar_OnPreviewMouseDown(sender, e);
+        }
+
+        private void MainFilter_OnKeyUp(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || sender is not TextBox) return;
+            var s = TagAndKeywordEncodeHelper.DecodeKeyword(Vm.MainFilterString);
+            Vm.SetMainFilterString(s.KeyWords.Count == 0 ? null : s.TagFilterList, null);
+        }
+
+        public override void WinTitleBar_OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (Vm.TopLevelViewModel != null)
+                return;
+            base.WinTitleBar_OnPreviewMouseDown(sender, e);
+        }
+    }
+}

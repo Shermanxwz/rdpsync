@@ -89,7 +89,7 @@ def record_presentation(event, **details):
     save()
 
 
-presentation = Presentation(window, area, record_presentation)
+presentation = Presentation(window, area, record_presentation, settle_seconds=1.0)
 
 
 def paint(_, cr):

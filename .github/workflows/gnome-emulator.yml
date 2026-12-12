@@ -23,14 +23,15 @@ jobs:
       matrix:
         mode: [headless-extend, screen-share-mirror]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
@@ -38,15 +39,15 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-cache
         with:
           path: |
             build/freerdp-android
             app/src/main/jniLibs/x86_64
-          key: rdp-native-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
+          key: rdp-native-v2-${{ github.repository }}-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
           restore-keys: |
-            rdp-native-x86_64-${{ runner.os }}-
+            rdp-native-v2-${{ github.repository }}-x86_64-${{ runner.os }}-
       - name: Build genuine Android native runtime and instrumentation
         env:
           ABI: x86_64
@@ -55,13 +56,13 @@ jobs:
           bash scripts/build-native.sh >native-build.log 2>&1
           ./gradlew --no-daemon -PnativeAbis=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/x86_64/librdpsync.so'
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.native-cache.outputs.cache-hit != 'true'
         with:
           path: |
             build/freerdp-android
             app/src/main/jniLibs/x86_64
-          key: rdp-native-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
+          key: rdp-native-v2-${{ github.repository }}-x86_64-${{ runner.os }}-${{ hashFiles('scripts/build-native.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py', 'scripts/build-openssl-android.sh', 'scripts/native-env.sh') }}
       - name: Start native GNOME in private network and D-Bus session
         run: bash scripts/fixtures/gnome/start.sh '${{ matrix.mode }}' >gnome-start.log 2>&1
       - name: Build pinned unchanged classic reference client
@@ -76,7 +77,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Actual GNOME native RDP pixels input and display control
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           target: google_apis
@@ -85,12 +86,49 @@ jobs:
           ram-size: 2048M
           heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash scripts/fixtures/gnome/run-android.sh
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          avd-name: gnome_primary
+          force-avd-creation: true
+          script: bash scripts/fixtures/gnome/run-android.sh primary
+      - name: Confirm the unrouted guest has terminated before replacing it
+        if: env.RDPSYNC_REPLACE_GNOME_AVD == '1'
+        run: |
+          set -euo pipefail
+          for attempt in {1..30}; do
+            guests="$(timeout 5 adb devices | tail -n +2 | tr -d '[:space:]')"
+            if [[ -z "$guests" ]]; then exit 0; fi
+            sleep 1
+          done
+          echo 'An ADB transport is still present' >&2
+          exit 1
+      - name: Run GNOME instrumentation on a fresh guest after a route-only startup failure
+        if: env.RDPSYNC_REPLACE_GNOME_AVD == '1'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 2048M
+          heap-size: 512M
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          avd-name: gnome_replacement
+          force-avd-creation: true
+          script: bash scripts/fixtures/gnome/run-android.sh replacement
+      - name: Require completed GNOME instrumentation on this run
+        run: |
+          cd build/gnome-evidence
+          test -s boot-health/boot-health.json
+          test -f instrumentation-start.marker
+          test -s verified-android-tests.json
+          test verified-android-tests.json -nt instrumentation-start.marker
+          jq -e '.success == true and .fixture_route.ready == true' boot-health/boot-health.json
+          jq -e '.tests == 7 and .failures == 0 and .skipped == 0 and .errors == 0' verified-android-tests.json
       - name: Stop only owned fixture processes
         if: always()
         run: bash scripts/fixtures/gnome/stop.sh >gnome-cleanup.log 2>&1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: gnome-rdp-${{ matrix.mode }}-${{ github.event.pull_request.head.sha || github.sha }}

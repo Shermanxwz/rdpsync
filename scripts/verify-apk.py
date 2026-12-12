@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import sys as _sys; _sys.stdout.reconfigure(line_buffering=True)
 """Fail packaging if the APK lacks JNI closure, 16 KiB segments, launcher activity, or release signature."""
 import hashlib
 import json
@@ -12,8 +11,17 @@ import sys
 import tempfile
 import zipfile
 
+from apk_icons import verify_apk_icons
+
+if not __debug__:
+    raise SystemExit("APK verification requires Python assertions")
+
+sys.stdout.reconfigure(line_buffering=True)
+
 EXPECTED_OFFICIAL_CERT_SHA256 = "687344cefb4a919c65de9c095ed4a9395cf39dd87822f25b73b02f7524ddf918"
 
+sdk = Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", "/opt/android-sdk")))
+build_tools = sdk / "build-tools/35.0.0"
 apk = Path(sys.argv[1])
 is_debug_apk = "debug" in apk.name.lower()
 required = {"librdpsync.so", "libfreerdp3.so", "libfreerdp-client3.so", "libwinpr3.so"}
@@ -28,6 +36,10 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
                         "android-cpufeatures-NOTICE.txt", "native-source-NOTICES.txt", "manifest.json"}
     assert required_notices <= {path.relative_to(notice_root).as_posix() for path in notices}, \
         "Required pinned third-party notice assets are missing from the checkout"
+    ssh_notice = notice_root / "jsch-2.28.9-LICENSE.txt"
+    assert hashlib.sha256(ssh_notice.read_bytes()).hexdigest() == (
+        "9c3537ab0b485b391b887b95fdff761de3dd3273a6931e8a1942dde4d2093cc5"
+    ), "Incorrect notice for the pinned SSH library"
     notice_manifest = json.loads((notice_root / "manifest.json").read_text())
     assert notice_manifest["schema"] == 1
     assert set(notice_manifest["assets"]) == required_notices - {"manifest.json"}
@@ -42,12 +54,7 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
         assert archive.read(entry) == original, f"Third-party notice missing or altered in APK: {entry}"
     print(f"Third-party notice assets: {len(notices)} exact committed files preserved")
 
-    # Verify adaptive launcher icon resources are packaged inside the APK
-    names_in_zip = set(archive.namelist())
-    assert any(n.endswith("mipmap-anydpi-v26/ic_launcher.xml") for n in names_in_zip), \
-        "Missing adaptive launcher icon (mipmap-anydpi-v26/ic_launcher.xml) in APK"
-    assert any(n.endswith("mipmap-anydpi-v26/ic_launcher_round.xml") for n in names_in_zip), \
-        "Missing round adaptive launcher icon (mipmap-anydpi-v26/ic_launcher_round.xml) in APK"
+    verify_apk_icons(apk, build_tools, set(archive.namelist()))
 
     libraries = [n for n in archive.namelist() if re.fullmatch(r"lib/[^/]+/[^/]+\.so", n)]
     assert libraries, "APK has no native libraries (Gradle-only APK is not functional)"
@@ -80,18 +87,22 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
             print(f"{abi}/{name}: ELF,16KiB,DT_NEEDED OK")
     print("ABIs:", ", ".join(abis))
 
-sdk = Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", "/opt/android-sdk")))
-build_tools = sdk / "build-tools/35.0.0"
 za_out = subprocess.check_output([str(build_tools / "zipalign"), "-c", "-P", "16", "4", str(apk)], text=True)
 print(za_out, end="", flush=True)
 certs_out = subprocess.check_output([str(build_tools / "apksigner"), "verify", "--print-certs", "-v", str(apk)], text=True)
-print(certs_out, end="")
+# The subject of an official signing certificate can carry personal metadata.
+print("\n".join(line for line in certs_out.splitlines() if line.startswith("Verified using ")))
 
 badging = subprocess.check_output([str(build_tools / "aapt"), "dump", "badging", str(apk)], text=True)
 package_line = next(line for line in badging.splitlines() if line.startswith("package:"))
 assert "name='com.rdp.sync'" in package_line, f"Unexpected official package identity: {package_line}"
-assert "versionCode='22'" in package_line and "versionName='1.4.0'" in package_line, \
-    f"Unexpected 1.4.0 version identity: {package_line}"
+build_config = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+version_codes = re.findall(r"(?m)^\s*versionCode\s*=\s*([0-9]+)\s*$", build_config)
+version_names = re.findall(r'(?m)^\s*versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', build_config)
+assert len(version_codes) == len(version_names) == 1, "Ambiguous Android source version identity"
+apk_identity = dict(re.findall(r"(\w+)='([^']*)'", package_line))
+assert (apk_identity.get("versionCode"), apk_identity.get("versionName")) == (version_codes[0], version_names[0]), \
+    f"APK version does not match source {version_names[0]} ({version_codes[0]}): {package_line}"
 
 # Mandatory launcher icon & launchable HOME activity verification
 launchable_lines = [line for line in badging.splitlines() if line.startswith("launchable-activity:")]
@@ -106,9 +117,13 @@ if not is_debug_apk:
         "Release APK must not carry application-debuggable flag"
     if os.environ.get("RDPSYNC_REQUIRE_OFFICIAL_SIGNER") == "1":
         assert "CN=Android Debug" not in certs_out, \
-            f"Release APK must not be signed with ephemeral Android Debug certificate:\n{certs_out}"
-        assert EXPECTED_OFFICIAL_CERT_SHA256 in certs_out.lower(), \
-            f"Release APK certificate SHA-256 mismatch (expected {EXPECTED_OFFICIAL_CERT_SHA256}):\n{certs_out}"
+            "Release APK must not be signed with a development certificate"
+        signer_fingerprints = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$", certs_out)
+        assert [fp.lower() for fp in signer_fingerprints] == [EXPECTED_OFFICIAL_CERT_SHA256], \
+            "Release APK certificate SHA-256 mismatch"
+        for scheme in (1, 2, 3):
+            assert re.search(rf"(?m)^Verified using v{scheme} scheme .*: true\s*$", certs_out), \
+                f"Required APK signing scheme v{scheme} did not verify"
 
 print("\n".join(line for line in badging.splitlines()
                  if line.startswith(("package:", "launchable-activity:", "native-code:", "sdkVersion:", "targetSdkVersion:"))))

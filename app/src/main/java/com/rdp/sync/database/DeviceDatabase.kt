@@ -35,13 +35,15 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        internal fun migrations() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
         fun getDatabase(context: Context): DeviceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "device_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(*migrations())
                     .build()
                 INSTANCE = instance
                 instance

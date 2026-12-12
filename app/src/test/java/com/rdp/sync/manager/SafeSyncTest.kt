@@ -38,6 +38,115 @@ class SafeSyncTest {
     }
     @After fun cleanup() { server.shutdown() }
 
+    @Test fun connectionTestOnlyDeletesItsOwnVerifiedRandomResource() {
+        val probes = mutableSetOf<String>()
+        var rejected = false
+        var changed = false
+        var marker = ""
+        val deletes = mutableListOf<String?>()
+        val expected = okhttp3.Credentials.basic("测试", "临时-ß", Charsets.UTF_8)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                "PROPFIND" -> MockResponse().setResponseCode(if (request.getHeader("Authorization") == expected) 207 else 401)
+                "PUT" -> {
+                    val path = request.path.orEmpty()
+                    if (request.getHeader("If-None-Match") == "*" && path.startsWith("/fixtures/.rdpsync_webdav_test-"))
+                        probes.add(path)
+                    marker = request.body.readUtf8()
+                    MockResponse().setResponseCode(if (rejected) 412 else 201)
+                }
+                "GET" -> MockResponse().setHeader("ETag", "\"owned\"").setBody(if (changed) "unrelated" else marker)
+                "DELETE" -> {
+                    deletes.add(request.getHeader("If-Match"))
+                    MockResponse().setResponseCode(204)
+                }
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+        fun probe() = WebDavSyncService.testConnection(server.url("/fixtures/").toString(), "测试", "临时-ß")
+        assertTrue(probe().isSuccess)
+        rejected = true
+        assertTrue(probe().isFailure)
+        rejected = false
+        changed = true
+        assertTrue(probe().isFailure)
+        assertEquals(3, probes.size)
+        assertEquals(listOf("\"owned\""), deletes)
+    }
+
+    @Test fun errorProbingACollectionNeverCreatesOrVisitsAnotherPath() {
+        for (code in listOf(301, 401, 403, 429, 500)) {
+            paths.clear()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    paths.add(request.method + " " + request.path)
+                    return MockResponse().setResponseCode(code)
+                }
+            }
+            val result = WebDavSyncService.testConnection(server.url("/dav/folder/").toString(), "test", "fixture")
+            assertTrue(result.isFailure)
+            assertEquals(listOf("PROPFIND /dav/folder/"), paths.toList())
+        }
+    }
+
+    @Test fun collectionCreationKeepsEscapedSeparatorsInTheirOriginalSegment() {
+        val available = mutableSetOf("/dav/")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                paths.add(request.method + " " + path)
+                return when (request.method) {
+                    "PROPFIND" -> MockResponse().setResponseCode(if (path in available) 207 else 404)
+                    "MKCOL" -> { available.add(path); MockResponse().setResponseCode(201) }
+                    "GET" -> MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(500)
+                }
+            }
+        }
+        val url = server.url("/dav/a%2Fb/final/").toString()
+        assertTrue(WebDavSyncService.syncFromCloud(url, "test", "fixture").isSuccess)
+        assertEquals(listOf("MKCOL /dav/a%2Fb/", "MKCOL /dav/a%2Fb/final/"), paths.filter { it.startsWith("MKCOL") })
+    }
+
+    @Test fun multilineMetadataCannotBecomeAdditionalDesktopSettings() {
+        for (field in listOf("host", "name", "domain", "username", "rdpServerName")) {
+            val item = JSONObject().put("host", "fixture.invalid").put("username", "test")
+                .put(field, "first\r\nsecond")
+            assertTrue(runCatching { SyncManager.parseDevices(listOf(item), false) }.isFailure)
+        }
+    }
+
+    @Test fun mixedProtocolsCannotBeImportedAsRdpOrReuploaded() {
+        val mixed = JSONObject().put("host", "fixture.invalid").put("username", "tester")
+            .put("password", "local-only").put("windowsMeta", JSONObject().put("protocol", "SSH"))
+        for (secrets in listOf(false, true)) {
+            assertTrue(runCatching { SyncManager.parseDevices(listOf(mixed), secrets) }.isFailure)
+        }
+        getResponse = MockResponse().setBody(JSONObject().put("devices", JSONArray().put(mixed)).toString())
+        assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
+        assertFalse(paths.any { it.startsWith("PUT") })
+    }
+
+    @Test fun remoteHttpAndUserInfoAreRejectedWithoutNetwork() {
+        listOf("http://fixture.invalid/files", "https://fake-user:do-not-echo@fixture.invalid/files",
+            "https://fixture.invalid/files?token=do-not-echo", "https://fixture.invalid/files#fragment").forEach { url ->
+            val failure = WebDavSyncService.testConnection(url, "fixture", "fake-webdav").exceptionOrNull()
+            assertNotNull(failure)
+            assertFalse(failure!!.message.orEmpty().contains("do-not-echo"))
+            assertTrue(failure.message.orEmpty().contains("HTTPS"))
+        }
+        assertTrue(paths.isEmpty())
+    }
+
+    @Test fun webDavDoesNotFollowRedirectsOrSendCredentialsToAnotherOrigin() {
+        MockWebServer().use { target ->
+            target.start()
+            getResponse = MockResponse().setResponseCode(302).addHeader("Location", target.url("/target"))
+            assertTrue(SyncManager.downloadDevices().isFailure)
+            assertEquals(0, target.requestCount)
+        }
+    }
+
     @Test fun defaultUploadNeverSendsPasswordOrTouchesLegacyFile() {
         assertTrue(SyncManager.uploadDevices(listOf(device)).isSuccess)
         assertFalse(uploaded.contains("synthetic-secret"))
@@ -73,6 +182,28 @@ class SafeSyncTest {
         val safe = SyncManager.parseDevices(listOf(injected), false).single()
         assertFalse(safe.passwordProvided); assertEquals("", safe.password)
     }
+
+    @Test fun mergeUsesTheObservedRevisionAndDoesNotRetryAsAnOverwrite() {
+        val writes = mutableListOf<Pair<String?, String?>>()
+        var missing = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                "PROPFIND" -> MockResponse().setResponseCode(207)
+                "GET" -> if (missing) MockResponse().setResponseCode(404)
+                    else MockResponse().setBody("[]").setHeader("ETag", "\"v1\"")
+                "PUT" -> {
+                    writes.add(request.getHeader("If-Match") to request.getHeader("If-None-Match"))
+                    MockResponse().setResponseCode(412)
+                }
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+        assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
+        missing = true
+        assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
+        assertEquals(listOf("\"v1\"" to null, null to "*"), writes)
+    }
+
     @Test fun malformedMergeNeverOverwritesRemoteOrLocalAndMissingFileCreatesOnlySafeFile() {
         getResponse = MockResponse().setBody("{}")
         assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)

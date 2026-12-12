@@ -61,7 +61,7 @@
     <string name="webdav_title">配置同步</string>
     <string name="webdav_subtitle">使用自己的 WebDAV，同步连接列表。</string>
     <string name="webdav_url">WebDAV 地址</string>
-    <string name="webdav_security">默认仅同步设备配置（rdpsync_profiles.json），不发送 RDP 密码。WebDAV 备份并非端到端加密；请使用 HTTPS。旧客户端只识别旧版含密码文件。</string>
+    <string name="webdav_security">更改地址或用户名后，请重新输入 WebDAV 密码。默认仅同步设备配置（rdpsync_profiles.json），不发送 RDP 密码。WebDAV 备份并非端到端加密；请使用 HTTPS。旧客户端只识别旧版含密码文件。</string>
     <string name="webdav_locked">已保存的密码无法解密。请明确重新输入；留空不会覆盖旧数据。</string>
     <string name="test_connection">测试连接</string>
     <string name="sync_merge">智能合并（推荐）</string>

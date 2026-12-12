@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_hosts_credential_local_help">Passwords, private keys and passphrases stay on this device and are never sent to WebDAV.</string>
+    <string name="ssh_hosts_credential_needed">Set up a password or private key to test this host.</string>
+    <string name="ssh_hosts_credential_saved">Credential saved only on this device.</string>
+    <string name="ssh_hosts_use_key">Use a private key instead</string>
+    <string name="ssh_hosts_use_password">Use a password instead</string>
+    <string name="ssh_hosts_choose_key">Select a PEM or OpenSSH private key</string>
+    <string name="ssh_hosts_key_loading">Reading selected key…</string>
+    <string name="ssh_hosts_key_invalid">Choose a readable PEM or OpenSSH private key of 64 KiB or less.</string>
+    <string name="ssh_hosts_key_selected">Private key selected. Its contents are hidden.</string>
+    <string name="ssh_hosts_passphrase">Key passphrase (if encrypted)</string>
+    <string name="ssh_hosts_credentials_any">Local credential</string>
+</resources>

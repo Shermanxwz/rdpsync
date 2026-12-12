@@ -32,9 +32,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.roundToInt
+
+internal val SessionQuickBarHeight = 40.dp
 
 /**
  * Full-window session layout with Magnetic Edge-Docked HUD & optional IME Quick-Bar.
@@ -67,6 +70,7 @@ internal fun SessionViewportLayout(
     var legacyUiVisibility by remember(root) { mutableIntStateOf(root.windowSystemUiVisibility and legacyHideMask) }
     var layoutOrigin by remember(root) { mutableStateOf(IntOffset.Zero) }
     var floatingChromeActive by remember { mutableStateOf(fullscreen) }
+    var quickBarEligible by remember { mutableStateOf(false) }
     val rootLocation = remember { IntArray(2) }
 
     DisposableEffect(root) {
@@ -103,7 +107,7 @@ internal fun SessionViewportLayout(
             Box { desktop() }
             Box(Modifier.inactiveChrome(floatingChromeActive)) { toolbar() }
             Box(Modifier.inactiveChrome(!floatingChromeActive)) { imeControls() }
-            Box { imeQuickBar() }
+            Box { if (quickBarEligible) imeQuickBar() }
         }
     ) { children, constraints ->
         val originX = layoutOrigin.x
@@ -212,7 +216,10 @@ internal fun SessionViewportLayout(
             localSafe
         )
         floatingChromeActive = fullscreen || geometry.imeOccluded
-        val quickBarReserve = if (geometry.imeOccluded) quickBarPlaceable.height.coerceAtMost(geometry.localDesktopHeight / 3) else 0
+        // Eligibility depends on the unmodified viewport, never the previous measurement.
+        // Remove the whole strip when it cannot fit, including semantics and latched keys.
+        quickBarEligible = geometry.fitsImeQuickBar(SessionQuickBarHeight.roundToPx())
+        val quickBarReserve = if (geometry.fitsImeQuickBar(quickBarPlaceable.height)) quickBarPlaceable.height else 0
         val effectiveLocalDesktopHeight = (geometry.localDesktopHeight - quickBarReserve).coerceAtLeast(0)
         val desktopPlaceable = children[1].measure(Constraints.fixed(geometry.width, effectiveLocalDesktopHeight))
         onLogicalViewport(IntSize(geometry.logicalDesktopWidth, geometry.logicalDesktopHeight))
@@ -220,7 +227,7 @@ internal fun SessionViewportLayout(
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             desktopPlaceable.place(geometry.left, geometry.desktopTop)
-            if (geometry.imeOccluded && quickBarPlaceable.height > 0) {
+            if (quickBarReserve > 0) {
                 quickBarPlaceable.place(geometry.left, geometry.desktopTop + effectiveLocalDesktopHeight)
             }
             if (fullscreen || geometry.imeOccluded) {

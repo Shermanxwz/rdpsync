@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_terminal_label">SSH 终端预览</string>
+    <string name="ssh_terminal_endpoint">以 %1$s 连接 [%2$s]:%3$d</string>
+    <string name="ssh_terminal_review_body">此次会使用本机保存的凭据开启一次交互式 SSH 会话，不会自动重试。预览支持基本 VT100 输入和显示，暂不支持回滚历史及部分按键。</string>
+    <string name="ssh_terminal_open">打开预览</string>
+    <string name="ssh_terminal_close">关闭</string>
+    <string name="ssh_terminal_need_pin">连接前请核对主机指纹。</string>
+    <string name="ssh_terminal_need_saved_credential">未找到本机 SSH 凭据。请关闭预览并先在本机设置凭据。</string>
+</resources>
