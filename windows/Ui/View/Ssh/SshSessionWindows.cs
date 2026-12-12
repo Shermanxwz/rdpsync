@@ -193,7 +193,7 @@ internal static class SshSessionWindows
         body.Children.Add(choose);
         var label = new TextBlock { Margin = new Thickness(0, 12, 0, 5) };
         var password = new PasswordBox { MaxLength = 4096, MinHeight = 32 };
-        var save = new CheckBox { Content = "仅保存在此设备上，用 Windows 当前用户加密", Margin = new Thickness(0, 12, 0, 0) };
+        var save = new CheckBox { Content = "登录成功后仅保存在此设备上，用 Windows 当前用户加密", Margin = new Thickness(0, 12, 0, 0) };
         body.Children.Add(label);
         body.Children.Add(password);
         body.Children.Add(save);
@@ -231,21 +231,16 @@ internal static class SshSessionWindows
             if (dialog.ShowDialog() != true || ct.IsCancellationRequested) throw new OperationCanceledException();
             if (methods.SelectedIndex < passwordMethod)
             {
-                if (hasSaved) return credentials!.Load(pin);
+                if (hasSaved && methods.SelectedIndex == 0) return credentials!.Load(pin);
                 var source = (SSH)legacy!.Clone();
                 source.DecryptToConnectLevel();
                 return source.UsePrivateKeyForConnect == true
                     ? new SshLogin(source.Password, SshDeviceCredentials.ReadSelectedKey(source.PrivateKey))
                     : new SshLogin(source.Password);
             }
-            var login = new SshLogin(password.Password, methods.SelectedIndex == keyMethod
-                ? SshDeviceCredentials.ReadSelectedKey(path!) : null);
-            try
-            {
-                if (save.IsChecked == true) credentials!.Save(login, pin);
-                return login;
-            }
-            catch { login.Dispose(); throw; }
+            return new SshLogin(password.Password, methods.SelectedIndex == keyMethod
+                ? SshDeviceCredentials.ReadSelectedKey(path!) : null,
+                rememberOnSuccess: save.IsChecked == true ? credentials : null);
         }
         finally { password.Clear(); }
     }

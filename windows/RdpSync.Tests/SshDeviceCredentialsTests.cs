@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using _1RM.Service.Ssh;
 using _1RM.Service.Sync;
@@ -16,6 +17,36 @@ public sealed class SshDeviceCredentialsTests
 {
     private static SshProfileWire Host() => new(Guid.NewGuid().ToString("D"), "fixture", "host.invalid", 22,
         "tester", "lab", Array.Empty<string>(), "", "", 0);
+
+    [TestMethod]
+    public async Task RememberOnlyReplacesAnExistingLoginAfterSuccessfulAuthentication()
+    {
+        var directory = Directory.CreateTempSubdirectory("rdpsync-auth-");
+        try
+        {
+            var storage = new SshDeviceCredentials(directory.FullName, "test", Host());
+            var pin = SshHostFingerprint.Calculate(new byte[] { 42 });
+            using var old = new SshLogin(Guid.NewGuid().ToString());
+            using var pending = new SshLogin(Guid.NewGuid().ToString(), rememberOnSuccess: storage);
+            storage.Save(old, pin);
+            await Assert.ThrowsExceptionAsync<IOException>(() => pending.AuthenticateAsync<int>(pin,
+                () => Task.FromException<int>(new IOException()), CancellationToken.None));
+            using (var kept = storage.Load(pin)) Assert.AreEqual(old.Password, kept.Password);
+            using var cancel = new CancellationTokenSource();
+            using var session = new MemoryStream();
+            await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => pending.AuthenticateAsync(pin, () =>
+            {
+                cancel.Cancel();
+                return Task.FromResult(session);
+            }, cancel.Token));
+            Assert.IsFalse(session.CanWrite);
+            using (var kept = storage.Load(pin)) Assert.AreEqual(old.Password, kept.Password);
+            Assert.AreEqual(1, await pending.AuthenticateAsync(pin, () => Task.FromResult(1), CancellationToken.None));
+            using var updated = storage.Load(pin);
+            Assert.AreEqual(pending.Password, updated.Password);
+        }
+        finally { directory.Delete(true); }
+    }
 
     [TestMethod]
     public void LoginIsDeviceScopedBoundToVerifiedIdentityAndTamperEvident()

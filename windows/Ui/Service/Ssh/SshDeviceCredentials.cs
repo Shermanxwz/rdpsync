@@ -3,15 +3,35 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using _1RM.Service.Sync;
 
 namespace _1RM.Service.Ssh;
 
-internal sealed class SshLogin(string password, byte[]? key = null) : IDisposable
+internal sealed class SshLogin(string password, byte[]? key = null, SshDeviceCredentials? rememberOnSuccess = null) : IDisposable
 {
     internal string Password { get; } = password;
     internal byte[]? Key { get; } = key;
     internal string? Passphrase => Password.Length == 0 ? null : Password;
+    // A failed, cancelled or unverified attempt must not replace a working local login.
+    internal async Task<T> AuthenticateAsync<T>(string pin, Func<Task<T>> open, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var result = await open().ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            rememberOnSuccess?.Save(this, pin);
+            return result;
+        }
+        catch
+        {
+            if (result is IDisposable session) session.Dispose();
+            throw;
+        }
+    }
+
     public void Dispose()
     {
         if (Key != null) CryptographicOperations.ZeroMemory(Key);
@@ -49,7 +69,11 @@ internal sealed class SshDeviceCredentials
     }
 
     internal bool Exists => File.Exists(_file);
-    internal void Forget() => File.Delete(_file);
+    internal void Forget()
+    {
+        try { File.Delete(_file); }
+        catch (DirectoryNotFoundException) { /* No local records yet. */ }
+    }
 
     internal void Save(SshLogin value, string pin)
     {

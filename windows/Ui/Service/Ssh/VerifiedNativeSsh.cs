@@ -21,8 +21,8 @@ internal sealed class VerifiedNativeSsh(SshTrustCoordinator trust, Window owner,
             async (pin, token) =>
             {
                 using var login = await request(pin, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                return await Task.Run(() => operation(login, pin, token), token).ConfigureAwait(false);
+                return await login.AuthenticateAsync(pin,
+                    () => Task.Run(() => operation(login, pin, token), token), token).ConfigureAwait(false);
             }, ct);
 
     internal Task<NativeSshSession> TerminalAsync(CancellationToken ct) =>
