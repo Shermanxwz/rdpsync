@@ -1,5 +1,5 @@
-## How to create MSTSCLib.dll and AxMSTSCLib.dll
+# Windows RDP interop
 
-You will need to .NET SDK to create the AxMSTSCLib.dll DLL. To create it you'll need to run aximp from the SDK on mstscax.dll. %<SDK dir>%\aximp.exe %windir%\system32\mstscax.dll. Those DLLs will need to be referenced by the project to get the Interop DLLs created. You will also need to compress the DLLs with Deflate and name them AxInterop.MSTSCLib.dll.bin and Interop.MSTSCLib.dll.bin
+Use a Windows x64 machine with the RDP ActiveX control, PowerShell and the .NET Framework SDK tools. Run `./windows/lib/BuildAxMSTSCLib.ps1` from the repository root. Pass `-AximpPath` for a nonstandard SDK installation.
 
-> just run BuildAxMSTSCLib.ps1
+The script generates `AxMSTSCLib.dll` and `MSTSCLib.dll` beside this file, where the desktop project expects them. Both files are local build inputs excluded from source control. The Windows workflow generates its own copies on each hosted runner.
