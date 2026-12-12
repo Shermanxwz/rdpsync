@@ -191,6 +191,16 @@ namespace _1RM.Service
         private async Task<string> Connect(ProtocolBase protocol, string fromView, string assignTabToken = "", string assignRunnerName = "", string assignCredentialName = "")
         {
 
+            // Route built-in SSH before credential decryption, external commands, or automatic SFTP.
+            // Explicit user-selected third-party runners remain opt-in.
+            if (protocol is SSH sshProfile && string.IsNullOrEmpty(assignRunnerName) &&
+                string.IsNullOrEmpty(assignCredentialName))
+            {
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                    _1RM.View.Ssh.SshSessionWindows.OpenLegacy(Application.Current.MainWindow, sshProfile));
+                return string.Empty;
+            }
+
             #region prepare
 
             //// trace source view

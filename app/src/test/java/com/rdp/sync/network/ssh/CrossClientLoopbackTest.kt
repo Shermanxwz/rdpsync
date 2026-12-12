@@ -120,7 +120,7 @@ class CrossClientLoopbackTest {
             assertEquals(2, fixture.rejected)
             assertEquals(2, fixture.sshWrites)
             assertEquals(2, fixture.rdpWrites)
-            assertEquals("hello", Files.readString(root.resolve("roundtrip.txt")))
+            assertEquals("hello", Files.readAllBytes(root.resolve("roundtrip.txt")).toString(Charsets.UTF_8))
         } finally {
             try { peer.stop(true) } finally { web.shutdown() }
         }
