@@ -10,12 +10,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,9 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -97,14 +95,10 @@ internal fun SecureSshTerminalDialog(
             session.close()
         }
     }
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(
-            dismissOnBackPress = true, dismissOnClickOutside = false,
-            securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false,
-        ),
-    ) {
-        Surface(Modifier.fillMaxSize()) { SshTerminalPreview(session, onClose, hostLabel, endpoint) }
+    SshSessionDialog(onClose) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            SshTerminalPreview(session, onClose, hostLabel, endpoint, compact = maxHeight < 260.dp)
+        }
     }
 }
 
@@ -120,6 +114,7 @@ internal fun SshTerminalPreview(
     onBack: () -> Unit,
     hostLabel: String = "",
     endpoint: String = "",
+    compact: Boolean = false,
 ) {
     val status by session.status.collectAsState()
     val frame by session.frame.collectAsState()
@@ -162,10 +157,10 @@ internal fun SshTerminalPreview(
 
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxSize().imePadding().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
     ) {
-        Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
+        if (!compact) Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -190,7 +185,7 @@ internal fun SshTerminalPreview(
                 }
             }
         }
-        Text(
+        if (!compact || !connected) Text(
             when (status) {
                 SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> stringResource(R.string.ssh_terminal_status_connecting)
                 SshTerminalSession.Status.CONNECTED -> stringResource(R.string.ssh_terminal_status_connected)
@@ -240,39 +235,59 @@ internal fun SshTerminalPreview(
                 drawRect(palette[14], Offset(frame.cursorColumn * cellWidth, (frame.cursorRow + 1) * height - 2f), Size(cellWidth, 2f))
             }
         }
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = colors.surfaceContainerHigh,
-            border = BorderStroke(1.dp, colors.outlineVariant),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        @Composable
+        fun Shortcuts() {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = colors.surfaceContainerHigh,
+                border = BorderStroke(1.dp, colors.outlineVariant),
             ) {
-                TerminalKey("CTRL", control, connected) { control = !control }
-                TerminalKey("ALT", alt, connected) { alt = !alt }
-                val keys = listOf("ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↑" to "\u001b[A",
-                    "↓" to "\u001b[B", "→" to "\u001b[C", "/" to "/", "-" to "-", "|" to "|",
-                    "~" to "~", "HOME" to "\u001b[H", "END" to "\u001b[F", "⌫" to "\u007f", "↵" to "\r")
-                keys.forEach { (label, code) ->
-                    TerminalKey(label, selected = false, enabled = connected) { send(code) }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TerminalKey("CTRL", control, connected) { control = !control }
+                    TerminalKey("ALT", alt, connected) { alt = !alt }
+                    val keys = listOf("ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↑" to "\u001b[A",
+                        "↓" to "\u001b[B", "→" to "\u001b[C", "/" to "/", "-" to "-", "|" to "|",
+                        "~" to "~", "HOME" to "\u001b[H", "END" to "\u001b[F", "⌫" to "\u007f", "↵" to "\r")
+                    keys.forEach { (label, code) ->
+                        TerminalKey(label, selected = false, enabled = connected) { send(code) }
+                    }
                 }
             }
         }
-        OutlinedTextField(
-            input, { input = it.take(1024) },
-            label = { Text(stringResource(R.string.ssh_terminal_input_label)) },
-            enabled = connected, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { sendInput(true) }),
-            trailingIcon = {
-                IconButton(onClick = { sendInput(false) }, enabled = connected && input.isNotEmpty()) {
-                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ssh_terminal_send_input))
-                }
-            },
-        )
+        // In landscape the keyboard can leave less than 160 dp. Keep the same input
+        // composed as the IME opens so it does not lose focus or discard pending text.
+        if (!compact) Shortcuts()
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (compact) Box(Modifier.weight(0.8f)) { Shortcuts() }
+            OutlinedTextField(
+                input, { input = it.take(1024) },
+                label = {
+                    val label = stringResource(R.string.ssh_terminal_input_label)
+                    Text(if (compact && hostLabel.isNotBlank()) "$label · $hostLabel" else label,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                enabled = connected, singleLine = true, modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { sendInput(true) }),
+                trailingIcon = {
+                    IconButton(onClick = { sendInput(false) }, enabled = connected && input.isNotEmpty()) {
+                        Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ssh_terminal_send_input))
+                    }
+                },
+            )
+            if (compact) IconButton(onClick = onBack) {
+                Icon(Icons.Filled.Close, stringResource(R.string.ssh_terminal_close))
+            }
+        }
         if (saturated) Text(stringResource(R.string.ssh_terminal_input_unsent), color = colors.error,
             style = MaterialTheme.typography.bodySmall)
     }

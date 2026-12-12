@@ -49,9 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.rdp.sync.R
@@ -87,13 +84,8 @@ internal fun SecureSftpDirectoryDialog(
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(
-        dismissOnBackPress = true, dismissOnClickOutside = false,
-        securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false,
-    )) {
-        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-            SftpDirectoryBrowser(host, list, initialPath, onPinRequired, onCredentialRequired, onClose)
-        }
+    SshSessionDialog(onClose) {
+        SftpDirectoryBrowser(host, list, initialPath, onPinRequired, onCredentialRequired, onClose)
     }
 }
 

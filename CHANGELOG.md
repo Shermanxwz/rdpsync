@@ -3,6 +3,7 @@
 ## 1.5.1
 
 - Reuse the RDP list, sorting controls, sync menu and settings on Android. Tap a host to open a terminal or use the folder icon for SFTP.
+- Keep the Android terminal input and SFTP list within the visible window. On short screens the terminal shortcuts move beside the input so the keyboard leaves room to type and send.
 - Sync directly from the Windows host list and double-click to connect. Use saved credentials automatically and keep a manual login picker available.
 - Trust a new SSH host in one click on either platform. Show both fingerprints when a key changes and resume the connection after approval.
 - Save or update SSH login passwords directly in the Windows and Android host editors. The Windows login prompt can also save a local connection card to the SSH catalog after successful sign-in.
