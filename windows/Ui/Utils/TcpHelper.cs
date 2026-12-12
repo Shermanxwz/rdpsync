@@ -44,7 +44,7 @@ namespace _1RM.Utils
                 var completedTask = await Task.WhenAny(connectTask, timeoutTask);
                 if (completedTask == timeoutTask && completedTask.IsCanceled != true)
                 {
-                    SimpleLogHelper.Debug("TcpHelper: timeoutTask is completed, cancel connectTask.");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     cts.Cancel();
                     connectTask.Dispose();
                     return null;
@@ -52,7 +52,7 @@ namespace _1RM.Utils
 
                 if (completedTask.IsCanceled)
                 {
-                    SimpleLogHelper.Debug("TcpHelper: Connection cancelled.");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     cts.Cancel();
                     connectTask.Dispose();
                     return null;
@@ -60,17 +60,17 @@ namespace _1RM.Utils
 
                 await connectTask;
 
-                SimpleLogHelper.Debug($"TcpHelper: Connected to {address}:{port}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 return true;
             }
             catch (OperationCanceledException)
             {
-                SimpleLogHelper.Debug("TcpHelper: Connection cancelled.");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 return null;
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Debug($"TcpHelper: Error connecting to {address}:{port}: {ex.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 return false;
             }
         }
@@ -88,7 +88,7 @@ namespace _1RM.Utils
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Debug("TcpHelper: Error connecting to {0}:{1}: {2}", address, portStr, ex.Message);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 return false;
             }
         }

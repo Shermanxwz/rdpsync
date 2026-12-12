@@ -329,12 +329,12 @@ namespace _1RM.Utils.PuTTY.Model
             string regPath = $"Software\\SimonTatham\\PuTTY\\Sessions\\{sessionId}";
             try
             {
-                SimpleLogHelper.Debug($"Deleting configs from {regPath}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 Registry.CurrentUser.DeleteSubKeyTree(regPath);
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
         }
 
@@ -342,7 +342,7 @@ namespace _1RM.Utils.PuTTY.Model
         {
             // save to reg table
             string regPath = $"Software\\SimonTatham\\PuTTY\\Sessions\\{PuttySessionId}";
-            SimpleLogHelper.Debug($"Saving configs to registry: {regPath}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             using var regKey = Registry.CurrentUser.CreateSubKey(regPath, RegistryKeyPermissionCheck.ReadWriteSubTree);
             if (regKey != null)
             {
@@ -354,13 +354,13 @@ namespace _1RM.Utils.PuTTY.Model
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e, $"Putty config error: can't set up key(value)=> {item.Key}({item.ValueKind})");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     }
                 }
             }
             else
             {
-                SimpleLogHelper.Error($"Failed to create registry key for {regPath}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
             }
         }
 
@@ -386,7 +386,7 @@ namespace _1RM.Utils.PuTTY.Model
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Warning(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
                 }
             }
         }

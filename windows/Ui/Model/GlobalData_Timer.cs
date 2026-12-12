@@ -179,11 +179,11 @@ namespace _1RM.Model
                 {
                     if (ReloadAll()) // reload data in the timer
                     {
-                        SimpleLogHelper.Debug("check database update - reload data by timer " + _timer.GetHashCode());
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     }
                     else
                     {
-                        SimpleLogHelper.Debug("check database update - no need reload by timer " + _timer.GetHashCode());
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     }
 
                     // TODO: reload credentials

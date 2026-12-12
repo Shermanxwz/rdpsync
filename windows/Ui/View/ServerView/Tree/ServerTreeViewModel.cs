@@ -674,7 +674,7 @@ namespace _1RM.View.ServerView.Tree
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Warning($"Failed to move folder {sourceNode.Name}: {ex.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 return false;
             }
         }
@@ -712,7 +712,7 @@ namespace _1RM.View.ServerView.Tree
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Warning($"Failed to move server {server.DisplayName}: {ex.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 return false;
             }
         }
@@ -757,7 +757,7 @@ namespace _1RM.View.ServerView.Tree
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Warning($"Failed to reorder server {sourceNode.Name}: {ex.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 return false;
             }
         }
@@ -798,7 +798,7 @@ namespace _1RM.View.ServerView.Tree
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Warning($"Failed to update custom order: {ex.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
             }
         }
 
@@ -921,7 +921,7 @@ namespace _1RM.View.ServerView.Tree
                 RootNodes = TreeNode.VirtualRoot.Children;
 
                 // Log some information for debugging
-                SimpleLogHelper.Debug($"[{this.GetHashCode()}] TreeView rebuilt with {TreeNode.VirtualRoot.Children.Count} root nodes and {AppData.VmItemList.Count} servers");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
                 RaisePropertyChanged(nameof(IsAnySelected));
                 RaisePropertyChanged(nameof(IsSelectedAll));

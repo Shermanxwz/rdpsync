@@ -153,7 +153,7 @@ namespace _1RM.Utils.PRemoteM
                         }
                         catch (Exception e)
                         {
-                            SimpleLogHelper.Error(e);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         }
                         finally
                         {
@@ -222,7 +222,7 @@ namespace _1RM.Utils.PRemoteM
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Fatal(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, e);
             }
             finally
             {

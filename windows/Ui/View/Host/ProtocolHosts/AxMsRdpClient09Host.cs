@@ -35,12 +35,12 @@ namespace _1RM.View.Host.ProtocolHosts
             if (Status != ProtocolHostStatus.Connected
                 && Status != ProtocolHostStatus.Disconnected)
             {
-                SimpleLogHelper.Warning($"RDP Host: Call ReConn, but current status = " + Status);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 return;
             }
             else
             {
-                SimpleLogHelper.Warning($"RDP Host: Call ReConn");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
             }
             Status = ProtocolHostStatus.WaitingForReconnect;
             Execute.OnUIThreadSync(() =>
@@ -118,7 +118,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private const int MAX_RETRY_COUNT = 5;
         private void OnRdpClientDisconnected(object sender, IMsTscAxEvents_OnDisconnectedEvent e)
         {
-            SimpleLogHelper.Debug("RDP Host: RdpOnDisconnected");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             lock (this)
             {
@@ -135,7 +135,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
                 string reason = _rdpClient.GetErrorDescription((uint)e.discReason, (uint)_rdpClient.ExtendedDisconnectReason) ?? "";
                 ExtendedDisconnectReasonCode excode = _rdpClient.ExtendedDisconnectReason;
-                SimpleLogHelper.Debug($"RDP({_rdpSettings.DisplayName}) Disconnected with code {e.discReason}({reason}) ex:{excode}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
                 switch (e.discReason)
                 {
@@ -180,7 +180,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         // In this case, we will attempt to reconnect in order to switch to an alternate host.
                     default:
                         // A communication breakdown occurred by unplugging, invalidating, going to sleep or crashing, etc.
-                        SimpleLogHelper.Warning($"RDP({_rdpSettings.DisplayName}) exit with error code {e.discReason}({reason}) ex:{excode}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                         // We try reconnecting.
                         RdpHost.Visibility = Visibility.Collapsed;
                         GridMessageBox.Visibility = Visibility.Visible;
@@ -212,7 +212,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
         private void OnRdpClientConnected(object? sender, EventArgs e)
         {
-            SimpleLogHelper.Debug("RDP Host:  RdpOnOnConnected");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             this.ParentWindow?.FlashIfNotActive();
 
             _lastLoginTime = DateTime.Now;
@@ -232,7 +232,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 // if parent is FullScreenWindowView, go to full screen.
                 if (ParentWindow is FullScreenWindowView)
                 {
-                    SimpleLogHelper.Debug("RDP Host: ReConn with full screen");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     GoFullScreen();
                 }
             });
@@ -240,7 +240,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
         private void OnRdpClientLoginComplete(object? sender, EventArgs e)
         {
-            SimpleLogHelper.Debug("RDP Host:  OnRdpClientLoginComplete");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             OnCanResizeNowChanged?.Invoke();
             RdpHost.Visibility = Visibility.Visible;
@@ -294,7 +294,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 ParentWindow.Top = screenSize.Top / (_primaryScaleFactor / 100.0);
             });
 
-            SimpleLogHelper.Debug($"RDP to FullScreen resize ParentWindow to : W = {ceilingWidth}({width}), H = {ceilingHeight}({height}), while screen size is {screenSize.Width} × {screenSize.Height}, ScaleFactor = {_primaryScaleFactor}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             // WARNING!: EnableFullAllScreens do not need a SetRdpResolution
             if (_rdpSettings.RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullScreen)

@@ -52,7 +52,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error($"Failed to deserialize Credential from JSON: {Json}", e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 return null;
             }
         }

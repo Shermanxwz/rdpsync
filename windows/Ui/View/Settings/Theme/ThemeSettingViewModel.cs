@@ -92,7 +92,7 @@ namespace _1RM.View.Settings.Theme
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Debug(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                 }
             }
         }
@@ -145,7 +145,7 @@ namespace _1RM.View.Settings.Theme
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Debug(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                 }
             }
         }

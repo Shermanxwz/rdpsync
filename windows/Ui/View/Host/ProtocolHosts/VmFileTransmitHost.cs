@@ -65,7 +65,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         IoMessageLevel = IoMessageLevelError;
                         IoMessage = e.Message;
                     }
@@ -121,13 +121,13 @@ namespace _1RM.View.Host.ProtocolHosts
                             }
                             catch (Exception e1)
                             {
-                                SimpleLogHelper.Error(e1);
+                                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e1);
                             }
                         }, null);
                     }
                     catch (Exception e2)
                     {
-                        SimpleLogHelper.Error(e2);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e2);
                     }
                 });
             }
@@ -209,12 +209,10 @@ namespace _1RM.View.Host.ProtocolHosts
                     // Update UI on UI thread asynchronously
                     Execute.OnUIThread(() => GridLoadingVisibility = Visibility.Visible);
                     
-                    //SimpleLogHelper.Debug($"ShowFolder({path}, {mode}) START");
                     if (string.IsNullOrWhiteSpace(path))
                         path = "/";
                     if (path.EndsWith("/.."))
                     {
-                        //SimpleLogHelper.Debug($"ShowFolder after path.EndsWith(/..)");
                         path = path.Substring(0, path.Length - 3);
                         var i = path.LastIndexOf("/", StringComparison.Ordinal);
                         if (i > 0)
@@ -231,7 +229,6 @@ namespace _1RM.View.Host.ProtocolHosts
                     {
                         if (await Trans.Exists(path))
                         {
-                            //SimpleLogHelper.Debug($"ShowFolder before ListDirectoryItems");
                             var items = await Trans.ListDirectoryItems(path);
                             remoteItemInfos = new ObservableCollection<RemoteItem>(items);
                         }
@@ -255,7 +252,6 @@ namespace _1RM.View.Host.ProtocolHosts
                             if (remoteItemInfos != null)
                             {
                                 RemoteItems = remoteItemInfos;
-                                //SimpleLogHelper.Debug($"ShowFolder before MakeRemoteItemsOrderBy");
                                 MakeRemoteItemsOrderBy();
 
                                 if (path != CurrentPath)
@@ -304,7 +300,6 @@ namespace _1RM.View.Host.ProtocolHosts
                         IoMessage = $"ShowFolder error: {ex.Message}";
                     });
                 }
-                //SimpleLogHelper.Debug($"ShowFolder({path}, {mode}) END");
             });
         }
 
@@ -772,7 +767,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 {
                     if (Trans?.IsConnected() != true)
                         return;
-                    SimpleLogHelper.Debug($"call CmdGoToParent");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     if (CurrentPath == "/")
                         return;
                     if (CurrentPath?.LastIndexOf("/") >= 0)
@@ -798,7 +793,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         return;
                     if (_pathHistoryPrevious.Count > 0)
                     {
-                        SimpleLogHelper.Debug($"call CmdGoToPathPrevious");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         var p = _pathHistoryPrevious.Pop();
                         _pathHistoryFollowing.Push(CurrentPath);
                         ShowFolder(p, 1);
@@ -822,7 +817,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         return;
                     if (_pathHistoryFollowing.Count > 0)
                     {
-                        SimpleLogHelper.Debug($"call CmdGoToPathFollowing");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         var p = _pathHistoryFollowing.Pop();
                         _pathHistoryPrevious.Push(CurrentPath);
                         ShowFolder(p, 2);
@@ -1118,7 +1113,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         return;
                     if (o is TransmitTask t)
                     {
-                        SimpleLogHelper.Debug($"Try to cancel and delete Task:{t.GetHashCode()}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         t.TryCancel();
                         TransmitTasks.Remove(t);
                     }

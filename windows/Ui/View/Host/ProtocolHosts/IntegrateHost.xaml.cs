@@ -257,8 +257,6 @@ namespace _1RM.View.Host.ProtocolHosts
         //    if (_process != null)
         //    {
         //        CleanupClosedHandle();
-        //        SimpleLogHelper.Debug($"ActualWidth = {(int)(FormsHost.ActualWidth)}, ActualHeight = {(int)(FormsHost.ActualHeight)}");
-        //        SimpleLogHelper.Debug($"GridActualWidth = {(int)(Grid.ActualWidth)}, GridActualHeight = {(int)(Grid.ActualHeight)}");
         //        foreach (var exeHandle in _exeHandles)
         //        {
         //            MoveWindow(exeHandle, 0, 0, (int)(Grid.ActualWidth), (int)(Grid.ActualHeight), true);
@@ -288,7 +286,7 @@ namespace _1RM.View.Host.ProtocolHosts
             {
                 if (IsWindow(handle) == false)
                 {
-                    SimpleLogHelper.Debug($"_exeHandles remove {handle}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     _exeHandles.Remove(handle);
                 }
             }
@@ -373,7 +371,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 }
                 catch (Exception ex)
                 {
-                    SimpleLogHelper.Debug($"Error disposing process: {ex.Message}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 }
                 finally
                 {
@@ -476,7 +474,7 @@ namespace _1RM.View.Host.ProtocolHosts
             _process.Exited += ProcessOnExited;
             _process.Start();
 
-            SimpleLogHelper.Debug($"{nameof(IntegrateHost)}: Start process {exeFullName}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             Task.Factory.StartNew(() =>
             {
@@ -501,13 +499,13 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (_process.MainWindowHandle != IntPtr.Zero
                         && _exeHandles.Add(_process.MainWindowHandle) != false)
                     {
-                        SimpleLogHelper.Debug($"new _process.MainWindowHandle = {_process.MainWindowHandle}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         SetExeWindowStyle();
                     }
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Warning($"Error in timer callback: {e.Message}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 }
                 if (DateTime.Now > endTime && _exeHandles.Count > 0)
                     return;
@@ -551,7 +549,7 @@ namespace _1RM.View.Host.ProtocolHosts
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error($"Error when _process?.MainWindowHandle: {e}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                 // Process has exited or been disposed
                 return IntPtr.Zero;
             }

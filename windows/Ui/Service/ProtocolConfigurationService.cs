@@ -186,7 +186,7 @@ namespace _1RM.Service
                         catch (Exception e)
                         {
                             UnifyTracing.Error(e);
-                            SimpleLogHelper.Error(e);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         }
                     }
                 }

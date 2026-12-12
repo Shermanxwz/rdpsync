@@ -382,7 +382,7 @@ namespace _1RM.Model.Protocol.Base
             catch (Exception e)
             {
                 exitCode = 1;
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 MessageBoxHelper.ErrorAlert("We encountered a problem while running the script: " + e.Message, IoC.Translate("Script before connect"));
             }
             return exitCode;
@@ -418,7 +418,7 @@ namespace _1RM.Model.Protocol.Base
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 MessageBoxHelper.ErrorAlert("We encountered a problem while running the script: " + e.Message, IoC.Translate("Script after disconnected"));
             }
         }

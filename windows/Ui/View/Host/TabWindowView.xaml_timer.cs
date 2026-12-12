@@ -49,7 +49,7 @@ namespace _1RM.View.Host
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Warning(ex);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
             }
             finally
             {
@@ -84,18 +84,17 @@ namespace _1RM.View.Host
                 }
                 catch (Exception ex)
                 {
-                    SimpleLogHelper.Warning($"Failed to get host hwnd: {ex.Message}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 }
             }
 
             var nowActivatedWindowHandle = GetForegroundWindow();
             if (hWnd != IntPtr.Zero)
             {
-                //SimpleLogHelper.Debug($"TabWindowView: isTimer = {isTimer}, nowActivatedWindowHandle = {nowActivatedWindowHandle}, _lastActivatedWindowHandle = {_lastActivatedWindowHandle}, _myHandle = {_myHandle}");
                 // bring Tab window to top, when the host content is Integrate.
                 if (nowActivatedWindowHandle == hWnd && _lastActivatedWindowHandle != hWnd)
                 {
-                    SimpleLogHelper.Debug($@"TabWindowView.RunForIntegrate: BringWindowToTop({_myHandle})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     BringWindowToTop(_myHandle);
                 }
             }
@@ -104,7 +103,7 @@ namespace _1RM.View.Host
             if (nowActivatedWindowHandle == _myHandle && _lastActivatedWindowHandle != _myHandle
                                                       && !(isIntegrate && System.Windows.Forms.Control.MouseButtons == MouseButtons.Left))
             {
-                SimpleLogHelper.Debug($@"TabWindowView.RunForIntegrate: Vm?.SelectedItem?.Content?.FocusOnMe()");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 Vm?.SelectedItem?.Content?.FocusOnMe();
             }
             _lastActivatedWindowHandle = nowActivatedWindowHandle;
@@ -182,7 +181,6 @@ namespace _1RM.View.Host
 
 #if DEBUG
             var r = true;
-            //SimpleLogHelper.Debug($@"TabWindowView IsMouseInside = {r}: mousePos = ({mousePos.X}, {mousePos.Y}), windowPos = ({windowPos.X}, {windowPos.Y}), windowBottomRight = ({windowBottomRight.X}, {windowBottomRight.Y})");
 #endif
             return true;
         }
@@ -204,7 +202,7 @@ namespace _1RM.View.Host
             if (isMousePressed)
             {
 #if DEBUG
-                SimpleLogHelper.Debug("Tab focus: Mouse is pressed, do nothing");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
                 return;
             }
@@ -213,7 +211,7 @@ namespace _1RM.View.Host
             var desktopHandle = GetDesktopWindow();
 
 #if DEBUG
-            SimpleLogHelper.Debug($"Tab focus: tabHwnd = {_myHandle}, nowActivatedWindowHandle = {nowActivatedWindowHandle}, desktopHandle = {desktopHandle}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
 
             bool isMouseInside = IsMouseInside(this);
@@ -283,7 +281,7 @@ namespace _1RM.View.Host
                 {
                     if (nowActivatedWindowHandle != rdpHandle)
                     {
-                        SimpleLogHelper.Debug("TabWindowView.RunForRdpV2: SetForegroundWindow(rdpHandle)");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         SetForegroundWindow(rdpHandle);
                     }
                 }
@@ -295,7 +293,7 @@ namespace _1RM.View.Host
                     if (!isMousePressed)
                     {
                         // RDP has focus AND mouse is not inside the tab window, then switch focus to desktop, user input will not be sent to RDP.
-                        SimpleLogHelper.Debug("TabWindowView.RunForRdpV2: SetForegroundWindow(desktop)");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         SetForegroundWindow(GetDesktopWindow());
                     }
                 }

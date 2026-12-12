@@ -59,7 +59,7 @@ namespace _1RM.View.Host
                         IoC.Get<LocalityService>().TabWindowWidth = this.ActualWidth;
                         IoC.Get<LocalityService>().TabWindowHeight = this.ActualHeight;
                     }
-                    SimpleLogHelper.DebugInfo($"(Window size changed) Tab size change to:W = {this.ActualWidth}, H = {this.ActualHeight}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 };
 
                 // remember window pos when size changed
@@ -84,7 +84,7 @@ namespace _1RM.View.Host
                     }
                     Vm?.SelectedItem?.Content?.ToggleAutoResize(true);
                     IoC.Get<LocalityService>().TabWindowState = this.WindowState;
-                    SimpleLogHelper.DebugInfo($"(Window state changed) Tab size change to:W = {this.ActualWidth}, H = {this.ActualHeight}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 };
 
 
@@ -260,7 +260,7 @@ namespace _1RM.View.Host
         private void TabablzControl_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             var t = sender.GetType();
-            SimpleLogHelper.DebugWarning(t);
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // focus to be on the integrated exe after clicking on the WPF window.
             RunForIntegrate();
         }

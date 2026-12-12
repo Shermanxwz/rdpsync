@@ -111,7 +111,7 @@ namespace _1RM.View.ServerView.Tree
             var element = targetTreeViewItem.FindElementByName("GridNode");
             if (element == null) return;
             double elementActualHeight = element.ActualHeight;
-            SimpleLogHelper.Debug($"targetTreeViewItem.ActualHeight = {targetTreeViewItem.ActualHeight} => {elementActualHeight}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             Cursor? draggedCursor = null;
             try
             {
@@ -124,7 +124,7 @@ namespace _1RM.View.ServerView.Tree
                 // for folder moves, prevent moving into descendants
                 if (draggedNode.IsFolder && draggedNode.FindDescendant(targetNode))
                 {
-                    SimpleLogHelper.Debug("Can not move node: " + draggedNode.Name + ", target is a descendant of source.");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     draggedCursor = Cursors.No;
                     return;
                 }
@@ -157,7 +157,7 @@ namespace _1RM.View.ServerView.Tree
                 {
                     if (!targetNode.IsFolder && targetNode.ParentNode == draggedNode.ParentNode)
                     {
-                        SimpleLogHelper.Debug("Can not move node: " + draggedNode.Name + ", target server's parent is the same as source parent.");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         draggedCursor = Cursors.No;
                         return;
                     }
@@ -222,7 +222,7 @@ namespace _1RM.View.ServerView.Tree
             }
             catch (System.Exception ex)
             {
-                SimpleLogHelper.Warning($"Error during drag and drop: {ex.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 MessageBoxHelper.ErrorAlert($"Error moving item: {ex.Message}");
             }
             finally

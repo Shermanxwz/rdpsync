@@ -223,7 +223,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {
-                        SimpleLogHelper.Debug("SFTP Upload: cancel by CancellationToken");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         fileStream.Close();
                         fileStream.Dispose();
                     }

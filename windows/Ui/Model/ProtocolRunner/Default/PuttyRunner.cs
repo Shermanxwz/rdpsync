@@ -377,7 +377,7 @@ exec $SHELL # to keep putty alive
                         {
                             if (File.Exists(tempFile))
                                 File.Delete(tempFile);
-                            SimpleLogHelper.DebugWarning($"AutoCommandFile {tempFile} is deleted!");
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         }
                         catch
                         {
@@ -411,7 +411,7 @@ exec $SHELL # to keep putty alive
                         {
                             if (File.Exists(sshPrivateKeyPath))
                                 File.Delete(sshPrivateKeyPath);
-                            SimpleLogHelper.DebugWarning($"SSH KEY {sshPrivateKeyPath} is deleted!");
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         }
                         catch
                         {
@@ -486,7 +486,7 @@ exec $SHELL # to keep putty alive
                 }
                 catch (Exception)
                 {
-                    SimpleLogHelper.Error($"Putty theme error: can't set up key(value)=> {option.Key}({option.ValueKind})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                 }
             }
 

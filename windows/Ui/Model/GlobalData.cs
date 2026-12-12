@@ -109,7 +109,7 @@ namespace _1RM.Model
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Error(ex);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, ex);
                 UnifyTracing.Error(ex);
             }
             finally
@@ -224,7 +224,7 @@ namespace _1RM.Model
                     }
 
                     var tmp = source.Database_DeleteServer(groupedServer.Select(x => x.Id));
-                    SimpleLogHelper.DebugInfo($"DeleteServer: {string.Join(", ", groupedServer.Select(x => x.Id))}, tmp.IsSuccess = {tmp.IsSuccess}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     isAnySuccess = tmp.IsSuccess;
                     if (!tmp.IsSuccess)
                     {

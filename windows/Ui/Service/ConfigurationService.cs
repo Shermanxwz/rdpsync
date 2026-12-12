@@ -68,7 +68,7 @@ namespace _1RM.Service
         public bool ShowRecentlySessionInTray = false;
         public bool ShowNoteFieldInListView = true;
 
-        public int LogLevel = (int)SimpleLogHelper.EnumLogLevel.Warning;
+        public int LogLevel = (int)LocalDiagnostics.Level.Warning;
         #endregion
 
         // Misc
@@ -343,7 +343,7 @@ namespace _1RM.Service
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         return;
                     }
 

@@ -143,7 +143,7 @@ public static class TagActionHelper
         }
         catch (Exception e)
         {
-            SimpleLogHelper.Error(e);
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             UnifyTracing.Error(e, new Dictionary<string, string>()
             {
                 {"Action", "TagActionHelper.CmdTagRename"}

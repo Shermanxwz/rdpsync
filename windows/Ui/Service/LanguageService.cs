@@ -110,7 +110,7 @@ namespace _1RM.Service
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
             return null;
         }
@@ -139,7 +139,7 @@ namespace _1RM.Service
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
             return null;
         }

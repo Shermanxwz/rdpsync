@@ -29,12 +29,12 @@ namespace _1RM.Service.DataSource.Model
         {
             Name = name;
             _database = new DapperDatabaseFree(Name, DatabaseType);
-            SimpleLogHelper.Debug(nameof(SqliteSource) + " Construct: " + this.GetHashCode());
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         ~SqliteSource()
         {
-            SimpleLogHelper.Debug(nameof(SqliteSource) + " Release: " + this.GetHashCode());
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         public override string GetConnectionString(int connectTimeOutSeconds = 5)

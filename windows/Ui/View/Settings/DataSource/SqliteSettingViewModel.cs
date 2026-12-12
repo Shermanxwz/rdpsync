@@ -125,7 +125,7 @@ namespace _1RM.View.Settings.DataSource
                         catch (Exception ee)
                         {
                             Path = oldPath;
-                            SimpleLogHelper.Warning(ee);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ee);
                             UnifyTracing.Error(ee);
                             MessageBoxHelper.ErrorAlert(ee.Message, ownerViewModel: this);
                         }

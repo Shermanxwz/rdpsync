@@ -27,13 +27,11 @@ namespace _1RM.Model.ProtocolRunner
         {
             if (protocolConfigurationService.ProtocolConfigs.TryGetValue(protocolName, out var p) == false)
             {
-                //SimpleLogHelper.Debug($"we can not customize runner for protocol: {protocolName}");
                 return new InternalDefaultRunner(protocolName);
             }
 
             if (p.Runners.Count == 0)
             {
-                //SimpleLogHelper.Debug($"we don't have any runner for protocol: {protocolName}");
                 return new InternalDefaultRunner(protocolName);
             }
 
@@ -144,7 +142,7 @@ namespace _1RM.Model.ProtocolRunner
             }
             else
             {
-                SimpleLogHelper.Error($"GetStartInfo: Runner '{runner.Name}' is not supported!");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                 return new Tuple<bool, string, string, Dictionary<string, string>>(false, "", "",
                     new Dictionary<string, string>());
             }
@@ -215,7 +213,7 @@ namespace _1RM.Model.ProtocolRunner
                 default:
                     break;
             }
-            SimpleLogHelper.Fatal($"Host of {protocol.GetType()} is not implemented, or the runner ${runner.Name} is not supported");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal);
             throw new NotImplementedException($"Host of {protocol.GetType()} is not implemented, or the ${runner.Name} is not supported");
         }
     }

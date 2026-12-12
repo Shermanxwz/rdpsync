@@ -61,7 +61,7 @@ namespace _1RM.Service.DataSource
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.DebugWarning(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                     }
                 }
                 return ret;
@@ -84,7 +84,7 @@ namespace _1RM.Service.DataSource
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.DebugWarning(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                     }
                 }
                 return ret;
@@ -110,7 +110,7 @@ namespace _1RM.Service.DataSource
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.DebugWarning(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                     }
                 }
                 return ret;
@@ -185,7 +185,7 @@ namespace _1RM.Service.DataSource
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Warning(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
                 UnifyTracing.Error(e);
                 var ret = DatabaseStatus.New(EnumDatabaseStatus.OtherError, e.Message);
                 return ret;
@@ -244,7 +244,7 @@ namespace _1RM.Service.DataSource
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         return;
                     }
                     if (IoPermissionHelper.HasWritePermissionOnFile(path))

@@ -342,7 +342,7 @@ namespace _1RM.Utils.PuTTY.Model
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
         }
 
@@ -364,13 +364,13 @@ namespace _1RM.Utils.PuTTY.Model
                     }
                     catch (Exception e1)
                     {
-                        SimpleLogHelper.Warning(e1, $"regKey.SetValue({item.Key}, {item.Value}, {item.ValueKind})");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e1);
                     }
                 }
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Warning(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
             }
         }
 
@@ -430,7 +430,7 @@ namespace _1RM.Utils.PuTTY.Model
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Warning(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
             }
         }
 
@@ -444,7 +444,7 @@ namespace _1RM.Utils.PuTTY.Model
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Warning(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
             }
         }
 
@@ -471,7 +471,7 @@ namespace _1RM.Utils.PuTTY.Model
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Warning(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
                     }
                 }
             }

@@ -95,12 +95,12 @@ namespace _1RM.Service
                 var linkHowToUse = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("about_page_how_to_use"));
                 linkHowToUse.Click += (sender, args) =>
                 {
-                    HyperlinkHelper.OpenUriBySystem("https://1remote.github.io/usage/quick-start/");
+                    HyperlinkHelper.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync#readme");
                 };
                 var linkFeedback = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("about_page_feedback"));
                 linkFeedback.Click += (sender, args) =>
                 {
-                    HyperlinkHelper.OpenUriBySystem("https://github.com/1Remote/1Remote/issues");
+                    HyperlinkHelper.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
                 };
                 var exit = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("Exit"));
                 exit.Click += (sender, args) =>

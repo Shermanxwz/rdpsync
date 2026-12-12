@@ -70,7 +70,7 @@ namespace _1RM.Controls.NoteDisplay
 
             var p1 = args.MouseDevice.GetPosition(button);
 #if DEBUG
-            SimpleLogHelper.Debug($"ButtonShowNote: {p1.X}, {p1.Y}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
             bool ret = p1.X > 0
                        && p1.X < button.ActualWidth
@@ -80,7 +80,7 @@ namespace _1RM.Controls.NoteDisplay
             {
                 var p3 = args.MouseDevice.GetPosition(editor);
 #if DEBUG
-                SimpleLogHelper.Debug($"PopupNoteContent: {p3.X}, {p3.Y}, {editor.Main.ActualWidth} X {editor.Main.ActualHeight}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
                 if (p3.X > 0
                     && p3.X < editor.ActualWidth
@@ -118,7 +118,7 @@ namespace _1RM.Controls.NoteDisplay
             PopupNote.IsOpen = false;
             await Task.Yield();
             PopupNote.IsOpen = true;
-            SimpleLogHelper.Warning($"{PopupNote.Placement} {PopupNote.ActualWidth}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
             this.MouseMove -= OnMouseMove;
             this.MouseMove += OnMouseMove;
         }

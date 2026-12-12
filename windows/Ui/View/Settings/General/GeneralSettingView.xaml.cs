@@ -53,14 +53,14 @@ namespace _1RM.View.Settings.General
         {
             if (value == null)
                 return 0;
-            return (int)((SimpleLogHelper.EnumLogLevel)value);
+            return (int)((LocalDiagnostics.Level)value);
         }
 
         public object? ConvertBack(object? value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
         {
             if (value == null)
                 return null;
-            return (SimpleLogHelper.EnumLogLevel)(int.Parse(value.ToString() ?? "0"));
+            return (LocalDiagnostics.Level)(int.Parse(value.ToString() ?? "0"));
         }
     }
 }

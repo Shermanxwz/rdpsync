@@ -104,7 +104,7 @@ namespace _1RM.View.Editor
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 UnifyTracing.Error(e);
                 SelectedProtocol = ProtocolList.First();
             }
@@ -372,7 +372,7 @@ namespace _1RM.View.Editor
                                         && (property.PropertyType.GetGenericTypeDefinition() == typeof(List<>)
                                             || property.PropertyType.GetGenericTypeDefinition() == typeof(ObservableCollection<>)))
                                     {
-                                        SimpleLogHelper.Warning(property.Name + " IsGenericType!");
+                                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                                     }
                                     var obj = property.GetValue(Server);
                                     if (obj == null)
@@ -675,7 +675,7 @@ namespace _1RM.View.Editor
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     throw;
                 }
             });

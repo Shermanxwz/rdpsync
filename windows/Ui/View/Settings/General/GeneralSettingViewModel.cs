@@ -100,17 +100,16 @@ namespace _1RM.View.Settings.General
             }
         }
 
-        public string LogPath => SimpleLogHelper.GetFileFullName();
+        public string LogPath => LocalDiagnostics.FileName;
 
-        public SimpleLogHelper.EnumLogLevel LogLevel
+        public LocalDiagnostics.Level LogLevel
         {
-            get => SimpleLogHelper.WriteLogLevel;
+            get => LocalDiagnostics.Minimum;
             set
             {
-                if (SimpleLogHelper.WriteLogLevel != value)
+                if (LocalDiagnostics.Minimum != value)
                 {
-                    SimpleLogHelper.WriteLogLevel = value;
-                    SimpleLogHelper.PrintLogLevel = value;
+                    LocalDiagnostics.Minimum = value;
                     _configurationService.General.LogLevel = (int)value;
                     RaisePropertyChanged();
                     _configurationService.Save();

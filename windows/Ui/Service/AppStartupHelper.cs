@@ -96,7 +96,7 @@ namespace _1RM.Service
             {
                 NamedPipeHelper.OnMessageReceived += message =>
                 {
-                    SimpleLogHelper.Info("NamedPipeServerStream get: " + message);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Info);
                     var strings = new HashSet<string>(message.Split(new[] { SEPARATOR }, StringSplitOptions.RemoveEmptyEntries).Distinct());
                     ProcessArg(strings);
                 };
@@ -162,7 +162,7 @@ namespace _1RM.Service
                 {
                     if (arg.StartsWith(TAG_PREFIX))
                     {
-                        SimpleLogHelper.Debug("ProcessArg: " + arg);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         // tag connect
                         var tagName = arg.Substring(1);
                         var ss = IoC.Get<GlobalData>().VmItemList
@@ -174,7 +174,7 @@ namespace _1RM.Service
                     }
                     else if (arg.StartsWith(ULID_PREFIX, StringComparison.OrdinalIgnoreCase))
                     {
-                        SimpleLogHelper.Debug("ProcessArg: " + arg);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         var id = arg.Substring(ULID_PREFIX.Length).Trim();
                         var server = IoC.Get<GlobalData>().VmItemList.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.CurrentCultureIgnoreCase));
                         if (server != null && servers.Contains(server.Server) == false)
@@ -184,7 +184,7 @@ namespace _1RM.Service
                     }
                     else
                     {
-                        SimpleLogHelper.Debug("ProcessArg: " + arg);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         var ss = IoC.Get<GlobalData>().VmItemList.Where(x => string.Equals(x.DisplayName, arg, StringComparison.CurrentCultureIgnoreCase));
                         foreach (var server in ss)
                         {
@@ -198,7 +198,7 @@ namespace _1RM.Service
 
                 if (servers.Count > 0)
                 {
-                    SimpleLogHelper.Debug("Request connect servers on startup: " + string.Join(", ", servers.Select(x => x.DisplayName)));
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     GlobalEventHelper.OnRequestServersConnect?.Invoke(servers, fromView: "CLI");
                 }
             }

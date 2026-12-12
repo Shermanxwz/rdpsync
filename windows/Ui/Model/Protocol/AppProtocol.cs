@@ -88,7 +88,7 @@ namespace _1RM.Model.Protocol
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Debug(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                 return null;
             }
         }

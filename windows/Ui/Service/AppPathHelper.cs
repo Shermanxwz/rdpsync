@@ -42,7 +42,7 @@ namespace _1RM.Service
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 }
             }
         }
@@ -65,7 +65,7 @@ namespace _1RM.Service
 
 
         #region Locality
-        public string LogFilePath => Path.Combine(BaseDirPathForLocality, ".logs", $"{Assert.APP_NAME}.log.md");
+        public string LogFilePath => Path.Combine(BaseDirPathForLocality, ".logs", $"{Assert.APP_NAME}.events.log");
         public string LocalityDirPath => Path.Combine(BaseDirPathForLocality, ".locality");
         public string LocalityIconDirPath => Path.Combine(BaseDirPathForLocality, ".icons");
         public string KittyDirPath => Path.Combine(BaseDirPathForLocality, "KiTTY");

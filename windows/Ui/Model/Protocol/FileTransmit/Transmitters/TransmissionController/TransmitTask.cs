@@ -440,7 +440,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
         }
 
@@ -494,7 +494,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
         }
 
@@ -522,7 +522,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                         if (await CheckExistedFiles(remoteItems))
                         {
                             await RunTransmit();
-                            SimpleLogHelper.Debug($"{nameof(TransmitTask)}: OnTaskEnd?.Invoke({TransmitTaskStatus}, null); ");
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         }
                         else
                         {
@@ -533,7 +533,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                     catch (Exception e)
                     {
                         TransmitTaskStatus = ETransmitTaskStatus.Cancel;
-                        SimpleLogHelper.Debug($"{nameof(TransmitTask)}: OnTaskEnd?.Invoke({TransmitTaskStatus}, {e}); ");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         OnTaskEnd?.Invoke(TransmitTaskStatus, e);
                     }
                 }, _cancellationSource.Token);
@@ -697,7 +697,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                         _transmittedDataLength.Enqueue(new Tuple<DateTime, ulong>(DateTime.Now, add));
                         RaisePropertyChanged(nameof(TransmitSpeed));
                         RaisePropertyChanged(nameof(TimeRemaining));
-                        SimpleLogHelper.Debug($"{DateTime.Now}: {TransmittedByteLength}done, {TransmittedPercentage}%");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     }
                 }
                 catch (Exception e)
@@ -708,7 +708,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                         {"item.TransmittedSize", item.TransmittedSize.ToString()},
                         {"item.ByteSize", item.ByteSize.ToString()},
                     });
-                    SimpleLogHelper.Fatal(e, $"readLength = {readLength}, item.TransmittedSize = {item.TransmittedSize}, item.ByteSize = {item.ByteSize}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, e);
                 }
             }
         }
@@ -746,7 +746,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
             catch (Exception e)
             {
                 TransmitTaskStatus = ETransmitTaskStatus.Cancel;
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
         }
 
@@ -791,7 +791,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                 var item = ItemsWaitForTransmit.Peek();
                 try
                 {
-                    SimpleLogHelper.Debug($"Transmit start");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     switch (item.TransmissionType)
                     {
                         case ETransmissionType.ServerToHost:
@@ -802,7 +802,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                             await RunTransmitHostToServer(item);
                             break;
                     }
-                    SimpleLogHelper.Debug($"Transmit end, ItemsWaitForTransmit.Dequeue()");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
                     // move transmitted into ItemsHaveBeenTransmitted
                     if (ItemsWaitForTransmit.Peek() == item)
@@ -812,7 +812,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
                 catch (Exception e)
                 {
                     TransmitTaskStatus = ETransmitTaskStatus.Cancel;
-                    SimpleLogHelper.Warning(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
                     var e2 = TransmissionType == ETransmissionType.HostToServer ?
                         new Exception($"Upload to {item.DstPath}: " + e.Message, e) :
                         new Exception($"Download to {item.DstPath}: " + e.Message, e);

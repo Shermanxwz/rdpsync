@@ -35,7 +35,7 @@ namespace _1RM.View.Host.ProtocolHosts
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
         }
     }
@@ -56,7 +56,7 @@ namespace _1RM.View.Host.ProtocolHosts
             {
                 if (!this.ContainsFocus)
                 {
-                    SimpleLogHelper.Debug("AxMsRdpClient9NotSafeForScriptingEx.WndProc: Focus");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     this.Focus();
                 }
             }
@@ -140,7 +140,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (_rdpClient?.DesktopWidth > nw
                         || _rdpClient?.DesktopHeight > nh)
                     {
-                        SimpleLogHelper.DebugInfo($@"_loginResizeTimer start run... {_rdpClient?.DesktopWidth}, {nw}, {_rdpClient?.DesktopHeight}, {nh}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         ReSizeRdpToControlSize();
                     }
                     else
@@ -156,7 +156,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     }
                     else
                     {
-                        SimpleLogHelper.DebugWarning($@"_loginResizeTimer stop");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     }
                 }
             };
@@ -167,17 +167,17 @@ namespace _1RM.View.Host.ProtocolHosts
 
         ~AxMsRdpClient09Host()
         {
-            SimpleLogHelper.Debug($"Release {this.GetType().Name}({this.GetHashCode()})");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             Dispose();
         }
 
         public void Dispose()
         {
-            SimpleLogHelper.Debug($"Disposing {this.GetType().Name}({this.GetHashCode()})");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             _resizeEndTimer?.Dispose();
             _loginResizeTimer?.Dispose();
             RdpClientDispose();
-            SimpleLogHelper.Debug($"Dispose done {this.GetType().Name}({this.GetHashCode()})");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         private void OnScreenResolutionChanged()
@@ -231,7 +231,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private void RdpInitStatic()
         {
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
-            SimpleLogHelper.Debug("RDP Host: init Static");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             _rdpClient.AdvancedSettings2.EncryptionEnabled = 1;
             _rdpClient.AdvancedSettings5.EnableAutoReconnect = true;
             // setting PublicMode to false allows the saving of credentials, which prevents
@@ -260,7 +260,7 @@ namespace _1RM.View.Host.ProtocolHosts
             {
                 _rdpClient = new AxMsRdpClient9NotSafeForScriptingEx();
 
-                SimpleLogHelper.Debug("RDP Host: init new AxMsRdpClient9NotSafeForScriptingEx()");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
                 ((System.ComponentModel.ISupportInitialize)(_rdpClient)).BeginInit();
                 _rdpClient.Dock = DockStyle.Fill;
@@ -269,17 +269,17 @@ namespace _1RM.View.Host.ProtocolHosts
                 // set call back
                 _rdpClient.OnRequestGoFullScreen += (sender, args) =>
                 {
-                    SimpleLogHelper.Debug("RDP Host:  OnRequestGoFullScreen");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     OnGoToFullScreenRequested();
                 };
                 _rdpClient.OnRequestLeaveFullScreen += (sender, args) =>
                 {
-                    SimpleLogHelper.Debug("RDP Host:  OnRequestLeaveFullScreen");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     OnConnectionBarRestoreWindowCall();
                 };
                 _rdpClient.OnRequestContainerMinimize += (sender, args) =>
                 {
-                    SimpleLogHelper.Debug("RDP Host:  OnRequestContainerMinimize");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     if (ParentWindow is FullScreenWindowView)
                     {
                         ParentWindow.WindowState = WindowState.Minimized;
@@ -289,7 +289,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 _rdpClient.OnConfirmClose += (sender, args) =>
                 {
                     // invoke in the full screen mode.
-                    SimpleLogHelper.Debug("RDP Host:  RdpOnConfirmClose");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     base.OnClosed?.Invoke(base.ConnectionId);
                 };
                 _rdpClient.OnConnected += OnRdpClientConnected;
@@ -297,7 +297,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 ((System.ComponentModel.ISupportInitialize)(_rdpClient)).EndInit();
                 RdpHost.Child = _rdpClient;
 
-                SimpleLogHelper.Debug("RDP Host: init CreateControl();");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 _rdpClient.CreateControl();
             }
         }
@@ -305,7 +305,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private void RdpInitConnBar()
         {
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
-            SimpleLogHelper.Debug("RDP Host: init conn bar");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             _rdpClient.AdvancedSettings6.DisplayConnectionBar = _rdpSettings.IsFullScreenWithConnectionBar == true;
             if (_rdpClient.AdvancedSettings6.DisplayConnectionBar)
             {
@@ -327,7 +327,7 @@ namespace _1RM.View.Host.ProtocolHosts
              * DBT_DEVNODES_CHANGED     0x0007      A device has been added to or removed from the system. param = 0
              * DBT_DEVICEARRIVAL        0x8000      A device or piece of media has been inserted and is now available. param = A pointer to a structure identifying the device inserted. 
              */
-            SimpleLogHelper.Debug($"RDP: NotifyRedirectDeviceChange Receive(0x{msg:X}, 0x{wParam:X}, 0x{lParam:X})");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             if (msg == WM_DEVICECHANGE
                 && _rdpClient != null
                 && ((IMsRdpClientNonScriptable3)_rdpClient.GetOcx()).RedirectDynamicDevices)
@@ -339,7 +339,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private void RdpInitRedirect()
         {
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
-            SimpleLogHelper.Debug("RDP Host: init Redirect");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
 
             #region Redirect
@@ -460,7 +460,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         var camera = ocx.CameraRedirConfigCollection.ByIndex[(uint) i];
                         camera.Redirected = true;
                         cameraFriendlyNames.Add(ocx.CameraRedirConfigCollection.ByIndex[(uint)i].FriendlyName ?? "");
-                        SimpleLogHelper.Debug($"Redirect camera: {camera.FriendlyName}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     }
                 }
             }
@@ -473,11 +473,11 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (!string.IsNullOrEmpty(d.FriendlyName) && cameraFriendlyNames.Contains(d.FriendlyName))
                     {
                         // Skip cameras already handled by `redirect camera` to avoid double-redirect conflict
-                        SimpleLogHelper.Debug($"Redirect device: skip {d.FriendlyName}({d.DeviceDescription}) for being already redirected as camera");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         continue;
                     }
 
-                    SimpleLogHelper.Debug($"Redirect device: {d.FriendlyName}({d.DeviceDescription})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     d.RedirectionState = true;
                 }
             }
@@ -490,7 +490,7 @@ namespace _1RM.View.Host.ProtocolHosts
             #region Display
 
             _primaryScaleFactor = ScreenInfoEx.GetPrimaryScreenScaleFactor();
-            SimpleLogHelper.Debug($"RDP Host: init Display with ScaleFactor = {_primaryScaleFactor}, W = {width}, H = {height}, isReconnecting = {isReconnecting}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             if (this._rdpSettings.IsScaleFactorFollowSystem == false && this._rdpSettings.ScaleFactorCustomValue != null)
             {
@@ -547,13 +547,13 @@ namespace _1RM.View.Host.ProtocolHosts
                                 var size = GetScreenSizeIfRdpIsFullScreen();
                                 _rdpClient.DesktopWidth = size.Width;
                                 _rdpClient.DesktopHeight = size.Height;
-                                SimpleLogHelper.DebugInfo($"RDP Host: init Display set FullScreen DesktopWidth = {_rdpClient.DesktopWidth},  DesktopHeight = {_rdpClient.DesktopHeight}");
+                                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                             }
                             else
                             {
                                 _rdpClient.DesktopWidth = (int)(width * (_primaryScaleFactor / 100.0));
                                 _rdpClient.DesktopHeight = (int)(height * (_primaryScaleFactor / 100.0));
-                                SimpleLogHelper.DebugInfo(@$"RDP Host: init Display set DesktopWidth = {width} * {(_primaryScaleFactor / 100.0):F3} = {_rdpClient.DesktopWidth},  DesktopHeight = {height} * {(_primaryScaleFactor / 100.0):F3} = {_rdpClient.DesktopHeight},     RdpControl.Width = {_rdpClient.Width}, RdpControl.Height = {_rdpClient.Height}");
+                                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                                 if (_primaryScaleFactor > 100)
                                 {
                                     // size compensation since https://github.com/1Remote/1Remote/issues/537
@@ -572,7 +572,7 @@ namespace _1RM.View.Host.ProtocolHosts
                                         //_rdpClient.DesktopWidth -= c;
                                         _rdpClient.DesktopHeight -= c;
                                     }
-                                    SimpleLogHelper.DebugInfo($"RDP Host: init Display set DesktopWidth = {_rdpClient.DesktopWidth},  DesktopHeight = {_rdpClient.DesktopHeight}");
+                                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                                 }
                             }
                         }
@@ -605,13 +605,13 @@ namespace _1RM.View.Host.ProtocolHosts
             _rdpClient.AdvancedSettings8.BitmapPersistence = 0;
             _rdpClient.AdvancedSettings8.CachePersistenceActive = 0;
 
-            SimpleLogHelper.Debug($"RDP Host: Display init end: RDP.DesktopWidth = {_rdpClient.DesktopWidth}, RDP.DesktopHeight = {_rdpClient.DesktopHeight},");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         private void RdpInitPerformance()
         {
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
-            SimpleLogHelper.Debug("RDP Host: init Performance");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             #region Performance
 
@@ -676,7 +676,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         break;
                 }
             }
-            SimpleLogHelper.Debug("RdpInit: DisplayPerformance = " + _rdpSettings.DisplayPerformance + ", flag = " + Convert.ToString(nDisplayPerformanceFlag, 2));
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             _rdpClient.AdvancedSettings9.PerformanceFlags = nDisplayPerformanceFlag;
 
             #endregion Performance
@@ -685,7 +685,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private void RdpInitGateway()
         {
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
-            SimpleLogHelper.Debug("RDP Host: init Gateway");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             #region Gateway
 
@@ -937,7 +937,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error($"Error disposing RDP client: {e}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                 }
             }
         }
@@ -953,11 +953,11 @@ namespace _1RM.View.Host.ProtocolHosts
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error($"Error scheduling RDP client disposal on UI thread: {e}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                 // 如果UI线程调度失败，直接处理
                 DisposeRdpClient();
             }
-            SimpleLogHelper.Debug("RDP Host: _rdpClient.Disposed.");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
 
@@ -979,7 +979,7 @@ namespace _1RM.View.Host.ProtocolHosts
             {
                 if (_isReSizeRdpToControlSizeRunning == true)
                 {
-                    SimpleLogHelper.Debug($@"ReSizeRdpToControlSize return by isReSizeRdpToControlSizeRunning == true");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     return;
                 }
                 _isReSizeRdpToControlSizeRunning = true;
@@ -996,7 +996,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (!isPressed)
                         break;
 #if DEBUG
-                    SimpleLogHelper.Debug($@"RDP ReSizeRdpToControlSize  delay since mouse is pressed");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
                     Thread.Sleep(300);
                 }
@@ -1047,7 +1047,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         || Math.Abs((int)(_rdpClient?.DesktopHeight ?? 0) - (int)h) > 1
                         || newScaleFactor != _lastScaleFactor;
             }
-            SimpleLogHelper.Debug($@"SetRdpResolution needUpdate = {needUpdate}, UpdateSessionDisplaySettings, by: W = {_rdpClient?.DesktopWidth} -> {w}, H = {_rdpClient?.DesktopHeight} -> {h}, ScaleFactor = {_lastScaleFactor} -> {newScaleFactor}, focus = {focus}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             if (needUpdate)
                 Execute.OnUIThreadSync(() =>
                 {
@@ -1062,7 +1062,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     }
                 });
         }

@@ -86,7 +86,7 @@ namespace _1RM.View.ServerView
 
             AppData.PropertyChanged += AppDataOnPropertyChanged;
             OnGlobalDataTagListChanged();
-            SimpleLogHelper.Debug($"[{this.GetHashCode()}] {this.GetType().Name} is created");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         ~ServerPageViewModelBase()
@@ -211,7 +211,7 @@ namespace _1RM.View.ServerView
                         Task.Factory.StartNew(() =>
                         {
                             var servers = ss.Select(x => x.Server).ToList() as List<ProtocolBase>;
-                            SimpleLogHelper.Debug($" {string.Join(", ", servers.Select(x => x.DisplayName))} to be deleted");
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                             var ret = AppData.DeleteServer(servers);
                             if (!ret.IsSuccess)
                             {
@@ -400,7 +400,7 @@ namespace _1RM.View.ServerView
                         }
                         catch (Exception e)
                         {
-                            SimpleLogHelper.Warning(e);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
                             MessageBoxHelper.ErrorAlert(IoC.Translate("import_failure_with_data_format_error") + " : " + e.Message);
                         }
                         finally
@@ -486,7 +486,7 @@ namespace _1RM.View.ServerView
                         }
                         catch (Exception e)
                         {
-                            SimpleLogHelper.Warning(e);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
                             MessageBoxHelper.ErrorAlert(IoC.Translate("import_failure_with_data_format_error"));
                         }
                         finally
@@ -534,7 +534,7 @@ namespace _1RM.View.ServerView
                         }
                         catch (Exception e)
                         {
-                            SimpleLogHelper.Debug(e);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                             MessageBoxHelper.Info(IoC.Translate("import_failure_with_data_format_error"));
                         }
                         finally
@@ -590,7 +590,7 @@ namespace _1RM.View.ServerView
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Debug(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                         MessageBoxHelper.Info(IoC.Translate("import_failure_with_data_format_error"));
                     }
                 });

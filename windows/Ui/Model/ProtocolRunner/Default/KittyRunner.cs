@@ -273,7 +273,7 @@ namespace _1RM.Model.ProtocolRunner.Default
                 }
                 catch (Exception)
                 {
-                    SimpleLogHelper.Warning($"Putty theme error: can't set up key(value)=> {option.Key}({option.ValueKind})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 }
             }
 

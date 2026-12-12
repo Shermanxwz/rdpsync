@@ -109,7 +109,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
                 }
                 catch (DllNotFoundException e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     UnifyTracing.Error(e);
                     MessageBoxHelper.ErrorAlert(e.Message +
                                                 "\r\n\r\nPlease contact the developer if you get this error to help us fix it");
@@ -120,7 +120,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
                 catch (TimeoutException te)
                 {
                     if (_lastException?.Message != te.Message)
-                        SimpleLogHelper.Error(te);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, te);
                     error = te.Message;
                     _lastException = te;
                 }
@@ -133,7 +133,7 @@ namespace _1RM.Service.DataSource.DAO.Dapper
                 {
                     if (_lastException?.Message != e.Message)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         UnifyTracing.Error(e,
                             new Dictionary<string, string>() { { "DatabaseType", DatabaseType.ToString() } });
                     }

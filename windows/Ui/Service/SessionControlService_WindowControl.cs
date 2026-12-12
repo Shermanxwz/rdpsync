@@ -68,7 +68,7 @@ namespace _1RM.Service
                     return;
 
                 tab.GetViewModel().TryRemoveItem(connectionId);
-                SimpleLogHelper.Debug($@"MoveSessionToFullScreen: remove connectionId = {connectionId} from tab({tab.GetHashCode()}) ");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             }
 
             // move to full-screen-window
@@ -78,7 +78,7 @@ namespace _1RM.Service
 
             this.CleanupProtocolsAndWindows();
 
-            SimpleLogHelper.Debug($@"Move host({host.GetHashCode()}) to full({full.GetHashCode()})");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             PrintCacheCount();
         }
 
@@ -86,7 +86,7 @@ namespace _1RM.Service
         {
             Debug.Assert(_connectionId2Hosts.ContainsKey(connectionId) == true);
             var host = _connectionId2Hosts[connectionId];
-            SimpleLogHelper.Debug($@"MoveSessionToTabWindow: Moving host({host.GetHashCode()}) to any tab");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // get tab
             TabWindowView? tab;
 
@@ -107,7 +107,7 @@ namespace _1RM.Service
                         tab = this.GetOrCreateTabWindow();
                     }
 
-                    SimpleLogHelper.Debug($@"Hide full({full.GetHashCode()})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     // !importance: do not close old FullScreenWindowView, or RDP will lose conn bar when restore from tab to fullscreen.
                     full.ShowOrHide(null);
                 }
@@ -128,7 +128,7 @@ namespace _1RM.Service
                 tab.GetViewModel().SelectedItem = tab.GetViewModel().Items.First(x => x.Content == host);
             }
             tab.Activate();
-            SimpleLogHelper.Debug($@"MoveSessionToTabWindow: Moved host({host.GetHashCode()}) to tab({tab.GetHashCode()})");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             PrintCacheCount();
         }
 

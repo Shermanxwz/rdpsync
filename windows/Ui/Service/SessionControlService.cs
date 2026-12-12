@@ -95,7 +95,7 @@ namespace _1RM.Service
             .Unwrap() // observe the inner task: exceptions thrown by the async lambda land on it, not on the outer Task<Task>, so the ContinueWith below would never see them without this
             .ContinueWith(t =>
             {
-                SimpleLogHelper.Fatal(t.Exception!);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, t.Exception!);
                 Execute.OnUIThread(() =>
                     MessageBoxHelper.ErrorAlert($"Connect failed: {t.Exception!.GetBaseException().Message}"));
             }, TaskContinuationOptions.OnlyOnFaulted);
@@ -118,7 +118,7 @@ namespace _1RM.Service
             .Unwrap() // observe the inner task: exceptions thrown by the async lambda land on it, not on the outer Task<Task>, so the ContinueWith below would never see them without this
             .ContinueWith(t =>
             {
-                SimpleLogHelper.Fatal(t.Exception!);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, t.Exception!);
                 Execute.OnUIThread(() =>
                     MessageBoxHelper.ErrorAlert($"Connect failed: {t.Exception!.GetBaseException().Message}"));
             }, TaskContinuationOptions.OnlyOnFaulted);
@@ -139,7 +139,7 @@ namespace _1RM.Service
             if (!_connectionId2Hosts.ContainsKey(connectionId))
                 return false;
 
-            SimpleLogHelper.Debug($"_connectionId2Hosts ContainsKey {connectionId}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // Find activate
             if (_connectionId2Hosts[connectionId].ParentWindow is { } win)
             {
@@ -174,7 +174,7 @@ namespace _1RM.Service
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     MarkProtocolHostToClose(new string[] { connectionId });
                     CleanupProtocolsAndWindows();
                 }
@@ -210,7 +210,7 @@ namespace _1RM.Service
                 catch (Exception e)
                 {
                     // a failure here used to vanish silently (no UI feedback, no log), leaving half-closed sessions behind
-                    SimpleLogHelper.Fatal(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, e);
                 }
             });
         }
@@ -232,7 +232,7 @@ namespace _1RM.Service
                 {
                     if (!_connectionId2Hosts.TryRemove(connectionId, out var host)) continue;
 
-                    SimpleLogHelper.Debug($@"MarkProtocolHostToClose: marking to close: {host.GetType().Name}(id = {connectionId}, hash = {host.GetHashCode()})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
                     host.OnClosed -= OnRequestCloseConnection;
                     host.OnFullScreen2Window -= this.MoveSessionToTabWindow;
@@ -302,7 +302,7 @@ namespace _1RM.Service
                     // host not in either tab or full-screen
                     if (unhandledFlag && _connectionId2Hosts.TryRemove(id, out var host))
                     {
-                        SimpleLogHelper.Warning($@"MarkUnhandledProtocolToClose: marking to close: {host.GetType().Name}(id = {id}, hash = {host.GetHashCode()})");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                         host.OnClosed -= OnRequestCloseConnection;
                         host.OnFullScreen2Window -= this.MoveSessionToTabWindow;
                         _hostToBeDispose.Enqueue(host);
@@ -373,7 +373,7 @@ namespace _1RM.Service
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 }
             }
         }
@@ -389,7 +389,7 @@ namespace _1RM.Service
                 items = items.Where(x => x != null).ToList();
                 if (items.Count == 0 || items.All(x => _connectionId2Hosts.ContainsKey(x?.Content?.ConnectionId ?? "****") == false))
                 {
-                    SimpleLogHelper.Debug($@"CloseEmptyWindows: closing tab({tab.GetHashCode()})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     ++closeCount;
                     _token2TabWindows.TryRemove(key, out _);
                     _windowToBeDispose.Enqueue(tab);
@@ -402,7 +402,7 @@ namespace _1RM.Service
                 var full = kv.Value;
                 if (full.Host == null || _connectionId2Hosts.ContainsKey(full.Host.ConnectionId) == false)
                 {
-                    SimpleLogHelper.Debug($@"CloseEmptyWindows: closing full(hash = {full.GetHashCode()})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     ++closeCount;
                     _connectionId2FullScreenWindows.TryRemove(key, out _);
                     _windowToBeDispose.Enqueue(full);
@@ -412,11 +412,11 @@ namespace _1RM.Service
             PrintCacheCount();
             // 在正常的逻辑中，在关闭session时就应该把空窗体移除，不应该有空窗体的存在
             if (closeCount > 0)
-                SimpleLogHelper.DebugWarning($@"CloseEmptyWindows: {closeCount} Empty Host closed");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             if (_windowToBeDispose.IsEmpty == false)
             {
-                SimpleLogHelper.Debug($@"Closing: {_windowToBeDispose.Count} Empty Host.");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 Execute.OnUIThread(() =>
                 {
                     while (_windowToBeDispose.TryDequeue(out var window))
@@ -439,7 +439,7 @@ namespace _1RM.Service
 
         private void PrintCacheCount([CallerMemberName] string callMember = "")
         {
-            SimpleLogHelper.Debug($@"{callMember}: Current: Host = {_connectionId2Hosts.Count}, Full = {_connectionId2FullScreenWindows.Count}, Tab = {_token2TabWindows.Count}, HostToBeDispose = {_hostToBeDispose.Count}, WindowToBeDispose = {_windowToBeDispose.Count}");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
     }
 }

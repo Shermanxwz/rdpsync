@@ -52,7 +52,7 @@ namespace _1RM.Service
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     }
                 });
 
@@ -125,7 +125,7 @@ namespace _1RM.Service
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     }
                 });
                 t.Start();
@@ -148,7 +148,7 @@ namespace _1RM.Service
             host.OnFullScreen2Window += this.MoveSessionToTabWindow;
             this.MoveSessionToFullScreen(host.ConnectionId);
             host.Conn();
-            SimpleLogHelper.Debug($@"Start Conn: {server.DisplayName}({server.GetHashCode()}) by host({host.GetHashCode()}) with full");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         public string ConnectWithTab(in ProtocolBase protocolIn, in Runner runnerIn, string assignTabToken)

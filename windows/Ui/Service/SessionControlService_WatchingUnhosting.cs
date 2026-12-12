@@ -39,7 +39,7 @@ namespace _1RM.Service
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Warning(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e);
             }
 
             var ps = Process.GetProcesses();

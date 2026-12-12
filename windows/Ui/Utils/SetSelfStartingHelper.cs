@@ -263,7 +263,7 @@ namespace _1RM.Utils
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
 #endif
 
@@ -276,7 +276,7 @@ namespace _1RM.Utils
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
 #endif
 
@@ -301,7 +301,7 @@ namespace _1RM.Utils
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
 #endif
 
@@ -312,7 +312,7 @@ namespace _1RM.Utils
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
             }
 #endif
 

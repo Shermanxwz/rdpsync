@@ -13,7 +13,7 @@ namespace _1RM.Utils.Tracing
 
         public static void Error(Exception e, IDictionary<string, string>? properties = null, Dictionary<string, string>? attachments = null)
         {
-            SimpleLogHelper.Error(e);
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
         }
 
         public static void TraceSpecial(Dictionary<string, string> kys)

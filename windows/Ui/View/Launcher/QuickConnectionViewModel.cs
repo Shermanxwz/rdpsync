@@ -341,7 +341,7 @@ namespace _1RM.View.Launcher
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 UnifyTracing.Error(e, new Dictionary<string, string>()
                 {
                     {"Action", "QuickConnectionViewModel.OpenConnection"}

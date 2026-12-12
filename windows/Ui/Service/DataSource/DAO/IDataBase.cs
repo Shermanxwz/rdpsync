@@ -219,7 +219,7 @@ namespace _1RM.Service.DataSource.DAO
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Info(ex);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Info, ex);
                 return false;
             }
         }

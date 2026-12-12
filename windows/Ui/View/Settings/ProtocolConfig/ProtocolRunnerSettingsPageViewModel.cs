@@ -117,7 +117,7 @@ namespace _1RM.View.Settings.ProtocolConfig
                     }
                     catch (Exception e)
                     {
-                        SimpleLogHelper.Error(e);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                         UnifyTracing.Error(e, new Dictionary<string, string>()
                         {
                             {"Action", "ProtocolRunnerSettingsPageViewModel.CmdAddRunner"}

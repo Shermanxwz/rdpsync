@@ -1,10 +1,6 @@
 using System;
 using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.Versioning;
 using System.Text;
-using Microsoft.Win32;
 using Shawn.Utils;
 using System.Windows;
 using System.Windows.Media.Animation;
@@ -13,8 +9,6 @@ using Shawn.Utils.Wpf.Controls;
 using Shawn.Utils.Wpf.FileSystem;
 using Shawn.Utils.Wpf.PageHost;
 using Shawn.Utils.WpfResources.Theme.Styles;
-using System.Collections.Generic;
-using _1RM.Utils.Tracing;
 
 namespace _1RM.View.ErrorReport
 {
@@ -28,49 +22,7 @@ namespace _1RM.View.ErrorReport
             InitializeComponent();
             Init();
 
-            TbErrorInfo.Text = e.Message;
-
-            var sb = new StringBuilder();
-
-            sb.AppendLine("<details>");
-            sb.AppendLine();
-
-            BuildEnvironment(ref sb);
-
-            if (e.InnerException != null)
-            {
-                sb.AppendLine("## InnerException Info");
-                sb.AppendLine();
-                sb.AppendLine(e.InnerException.Message);
-                sb.AppendLine();
-
-                sb.AppendLine("## InnerException Stack Trace");
-                sb.AppendLine();
-                sb.AppendLine("```");
-                sb.AppendLine(e.InnerException.StackTrace);
-                sb.AppendLine("```");
-                sb.AppendLine();
-            }
-
-            sb.AppendLine("## Error Info");
-            sb.AppendLine();
-            sb.AppendLine(e.Message);
-            sb.AppendLine();
-
-            sb.AppendLine("## Stack Trace");
-            sb.AppendLine();
-            sb.AppendLine("```");
-            sb.AppendLine(e.StackTrace);
-            sb.AppendLine("```");
-            sb.AppendLine();
-
-            BuildRecentLog(ref sb);
-
-            sb.AppendLine("</details>");
-            sb.AppendLine();
-
-            TbErrorInfo.Text = sb.ToString();
-            UnifyTracing.Error(e, attachments: new Dictionary<string, string>() { { "log.md", TbErrorInfo.Text } });
+            TbErrorInfo.Text = LocalDiagnostics.Report(e);
         }
 
         private void Init()
@@ -84,51 +36,6 @@ namespace _1RM.View.ErrorReport
             {
                 Close();
             };
-        }
-
-        private void BuildEnvironment(ref StringBuilder sb)
-        {
-            try
-            {
-                var osRelease = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ReleaseId", "")!.ToString();
-                var osName = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "productName", "")!.ToString();
-                var osType = Environment.Is64BitOperatingSystem ? "64-bits" : "32-bits";
-                var osVersion = Environment.OSVersion.Version.ToString();
-                var platform = $"{osName} {osType} {osVersion} ({osRelease}) build {Environment.OSVersion.Version.Build}";
-                var attributes = Assembly.GetExecutingAssembly().CustomAttributes;
-                var framework = attributes.FirstOrDefault(a => a.AttributeType == typeof(TargetFrameworkAttribute));
-                var from = "";
-
-#if FOR_MICROSOFT_STORE_ONLY
-                from = "Microsoft store";
-#else
-                from = "EXE Release";
-#endif
-
-                sb.AppendLine("## Environment");
-                sb.AppendLine("");
-                sb.AppendLine("|     Component   |                       Version                      |");
-                sb.AppendLine("|:------------------|:--------------------------------------|");
-                sb.AppendLine($"|{Assert.APP_DISPLAY_NAME} | `{AppVersion.Version}({AppVersion.BuildDate})`({from})|");
-                sb.AppendLine($"|.NET Framework | `{framework?.NamedArguments?[0].TypedValue.Value?.ToString()}`    |");
-                sb.AppendLine($"|CLR            | `{Environment.Version}`       |");
-                sb.AppendLine($"|OS             | `{platform}`                  |");
-                sb.AppendLine();
-            }
-            catch
-            {
-                // ignored
-            }
-        }
-
-        private static void BuildRecentLog(ref StringBuilder sb)
-        {
-            sb.AppendLine("## Recent Log ");
-            sb.AppendLine();
-            sb.AppendLine("```");
-            sb.AppendLine(SimpleLogHelper.GetLog());
-            sb.AppendLine("```");
-            sb.AppendLine();
         }
 
         private void ButtonCopyToClipboard_OnClick(object sender, RoutedEventArgs e)
@@ -171,25 +78,7 @@ namespace _1RM.View.ErrorReport
         {
             try
             {
-                HyperlinkHelper.OpenUriBySystem("https://github.com/1Remote/1Remote/issues");
-            }
-            catch
-            {
-                // ignored
-            }
-        }
-
-        private void ButtonSendByEmail_OnClick(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                string mailto = string.Format("mailto:{0}?Subject={1}&Body={2}", "veckshawn@gmail.com", $"{Assert.APP_DISPLAY_NAME} error report.", "");
-#pragma warning disable CS0618
-#pragma warning disable SYSLIB0013 // 类型或成员已过时
-                mailto = Uri.EscapeUriString(mailto);
-#pragma warning restore SYSLIB0013 // 类型或成员已过时
-#pragma warning restore CS0618
-                HyperlinkHelper.OpenUriBySystem(mailto);
+                HyperlinkHelper.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
             }
             catch
             {

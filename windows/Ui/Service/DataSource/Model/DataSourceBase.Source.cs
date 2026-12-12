@@ -48,7 +48,7 @@ namespace _1RM.Service.DataSource.Model
         {
             if (!_lastReadTimestamp.ContainsKey(tableName) || _lastReadTimestamp[tableName] <= 0)
             {
-                SimpleLogHelper.Debug($"Check NeedRead of [{DataSourceName}] = RAM 0 < DB any = True");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 return true;
             }
 
@@ -72,7 +72,7 @@ namespace _1RM.Service.DataSource.Model
             var ret = dataBase.GetTableUpdateTimestamp(tableName);
             if (!ret.IsSuccess)
             {
-                SimpleLogHelper.Debug($"Check NeedRead of [{DataSourceName}] = RAM {_lastReadTimestamp[tableName]} < DB {ret.Result} = {_lastReadTimestamp[tableName] < ret.Result}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 SetStatus(false);
             }
             else
@@ -147,7 +147,7 @@ namespace _1RM.Service.DataSource.Model
                         }
                         catch (Exception e)
                         {
-                            SimpleLogHelper.DebugInfo(e);
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug, e);
                         }
                     }
                     SetStatus(true);
@@ -190,7 +190,7 @@ namespace _1RM.Service.DataSource.Model
                 SetStatus(dataBase.IsConnected() == true);
                 if (!result.IsSuccess)
                 {
-                    SimpleLogHelper.DebugError(result.ErrorInfo);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     return new Tuple<bool, string>(false, result.ErrorInfo);
                 }
             }
@@ -231,7 +231,7 @@ namespace _1RM.Service.DataSource.Model
                 if (initTablesResult.IsSuccess == false)
                 {
                     SetStatus(false);
-                    SimpleLogHelper.DebugWarning(initTablesResult.ErrorInfo);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     return DatabaseStatus.New(Status, initTablesResult.ErrorInfo);
                 }
             }

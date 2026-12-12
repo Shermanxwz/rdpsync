@@ -97,7 +97,7 @@ namespace _1RM
 
         public static void Init()
         {
-            SimpleLogHelper.WriteLogLevel = SimpleLogHelper.EnumLogLevel.Disabled;
+            LocalDiagnostics.Minimum = LocalDiagnostics.Level.Disabled;
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
             UnifyTracing.Init();
         }
@@ -170,9 +170,8 @@ namespace _1RM
                 CheckAllPathsPermission(paths, alert: string.IsNullOrWhiteSpace(UiSelfTestReportDir), exitIfError: true);
             }
 
-            SimpleLogHelper.WriteLogLevel = SimpleLogHelper.EnumLogLevel.Info;
-            SimpleLogHelper.PrintLogLevel = SimpleLogHelper.EnumLogLevel.Debug;
-            SimpleLogHelper.LogFileName = AppPathHelper.Instance.LogFilePath;
+            LocalDiagnostics.Minimum = LocalDiagnostics.Level.Info;
+            LocalDiagnostics.FileName = AppPathHelper.Instance.LogFilePath;
 
             KeywordMatchServiceObj = new KeywordMatchService();
             try
@@ -189,12 +188,12 @@ namespace _1RM
             }
             catch (Exception e)
             {
-                SimpleLogHelper.Error(e);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 newConfiguration.SqliteDatabasePath = AppPathHelper.Instance.SqliteDbDefaultPath;
                 ConfigurationServiceObj = new ConfigurationService(KeywordMatchServiceObj, newConfiguration);
             }
 
-            SimpleLogHelper.WriteLogLevel = (SimpleLogHelper.EnumLogLevel)ConfigurationServiceObj.General.LogLevel;
+            LocalDiagnostics.Minimum = (LocalDiagnostics.Level)ConfigurationServiceObj.General.LogLevel;
 
             if (string.IsNullOrWhiteSpace(ConfigurationServiceObj.LocalDataSource.Path))
             {
@@ -224,7 +223,7 @@ namespace _1RM
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                 }
 
                 _localDataConnectionStatus = dataSourceService.InitLocalDataSource(local);

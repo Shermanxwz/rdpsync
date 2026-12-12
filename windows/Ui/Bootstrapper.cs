@@ -135,7 +135,7 @@ namespace _1RM
             // See: https://github.com/1Remote/1Remote/issues/924
             if (IsTransientGdiError(e.Exception))
             {
-                SimpleLogHelper.Warning($"Transient GDI+ error suppressed: {e.Exception.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 e.Handled = true;
                 return;
             }
@@ -151,7 +151,7 @@ namespace _1RM
             // See: https://github.com/dotnet/wpf/issues/11440
             if (IsTransientDwmCompositionError(e.Exception))
             {
-                SimpleLogHelper.Warning($"Transient DWM composition error suppressed: {e.Exception.Message}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                 e.Handled = true;
                 return;
             }
@@ -168,7 +168,7 @@ namespace _1RM
                 // Log and handle UI operations outside of lock
                 if (exceptionToHandle != null)
                 {
-                    SimpleLogHelper.Fatal(exceptionToHandle);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, exceptionToHandle);
                     UnifyTracing.Error(exceptionToHandle, new Dictionary<string, string>()
                     {
                         {"Where", "Bootstrapper.OnUnhandledException"},

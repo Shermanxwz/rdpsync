@@ -83,7 +83,7 @@ namespace _1RM.Controls.NoteDisplay
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Error(ex);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, ex);
             }
         }
 
@@ -99,7 +99,7 @@ namespace _1RM.Controls.NoteDisplay
             }
             catch (Exception ex)
             {
-                SimpleLogHelper.Error(ex);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Error, ex);
             }
         }
 

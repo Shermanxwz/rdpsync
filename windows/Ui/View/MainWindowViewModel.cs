@@ -473,7 +473,7 @@ namespace _1RM.View
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     UnifyTracing.Error(e);
                 }
             };
@@ -496,7 +496,7 @@ namespace _1RM.View
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error(e);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
                     UnifyTracing.Error(e);
                 }
             };

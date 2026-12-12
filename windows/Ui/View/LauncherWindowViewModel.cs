@@ -139,7 +139,7 @@ namespace _1RM.View
         {
             if (this.View is LauncherWindowView { IsClosing: false } window)
             {
-                SimpleLogHelper.Debug($"Call shortcut to invoke launcher Visibility = {window.Visibility}");
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 if (IoC.Get<MainWindowViewModel>().TopLevelViewModel != null) return;
                 if (IoC.Get<ConfigurationService>().Launcher.LauncherEnabled == false) return;
 
@@ -217,21 +217,21 @@ namespace _1RM.View
                 case GlobalHotkeyHooker.RetCode.ERROR_HOTKEY_NOT_REGISTERED:
                 {
                     var msg = $"{IoC.Translate("hotkey_registered_fail")}: {r.Item2}";
-                    SimpleLogHelper.Warning(msg);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                     MessageBoxHelper.Warning(msg);
                     break;
                 }
                 case GlobalHotkeyHooker.RetCode.ERROR_HOTKEY_ALREADY_REGISTERED:
                 {
                     var msg = $"{IoC.Translate("hotkey_already_registered")}: {r.Item2}";
-                    SimpleLogHelper.Warning(msg);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                     MessageBoxHelper.Warning(msg);
                     break;
                 }
                 default:
                 {
                     var msg = $"Failed to register hotkey {hotKeyModifierKeys} + {hotKeyKey}, error code: {r.Item1}";
-                    SimpleLogHelper.Warning(msg);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning);
                     MessageBoxHelper.Warning(msg);
                     UnifyTracing.Error(new Exception(msg));
                     break;

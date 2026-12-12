@@ -70,7 +70,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (value == ProtocolHostStatus.Connected)
                         HasConnected = true;
 
-                    SimpleLogHelper.Debug(this.GetType().Name + ": Status => " + value);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     _status = value;
                     OnCanResizeNowChanged?.Invoke();
                 }

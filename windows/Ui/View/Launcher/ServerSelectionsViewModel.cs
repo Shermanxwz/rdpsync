@@ -77,7 +77,7 @@ namespace _1RM.View.Launcher
                         if (value == _filter)
                         {
 #if DEBUG
-                            SimpleLogHelper.DebugWarning("CalcVisibleByFilter");
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
                             CalcVisibleByFilter();
                         }
@@ -323,7 +323,7 @@ namespace _1RM.View.Launcher
             }
 #if DEBUG
             sw.Stop();
-            SimpleLogHelper.DebugInfo($"CalcVisibleByFilter: {sw.ElapsedMilliseconds}ms");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
 
 #if DEBUG
@@ -334,7 +334,7 @@ namespace _1RM.View.Launcher
             IoC.Get<LauncherWindowViewModel>().ReSetWindowHeight();
 #if DEBUG
             sw2.Stop();
-            SimpleLogHelper.DebugInfo($"CalcVisibleByFilter-step2: {sw2.ElapsedMilliseconds}ms");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
         }
 

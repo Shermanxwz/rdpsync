@@ -21,7 +21,6 @@ namespace _1RM.View.ServerView
     {
         public static void TagList_PreviewMouseMoveEvent(object sender, MouseEventArgs e)
         {
-            //SimpleLogHelper.Debug($"{e.LeftButton} + {sender is Grid}");
             if (e.LeftButton == MouseButtonState.Pressed)
             {
                 try
@@ -69,10 +68,8 @@ namespace _1RM.View.ServerView
                     int removedIdx = items.IndexOf(toBeMoved);
                     int targetIdx = items.IndexOf(target);
 #if DEBUG
-                    SimpleLogHelper.Debug($"Before Drop:" + string.Join(", ",
-                        items.Select((x, i) => new Tuple<string, bool, int>(x.Name, x.IsPinned, i))
-                            .Where(x => x.Item2).Select(x => $"{x.Item1}({x.Item3})")));
-                    SimpleLogHelper.Debug($"Drop: {toBeMoved.Name}({removedIdx}) -> {target.Name}({targetIdx})");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
                     bool isNextDoor = false; // 是否相邻
                     {
@@ -119,9 +116,7 @@ namespace _1RM.View.ServerView
                             viewModel.ReLoadTags();
                         }
 #if DEBUG
-                        SimpleLogHelper.Debug($"After Drop:" + string.Join(", ",
-                                items.Select((x, i) => new Tuple<string, bool, int>(x.Name, x.IsPinned, i))
-                            .Where(x => x.Item2).Select(x => $"{x.Item1}({x.Item3})")));
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
                     }
                 }

@@ -65,7 +65,7 @@ namespace _1RM.Service
                 var c = await FindFirstConnectableAddressAsync(pingCredentials, "test");
                 if (c != null)
                 {
-                    SimpleLogHelper.Debug($"Connected to {c.Address}:{c.Port}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 }
             });
         }
@@ -97,7 +97,7 @@ namespace _1RM.Service
                 Title = protocolDisplayName + ": " + IoC.Translate("Availability detection"),
                 PingTestItems = uiPingItems
             };
-            SimpleLogHelper.Debug($"FindFirstConnectableAddressAsync in {uiPingItems.Count} address, showing dlg...");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             await Execute.OnUIThreadAsync(() => { IoC.Get<IWindowManager>().ShowWindow(dlg); });
 
             var taskList = new List<(Task<bool?> Task, Credential Credential)>();
@@ -133,7 +133,7 @@ namespace _1RM.Service
                     }
                     catch (Exception ex)
                     {
-                        SimpleLogHelper.Error($"Error testing connection: {ex.Message}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                         await Execute.OnUIThreadAsync(() => pingTestItem.Status = PingStatus.Failed);
                         return false;
                     }
@@ -161,7 +161,7 @@ namespace _1RM.Service
                 }
                 catch (Exception e)
                 {
-                    SimpleLogHelper.Error($"Error in countdown task: {e.Message}");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error);
                 }
             }, cts.Token);
 
@@ -180,7 +180,7 @@ namespace _1RM.Service
                     if (taskInfo != default && await taskInfo.Task == true)
                     {
                         successfulCredential = taskInfo.Credential;
-                        SimpleLogHelper.DebugInfo($"Task for credential {successfulCredential.Name} completed successfully. Cancelling remaining tasks.");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         break;
                     }
                 }
@@ -249,7 +249,7 @@ namespace _1RM.Service
                 credential.Port = string.IsNullOrEmpty(credential.Port) ? credentials.First().Port : credential.Port;
             }
 
-            SimpleLogHelper.Debug($"FindFirstConnectableAddressSimpleAsync testing {credentials.Count} addresses...");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             var taskList = new List<(Task<bool?> Task, Credential Credential)>();
             for (int i = 0; i < credentials.Count; i++)
@@ -269,7 +269,7 @@ namespace _1RM.Service
                     }
                     catch (Exception ex)
                     {
-                        SimpleLogHelper.Debug($"Error testing connection: {ex.Message}");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         return false;
                     }
                 }, cts.Token);
@@ -290,7 +290,7 @@ namespace _1RM.Service
                     if (taskInfo != default && await taskInfo.Task == true)
                     {
                         successfulCredential = taskInfo.Credential;
-                        SimpleLogHelper.DebugInfo($"Task for credential {successfulCredential.Name} completed successfully. Cancelling remaining tasks.");
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                         break;
                     }
                 }
@@ -308,7 +308,7 @@ namespace _1RM.Service
             }
 
             // None of the addresses are connectable
-            SimpleLogHelper.Debug("No connectable address found");
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             return null;
         }
 
@@ -333,7 +333,7 @@ namespace _1RM.Service
             var assignCredential = protocol.AlternateCredentials.FirstOrDefault(x => x.Name == assignCredentialName);
             if (assignCredential != null)
             {
-                SimpleLogHelper.Debug("using assign credential: " + assignCredentialName);
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 newCredential.SetCredential(assignCredential);
                 if (protocol.DisplayName != assignCredentialName)
                     newCredential.Name = $"{protocol.DisplayName} ({assignCredentialName})";
