@@ -21,6 +21,29 @@ class TestPresentation(unittest.TestCase):
         self.p=Presentation(self.surface,self.surface,lambda event,**kw:self.events.append((event,kw)))
         self.monitor=object()
 
+    def test_new_output_must_settle_before_a_single_map(self):
+        now = [1.0]
+        surface = self.surface
+        p = Presentation(surface, surface, lambda *args, **kw: None,
+                         settle_seconds=1, now=lambda: now[0])
+        size = (0, 0, 1024, 768)
+        self.assertFalse(p.observe(self.monitor, size))
+        now[0] = 1.75
+        self.assertFalse(p.observe(self.monitor, (0, 0, 0, 0)))
+        self.assertFalse(p.observe(self.monitor, size))
+        now[0] = 2.0
+        self.assertFalse(p.observe(self.monitor, size))
+        now[0] = 2.75
+        self.assertEqual(surface.calls, [])
+        self.assertTrue(p.observe(self.monitor, size))
+        self.assertTrue(p.observe(self.monitor, (0, 0, 1280, 720)))
+        self.assertEqual(surface.calls, ['fullscreen', 'show', 'present', 'focus', 'draw'])
+        p.observe(None, None)
+        self.assertFalse(p.observe(self.monitor, size))
+        now[0] = 3.75
+        self.assertTrue(p.observe(self.monitor, size))
+        self.assertEqual(surface.calls.count('show'), 2)
+
     def test_old_count_only_counterfactual_and_new_geometry_gate(self):
         old=Surface()
         # Exact old condition: a reported monitor exists, window not visible.
