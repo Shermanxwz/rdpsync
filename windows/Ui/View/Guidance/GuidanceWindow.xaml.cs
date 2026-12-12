@@ -17,7 +17,6 @@ namespace _1RM.View.Guidance
             InitializeComponent();
             Grid1.RenderTransform = new System.Windows.Media.TranslateTransform();
             Grid2.RenderTransform = new System.Windows.Media.TranslateTransform();
-            _step = 0;
             Grid1.Visibility = Visibility.Visible;
             Grid2.Visibility = Visibility.Collapsed;
 

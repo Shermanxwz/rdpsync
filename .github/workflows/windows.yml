@@ -115,7 +115,14 @@ jobs:
             if ($setup.ExitCode -ne 0) { throw 'WebView2 Runtime setup failed.' }
           }
 
-      - name: Run live Desktop GUI + HTTP WebDAV + TCP X.224 RDP real-environment acceptance
+      - name: Prepare the disposable loopback SSH fixture
+        shell: pwsh
+        run: |
+          $classPath = Join-Path $env:RUNNER_TEMP "rdpsync-ssh-jars"
+          mvn -B -q -f windows/fixtures/ssh/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DoutputDirectory=$classPath"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to restore the test-only SSH peer.' }
+
+      - name: Exercise the Windows desktop with WebDAV, RDP X.224, SSH PTY, WebView2 and SFTP
         shell: pwsh
         run: |
           $dataDir = Join-Path $env:RUNNER_TEMP "rdpsync-e2e-data"
@@ -124,8 +131,9 @@ jobs:
 
           $exePath = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64\RdpSync.exe"
           Write-Host "Launching live GUI acceptance on $exePath ..."
-          $proc = Start-Process -FilePath $exePath -ArgumentList @("--data-dir", $dataDir, "--ui-self-test", $reportDir) -PassThru -Wait
-          Write-Host "RdpSync.exe exited with code: $($proc.ExitCode)"
+          $classPath = Join-Path $env:RUNNER_TEMP "rdpsync-ssh-jars\*"
+          java --class-path "$classPath" windows/fixtures/ssh/WindowsSshFixture.java "$exePath" "$dataDir" "$reportDir"
+          $exitCode = $LASTEXITCODE
 
           $reportPath = Join-Path $reportDir "ui-acceptance-report.json"
           if (-not (Test-Path $reportPath)) {
@@ -138,8 +146,9 @@ jobs:
           $report = $reportRaw | ConvertFrom-Json
           $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
           $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
-          if (-not $report.ok -or $proc.ExitCode -ne 0 -or $ssh.Count -ne 1 -or $editor.Count -ne 1) {
-            throw "Live GUI acceptance failed! ExitCode=$($proc.ExitCode)"
+          $peer = @($report.steps | Where-Object { $_.step -eq '08-windows-ssh-loopback' -and $_.ok -eq $true })
+          if (-not $report.ok -or $exitCode -ne 0 -or $ssh.Count -ne 1 -or $editor.Count -ne 1 -or $peer.Count -ne 1) {
+            throw "Live GUI acceptance failed! ExitCode=$exitCode"
           }
 
           foreach ($png in @(

@@ -47,7 +47,8 @@ namespace _1RM.Service.SelfTest
             report["steps"] = steps;
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(75));
-            using var webDavServer = new LocalWebDavTestServer("devuser", "RdpSync#2026!");
+            var testLogin = Guid.NewGuid().ToString("N");
+            using var webDavServer = new LocalWebDavTestServer("devuser", testLogin);
             using var rdpListener = new LocalX224RdpListener();
 
             try
@@ -128,7 +129,7 @@ namespace _1RM.Service.SelfTest
                 mvm.OpenWebDavDialog();
                 mvm.WebDavEditUrl = webDavServer.BaseUrl + "dav/rdpsync/";
                 mvm.WebDavEditUserName = "devuser";
-                mvm.WebDavEditPassword = "RdpSync#2026!";
+                mvm.WebDavEditPassword = testLogin;
                 await WaitUiSettledAsync(250);
 
                 bool testOk = await mvm.TestWebDavSettingsAsync(mvm.WebDavEditUrl, mvm.WebDavEditUserName, mvm.WebDavEditPassword);
@@ -139,7 +140,7 @@ namespace _1RM.Service.SelfTest
                 mvm.SaveWebDavSettings(mvm.WebDavEditUrl, mvm.WebDavEditUserName, mvm.WebDavEditPassword, includePasswords: false);
                 var profileDiskJson = File.ReadAllText(AppPathHelper.Instance.ProfileJsonPath, Encoding.UTF8);
                 Ensure(profileDiskJson.Contains("DPAPI:v1:", StringComparison.Ordinal), "WebDAV password must be DPAPI encrypted on disk.");
-                Ensure(!profileDiskJson.Contains("RdpSync#2026!", StringComparison.Ordinal), "Plaintext WebDAV password must NEVER appear on disk.");
+                Ensure(!profileDiskJson.Contains(testLogin, StringComparison.Ordinal), "Plaintext WebDAV password must NEVER appear on disk.");
                 steps.Add(new JObject { ["step"] = "01-webdav-dialog-and-dpapi", ["ok"] = true, ["testMessage"] = mvm.WebDavDialogMessage });
 
                 // Step 3: Add 1 Local RDP Server pointing to Live X.224 Listener + Execute Bidirectional WebDAV Merge
@@ -300,6 +301,11 @@ namespace _1RM.Service.SelfTest
                         await renderer.RenderBytesAsync(Encoding.UTF8.GetBytes("offline renderer ready\r\n"), cts.Token);
                         steps.Add(new JObject { ["step"] = "06-offline-terminal", ["ok"] = true,
                             ["acknowledgedFrames"] = 2, ["columns"] = renderer.Columns, ["rows"] = renderer.Rows });
+                        if (Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_PORT") != null)
+                        {
+                            report["stage"] = "live-ssh-terminal";
+                            steps.Add(await SshDesktopAcceptance.RunAsync(terminal, renderer, cts.Token));
+                        }
                     }
                     finally { terminal.Close(); }
                 }
