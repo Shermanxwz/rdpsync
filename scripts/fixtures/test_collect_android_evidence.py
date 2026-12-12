@@ -132,8 +132,19 @@ class PhoneRotationTests(unittest.TestCase):
             with self.assertRaises(AssertionError): m.rotation_frames(value)
 
     def test_navigation_requires_actual_back_restore(self):
-        value = dict(passed=True, original_orientation=1, restored_orientation=1, scope='synthetic validator', fixture_password_format=1, fixture_id=1)
+        before = dict(system_overlay_absent=True, activity_decor_focused=True, custom_readiness=True,
+                      readiness_satisfied=True, acknowledged=True)
+        value = dict(passed=True, original_orientation=1, restored_orientation=1, scope='synthetic validator',
+                     fixture_password_format=1, fixture_id=1, back_sent=True,
+                     landscape_readiness=before, system_immersive_coachmark=dict(acknowledged=False))
         m.validate_navigation_rotation(value)
+        for field in ('system_overlay_absent','activity_decor_focused','custom_readiness','readiness_satisfied'):
+            with self.subTest(field=field), self.assertRaises(AssertionError):
+                m.validate_navigation_rotation(dict(value, landscape_readiness=dict(before, **{field: False})))
+        with self.assertRaises(AssertionError):
+            m.validate_navigation_rotation(dict(value, system_immersive_coachmark=dict(acknowledged=True)))
+        with self.assertRaises(AssertionError):
+            m.validate_navigation_rotation(dict(value, back_sent=False))
         value['restored_orientation'] = 0
         with self.assertRaises(AssertionError): m.validate_navigation_rotation(value)
 

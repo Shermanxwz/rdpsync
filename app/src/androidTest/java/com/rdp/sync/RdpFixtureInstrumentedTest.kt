@@ -119,9 +119,9 @@ class RdpFixtureInstrumentedTest {
                 compose.onAllNodesWithText("连接地址或服务器名称无效，无法安全验证证书。").fetchSemanticsNodes().isNotEmpty()
             }
             assertFalse(RdpConnector.isConnected())
-            receipt.put("system_immersive_coachmark", acknowledgeSystemImmersiveCoachmark(activity,
+            val initialOverlay = acknowledgeSystemImmersiveCoachmark(activity,
                 { compose.mainClock.advanceTimeBy(32) }, { screenshot("navigation-system-immersive-coachmark") },
-                { receipt.put("system_immersive_coachmark", it) }, allowAcknowledgement = true))
+                { receipt.put("system_immersive_coachmark", it) }, allowAcknowledgement = true)
             // Even a not-connected session exposes the phone rotation action.
             tapAccessibleControl("会话菜单")
             boundedScroll.to(compose.onNodeWithText("旋转屏幕")).performClick()
@@ -129,9 +129,27 @@ class RdpFixtureInstrumentedTest {
                 activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
                     activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             }
+            // Configuration can change before the new surface is focused, and Android's
+            // first immersive hint can arrive after the portrait observation. Deliver one
+            // Back only after the menu has closed and the landscape decor owns focus.
+            val beforeBack = acknowledgeSystemImmersiveCoachmark(activity,
+                { compose.mainClock.advanceTimeBy(100); instrumentation.waitForIdleSync() },
+                { screenshot("navigation-landscape-system-immersive-coachmark") },
+                { receipt.put("landscape_readiness", it) },
+                readyWhenSystemOverlayAbsent = {
+                    compose.onAllNodesWithText("旋转屏幕").fetchSemanticsNodes().isEmpty() &&
+                        compose.runOnUiThread {
+                            val decor = activity.window.decorView
+                            decor.hasWindowFocus() && decor.height > 0 && decor.width > decor.height &&
+                                activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        }
+                }, allowAcknowledgement = !initialOverlay.getBoolean("acknowledged"))
+            assertTrue(beforeBack.getBoolean("activity_decor_focused"))
             screenshot("navigation-rotation-before-back")
-            assertTrue(instrumentation.uiAutomation.performGlobalAction(
-                android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            val backSent = instrumentation.uiAutomation.performGlobalAction(
+                android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            receipt.put("back_sent", backSent)
+            assertTrue(backSent)
             waitFor("real NavHost Back restores detail and previous requested orientation") {
                 activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT &&
                     activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT &&
@@ -177,6 +195,19 @@ class RdpFixtureInstrumentedTest {
         }
     }
 
+    private suspend fun verifyEffectResumption() {
+        val main = Looper.getMainLooper()
+        val entryTid = android.os.Process.myTid()
+        check(main.isCurrentThread) { "RDP effect did not start on the main looper" }
+        // Sample Linux thread IDs at the actual execution sites instead of carrying a
+        // Thread instance through the continuation. Retain only the assertion result.
+        val ioTid = withContext(Dispatchers.IO) { android.os.Process.myTid() }
+        check(ioTid != entryTid) { "RDP IO probe never left the UI thread" }
+        check(main.isCurrentThread && android.os.Process.myTid() == entryTid) {
+            "RDP composition did not return to the original main looper after IO"
+        }
+    }
+
     @Test fun realDesktopDisplayInputResizeAndWeakLink() {
         measurements.put("fixture_app_locale", appLocale.receipt)
         measurements.put("fixture_ime_setting", imeSetting.receipt)
@@ -208,10 +239,7 @@ class RdpFixtureInstrumentedTest {
                     if (showing.value) {
                         // Probe the same IO-to-composition boundary on each fresh connection.
                         LaunchedEffect(Unit) {
-                            val worker = withContext(Dispatchers.IO) { Thread.currentThread() }
-                            check(worker !== Looper.getMainLooper().thread && Looper.myLooper() === Looper.getMainLooper()) {
-                                "RDP composition must resume on the main looper after IO"
-                            }
+                            verifyEffectResumption()
                             mainThreadResumes.incrementAndGet()
                         }
                         RdpConnectionScreen(device.value) { showing.value = false }

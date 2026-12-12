@@ -103,6 +103,11 @@ def validate_navigation_rotation(value):
     assert value.get('scope'), 'Missing actual navigation scope'
     assert value.get('fixture_password_format') == 1
     assert type(value.get('fixture_id')) is int and value['fixture_id'] > 0
+    assert value.get('back_sent') is True
+    before = value['landscape_readiness']
+    assert all(before.get(k) is True for k in ('system_overlay_absent', 'activity_decor_focused',
+                                               'custom_readiness', 'readiness_satisfied'))
+    assert not (before.get('acknowledged') and value['system_immersive_coachmark'].get('acknowledged'))
 
 
 def directories(kind):
@@ -375,6 +380,10 @@ class Collector:
                     frames += ['diagnostics.txt', 'navigation-rotation-before-back.png', 'navigation-rotation-back-restored.png']
                     if navigation.get('system_immersive_coachmark', {}).get('acknowledged'):
                         frames.append('navigation-system-immersive-coachmark.png')
+                    if navigation.get('landscape_readiness', {}).get('acknowledged'):
+                        frames.append('navigation-landscape-system-immersive-coachmark.png')
+                    if self.best_effort and navigation.get('failure'):
+                        frames.append('navigation-rotation-failure.png')
                     if self.best_effort:
                         for index, row in enumerate(values.get(directory, {}).get('phone_screen_rotations', []), 1):
                             filename = f'rotation-{index}-failure.png'
