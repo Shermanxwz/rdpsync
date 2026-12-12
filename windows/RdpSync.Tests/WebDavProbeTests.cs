@@ -33,9 +33,26 @@ public sealed class WebDavProbeTests
         Assert.AreEqual(1, peer.Deletes);
     }
 
+    [TestMethod]
+    public async Task RejectedCollectionProbesCannotCreateOrVisitOtherPaths()
+    {
+        foreach (int code in new[] { 301, 401, 403, 429, 500 })
+        {
+            var peer = new ProbePeer { CollectionError = code };
+            using var client = new HttpClient(peer);
+            var service = new WebDavSyncService(client);
+            var error = await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+                service.TestConnectionAsync("https://example.invalid/dav/folder/", "测试", "临时-ß"));
+            Assert.AreEqual(code, error.StatusCode);
+            CollectionAssert.AreEqual(new[] { "PROPFIND /dav/folder/" }, peer.Requests);
+        }
+    }
+
     private sealed class ProbePeer : HttpMessageHandler
     {
         public readonly HashSet<string> Names = new();
+        public int CollectionError;
+        public readonly List<string> Requests = new();
         public bool RejectWrites;
         public bool Changed;
         public int Deletes;
@@ -47,6 +64,8 @@ public sealed class WebDavProbeTests
             Assert.AreEqual("Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("测试:临时-ß")),
                 request.Headers.Authorization!.ToString());
             var path = request.RequestUri!.AbsolutePath;
+            Requests.Add(request.Method.Method + " " + path);
+            if (CollectionError != 0) return new HttpResponseMessage((HttpStatusCode)CollectionError);
             switch (request.Method.Method)
             {
                 case "PROPFIND":

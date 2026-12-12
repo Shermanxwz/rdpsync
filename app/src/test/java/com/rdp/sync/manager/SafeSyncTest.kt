@@ -74,6 +74,40 @@ class SafeSyncTest {
         assertEquals(listOf("\"owned\""), deletes)
     }
 
+    @Test fun errorProbingACollectionNeverCreatesOrVisitsAnotherPath() {
+        for (code in listOf(301, 401, 403, 429, 500)) {
+            paths.clear()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    paths.add(request.method + " " + request.path)
+                    return MockResponse().setResponseCode(code)
+                }
+            }
+            val result = WebDavSyncService.testConnection(server.url("/dav/folder/").toString(), "test", "fixture")
+            assertTrue(result.isFailure)
+            assertEquals(listOf("PROPFIND /dav/folder/"), paths.toList())
+        }
+    }
+
+    @Test fun collectionCreationKeepsEscapedSeparatorsInTheirOriginalSegment() {
+        val available = mutableSetOf("/dav/")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                paths.add(request.method + " " + path)
+                return when (request.method) {
+                    "PROPFIND" -> MockResponse().setResponseCode(if (path in available) 207 else 404)
+                    "MKCOL" -> { available.add(path); MockResponse().setResponseCode(201) }
+                    "GET" -> MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(500)
+                }
+            }
+        }
+        val url = server.url("/dav/a%2Fb/final/").toString()
+        assertTrue(WebDavSyncService.syncFromCloud(url, "test", "fixture").isSuccess)
+        assertEquals(listOf("MKCOL /dav/a%2Fb/", "MKCOL /dav/a%2Fb/final/"), paths.filter { it.startsWith("MKCOL") })
+    }
+
     @Test fun mixedProtocolsCannotBeImportedAsRdpOrReuploaded() {
         val mixed = JSONObject().put("host", "fixture.invalid").put("username", "tester")
             .put("password", "local-only").put("windowsMeta", JSONObject().put("protocol", "SSH"))

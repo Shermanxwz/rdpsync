@@ -356,6 +356,7 @@ namespace RdpSync.Tests
                 Assert.AreEqual("\"server-version\"", server.LastIfMatch);
                 Assert.IsNull(server.LastIfNoneMatch);
                 Assert.AreEqual(3, cfgSvc.LocalDataSource.Database_GetServers().Items.Count);
+                Assert.IsFalse(server.SawCookie, "WebDAV sessions must not inherit a server cookie.");
             }
             finally
             {
@@ -367,6 +368,7 @@ namespace RdpSync.Tests
         {
             private readonly HttpListener _listener = new();
             private readonly string _expectedAuth;
+            public volatile bool SawCookie;
             public volatile bool RejectMerge;
             public int RejectedPutCount { get; private set; }
             public string? LastIfMatch { get; private set; }
@@ -411,6 +413,8 @@ namespace RdpSync.Tests
                                 resp.Close();
                                 continue;
                             }
+                            if (!string.IsNullOrEmpty(req.Headers["Cookie"])) SawCookie = true;
+                            resp.AppendHeader("Set-Cookie", "dav=unrelated; Path=/");
                             var p = req.Url?.AbsolutePath ?? "/";
                             var dk = p.TrimEnd('/') + "/";
                             var fk = "/" + p.Trim('/');

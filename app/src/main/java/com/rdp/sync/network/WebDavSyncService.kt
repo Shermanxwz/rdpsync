@@ -50,7 +50,7 @@ object WebDavSyncService {
     private fun syncToCloudUnsafe(devices: JSONArray, baseUrl: String, username: String, password: String,
         file: SyncFile, previous: Snapshot? = null): Result<String> {
         val cleanBaseUrl = normalizeCollectionUrl(baseUrl)
-        ensureCollectionExists(cleanBaseUrl, username, password).getOrElse { return Result.failure(it) }
+        ensureCollectionExists(cleanBaseUrl, username, password)
         val targetUrl = buildFileUrl(cleanBaseUrl, file)
         val payload = JSONObject()
             .put("schema", 1)
@@ -78,7 +78,7 @@ object WebDavSyncService {
 
     private fun syncFromCloudUnsafe(baseUrl: String, username: String, password: String, file: SyncFile, missingIsEmpty: Boolean): Result<Snapshot> {
         val cleanBaseUrl = normalizeCollectionUrl(baseUrl)
-        ensureCollectionExists(cleanBaseUrl, username, password).getOrElse { return Result.failure(it) }
+        ensureCollectionExists(cleanBaseUrl, username, password)
         val request = Request.Builder()
             .url(buildFileUrl(cleanBaseUrl, file))
             .get()
@@ -106,8 +106,7 @@ object WebDavSyncService {
 
     private fun testConnectionUnsafe(baseUrl: String, username: String, password: String): Result<String> {
         val cleanBaseUrl = normalizeCollectionUrl(baseUrl)
-        val directoryResult = ensureCollectionExists(cleanBaseUrl, username, password)
-        if (directoryResult.isFailure) return Result.failure(directoryResult.exceptionOrNull() ?: IOException("WebDAV 目录检查失败"))
+        ensureCollectionExists(cleanBaseUrl, username, password)
         val readWriteResult = verifyReadWrite(cleanBaseUrl, username, password)
         if (readWriteResult.isFailure) return Result.failure(readWriteResult.exceptionOrNull() ?: IOException("WebDAV 读写测试失败"))
         return Result.success("WebDAV 连接正常，目录可读写。")
@@ -141,37 +140,32 @@ object WebDavSyncService {
         return executeUnit(delete, "OK").map { Unit }
     }
 
-    private fun ensureCollectionExists(baseUrl: String, username: String, password: String): Result<Unit> {
+    private fun ensureCollectionExists(baseUrl: String, username: String, password: String) {
         val auth = basicAuth(username, password)
-        propfind(baseUrl, auth).onSuccess { return Result.success(Unit) }
+        if (collectionExists(baseUrl, auth)) return
 
-        // 目录不存在时逐级 MKCOL。409 通常代表父目录不存在；405 通常代表目录已存在或服务端不允许在文件路径 MKCOL。
+        // A missing collection is the only reason to create anything. Preserve escaped
+        // separators and the exact base path when deriving the parent collection URLs.
         val uri = URI(baseUrl)
-        val segments = uri.path.trim('/').split('/').filter { it.isNotBlank() }
-        var currentPath = if (uri.path.startsWith("/")) "/" else ""
-        for (segment in segments) {
-            currentPath = (currentPath.trimEnd('/') + "/" + segment).trimEnd('/') + "/"
-            val currentUri = URI(uri.scheme, uri.authority, currentPath, null, null).toString()
-            val exists = propfind(currentUri, auth).isSuccess
-            if (!exists) {
+        val path = uri.rawPath
+        for (end in path.indices) {
+            if (path[end] != '/' || end == 0 || path[end - 1] == '/') continue
+            val parent = uri.scheme + "://" + uri.rawAuthority + path.substring(0, end + 1)
+            if (!collectionExists(parent, auth)) {
                 val mkcol = Request.Builder()
-                    .url(currentUri)
+                    .url(parent)
                     .method("MKCOL", "".toRequestBody(null))
                     .header("Authorization", auth)
                     .build()
                 client.newCall(mkcol).execute().use { response ->
-                    when (response.code) {
-                        201, 204, 405 -> Unit
-                        else -> return Result.failure(SyncFailure.http(response.code))
-                    }
+                    if (!response.isSuccessful && response.code != 405) throw SyncFailure.http(response.code)
                 }
             }
         }
-
-        return propfind(baseUrl, auth).map { Unit }
+        if (!collectionExists(baseUrl, auth)) throw SyncFailure.http(404)
     }
 
-    private fun propfind(url: String, auth: String): Result<Unit> {
+    private fun collectionExists(url: String, auth: String): Boolean {
         val body = """
             <?xml version="1.0" encoding="utf-8" ?>
             <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>
@@ -182,7 +176,13 @@ object WebDavSyncService {
             .header("Depth", "0")
             .header("Authorization", auth)
             .build()
-        return executeUnit(request, "OK").map { Unit }
+        return client.newCall(request).execute().use { response ->
+            when {
+                response.isSuccessful -> true
+                response.code == 404 -> false
+                else -> throw SyncFailure.http(response.code)
+            }
+        }
     }
 
     private fun executeUnit(request: Request, successMessage: String): Result<String> = try {

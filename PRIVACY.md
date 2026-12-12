@@ -6,7 +6,9 @@ RdpSync uses local storage and user-selected infrastructure. There is no project
 
 The app stores profile names, RDP host/port, username/domain/server name, preferred dimensions, display settings and per-profile certificate fingerprints. RDP and saved WebDAV passwords use Android Keystore-backed authenticated encryption; profile metadata and WebDAV URL/username remain readable within the app's private storage. Passwords exist in memory while needed. Details and migration/key-loss limitations are in [SECURITY.md](SECURITY.md).
 
-App backup and data transfer are disabled. The side-by-side preview has its own storage and does not automatically inherit the original app's profiles or credentials.
+SSH host metadata and trust fingerprints are stored locally. Saved SSH login material uses a device-bound Android Keystore key. A file selected for key import remains at its original location unless you remove it.
+
+Android backup and device-to-device transfer of application data are disabled. The 1.5.0 candidate uses the `com.rdp.sync` package. An earlier preview with a different package ID has separate storage. A build signed with a development key cannot update a release signed with a different key.
 
 ## Windows local data
 
@@ -18,10 +20,13 @@ Application diagnostics record operation categories and call sites. Before shari
 
 ## Network data
 
-Only user-selected RDP connections and WebDAV operations send application data:
+Connections, sync and update checks have different destinations.
+
+- Windows checks the latest RdpSync release on `api.github.com` when its version checker starts and once per hour by default. GitHub receives the request IP address and a fixed `RdpSync-release-check/1` user agent. This request contains no profile, session or account data. Select **Do not check for new version** in General settings to turn it off.
+- SSH and SFTP contact the selected host. After the host key is verified, the server receives the login exchange and the commands or directory requests for that session. External clients and configured external databases can make additional connections.
 
 - Android checks the selected RDP certificate against the local trust decision. Windows uses the system RDP control and its certificate policy. Check any identity warning with the server administrator.
-- WebDAV authentication goes to the configured endpoint. Use HTTPS. Connection settings are local. Editing the URL or username clears the password in the draft.
+- WebDAV authentication goes to the configured service. Clients can check and create missing parent collections on that service. They do not follow redirects or keep a shared WebDAV cookie jar. Use HTTPS. Connection settings are local. Editing the URL or username clears the password in the draft.
 - Manual SSH sync can send names, host addresses, ports, usernames, groups, tags, icons, colors, order and stable IDs to `rdpsync_ssh_profiles.json`. Windows separates local-only profiles and the WebDAV account catalog. Android offers the local SSH list for manual reconciliation with the confirmed account. Check the destination and the list before confirming.
 - SSH login passwords, passphrases, private keys, local key references and host trust are excluded from the sync format. Do not put secrets in names, tags or other metadata.
 - Default profile-only sync uses `rdpsync_profiles.json`, including connection metadata but **omitting passwords**. Its download/import preserves matching local passwords.
@@ -41,7 +46,7 @@ Phone storage redirection is **off by default**. When you explicitly enable phon
 - Only the user-selected RDP session receives drive redirection while enabled; no data is uploaded to any project-operated service.
 - Read/write access allows remote session applications to directly read, create, modify, rename, and delete files in the redirected phone folders.
 - Stopping sharing (**Stop sharing / 停止共享**) or disconnecting revokes future remote access for the session; already completed writes, deletions, or transmitted bytes cannot be recalled, and a stale drive icon may remain visible in the remote file manager until refreshed or reconnected.
-- Note: Historical Preview 3 design documents (`docs/SHARED_DRIVE_DESIGN.md`) describe the earlier app-private Shared Space prototype replaced in `v1.3.1` by direct phone storage redirection.
+- Note: Version 1.4.0 offered phone storage redirection. The 1.5.0 candidate also provides a separate app-private Shared Space.
 
 ## Explicit File Transfer (CLIPRDR Fallback)
 

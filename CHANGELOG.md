@@ -4,6 +4,7 @@
 
 - Added a Windows WPF client, shared RDP profile ordering, device-local SSH credentials, an interactive terminal and a read-only SFTP browser.
 - Separated SSH metadata from both RDP files. Added conditional writes and scoped SSH conflict handling. Both editors discard the old login when the WebDAV destination changes.
+- RDP merge checks the remote revision when available and protects first-time creation. A rejected write leaves local records and ordering intact. WebDAV directory provisioning stops on authorization errors and redirects.
 - Restored separate app-private and phone storage grants on Android. Adjusted the session menu and keyboard strip to keep the remote display usable in small viewports.
 - Removed the Windows utility dependency without a visible redistribution license. Generate RDP interop assemblies with the installed SDK and verify local terminal assets at build time.
 - Added cross-client protocol tests, GUI acceptance, privacy checks and stricter separation of development builds from official signing.

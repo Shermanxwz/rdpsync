@@ -74,6 +74,7 @@ namespace _1RM.Service.Sync
         {
             ConnectTimeout = TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            UseCookies = false,
             AllowAutoRedirect = false
         })
         {
@@ -291,20 +292,18 @@ namespace _1RM.Service.Sync
             var initialCheck = await PropfindAsync(cleanBaseUrl, username, password, ct).ConfigureAwait(false);
             if (initialCheck.Ok)
                 return;
-            if (initialCheck.StatusCode is 401 or 403)
+            if (initialCheck.StatusCode != 404)
                 throw WebDavSyncException.FromHttp(initialCheck.StatusCode);
 
             var uri = new Uri(cleanBaseUrl);
             var authorityPrefix = $"{uri.Scheme}://{uri.Authority}";
-            var segments = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var currentPath = "/";
-
-            foreach (var seg in segments)
+            var path = uri.AbsolutePath;
+            for (var end = 1; end < path.Length; end++)
             {
-                currentPath = currentPath.TrimEnd('/') + "/" + seg + "/";
-                var currentUrl = authorityPrefix + currentPath;
+                if (path[end] != '/' || path[end - 1] == '/') continue;
+                var currentUrl = authorityPrefix + path[..(end + 1)];
                 var probe = await PropfindAsync(currentUrl, username, password, ct).ConfigureAwait(false);
-                if (probe.StatusCode is 401 or 403)
+                if (!probe.Ok && probe.StatusCode != 404)
                     throw WebDavSyncException.FromHttp(probe.StatusCode);
 
                 if (!probe.Ok)
@@ -343,7 +342,7 @@ namespace _1RM.Service.Sync
             {
                 return await _client.SendAsync(request, ct).ConfigureAwait(false);
             }
-            catch (TaskCanceledException)
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
                 throw new WebDavSyncException("WebDAV 连接超时，请检查网络或服务器地址。");
             }
