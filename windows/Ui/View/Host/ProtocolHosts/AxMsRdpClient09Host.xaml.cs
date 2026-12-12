@@ -7,7 +7,6 @@ using _1RM.Utils.WindowsApi;
 using MSTSCLib;
 using Stylet;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -28,7 +27,8 @@ namespace _1RM.View.Host.ProtocolHosts
         {
             try
             {
-                ((IMsRdpExtendedSettings)axHost.GetOcx()).set_Property(propertyName, ref value);
+                if (axHost.GetOcx() is IMsRdpExtendedSettings settings)
+                    settings.set_Property(propertyName, ref value);
             }
             catch (Exception e)
             {
@@ -110,10 +110,10 @@ namespace _1RM.View.Host.ProtocolHosts
                 Header = "Ctrl + Alt + Del",
                 Command = new RelayCommand((o) =>
                 {
-                    if (_rdpClient != null)
+                    if (_rdpClient?.GetOcx() is { } native)
                     {
                         _rdpClient.Focus();
-                        new MsRdpClientNonScriptableWrapper(_rdpClient.GetOcx()).SendKeys(
+                        new MsRdpClientNonScriptableWrapper(native).SendKeys(
                             new int[] { 0x1d, 0x38, 0x53, 0x53, 0x38, 0x1d },
                             new bool[] { false, false, false, true, true, true, });
                     }
@@ -218,7 +218,8 @@ namespace _1RM.View.Host.ProtocolHosts
 
 
 
-            var secured = (MSTSCLib.IMsTscNonScriptable)_rdpClient.GetOcx();
+            var secured = _rdpClient.GetOcx() as IMsTscNonScriptable
+                ?? throw new InvalidOperationException("The RDP authentication interface is unavailable.");
             secured.ClearTextPassword = UnSafeStringEncipher.DecryptOrReturnOriginalString(_rdpSettings.Password);
             _rdpClient.FullScreenTitle = _rdpSettings.DisplayName + " - " + _rdpSettings.SubTitle;
 
@@ -325,12 +326,9 @@ namespace _1RM.View.Host.ProtocolHosts
              * DBT_DEVICEARRIVAL        0x8000      A device or piece of media has been inserted and is now available. param = A pointer to a structure identifying the device inserted. 
              */
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            if (msg == WM_DEVICECHANGE
-                && _rdpClient != null
-                && ((IMsRdpClientNonScriptable3)_rdpClient.GetOcx()).RedirectDynamicDevices)
-            {
-                new MsRdpClientNonScriptableWrapper(_rdpClient.GetOcx()).NotifyRedirectDeviceChange(wParam, lParam);
-            }
+            if (msg == WM_DEVICECHANGE && _rdpSettings.EnableRedirectDrivesPlugIn == true &&
+                _rdpClient?.GetOcx() is IMsRdpClientNonScriptable3 { RedirectDynamicDrives: true } native)
+                new MsRdpClientNonScriptableWrapper(native).NotifyRedirectDeviceChange(wParam, lParam);
         }
 
         private void RdpInitRedirect()
@@ -341,35 +339,36 @@ namespace _1RM.View.Host.ProtocolHosts
 
             #region Redirect
 
-            // purpose is not clear
-            ((IMsRdpClientNonScriptable3)_rdpClient.GetOcx()).RedirectDynamicDrives = true; // Specifies or retrieves whether dynamically attached Plug and Play (PnP) drives that are enumerated while in a session are available for redirection. https://docs.microsoft.com/en-us/windows/win32/termserv/imsrdpclientnonscriptable3-redirectdynamicdrives
+            var native = _rdpClient.GetOcx() as IMsRdpClientNonScriptable7
+                ?? throw new InvalidOperationException("The RDP redirection interface is unavailable.");
+            var dynamicSettings = (IMsRdpClientNonScriptable3)native;
+            bool currentDrives = _rdpSettings.EnableDiskDrives == true;
+            bool laterDrives = _rdpSettings.EnableRedirectDrivesPlugIn == true;
 
-            if (_rdpSettings.EnableDiskDrives == true || _rdpSettings.EnableRedirectDrivesPlugIn == true)
+            // The drive checkbox never grants access to arbitrary Plug and Play devices.
+            _rdpClient.AdvancedSettings9.RedirectDrives = currentDrives || laterDrives;
+            dynamicSettings.RedirectDynamicDevices = false;
+            if (!currentDrives && laterDrives)
             {
-                _rdpClient.AdvancedSettings9.RedirectDrives = true;
-                // you must redirect disk drive if you want to redirect usb disk
-                if (_rdpSettings.EnableRedirectDrivesPlugIn == true)
-                {
-                    ((IMsRdpClientNonScriptable3)_rdpClient.GetOcx()).RedirectDynamicDevices = true; // Specifies whether dynamically attached PnP devices that are enumerated while in a session are available for redirection. https://docs.microsoft.com/en-us/windows/win32/termserv/imsrdpclientnonscriptable3-redirectdynamicdevices
-                    RedirectDevice();
-                }
+                native.DriveCollection.RescanDrives(false);
+                for (uint i = 0; i < native.DriveCollection.DriveCount; i++)
+                    native.DriveCollection.DriveByIndex[i].RedirectionState = false;
             }
+            dynamicSettings.RedirectDynamicDrives = laterDrives;
 
-            // disable local disk
-            if (_rdpSettings.EnableDiskDrives == false)
+            // A camera is an independent grant and uses only the camera channel.
+            native.CameraRedirConfigCollection.RedirectByDefault = false;
+            if (_rdpSettings.EnableRedirectCameras == true)
             {
-                var ocx = (MSTSCLib.IMsRdpClientNonScriptable7)_rdpClient.GetOcx();
-                ocx.DriveCollection.RescanDrives(false);
-                for (int i = 0; i < ocx.DriveCollection.DriveCount; i++)
-                {
-                    ocx.DriveCollection.DriveByIndex[(uint)i].RedirectionState = false;
-                }
+                native.CameraRedirConfigCollection.Rescan();
+                for (uint i = 0; i < native.CameraRedirConfigCollection.Count; i++)
+                    native.CameraRedirConfigCollection.ByIndex[i].Redirected = true;
             }
-
 
             _rdpClient.AdvancedSettings9.RedirectClipboard = _rdpSettings.EnableClipboard == true;
             _rdpClient.AdvancedSettings9.RedirectPrinters = _rdpSettings.EnablePrinters == true;
-            _rdpClient.AdvancedSettings9.RedirectPOSDevices = _rdpSettings.EnablePorts == true;
+            _rdpClient.AdvancedSettings9.RedirectPorts = _rdpSettings.EnablePorts == true;
+            _rdpClient.AdvancedSettings9.RedirectPOSDevices = false;
             _rdpClient.AdvancedSettings9.RedirectSmartCards = _rdpSettings.EnableSmartCardsAndWinHello == true;
 
 
@@ -436,50 +435,18 @@ namespace _1RM.View.Host.ProtocolHosts
         }
 
 
-        public void RedirectDevice()
+        // Read back the actual ActiveX flags on the isolated test session.
+        internal bool LocalSharingDisabled()
         {
-            var ocx = _rdpClient?.GetOcx() as MSTSCLib.IMsRdpClientNonScriptable7;
-            if (ocx == null)
-                return;
-
-            // Collect FriendlyNames of cameras redirected via the RDPECCAM channel so that
-            // the same physical device is not also claimed by the USB DeviceCollection channel,
-            // which would cause a server-side double-redirect conflict. ref: https://github.com/1Remote/1Remote/issues/1071
-            var cameraFriendlyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            // redirect camera
-            {
-                ocx.CameraRedirConfigCollection.RedirectByDefault = false;
-                if (_rdpSettings.EnableRedirectCameras == true)
-                {
-                    ocx.CameraRedirConfigCollection.Rescan(); // enumerates connected camera devices
-                    for (int i = 0; i < ocx.CameraRedirConfigCollection.Count; i++)
-                    {
-                        var camera = ocx.CameraRedirConfigCollection.ByIndex[(uint) i];
-                        camera.Redirected = true;
-                        cameraFriendlyNames.Add(ocx.CameraRedirConfigCollection.ByIndex[(uint)i].FriendlyName ?? "");
-                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                    }
-                }
-            }
-            // redirect device
-            {
-                ocx.DeviceCollection.RescanDevices(false);
-                for (uint i = 0; i < ocx.DeviceCollection.DeviceCount; i++)
-                {
-                    var d = ocx.DeviceCollection.DeviceByIndex[i];
-                    if (!string.IsNullOrEmpty(d.FriendlyName) && cameraFriendlyNames.Contains(d.FriendlyName))
-                    {
-                        // Skip cameras already handled by `redirect camera` to avoid double-redirect conflict
-                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                        continue;
-                    }
-
-                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                    d.RedirectionState = true;
-                }
-            }
+            if (_rdpClient?.GetOcx() is not IMsRdpClientNonScriptable7 native) return false;
+            var devices = (IMsRdpClientNonScriptable3)native;
+            var settings = _rdpClient.AdvancedSettings9;
+            return !devices.RedirectDynamicDrives && !devices.RedirectDynamicDevices &&
+                !native.CameraRedirConfigCollection.RedirectByDefault && !settings.RedirectDrives &&
+                !settings.RedirectClipboard && !settings.RedirectPrinters && !settings.RedirectPorts &&
+                !settings.RedirectPOSDevices && !settings.RedirectSmartCards &&
+                !_rdpClient.AdvancedSettings8.AudioCaptureRedirectionMode;
         }
-
 
         private void RdpInitDisplay(int width = 0, int height = 0, bool isReconnecting = false)
         {
@@ -588,7 +555,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
                 case ERdpFullScreenFlag.EnableFullAllScreens:
                     base.CanFullScreen = true;
-                    ((IMsRdpClientNonScriptable5)_rdpClient.GetOcx()).UseMultimon = true;
+                    if (_rdpClient.GetOcx() is IMsRdpClientNonScriptable5 monitors) monitors.UseMultimon = true;
                     break;
                 case ERdpFullScreenFlag.EnableFullScreen:
                 default:

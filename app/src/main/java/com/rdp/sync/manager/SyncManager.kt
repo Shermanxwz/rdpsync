@@ -101,7 +101,9 @@ object SyncManager {
             return ""
         }
         // Android's org.json can stringify objects in getString; never turn malformed fields into UI text.
-        return get(name) as? String ?: throw SyncFailure.invalidFormat()
+        val value = get(name) as? String ?: throw SyncFailure.invalidFormat()
+        if (name != "password" && value.any { it.isISOControl() }) throw SyncFailure.invalidFormat()
+        return value
     }
 
     fun testWebDav(): Result<DeviceSyncResult> = safeSync {

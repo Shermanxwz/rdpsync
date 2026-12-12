@@ -88,20 +88,9 @@ namespace _1RM.Model.Protocol
                 a);
 
             rdpConfig.AuthenticationLevel = 2;
-            rdpConfig.KeyboardHook = 0;
-            //rdpConfig.AudioMode = 2;
-            rdpConfig.AudioCaptureMode = 0;
-
-            rdpConfig.RedirectPosDevices = 0;
-            rdpConfig.DeviceStoreDirect = "";
-            rdpConfig.DriveStoreDirect = "";
-            rdpConfig.RedirectDrives = 0;
-            rdpConfig.RedirectComPorts = 1;
-            rdpConfig.RedirectClipboard = 1;
-            rdpConfig.RedirectPrinters = 0;
-            rdpConfig.RedirectSmartCards = 1;
+            // RemoteApp has no local resource checkboxes. Use the same private
+            // defaults as a new RDP profile. Explicit local .rdp options still apply.
             rdpConfig.KeyboardHook = 2;
-            rdpConfig.AudioCaptureMode = 1;
             rdpConfig.AutoReconnectionEnabled = 1;
 
             rdpConfig.RemoteApplicationMode = 1;

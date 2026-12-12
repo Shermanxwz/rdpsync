@@ -277,8 +277,8 @@ namespace _1RM.Model.Protocol
 
         #region resource switch
 
-        private bool? _enableClipboard = true;
-        [DefaultValue(true)]
+        private bool? _enableClipboard = false;
+        [DefaultValue(false)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool? EnableClipboard
         {
@@ -287,7 +287,7 @@ namespace _1RM.Model.Protocol
         }
 
         private bool? _enableDiskDrives = false;
-        [DefaultValue(true)]
+        [DefaultValue(false)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool? EnableDiskDrives
         {
@@ -296,7 +296,7 @@ namespace _1RM.Model.Protocol
         }
 
         private bool? _enableRedirectDrivesPlugIn = false;
-        [DefaultValue(true)]
+        [DefaultValue(false)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool? EnableRedirectDrivesPlugIn
         {
@@ -307,7 +307,7 @@ namespace _1RM.Model.Protocol
 
 
         private bool? _enableRedirectCameras = false;
-        [DefaultValue(true)]
+        [DefaultValue(false)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool? EnableRedirectCameras
         {
@@ -821,23 +821,20 @@ namespace _1RM.Model.Protocol
             }
 
 
-            if (this.EnableDiskDrives == true)
+            // A wildcard also grants drives plugged in later. List only existing
+            // drive letters when the user chose current drives alone.
+            bool current = EnableDiskDrives == true;
+            bool later = EnableRedirectDrivesPlugIn == true;
+            rdpConfig.RedirectDrives = current && later ? 1 : 0;
+            rdpConfig.DriveStoreDirect = (current, later) switch
             {
-                rdpConfig.DriveStoreDirect = "*";
-                rdpConfig.RedirectDrives = 1;
-            }
-            else
-            {
-                rdpConfig.DriveStoreDirect = "";
-                rdpConfig.RedirectDrives = 0;
-            }
-
-            if (this.EnableRedirectDrivesPlugIn == true)
-            {
-                rdpConfig.RedirectDrives = 1;
-                rdpConfig.DriveStoreDirect += ";DynamicDrives";
-                rdpConfig.DriveStoreDirect = rdpConfig.DriveStoreDirect.Trim(';');
-            }
+                (true, true) => "*",
+                (true, false) => string.Join(";", Environment.GetLogicalDrives()) + ";",
+                (false, true) => "DynamicDrives",
+                _ => string.Empty,
+            };
+            rdpConfig.DeviceStoreDirect = string.Empty;
+            rdpConfig.CameraStoreDirect = EnableRedirectCameras == true ? "*" : string.Empty;
 
             if (this.EnableClipboard == true)
                 rdpConfig.RedirectClipboard = 1;
@@ -953,12 +950,8 @@ namespace _1RM.Model.Protocol
 
 
             rdp.DisplayPerformance = EDisplayPerformance.Auto;
-            rdp.EnableDiskDrives = rdpConfig.RedirectDrives > 0 || false == string.IsNullOrEmpty(rdpConfig.DriveStoreDirect.Replace("DynamicDrives", "").Trim());
-            rdp.EnableRedirectDrivesPlugIn = rdpConfig.DriveStoreDirect.IndexOf("DynamicDrives", StringComparison.OrdinalIgnoreCase) >= 0;
-            rdp.EnableClipboard = rdpConfig.RedirectClipboard > 0;
-            rdp.EnablePrinters = rdpConfig.RedirectPrinters > 0;
-            rdp.EnablePorts = rdpConfig.RedirectComPorts > 0;
-            rdp.EnableSmartCardsAndWinHello = rdpConfig.RedirectSmartCards > 0;
+            // Imported settings identify the remote endpoint. Grant local devices
+            // separately in the profile editor on this computer.
             rdp.EnableKeyCombinations = rdpConfig.KeyboardHook > 0;
             switch (rdpConfig.AudioMode)
             {
@@ -972,7 +965,6 @@ namespace _1RM.Model.Protocol
                 case 1: rdp.AudioQualityMode = EAudioQualityMode.Medium; break;
                 case 2: rdp.AudioQualityMode = EAudioQualityMode.High; break;
             }
-            rdp.EnableAudioCapture = rdpConfig.AudioCaptureMode > 0;
 
 
             switch (rdpConfig.GatewayUsageMethod)

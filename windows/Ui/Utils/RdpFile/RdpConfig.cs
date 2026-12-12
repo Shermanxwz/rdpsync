@@ -188,7 +188,7 @@ namespace _1RM.Utils.RdpFile
         /// [2021-11-23 not work see #125]Determines whether local disk drives on the client computer will be redirected and available in the remote session.
         /// </summary>
         [RdpConfName("redirectdrives:i:")]
-        public int RedirectDrives { get; set; } = 1;
+        public int RedirectDrives { get; set; } = 0;
 
         [RdpConfName("redirectposdevices:i:")]
         public int RedirectPosDevices { get; set; } = 0;
@@ -307,7 +307,7 @@ namespace _1RM.Utils.RdpFile
         /// The hardware ID for one or more Plug and Play devices - Redirect the specified supported Plug and Play device(s).
         /// </summary>
         [RdpConfName("devicestoredirect:s:")]
-        public string DeviceStoreDirect { get; set; } = "*";
+        public string DeviceStoreDirect { get; set; } = "";
 
         /// <summary>
         /// Determines which local disk drives on the client computer will be redirected and available in the remote session.
@@ -317,7 +317,7 @@ namespace _1RM.Utils.RdpFile
         /// The drive and labels for one or more drives - Redirect the specified drive(s). e.g. "C:\;D:\;"
         /// </summary>
         [RdpConfName("drivestoredirect:s:")]
-        public string DriveStoreDirect { get; set; } = "*";
+        public string DriveStoreDirect { get; set; } = "";
 
         /// <summary>
         /// Configures which cameras to redirect.
@@ -325,7 +325,7 @@ namespace _1RM.Utils.RdpFile
         /// "*" or ""
         /// </summary>
         [RdpConfName("camerastoredirect:s:")]
-        public string CameraStoreDirect { get; set; } = "*";
+        public string CameraStoreDirect { get; set; } = "";
 
         /// <summary>
         /// Specifies the name of the domain in which the user account that will be used to sign in to the remote computer is located.
@@ -380,8 +380,11 @@ namespace _1RM.Utils.RdpFile
                 foreach (RdpConfNameAttribute attr in prop.GetCustomAttributes(typeof(RdpConfNameAttribute), false))
                 {
                     var value = prop.GetValue(this)?.ToString();
-                    if (string.IsNullOrWhiteSpace(value) == false)
-                        settings.Add(attr.Name, value);
+                    if (value != null && value.Any(char.IsControl))
+                        throw new InvalidDataException("Invalid line in RDP profile.");
+                    if (!string.IsNullOrWhiteSpace(value) || prop.Name is nameof(DeviceStoreDirect)
+                        or nameof(DriveStoreDirect) or nameof(CameraStoreDirect))
+                        settings.Add(attr.Name, value ?? string.Empty);
                 }
             }
 

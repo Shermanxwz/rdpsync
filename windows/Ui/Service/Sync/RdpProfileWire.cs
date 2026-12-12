@@ -187,7 +187,10 @@ namespace _1RM.Service.Sync
             }
             if (token.Type != JTokenType.String)
                 throw WebDavSyncException.InvalidFormat();
-            return token.Value<string>() ?? string.Empty;
+            var value = token.Value<string>() ?? string.Empty;
+            if (name != "password" && value.Any(char.IsControl))
+                throw WebDavSyncException.InvalidFormat();
+            return value;
         }
 
         private static int ReadIntField(JObject obj, string name, int defaultValue)

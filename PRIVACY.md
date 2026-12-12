@@ -14,6 +14,8 @@ Android backup and device-to-device transfer of application data are disabled. T
 
 Windows stores profiles and UI settings locally. The current Windows account protects saved logins using DPAPI. Profile names, endpoints, tags, account names, trust fingerprints and ordering remain sensitive metadata. A user or process with access to that account may read them. Other users cannot import DPAPI-protected data as a portable password vault. Older 1Remote stores can require fresh credentials.
 
+New Windows RDP profiles keep clipboard, printers, drives, cameras, microphone, ports and smart cards off. A newly imported WebDAV or `.rdp` profile does not grant these permissions. Review existing profiles and any additional local RDP options before use. Previously saved local choices remain effective. Existing drives and drives attached later have separate controls. Selecting drives alone never grants general Plug and Play access. A file exported for existing drives can contain local drive letters.
+
 The native terminal uses local xterm.js resources and WebView2. Terminal traffic goes to the chosen SSH server. The in-app SFTP preview lists directories in the remote home without downloading files or allowing writes. Legacy external runners have their own logging, settings and network behavior. Built-in command templates do not pass a saved password on the command line.
 
 Application diagnostics record operation categories and call sites. Before sharing a report, check it and any screenshots for local data. Changes to diagnostics do not erase old logs, past screenshots or previously exported backups.

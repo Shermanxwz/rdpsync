@@ -108,6 +108,14 @@ class SafeSyncTest {
         assertEquals(listOf("MKCOL /dav/a%2Fb/", "MKCOL /dav/a%2Fb/final/"), paths.filter { it.startsWith("MKCOL") })
     }
 
+    @Test fun multilineMetadataCannotBecomeAdditionalDesktopSettings() {
+        for (field in listOf("host", "name", "domain", "username", "rdpServerName")) {
+            val item = JSONObject().put("host", "fixture.invalid").put("username", "test")
+                .put(field, "first\r\nsecond")
+            assertTrue(runCatching { SyncManager.parseDevices(listOf(item), false) }.isFailure)
+        }
+    }
+
     @Test fun mixedProtocolsCannotBeImportedAsRdpOrReuploaded() {
         val mixed = JSONObject().put("host", "fixture.invalid").put("username", "tester")
             .put("password", "local-only").put("windowsMeta", JSONObject().put("protocol", "SSH"))

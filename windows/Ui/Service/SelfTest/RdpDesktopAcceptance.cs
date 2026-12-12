@@ -21,10 +21,14 @@ internal static class RdpDesktopAcceptance
         report["stage"] = "rdp-first-frame";
         await WaitForColorAsync(host, 24, 166, 197, report, token);
         report["rdpFirstSample"] = report["rdpSample"]!.DeepClone();
+        if (!host.LocalSharingDisabled())
+            throw new InvalidOperationException("An unrequested local RDP resource is enabled.");
+        report["rdpLocalSharingDisabled"] = true;
         var control = (AxHost)host.RdpHost.Child;
         report["stage"] = "rdp-remote-input";
         control.Focus();
-        new MsRdpClientNonScriptableWrapper(control.GetOcx()).SendKeys(
+        var native = control.GetOcx() ?? throw new InvalidOperationException("No ActiveX input interface.");
+        new MsRdpClientNonScriptableWrapper(native).SendKeys(
             new[] { 0x1e, 0x1e }, new[] { false, true });
         await WaitForColorAsync(host, 232, 137, 24, report, token);
         report["stage"] = "rdp-frame-after-input";

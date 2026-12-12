@@ -6,6 +6,7 @@
 - Separated SSH metadata from both RDP files. Added conditional writes and scoped SSH conflict handling. Both editors discard the old login when the WebDAV destination changes.
 - RDP merge checks the remote revision when available and protects first-time creation. A rejected write leaves local records and ordering intact. WebDAV directory provisioning stops on authorization errors and redirects.
 - Restored separate app-private and phone storage grants on Android. Adjusted the session menu and keyboard strip to keep the remote display usable in small viewports.
+- Made resource sharing opt-in for new Windows RDP and RemoteApp entries. A file import no longer grants access to local devices. The Android certificate dialog ignores stray taps outside it and cancelling releases the rejected session.
 - Removed the Windows utility dependency without a visible redistribution license. Generate RDP interop assemblies with the installed SDK and verify local terminal assets at build time.
 - Added cross-client protocol tests, GUI acceptance, privacy checks and stricter separation of development builds from official signing.
 
