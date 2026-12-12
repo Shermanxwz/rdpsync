@@ -39,4 +39,9 @@
     <string name="ssh_hosts_test_once">仅测试，不保存</string>
     <string name="ssh_hosts_save_password">保存在本机</string>
     <string name="ssh_hosts_verified_input">输入从可信来源取得的指纹</string>
+    <string name="ssh_hosts_search">搜索主机、地址、分组或标签</string>
+    <string name="ssh_hosts_clear_filters">清除筛选</string>
+    <string name="ssh_hosts_filter_group">分组</string>
+    <string name="ssh_hosts_filter_tag">标签</string>
+    <string name="ssh_hosts_no_matches">没有匹配的 SSH 主机</string>
 </resources>

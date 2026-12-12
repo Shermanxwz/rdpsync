@@ -4,7 +4,26 @@ package com.rdp.sync.ui.screens
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import com.rdp.sync.ui.components.ProductIcon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +99,19 @@ import java.util.concurrent.atomic.AtomicReference
 
 private data class EditHost(val source: SshProfileWire? = null)
 
+@Composable
+private fun SshHostFilters(label: String, choices: List<String>, selected: String?, select: (String?) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items((listOfNotNull(selected) + choices).distinct(), key = { it }) { value ->
+                FilterChip(selected = selected == value, onClick = { select(value.takeUnless { it == selected }) },
+                    label = { Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SshProfilesScreen(
@@ -138,25 +170,67 @@ internal fun SshProfilesScreen(
         }
     }
 
+    var query by remember { mutableStateOf("") }
+    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    val groups = remember(listings) { listings.map { it.group }.filter { it.isNotBlank() }.distinct().sorted() }
+    val tags = remember(listings) { listings.flatMap { it.tags }.filter { it.isNotBlank() }.distinct().sorted() }
+    val visibleHosts = remember(listings, query, selectedGroup, selectedTag) {
+        val needle = query.trim()
+        val group = selectedGroup
+        val tag = selectedTag
+        listings.filter { host ->
+            (group == null || host.group == group) &&
+                (tag == null || tag in host.tags) &&
+                (needle.isEmpty() || (listOf(host.name, host.host, host.username, host.group) + host.tags)
+                    .any { it.contains(needle, ignoreCase = true) })
+        }
+    }
+    val colors = MaterialTheme.colorScheme
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.ssh_hosts_title)) },
-                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.ssh_hosts_back)) } },
+                navigationIcon = {
+                    IconButton(onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.ssh_hosts_back))
+                    }
+                },
                 actions = {
-                    TextButton(
+                    IconButton(
                         onClick = { edit = EditHost() },
                         enabled = ready && !busy && listings.size < 500,
                         modifier = Modifier.testTag("ssh_add_host"),
-                    ) { Text(stringResource(R.string.ssh_hosts_add)) }
+                    ) { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.ssh_hosts_add)) }
                 },
             )
         },
     ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).testTag("ssh_profiles_list"),
+            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("ssh_profiles_list"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item {
+                OutlinedTextField(value = query, onValueChange = { query = it.take(128) },
+                    modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("ssh_host_search"),
+                    label = { Text(stringResource(R.string.ssh_hosts_search)) }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty() || selectedGroup != null || selectedTag != null) {
+                            IconButton(onClick = { query = ""; selectedGroup = null; selectedTag = null }) {
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ssh_hosts_clear_filters))
+                            }
+                        }
+                    },
+                )
+            }
+            if (groups.isNotEmpty() || selectedGroup != null) item {
+                SshHostFilters(stringResource(R.string.ssh_hosts_filter_group), groups, selectedGroup) { selectedGroup = it }
+            }
+            if (tags.isNotEmpty() || selectedTag != null) item {
+                SshHostFilters(stringResource(R.string.ssh_hosts_filter_tag), tags, selectedTag) { selectedTag = it }
+            }
             if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             message?.let { id ->
                 item { Text(stringResource(id), Modifier.padding(horizontal = 16.dp).testTag("ssh_status")) }
@@ -180,37 +254,60 @@ internal fun SshProfilesScreen(
                     }
                 }
             }
-            if (ready && listings.isEmpty()) item {
-                Text(stringResource(R.string.ssh_hosts_empty), Modifier.padding(horizontal = 16.dp))
-            }
-            items(listings, key = { it.id }) { host ->
-                Card(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("SSH  ·  " + host.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${host.username} @ [${host.host}]:${host.port}", fontFamily = FontFamily.Monospace)
-                        if (host.group.isNotBlank()) Text(host.group, style = MaterialTheme.typography.labelLarge)
-                        // Two rows avoid clipping labels at large font settings and on narrow screens.
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { edit = EditHost(host) }, enabled = !busy) {
-                                Text(stringResource(R.string.ssh_hosts_edit))
-                            }
-                            TextButton(onClick = { credentialTarget = host }, enabled = !busy) {
-                                Text(stringResource(R.string.ssh_hosts_credentials_any))
-                            }
-                        }
-                        Button(onClick = { test(host, null) }, enabled = !busy) {
-                            Text(stringResource(R.string.ssh_hosts_test))
-                        }
-                        TextButton(
-                            onClick = { terminalReview = host }, enabled = !busy,
-                            modifier = Modifier.testTag("ssh_terminal_review_" + host.id),
-                        ) { Text(stringResource(R.string.ssh_terminal_label)) }
-                        TextButton(onClick = { sftpProfile = host }, enabled = !busy,
-                            modifier = Modifier.testTag("ssh_sftp_open_" + host.id),
-                        ) { Text(stringResource(R.string.sftp_open_preview)) }
+            if (ready && visibleHosts.isEmpty()) item {
+                Card(Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProductIcon(Icons.Default.Terminal)
+                        Text(stringResource(if (listings.isEmpty()) R.string.ssh_hosts_empty else R.string.ssh_hosts_no_matches),
+                            style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
+            items(visibleHosts, key = { it.id }) { host ->
+                Card(Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ProductIcon(Icons.Default.Terminal)
+                            Column(Modifier.weight(1f)) {
+                                Text("SSH  ·  " + host.name, style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${host.username} @ [${host.host}]:${host.port}", fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        val hostLabels = (listOf(host.group).filter { it.isNotBlank() } + host.tags).take(6)
+                        if (hostLabels.isNotEmpty()) Text(hostLabels.joinToString("  ·  "),
+                            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconButton(onClick = { terminalReview = host }, enabled = !busy,
+                                modifier = Modifier.testTag("ssh_terminal_review_" + host.id)) {
+                                Icon(Icons.Default.Terminal, contentDescription = stringResource(R.string.ssh_terminal_label),
+                                    tint = colors.primary)
+                            }
+                            IconButton(onClick = { sftpProfile = host }, enabled = !busy,
+                                modifier = Modifier.testTag("ssh_sftp_open_" + host.id)) {
+                                Icon(Icons.Default.Folder, contentDescription = stringResource(R.string.sftp_open_preview))
+                            }
+                            IconButton(onClick = { edit = EditHost(host) }, enabled = !busy) {
+                                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.ssh_hosts_edit))
+                            }
+                        }
+                        TextButton(onClick = { credentialTarget = host }, enabled = !busy) {
+                            Text(stringResource(R.string.ssh_hosts_credentials_any))
+                        }
+                        TextButton(onClick = { test(host, null) }, enabled = !busy) {
+                            Text(stringResource(R.string.ssh_hosts_test))
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 

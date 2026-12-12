@@ -39,4 +39,9 @@
     <string name="ssh_hosts_test_once">Test without saving</string>
     <string name="ssh_hosts_save_password">Save on this device</string>
     <string name="ssh_hosts_verified_input">Fingerprint from a trusted source</string>
+    <string name="ssh_hosts_search">Search hosts, addresses, groups or tags</string>
+    <string name="ssh_hosts_clear_filters">Clear filters</string>
+    <string name="ssh_hosts_filter_group">Groups</string>
+    <string name="ssh_hosts_filter_tag">Tags</string>
+    <string name="ssh_hosts_no_matches">No matching SSH hosts</string>
 </resources>

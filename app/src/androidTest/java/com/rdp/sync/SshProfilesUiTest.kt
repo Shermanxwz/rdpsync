@@ -2,6 +2,7 @@
 package com.rdp.sync
 
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.rdp.sync.ui.MainActivity
@@ -40,18 +42,20 @@ class SshProfilesUiTest {
         compose.onNodeWithTag("ssh_host_username").performTextInput("fixture")
         compose.onNodeWithTag("ssh_save_host").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("ssh_status").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithTag("ssh_profiles_list").performScrollToNode(hasText("SSH  ·  " + name))
         compose.onNodeWithText("SSH  ·  " + name).assertExists()
-        compose.onNodeWithText(label(R.string.ssh_hosts_back)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.ssh_hosts_back)).performClick()
         open()
+        compose.onNodeWithTag("ssh_profiles_list").performScrollToNode(hasText("SSH  ·  " + name))
         compose.onNodeWithText("SSH  ·  " + name).assertExists()
         compose.onNodeWithText("fixture @ [fixture.invalid]:22").assertExists()
         // The preview is an explicit second step. Cancel without creating an SSH attempt or key prompt.
-        compose.onNodeWithText(label(R.string.ssh_terminal_label)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.ssh_terminal_label)).performScrollTo().performClick()
         compose.onNodeWithTag("ssh_terminal_confirm").assertExists()
         compose.onNodeWithText(label(R.string.ssh_terminal_endpoint).format("fixture", "fixture.invalid", 22)).assertExists()
         compose.onNodeWithTag("ssh_terminal_review_cancel").performClick()
         compose.onNodeWithTag("ssh_terminal_preview").assertDoesNotExist()
-        compose.onNodeWithText(label(R.string.sftp_open_preview)).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(label(R.string.sftp_open_preview)).performScrollTo().performClick()
         compose.onNodeWithTag("sftp_confirm_browse").assertExists()
         compose.onNodeWithText(label(R.string.sftp_target).format("fixture", "fixture.invalid", 22)).assertExists()
         compose.onNodeWithTag("sftp_browse_error").assertDoesNotExist()
