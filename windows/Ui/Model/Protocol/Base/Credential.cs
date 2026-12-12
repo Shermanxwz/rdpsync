@@ -253,9 +253,7 @@ namespace _1RM.Model.Protocol.Base
 
         public string GetHash()
         {
-            var clone = (Credential)this.Clone();
-            clone.DecryptToConnectLevel();
-            Hash = LocalIdentity.Digest(clone.Address, clone.Port, clone.UserName,
+            Hash = LocalIdentity.Digest(Address, Port, UserName,
                 UnSafeStringEncipher.DecryptOrReturnOriginalString(Password),
                 UnSafeStringEncipher.DecryptOrReturnOriginalString(PrivateKeyPath));
             return Hash;

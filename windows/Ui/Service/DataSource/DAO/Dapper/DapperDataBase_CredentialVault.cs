@@ -105,13 +105,8 @@ WHERE `{nameof(TableCredential.Id)}`= @{nameof(TableCredential.Id)};");
                         // make sure Address and Port are empty, because they are not used in credential vault
                         credential.Address = "";
                         credential.Port = "";
-                        var tpv = new TableCredential()
-                        {
-                            Id = credential.DatabaseId,
-                            Name = credential.Name,
-                            Hash = credential.GetHash(),
-                            Json = JsonConvert.SerializeObject(credential),
-                        };
+                        var tpv = credential.ToTableCredential();
+                        tpv.Id = credential.DatabaseId;
                         ret = _dbConnection?.Execute(SqlUpdatePasswordVault, tpv) > 0;
 
 

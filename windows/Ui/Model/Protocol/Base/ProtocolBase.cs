@@ -323,8 +323,8 @@ namespace _1RM.Model.Protocol.Base
             Debug.Assert(clone != null);
             clone!.Tags = new List<string>(this.Tags);
             clone.TreeNodes = new List<string>(this.TreeNodes);
-            if (this is ProtocolBaseWithAddressPortUserPwd p
-                && clone is ProtocolBaseWithAddressPortUserPwd c)
+            if (this is ProtocolBaseWithAddressPort p
+                && clone is ProtocolBaseWithAddressPort c)
             {
                 c.AlternateCredentials = new(p.AlternateCredentials.Select(x => x.CloneMe()));
             }
