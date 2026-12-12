@@ -9,12 +9,11 @@ using _1RM.Model;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using Shawn.Utils;
-using Shawn.Utils.Interface;
 using Shawn.Utils.Wpf;
 
 namespace _1RM.Service
 {
-    public class MockLanguageService : ILanguageService
+    public class MockLanguageService : IRdpSyncLanguageService
     {
         public void AddXamlLanguageResources(string code, string fullName)
         {
@@ -37,7 +36,7 @@ namespace _1RM.Service
         }
     }
 
-    public class LanguageService : ILanguageService
+    public class LanguageService : IRdpSyncLanguageService
     {
         public const string NAME = "Name";
         public const string XXX_IS_ALREADY_EXISTED = "XXX is already existed!";

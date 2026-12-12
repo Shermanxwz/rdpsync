@@ -7,7 +7,6 @@ using _1RM.Model.Protocol;
 using _1RM.Model.ProtocolRunner;
 using _1RM.Service;
 using _1RM.Utils;
-using Shawn.Utils.Interface;
 using Shawn.Utils.Wpf;
 using Shawn.Utils.Wpf.Controls;
 using Shawn.Utils.Wpf.FileSystem;
@@ -16,11 +15,11 @@ namespace _1RM.View.Settings.ProtocolConfig;
 
 public class ExternalRunnerSettingsViewModel : IDisposable
 {
-    private readonly ILanguageService _languageService;
+    private readonly IRdpSyncLanguageService _languageService;
     private readonly PropertyChangedEventHandler? _propertyChangedHandler;
     public ExternalRunner ExternalRunner { get; }
 
-    public ExternalRunnerSettingsViewModel(ExternalRunner externalRunner, ILanguageService languageService)
+    public ExternalRunnerSettingsViewModel(ExternalRunner externalRunner, IRdpSyncLanguageService languageService)
     {
         ExternalRunner = externalRunner;
         _languageService = languageService;

@@ -1,6 +1,5 @@
 ﻿using System;
 using _1RM.Service;
-using Shawn.Utils.Interface;
 using StyletIoC;
 
 namespace _1RM;
@@ -24,8 +23,8 @@ public static class IoC
     public static T Get<T>(string? key = null) where T : class
     {
         var obj = TryGet<T>(key);
-        // if T is ILanguageService
-        if (obj == null && typeof(T).IsAssignableFrom(typeof(ILanguageService)))
+        // if T is IRdpSyncLanguageService
+        if (obj == null && typeof(T).IsAssignableFrom(typeof(IRdpSyncLanguageService)))
         {
             return (new MockLanguageService() as T)!;
         }
@@ -50,15 +49,15 @@ public static class IoC
 
     public static string Translate(string key)
     {
-        return TryGet<ILanguageService>()?.Translate(key) ?? key;
+        return TryGet<IRdpSyncLanguageService>()?.Translate(key) ?? key;
     }
     public static string Translate(string key, params object[] parameters)
     {
-        return TryGet<ILanguageService>()?.Translate(key, parameters) ?? string.Format(key, parameters);
+        return TryGet<IRdpSyncLanguageService>()?.Translate(key, parameters) ?? string.Format(key, parameters);
     }
 
     public static string Translate(Enum key)
     {
-        return TryGet<ILanguageService>()?.Translate(key) ?? key.ToString();
+        return TryGet<IRdpSyncLanguageService>()?.Translate(key) ?? key.ToString();
     }
 }

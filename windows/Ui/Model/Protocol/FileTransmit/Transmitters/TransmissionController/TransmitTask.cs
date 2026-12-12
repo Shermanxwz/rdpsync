@@ -11,7 +11,6 @@ using _1RM.Service;
 using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using Shawn.Utils;
-using Shawn.Utils.Interface;
 
 namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
 {
@@ -76,7 +75,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
         /// </summary>
         public string TransmitItemDstDirectoryPath { get; private set; } = "";
 
-        private readonly ILanguageService _languageService;
+        private readonly IRdpSyncLanguageService _languageService;
         /// <summary>
         /// Gets the connection identifier bound to this task.
         /// </summary>
@@ -86,7 +85,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
         /// <summary>
         /// Initializes a new upload task from local files and directories.
         /// </summary>
-        public TransmitTask(ILanguageService languageService, ITransmitter trans, string connectionId, string destinationDirectoryPath, FileInfo[]? fis, DirectoryInfo[]? dis = null)
+        public TransmitTask(IRdpSyncLanguageService languageService, ITransmitter trans, string connectionId, string destinationDirectoryPath, FileInfo[]? fis, DirectoryInfo[]? dis = null)
         {
             Debug.Assert(fis != null || dis != null);
             TransmitTaskStatus = ETransmitTaskStatus.WaitTransmitStart;
@@ -126,7 +125,7 @@ namespace _1RM.Model.Protocol.FileTransmit.Transmitters.TransmissionController
         /// <summary>
         /// Initializes a new download task from remote items.
         /// </summary>
-        public TransmitTask(ILanguageService languageService, ITransmitter trans, string connectionId, string destinationDirectoryPath, RemoteItem[] ris)
+        public TransmitTask(IRdpSyncLanguageService languageService, ITransmitter trans, string connectionId, string destinationDirectoryPath, RemoteItem[] ris)
         {
             TransmitTaskStatus = ETransmitTaskStatus.WaitTransmitStart;
             TransmissionType = ETransmissionType.ServerToHost;

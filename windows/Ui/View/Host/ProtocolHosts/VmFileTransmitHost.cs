@@ -17,7 +17,6 @@ using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Utils;
 using Shawn.Utils;
-using Shawn.Utils.Interface;
 using Shawn.Utils.Wpf;
 using Shawn.Utils.Wpf.FileSystem;
 using Stylet;
@@ -684,7 +683,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
                             var fi = new FileInfo(tmpPath);
                             var ris = RemoteItems.Where(x => x.IsSelected == true).ToArray();
-                            var t = new TransmitTask(IoC.Get<ILanguageService>(), Trans, ConnectionId, fi!.Directory!.FullName, ris);
+                            var t = new TransmitTask(IoC.Get<IRdpSyncLanguageService>(), Trans, ConnectionId, fi!.Directory!.FullName, ris);
                             AddTransmitTask(t);
                             t.StartTransmitAsync(this.RemoteItems);
 
@@ -880,7 +879,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     {
                         var path = SelectFileHelper.SaveFile(
                             title: IoC.Translate("file_transmit_host_message_files_DownloadToLastDir_to"),
-                            selectedFileName: IoC.Get<ILanguageService>().Translate("file_transmit_host_message_files_download_to_dir"),
+                            selectedFileName: IoC.Get<IRdpSyncLanguageService>().Translate("file_transmit_host_message_files_download_to_dir"),
                             initialDirectory: null
                         );
                         if (path == null) return;
@@ -897,7 +896,7 @@ namespace _1RM.View.Host.ProtocolHosts
                     if (Directory.Exists(destinationDirectoryPath))
                     {
                         LastDownloadDirPath = destinationDirectoryPath;
-                        var t = new TransmitTask(IoC.Get<ILanguageService>(), Trans, ConnectionId, destinationDirectoryPath, selectedItems.ToArray());
+                        var t = new TransmitTask(IoC.Get<IRdpSyncLanguageService>(), Trans, ConnectionId, destinationDirectoryPath, selectedItems.ToArray());
                         AddTransmitTask(t);
                         t.StartTransmitAsync(this.RemoteItems);
                     }
@@ -935,7 +934,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
                     var path = SelectFileHelper.SaveFile(
                         title: IoC.Translate("file_transmit_host_message_files_download_to"),
-                        selectedFileName: IoC.Get<ILanguageService>().Translate("file_transmit_host_message_files_download_to_dir"),
+                        selectedFileName: IoC.Get<IRdpSyncLanguageService>().Translate("file_transmit_host_message_files_download_to_dir"),
                         initialDirectory: LastDownloadDirPath
                         );
                     if (path == null) return;
@@ -950,7 +949,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         }
 
                         LastDownloadDirPath = destinationDirectoryPath;
-                        var t = new TransmitTask(IoC.Get<ILanguageService>(), Trans, ConnectionId, destinationDirectoryPath, selectedItems.ToArray());
+                        var t = new TransmitTask(IoC.Get<IRdpSyncLanguageService>(), Trans, ConnectionId, destinationDirectoryPath, selectedItems.ToArray());
                         AddTransmitTask(t);
                         t.StartTransmitAsync(this.RemoteItems);
                     }
@@ -974,7 +973,7 @@ namespace _1RM.View.Host.ProtocolHosts
                         if (Trans?.IsConnected() != true)
                             return;
 
-                        var paths = SelectFileHelper.OpenFiles(title: IoC.Get<ILanguageService>()
+                        var paths = SelectFileHelper.OpenFiles(title: IoC.Get<IRdpSyncLanguageService>()
                             .Translate("file_transmit_host_message_select_files_to_upload"));
                         if (paths == null) return;
 
@@ -1058,7 +1057,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
             if (fis.Count > 0 || dis.Count > 0)
             {
-                var t = new TransmitTask(IoC.Get<ILanguageService>(), Trans, ConnectionId, CurrentPath, fis.ToArray(), dis.ToArray());
+                var t = new TransmitTask(IoC.Get<IRdpSyncLanguageService>(), Trans, ConnectionId, CurrentPath, fis.ToArray(), dis.ToArray());
                 AddTransmitTask(t);
                 t.StartTransmitAsync(this.RemoteItems);
             }

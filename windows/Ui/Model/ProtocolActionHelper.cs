@@ -9,7 +9,6 @@ using _1RM.Model.ProtocolRunner.Default;
 using _1RM.Service;
 using _1RM.Utils;
 using _1RM.View;
-using Shawn.Utils.Interface;
 using Shawn.Utils.Wpf.FileSystem;
 
 namespace _1RM.Model;
@@ -73,7 +72,7 @@ public static class ProtocolActionHelper
                 }));
                 if (!forTabHeader)
                 {
-                    actions.Add(new ProtocolAction(IoC.Get<ILanguageService>().Translate("Delete"), () =>
+                    actions.Add(new ProtocolAction(IoC.Get<IRdpSyncLanguageService>().Translate("Delete"), () =>
                     {
                         if (true == MessageBoxHelper.Confirm(IoC.Translate("confirm_to_delete_selected"), ownerViewModel: IoC.Get<MainWindowViewModel>()))
                         {

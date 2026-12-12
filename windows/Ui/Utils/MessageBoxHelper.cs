@@ -8,7 +8,7 @@ using System.Windows;
 using System.Windows.Interop;
 using _1RM.View;
 using _1RM.View.Utils;
-using Shawn.Utils.Interface;
+using _1RM.Service;
 using Stylet;
 using Screen = Stylet.Screen;
 
@@ -24,8 +24,8 @@ namespace _1RM.Utils
         public static bool Confirm(string content, string title = "", bool useNativeBox = false, object? ownerViewModel = null)
         {
             return Confirm(content,
-                IoC.TryGet<ILanguageService>()?.Translate("Yes") ?? "Yes",
-                IoC.TryGet<ILanguageService>()?.Translate("No") ?? "No",
+                IoC.TryGet<IRdpSyncLanguageService>()?.Translate("Yes") ?? "Yes",
+                IoC.TryGet<IRdpSyncLanguageService>()?.Translate("No") ?? "No",
                 title, useNativeBox, ownerViewModel);
         }
 
@@ -115,14 +115,14 @@ namespace _1RM.Utils
         public static void Info(string content, string title = "", bool useNativeBox = false, IViewAware? ownerViewModel = null)
         {
             if (string.IsNullOrEmpty(title))
-                title = IoC.TryGet<ILanguageService>()?.Translate("Info") ?? "Info";
+                title = IoC.TryGet<IRdpSyncLanguageService>()?.Translate("Info") ?? "Info";
             Alert(title, content, MessageBoxImage.Information, useNativeBox, ownerViewModel);
         }
 
         public static void Warning(string content, string title = "", bool useNativeBox = false, IViewAware? ownerViewModel = null)
         {
             if (string.IsNullOrEmpty(title))
-                title = IoC.TryGet<ILanguageService>()?.Translate("Warning") ?? "Info";
+                title = IoC.TryGet<IRdpSyncLanguageService>()?.Translate("Warning") ?? "Info";
             Alert(title, content, MessageBoxImage.Warning, useNativeBox, ownerViewModel);
         }
 
@@ -130,7 +130,7 @@ namespace _1RM.Utils
         public static void ErrorAlert(string content, string title = "", bool useNativeBox = false, IViewAware? ownerViewModel = null)
         {
             if (string.IsNullOrEmpty(title))
-                title = IoC.TryGet<ILanguageService>()?.Translate("Error") ?? "Info";
+                title = IoC.TryGet<IRdpSyncLanguageService>()?.Translate("Error") ?? "Info";
             Alert(title, content, MessageBoxImage.Error, useNativeBox, ownerViewModel);
         }
 
@@ -168,9 +168,9 @@ namespace _1RM.Utils
                         buttons: MessageBoxButton.OK,
                         buttonLabels: new Dictionary<MessageBoxResult, string>()
                         {
-                            {MessageBoxResult.None, IoC.TryGet<ILanguageService>()?.Translate("OK") ?? "OK"},
-                            {MessageBoxResult.Yes, IoC.TryGet<ILanguageService>()?.Translate("OK")?? "OK"},
-                            {MessageBoxResult.OK, IoC.TryGet<ILanguageService>()?.Translate("OK")?? "OK"},
+                            {MessageBoxResult.None, IoC.TryGet<IRdpSyncLanguageService>()?.Translate("OK") ?? "OK"},
+                            {MessageBoxResult.Yes, IoC.TryGet<IRdpSyncLanguageService>()?.Translate("OK")?? "OK"},
+                            {MessageBoxResult.OK, IoC.TryGet<IRdpSyncLanguageService>()?.Translate("OK")?? "OK"},
                         });
                     if (vm is Screen screen)
                     {

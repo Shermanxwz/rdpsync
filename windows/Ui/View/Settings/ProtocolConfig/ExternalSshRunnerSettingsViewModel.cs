@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using _1RM.Model.ProtocolRunner;
-using Shawn.Utils.Interface;
 using _1RM.Service;
 
 namespace _1RM.View.Settings.ProtocolConfig;
@@ -9,7 +8,7 @@ public class ExternalSshRunnerSettingsViewModel : ExternalRunnerSettingsViewMode
 {
     private readonly PropertyChangedEventHandler? _propertyChangedHandler;
 
-    public ExternalSshRunnerSettingsViewModel(ExternalRunnerForSSH externalRunner, ILanguageService languageService) : base(externalRunner, languageService)
+    public ExternalSshRunnerSettingsViewModel(ExternalRunnerForSSH externalRunner, IRdpSyncLanguageService languageService) : base(externalRunner, languageService)
     {
         ExternalRunnerForSSH = externalRunner;
         _propertyChangedHandler = (sender, args) =>

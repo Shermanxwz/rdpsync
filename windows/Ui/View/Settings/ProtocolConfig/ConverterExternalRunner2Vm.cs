@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Windows.Data;
 using _1RM.Model.ProtocolRunner;
-using Shawn.Utils.Interface;
+using _1RM.Service;
 
 namespace _1RM.View.Settings.ProtocolConfig;
 
@@ -13,11 +13,11 @@ public class ConverterExternalRunner2Vm : IValueConverter
     {
         if (value is ExternalRunnerForSSH runnerForSsh)
         {
-            return new ExternalSshRunnerSettingsViewModel(runnerForSsh, IoC.Get<ILanguageService>());
+            return new ExternalSshRunnerSettingsViewModel(runnerForSsh, IoC.Get<IRdpSyncLanguageService>());
         }
         if (value is ExternalRunner externalRunner)
         {
-            return new ExternalRunnerSettingsViewModel(externalRunner, IoC.Get<ILanguageService>());
+            return new ExternalRunnerSettingsViewModel(externalRunner, IoC.Get<IRdpSyncLanguageService>());
         }
         return null;
     }

@@ -10,7 +10,6 @@ using _1RM.Utils;
 using _1RM.Utils.Tracing;
 using _1RM.View.Utils;
 using Shawn.Utils;
-using Shawn.Utils.Interface;
 using Shawn.Utils.Wpf;
 
 namespace _1RM.View.Settings.ProtocolConfig
@@ -18,9 +17,9 @@ namespace _1RM.View.Settings.ProtocolConfig
     public class ProtocolRunnerSettingsPageViewModel : NotifyPropertyChangedBase
     {
         private readonly ProtocolConfigurationService _protocolConfigurationService;
-        private readonly ILanguageService _languageService;
+        private readonly IRdpSyncLanguageService _languageService;
 
-        public ProtocolRunnerSettingsPageViewModel(ProtocolConfigurationService protocolConfigurationService, ILanguageService languageService)
+        public ProtocolRunnerSettingsPageViewModel(ProtocolConfigurationService protocolConfigurationService, IRdpSyncLanguageService languageService)
         {
             _protocolConfigurationService = protocolConfigurationService;
             _languageService = languageService;

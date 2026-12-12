@@ -21,7 +21,6 @@ using _1RM.View.Settings.ProtocolConfig;
 using _1RM.View.Settings.Theme;
 using _1RM.View.Utils;
 using Shawn.Utils;
-using Shawn.Utils.Interface;
 using Shawn.Utils.Wpf;
 using Stylet;
 using StyletIoC;
@@ -47,7 +46,7 @@ namespace _1RM
         {
             // Step2
             // Configure the IoC container in here;
-            builder.Bind<ILanguageService>().And<LanguageService>().ToInstance(AppInitHelper.LanguageServiceObj);
+            builder.Bind<IRdpSyncLanguageService>().And<LanguageService>().ToInstance(AppInitHelper.LanguageServiceObj);
             builder.Bind<TaskTrayService>().ToSelf().InSingletonScope();
             builder.Bind<LocalityService>().ToSelf().InSingletonScope();
             builder.Bind<KeywordMatchService>().ToInstance(AppInitHelper.KeywordMatchServiceObj);
