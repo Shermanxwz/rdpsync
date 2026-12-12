@@ -34,6 +34,7 @@ internal sealed class SshProfileDav
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly Uri _target;
+    internal string Destination => _target.AbsoluteUri;
     private readonly string _accountName;
     private readonly AuthenticationHeaderValue _authorization;
     private readonly HttpClient _client;

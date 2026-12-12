@@ -4,25 +4,46 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using _1RM.Service.Sync;
+using Renci.SshNet;
 
 namespace _1RM.Service.Ssh;
 
-/// <summary>Native connection entry point for a future SSH tab. No legacy scripts or automatic SFTP.</summary>
-internal sealed class VerifiedNativeSsh(SshTrustCoordinator trust)
+/// <summary>One explicit action and one credential. The fingerprint prompt always precedes the login prompt.</summary>
+internal sealed class VerifiedNativeSsh(SshTrustCoordinator trust, Window owner, SshProfileWire row,
+    Func<string, CancellationToken, Task<SshLogin>> request)
 {
-    internal Task<NativeSshSession> ConnectPasswordAsync(Window owner, SshEndpoint target, string username,
-        Func<string> loadPassword, CancellationToken ct) =>
-        trust.ConnectAfterTrustAsync(target, (challenge, token) => SshFingerprintDialog.AskAsync(owner, challenge, token),
-            (pin, token) => NativeSshSession.ConnectPasswordAsync(target.Host, target.Port, username, loadPassword(), pin, token), ct);
+    private readonly SshEndpoint _endpoint = SshEndpoint.Parse(row.Host, row.Port);
 
-    internal Task<NativeSshSession> ConnectKeyAsync(Window owner, SshEndpoint target, string username,
-        Func<(Stream Key, string? Passphrase)> loadKey, CancellationToken ct) =>
-        trust.ConnectAfterTrustAsync(target, (challenge, token) => SshFingerprintDialog.AskAsync(owner, challenge, token),
+    private Task<T> AfterReview<T>(Func<SshLogin, string, CancellationToken, Task<T>> operation, CancellationToken ct) =>
+        trust.ConnectAfterTrustAsync(_endpoint,
+            (challenge, token) => SshFingerprintDialog.AskAsync(owner, challenge, token),
             async (pin, token) =>
             {
-                var (key, passphrase) = loadKey();
-                using (key)
-                    return await NativeSshSession.ConnectKeyAsync(target.Host, target.Port, username, key, passphrase, pin, token)
-                        .ConfigureAwait(false);
+                using var login = await request(pin, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return await Task.Run(() => operation(login, pin, token), token).ConfigureAwait(false);
             }, ct);
+
+    internal Task<NativeSshSession> TerminalAsync(CancellationToken ct) =>
+        AfterReview<NativeSshSession>(async (login, pin, token) =>
+        {
+            if (login.Key == null)
+                return await NativeSshSession.ConnectPasswordAsync(_endpoint.Host, _endpoint.Port, row.Username,
+                    login.Password, pin, token).ConfigureAwait(false);
+            using var key = new MemoryStream(login.Key, writable: false);
+            return await NativeSshSession.ConnectKeyAsync(_endpoint.Host, _endpoint.Port, row.Username, key,
+                login.Passphrase, pin, token).ConfigureAwait(false);
+        }, ct);
+
+    internal Task<SftpPage> ListHomeAsync(CancellationToken ct) =>
+        AfterReview<SftpPage>(async (login, pin, token) =>
+        {
+            using var stream = login.Key == null ? null : new MemoryStream(login.Key, writable: false);
+            using var key = stream == null ? null : new PrivateKeyFile(stream, login.Passphrase);
+            using AuthenticationMethod method = key == null
+                ? new PasswordAuthenticationMethod(row.Username, login.Password)
+                : new PrivateKeyAuthenticationMethod(row.Username, key);
+            return await ReadOnlySftp.HomeAsync(_endpoint, row.Username, pin, method, token).ConfigureAwait(false);
+        }, ct);
 }

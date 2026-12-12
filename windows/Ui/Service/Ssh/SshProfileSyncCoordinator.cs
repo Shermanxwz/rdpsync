@@ -33,18 +33,25 @@ internal sealed class SshProfileSyncCoordinator
     private const int MaxRecordBytes = 4 * 1024 * 1024;
     private const int MaxHistoricalIds = 2000;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
-    private readonly SshProfileDav _dav;
+    private readonly SshProfileDav? _dav;
     private readonly string _scope;
     private readonly string _directory;
     private readonly string _file;
     private readonly string _lock;
 
+    internal static SshProfileSyncCoordinator LocalOnly(string directory) => new(null, directory, "local");
+
+    internal string Scope => _scope;
+    internal string? Destination => _dav?.Destination;
+
     internal SshProfileSyncCoordinator(SshProfileDav dav, string localDirectory)
+        : this(dav, localDirectory, dav.PersistentScopeId()) { }
+
+    private SshProfileSyncCoordinator(SshProfileDav? dav, string localDirectory, string scope)
     {
-        ArgumentNullException.ThrowIfNull(dav);
         if (!Path.IsPathFullyQualified(localDirectory)) throw new ArgumentException("An absolute SSH metadata path is required.");
         _dav = dav;
-        _scope = dav.PersistentScopeId();
+        _scope = scope;
         _directory = localDirectory;
         _file = Path.Combine(localDirectory, _scope + ".json");
         _lock = Path.Combine(localDirectory, _scope + ".lock");
@@ -63,10 +70,13 @@ internal sealed class SshProfileSyncCoordinator
     }
 
     // Explicit local edit only. An identity change uses a new UUID and cannot inherit the old ID.
-    internal void ReplaceLocalMetadata(IReadOnlyList<SshProfileWire> profiles)
+    internal void ReplaceLocalMetadata(IReadOnlyList<SshProfileWire> profiles,
+        IReadOnlyList<SshProfileWire>? expected = null)
     {
         using var lease = Lock();
         var before = Read();
+        if (expected is not null && SshProfileCodec.Encode(expected) != SshProfileCodec.Encode(before.Local))
+            throw new SshProfileMergeConflict(1);
         var local = Canonical(profiles);
         var history = Extend(before.History, local);
         Persist(before with { Local = local, History = history });
@@ -75,6 +85,7 @@ internal sealed class SshProfileSyncCoordinator
     internal async Task<IReadOnlyList<SshProfileWire>> ReconcileAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        if (_dav is null) throw WebDavSyncException.ConfigurationRequired();
         using var lease = Lock();
         var before = Read();
         var remote = await _dav.DownloadAsync(ct).ConfigureAwait(false);

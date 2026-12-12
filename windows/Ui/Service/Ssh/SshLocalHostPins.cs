@@ -43,6 +43,15 @@ internal sealed class SshLocalHostPins : ISshHostPins
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         { throw CannotRead(); }
     }
+    internal void Forget(SshEndpoint endpoint, string confirmed)
+    {
+        var (file, _) = GetRecord(endpoint);
+        if (!string.Equals(Read(endpoint), confirmed, StringComparison.Ordinal))
+            throw new SshHostTrustException("The host key changed during review.");
+        // Removing trust never authorizes a replacement key. The next session requires a new review.
+        File.Delete(file);
+    }
+
     public void SaveFirst(SshEndpoint endpoint, string fingerprint)
     {
         Span<byte> digest = stackalloc byte[32];

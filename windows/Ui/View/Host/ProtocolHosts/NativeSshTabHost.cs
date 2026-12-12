@@ -24,7 +24,7 @@ internal interface ISshTerminalRenderer
     void Focus();
 }
 
-/// <summary>Not registered as a default runner. Requires a reviewed renderer before constructing an SSH tab.</summary>
+/// <summary>Owns the foreground PTY and cancels the session when its view is closed.</summary>
 internal sealed class NativeSshTabHost : HostBase
 {
     private readonly ISshTerminalRenderer _renderer;
@@ -41,24 +41,7 @@ internal sealed class NativeSshTabHost : HostBase
             new BoundedChannelOptions(32) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
     }
 
-    // Call this from a dedicated native route before legacy commands and auto-SFTP.
-    // Leave the application runner unset until a reviewed renderer is available.
-    internal static NativeSshTabHost CreateVerified(SSH resolvedProfile, Window owner, ISshTerminalRenderer renderer,
-        Func<string> loadPassword, Func<(Stream Key, string? Passphrase)> loadKey)
-    {
-        owner.Dispatcher.VerifyAccess();
-        if (!int.TryParse(resolvedProfile.Port, NumberStyles.None, CultureInfo.InvariantCulture, out var port))
-            throw new ArgumentException("Invalid SSH port.");
-        var endpoint = SshEndpoint.Parse(resolvedProfile.Address, port);
-        var username = resolvedProfile.UserName;
-        var usePrivateKey = resolvedProfile.UsePrivateKeyForConnect == true;
-        var native = new VerifiedNativeSsh(new SshTrustCoordinator(new SshLocalHostPins()));
-        return new NativeSshTabHost(resolvedProfile, renderer, token => usePrivateKey
-            ? native.ConnectKeyAsync(owner, endpoint, username, loadKey, token)
-            : native.ConnectPasswordAsync(owner, endpoint, username, loadPassword, token));
-    }
-
-    private NativeSshTabHost(SSH profile, ISshTerminalRenderer renderer,
+    internal NativeSshTabHost(SSH profile, ISshTerminalRenderer renderer,
         Func<CancellationToken, Task<NativeSshSession>> openVerified) : base(profile)
     {
         _renderer = renderer;
@@ -85,6 +68,13 @@ internal sealed class NativeSshTabHost : HostBase
     }
 
     public override void ReConn() => Conn();
+
+    internal void RendererFailed()
+    {
+        StopActive();
+        Status = ProtocolHostStatus.Disconnected;
+        _renderer.ShowStatus("本地终端已停止，SSH 连接已断开。");
+    }
 
     public override void Close()
     {
@@ -140,7 +130,8 @@ internal sealed class NativeSshTabHost : HostBase
             channel = await SshTerminalChannel.OpenVerifiedAsync(_openVerified, columns, rows, ct);
             if (_active != current) return;
             Status = ProtocolHostStatus.Connected;
-            _renderer.ShowStatus("SSH connected.");
+            _renderer.ShowStatus("SSH 已连接");
+            _renderer.Focus();
             if (columns != _columns || rows != _rows)
                 current.Input.Writer.TryWrite(new TerminalInput(null, _columns, _rows));
 
@@ -152,10 +143,16 @@ internal sealed class NativeSshTabHost : HostBase
             await completed;
             if (_active == current) _renderer.ShowStatus("SSH session ended.");
         }
-        catch (Exception)
+        catch (Exception failure)
         {
             if (_active == current && !ct.IsCancellationRequested)
-                _renderer.ShowStatus("SSH connection could not be verified or completed.");
+                _renderer.ShowStatus(failure switch
+                {
+                    SshFingerprintRequired => "主机指纹已更改，已阻止认证。请独立核实后再重置信任。",
+                    SshHostTrustException => "未通过主机指纹核验，未登录。",
+                    OperationCanceledException => "已取消连接。",
+                    _ => "SSH 连接失败，请检查网络、用户名和本机凭据。"
+                });
         }
         finally
         {
