@@ -99,13 +99,6 @@ namespace _1RM.Controls
             DataContext = this;
 
             CanvasWhiteBoard.Background = ChessboardBrushHelper.ChessboardBrush(16);
-
-            //var img = Image.FromFile()
-            //Img.Source = new ImageSource();
-            //Close();
-            //PRMSqliteHelper psh = new PRMSqliteHelper();
-            //psh.CreateDb();
-            //SetImg(GetBitmapSource(@"D:\Users\Desktop\LOGO\hp-logo-png-1.png"));
         }
 
         public void SetImg(BitmapSource? img)
