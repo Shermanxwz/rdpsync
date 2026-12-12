@@ -8,6 +8,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -104,11 +106,17 @@ internal class SavedSftpDirectoryReader(
                     if (active.compareAndSet(connection, null)) connection.close()
                 }
             }
-        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (challenge: HostPinRequired) { throw challenge }
-        catch (missing: SshSavedCredentialRequired) { throw missing }
-        catch (_: Exception) { throw SftpBrowseFailed() }
-        finally {
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            // JSch can translate an interrupted SFTP read into a protocol exception.
+            // A closed preview must not publish an error or a new trust prompt.
+            currentCoroutineContext().ensureActive()
+            when (failure) {
+                is HostPinRequired, is SshSavedCredentialRequired -> throw failure
+                else -> throw SftpBrowseFailed()
+            }
+        } finally {
             timer.cancel()
             active.getAndSet(null)?.let { connection ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
