@@ -278,11 +278,24 @@ class Tests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 m.validate_ledger('rdpsync-shared-drive-evidence',dict(drive(),**{key:[]}))
 
+    def test_certificate_rotation_requires_main_thread_and_full_review(self):
+        receipt = dict(io_returned_to_main=True, native_changed=True, matches_rotated_fingerprint=True,
+                       dialog_visible=True, cancel_released_challenge=True, approved_new_session=True)
+        m.validate_certificate_rotation({'certificate_rotation_review': receipt})
+        for key in receipt:
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                m.validate_certificate_rotation({'certificate_rotation_review': dict(receipt, **{key:False})})
+        with self.assertRaises(AssertionError):
+            m.validate_certificate_rotation({})
+
     def test_frame_selection_error_receipt_is_not_complete(self):
         value={key:True for key in ('no_auth_before_first_trust','ime_tools_touch_and_software_typing_passed',
             'transient_system_bar_reveal_verified','same_pin_reconnect_without_prompt',
             'changed_certificate_blocked_until_explicit_reapproval','unsupported_resize_preserved_session')}
         value['touch_attempts']=[{'passed':True}]
+        value['certificate_rotation_review'] = dict(io_returned_to_main=True, native_changed=True,
+            matches_rotated_fingerprint=True, dialog_visible=True, cancel_released_challenge=True,
+            approved_new_session=True)
         value['untrusted_certificate_phases']=[{'phase':'unexpected','system_immersive_coachmark':{'acknowledged':True}}]
         ime = 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'
         initial = dict(selected_ime=[ime], bound_ime=[ime], observer_cache=['1'],

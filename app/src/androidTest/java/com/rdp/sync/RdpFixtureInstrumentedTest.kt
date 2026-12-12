@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.Looper
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -21,6 +22,7 @@ import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.setContent
 import com.rdp.sync.ui.MainActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -32,7 +34,11 @@ import com.rdp.sync.data.Device
 import com.rdp.sync.database.DeviceDatabase
 import com.rdp.sync.repository.DeviceRepository
 import com.rdp.sync.ui.navigation.AppNavigation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withContext
 import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.ui.rdp.RdpDesktopView
 import com.rdp.sync.ui.rdp.ViewportTransform
@@ -44,6 +50,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import java.net.Socket
 import java.net.InetSocketAddress
 import kotlin.math.abs
@@ -51,6 +59,7 @@ import kotlin.math.max
 
 /** Real xrdp/Xorg server on a disposable runner; no mocks stand in for pixels or input. */
 @RunWith(AndroidJUnit4::class)
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class RdpFixtureInstrumentedTest {
     @get:Rule(order = 0) val appLocale = FixtureAppLocaleRule("rdpFixture")
     private val imeSetting = FixtureImeSettingRule()
@@ -60,7 +69,9 @@ class RdpFixtureInstrumentedTest {
         if (description.methodName == "realDesktopDisplayInputResizeAndWeakLink")
             imeSetting.apply(base, description) else base
     }
-    @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
+    // As in the GNOME fixture, queue IO continuations for the UI-thread test clock.
+    // An unconfined continuation can recompose the trust dialog on an IO worker.
+    @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val evidence by lazy { File(instrumentation.targetContext.getExternalFilesDir(null), "rdp-evidence").apply { mkdirs() } }
     private val measurements = JSONObject()
@@ -189,7 +200,25 @@ class RdpFixtureInstrumentedTest {
         val originalBars = systemBarVisibility()
         measurements.put("original_system_bars", originalBars)
         val connectStarted = SystemClock.elapsedRealtime()
-        compose.runOnUiThread { compose.activity.setContent { MaterialTheme { boundedScroll.Bind(); if (showing.value) RdpConnectionScreen(device.value) { showing.value = false } } } }
+        val mainThreadResumes = AtomicInteger()
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                MaterialTheme {
+                    boundedScroll.Bind()
+                    if (showing.value) {
+                        // Probe the same IO-to-composition boundary on each fresh connection.
+                        LaunchedEffect(Unit) {
+                            val worker = withContext(Dispatchers.IO) { Thread.currentThread() }
+                            check(worker !== Looper.getMainLooper().thread && Looper.myLooper() === Looper.getMainLooper()) {
+                                "RDP composition must resume on the main looper after IO"
+                            }
+                            mainThreadResumes.incrementAndGet()
+                        }
+                        RdpConnectionScreen(device.value) { showing.value = false }
+                    }
+                }
+            }
+        }
         try {
             approveCertificate(expectedFingerprint, changed = false, authRequestsBefore = authBeforeFirstTrust)
             waitFor("first real RDP frame", 60_000) { RdpConnector.isConnected() && RdpConnector.nativeGetFrameId() > 0 && fixtureReady() }
@@ -403,7 +432,7 @@ class RdpFixtureInstrumentedTest {
             compose.onNodeWithContentDescription("显示与网络设置").performClick()
             val adaptive = hasText("自适应网络与渲染负载") and hasClickAction()
             compose.onAllNodes(adaptive).assertCountEquals(1)
-            compose.onNode(adaptive).performScrollTo().assertIsOff().performClick().assertIsOn()
+            boundedScroll.to(compose.onNode(adaptive)).assertIsOff().performClick().assertIsOn()
             compose.onNodeWithText("完成").performClick()
             assertTrue(preferences.getBoolean("adaptive_quality", false))
             measurements.put("adaptive_opt_in", true)
@@ -426,6 +455,7 @@ class RdpFixtureInstrumentedTest {
             val beforeChangedTrust = controlState().getInt("auth_requests")
             val changedFingerprint = controlRequest("/rotate-certificate", "POST").getString("fingerprint")
             assertNotEquals(expectedFingerprint, changedFingerprint)
+            val resumesBeforeRotation = mainThreadResumes.get()
             compose.runOnUiThread { device.value = device.value.copy(id = 900001, port = 3389); showing.value = true }
             val rotation = JSONObject()
             measurements.put("certificate_rotation_review", rotation)
@@ -438,6 +468,9 @@ class RdpFixtureInstrumentedTest {
                 rotation.put("dialog_visible", visible)
                 visible
             }
+            val resumedOnMain = mainThreadResumes.get() > resumesBeforeRotation
+            rotation.put("io_returned_to_main", resumedOnMain)
+            assertTrue("The rotated session must resume on the main looper", resumedOnMain)
             compose.onNodeWithText("服务器证书已改变").assertExists()
             compose.onNodeWithText(expectedFingerprint).assertExists()
             compose.onNodeWithText(changedFingerprint).assertExists()
@@ -526,7 +559,7 @@ class RdpFixtureInstrumentedTest {
             fun observeReadiness(phase: String): Boolean {
                 val challenge = RdpConnector.certificateChallenge()
                 val titleCount = compose.onAllNodesWithText(title).fetchSemanticsNodes().size
-                val displayed = titleCount == 1 && runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess
+                val displayed = titleCount == 1 && compose.onNodeWithText(title).isDisplayed()
                 val focusedDialogs = focusedApplicationTitleWindows(title)
                 val now = SystemClock.elapsedRealtime()
                 val ready = challenge?.fingerprint == fingerprint && displayed && focusedDialogs.length() == 1
@@ -549,12 +582,12 @@ class RdpFixtureInstrumentedTest {
             phase.put("completed_elapsed_ms", SystemClock.elapsedRealtime()).put("acknowledged_after_phase", systemCoachmarkAcknowledged)
         }
         compose.onNodeWithText(title).assertExists()
-        compose.onNodeWithText(fingerprint).performScrollTo().assertIsDisplayed()
+        boundedScroll.to(compose.onNodeWithText(fingerprint)).assertIsDisplayed()
         assertEquals("credentials must not reach the session manager before approval", authRequestsBefore, controlState().getInt("auth_requests"))
         assertFalse("no authenticated desktop may exist before approval", fixtureReady())
         val button = if (changed) "替换指纹并重连" else "保存指纹并重连"
         compose.onNodeWithText(button).assertIsNotEnabled()
-        compose.onNodeWithText("我已通过独立渠道核对 SHA-256 指纹").performScrollTo().performClick()
+        boundedScroll.to(compose.onNodeWithText("我已通过独立渠道核对 SHA-256 指纹")).performClick()
         compose.onNodeWithText(button).assertIsEnabled().performClick()
     }
 
@@ -850,7 +883,7 @@ class RdpFixtureInstrumentedTest {
         tapAccessibleControl("会话菜单")
         // New sessions still use direct touch; its toggle is in the hidden menu.
         compose.onNodeWithText("切换到触控板").assertExists()
-        compose.onNodeWithText("显示工具栏").performScrollTo().performClick()
+        boundedScroll.to(compose.onNodeWithText("显示工具栏")).performClick()
         waitFor("explicit toolbar opt-in restores bordered controls") {
             compose.onAllNodesWithContentDescription("进入全屏").fetchSemanticsNodes().size == 1 &&
                 desktopBounds().getBoolean("status_bar_visible")
@@ -957,7 +990,7 @@ class RdpFixtureInstrumentedTest {
         compose.onNodeWithContentDescription("显示与网络设置").performClick()
         val control = hasText(label) and hasClickAction()
         compose.onAllNodes(control).assertCountEquals(1)
-        compose.onNode(control).performScrollTo().performClick().assertIsSelected()
+        boundedScroll.to(compose.onNode(control)).performClick().assertIsSelected()
         compose.onNodeWithText("完成").performClick()
     }
 
@@ -965,7 +998,7 @@ class RdpFixtureInstrumentedTest {
         compose.onNodeWithContentDescription("显示与网络设置").performClick()
         val control = hasText(label) and hasClickAction()
         compose.onAllNodes(control).assertCountEquals(1)
-        compose.onNode(control).performScrollTo().performClick().assertIsSelected()
+        boundedScroll.to(compose.onNode(control)).performClick().assertIsSelected()
         compose.onNodeWithText("完成").performClick()
     }
 
@@ -1114,10 +1147,10 @@ class RdpFixtureInstrumentedTest {
             compose.onNodeWithText("断开").assertIsDisplayed()
             screenshot("04d0-fullscreen-ime-menu-essential-actions")
             listOf("Esc", "Tab", "Ctrl+C", "Ctrl+V", "Ctrl+Alt+Del", "显示与网络设置").forEach { label ->
-                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                boundedScroll.to(compose.onNodeWithText(label)).assertIsDisplayed()
             }
             val escapeBefore = fixtureState().getJSONArray("keys").toString()
-            compose.onNodeWithText("Esc").performScrollTo().assertIsDisplayed()
+            boundedScroll.to(compose.onNodeWithText("Esc")).assertIsDisplayed()
             tapObservedAppPopupItem("Esc")
             waitFor("IME tools shortcut reaches server and popup restores desktop focus") {
                 imeVisible() && fixtureState().getJSONArray("keys").toString() != escapeBefore &&
@@ -1737,13 +1770,15 @@ class RdpFixtureInstrumentedTest {
     }
     private fun waitFor(description: String, timeout: Long = 15_000, predicate: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeout
-        var lastError: Throwable? = null
+        var lastError: IOException? = null
         while (SystemClock.elapsedRealtime() < deadline) {
             // Compose's test frame clock is independent of Thread.sleep/real network time.
             // Pump recomposition/effects and then let Android perform the measured layout.
             compose.mainClock.advanceTimeBy(100)
             instrumentation.waitForIdleSync()
-            try { if (predicate()) return } catch (error: Throwable) { lastError = error }
+            // Only the loopback state reader can be temporarily unavailable.
+            // A UI exception must keep its stack and fail immediately.
+            try { if (predicate()) return } catch (error: IOException) { lastError = error }
             SystemClock.sleep(100)
         }
         throw AssertionError("Timed out: $description; status=${RdpConnector.getStatus()}; diag=${RdpConnector.getDiag()}", lastError)

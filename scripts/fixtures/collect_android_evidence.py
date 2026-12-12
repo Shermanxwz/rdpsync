@@ -113,12 +113,21 @@ def directories(kind):
         f'rdpsync-{prefix}-transfer-evidence', f'rdpsync-{prefix}-transport-diagnostic'] + (['rdpsync-shared-drive-evidence'] if kind == 'xrdp' else [])
 
 
+def validate_certificate_rotation(value):
+    rotation = value.get('certificate_rotation_review')
+    assert isinstance(rotation, dict), 'Missing certificate rotation evidence'
+    for key in ('io_returned_to_main', 'native_changed', 'matches_rotated_fingerprint',
+                'dialog_visible', 'cancel_released_challenge', 'approved_new_session'):
+        assert rotation.get(key) is True, f'Incomplete certificate rotation evidence for {key}'
+
+
 def validate_ledger(directory, value):
     if directory == 'rdpsync-evidence':
         for key in ('no_auth_before_first_trust', 'ime_tools_touch_and_software_typing_passed',
                     'transient_system_bar_reveal_verified', 'same_pin_reconnect_without_prompt',
                     'changed_certificate_blocked_until_explicit_reapproval', 'unsupported_resize_preserved_session'):
             assert value.get(key) is True, f'Missing classic completion: {key}'
+        validate_certificate_rotation(value)
         rotation_frames(value)
         assert value.get('touch_attempts') and all(t.get('passed') is True for t in value['touch_attempts'])
     else:
