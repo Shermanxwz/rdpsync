@@ -63,6 +63,7 @@ windows-dist/
 *.key
 *.kdbx
 *.rdp
+*.rdg
 *.ovpn
 *.db
 *.sqlite
@@ -83,3 +84,6 @@ authorized_keys
 *.sqlite3-shm
 *.db-wal
 *.db-shm
+*.sqlite-journal
+*.sqlite3-journal
+*.db-journal

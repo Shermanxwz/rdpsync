@@ -11,16 +11,16 @@ PRIVATE_FILE = re.compile(
     rb"(?i)(?:^|/)(?:\.env(?:\.(?!example$|sample$|template$)[^/]*)?|"
     rb"(?:id_(?:rsa|dsa|ecdsa|ed25519)|known_hosts|authorized_keys|local\.properties)|"
     rb"rdpsync_(?:profiles|devices|ssh_profiles)\.json|"
-    rb"[^/]+\.(?:ppk|p12|pfx|key|keystore|jks|kdbx|rdp|ovpn|(?:sqlite3?|db)(?:-(?:wal|shm))?))$"
+    rb"[^/]+\.(?:ppk|p12|pfx|key|keystore|jks|kdbx|rdp|rdg|ovpn|(?:sqlite3?|db)(?:-(?:wal|shm|journal))?))$"
 )
 RULES = {
     "private-key": re.compile(rb"-----BEGIN (?:[A-Z0-9 ]{2,24} )?PRIVATE KEY-----\s+[A-Za-z0-9+/]{30}"),
     "token": re.compile(rb"(?:gh[pousr]_[\w]{34,}|github_pat_[\w]{65,}|AKIA[A-Z0-9]{16}|"
                         rb"AIza[\w-]{35}|sk-(?:proj-)?[\w-]{32,}|xox[bp]-[\w-]{22,})"),
     "machine-identity": re.compile(rb"(?i)\b(?:root|administrator|runner)@(?:vps-|desktop-|laptop-|ip-)[a-z0-9-]{4,}"),
-    "home-directory": re.compile(rb"(?i)(?:\b[a-z]:\\+Users\\+|/Users/)"
-                                 rb"(?!(?:public|desktop|default|runneradmin|runner|user|example)(?:[/\\]|$))"
-                                 rb"[a-z0-9_.-]{2,64}[/\\]"),
+    "home-directory": re.compile(rb"(?i)(?:\b[a-z]:\\+Users\\+|/Users/|/home/)"
+                                 rb"(?!(?:public|desktop|default|runneradmin|runner|user|example|fixture|rdpfixture)(?:[/\\]|$))"
+                                 rb"[a-z0-9_\x80-\xff][a-z0-9_.\x80-\xff-]{0,127}[/\\]"),
 }
 
 

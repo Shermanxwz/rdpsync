@@ -18,7 +18,8 @@ class PublicSourceTests(unittest.TestCase):
     def test_private_files(self):
         for path in (b".env", b"dir/.env.local", b"x/rdpsync_ssh_profiles.json",
                      b"folder/store.JKS", b"tmp/example.rdp", b"conf/id_ed25519",
-                     b"profiles.db-wal", b"server.sqlite-shm"):
+                     b"profiles.db-wal", b"server.sqlite-shm", b"hosts.rdg",
+                     b"servers.sqlite3-journal", b"main.db-journal"):
             self.assertRegex(path, private)
         for path in (b".env.example", b"assets/third_party/LICENSE.txt", b"data.json.example"):
             self.assertNotRegex(path, private)
@@ -28,6 +29,12 @@ class PublicSourceTests(unittest.TestCase):
         self.assertEqual(inspect(b"-----BEGIN PRIVATE KEY-----\n" + b"A" * 64), {"private-key"})
         self.assertEqual(inspect(b"root@" + b"vps-12345.invalid"), {"machine-identity"})
         self.assertEqual(inspect(b"C:\\Users\\" + b"sample\\file"), {"home-directory"})
+
+    def test_home_paths(self):
+        for parent in (b"/home/", b"/Users/", b"C:\\Users\\"):
+            for local in (b"sample", "测试".encode()):
+                self.assertEqual(inspect(parent + local + parent[-1:] + b"file"), {"home-directory"})
+        self.assertFalse(inspect(b"/home/runner/cache /home/rdpfixture/.xorg /home/.local/share"))
 
     def test_temporary_sensitive_name_with_existing_contents(self):
         script = Path(__file__).resolve().with_name("check-public-source.py")
@@ -65,7 +72,9 @@ class PublicSourceTests(unittest.TestCase):
     def test_remote_actions_are_pinned(self):
         workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
         checked = 0
-        for workflow in workflows.glob("*.yml"):
+        for workflow in workflows.iterdir():
+            if workflow.suffix not in {".yml", ".yaml"}:
+                continue
             for action in re.findall(r"(?m)^\s*(?:- *)?uses:\s*([^\s#]+)", workflow.read_text()):
                 if action.startswith("./"):
                     continue
