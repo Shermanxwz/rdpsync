@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -287,6 +288,23 @@ class ProductUiInstrumentedTest {
             show("webdav")
             compose.onNodeWithContentDescription(label(R.string.show_password)).assertHasClickAction().performClick()
             compose.onNodeWithContentDescription(label(R.string.hide_password)).assertExists()
+            val secret = compose.onNodeWithTag("webdav-password")
+            fun replaceField(tag: String, text: String) {
+                compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.SetText) {
+                    assertTrue(it(androidx.compose.ui.text.AnnotatedString(text)))
+                }
+                compose.waitForIdle()
+            }
+            fun passwordLength() = secret.fetchSemanticsNode().config[SemanticsProperties.EditableText].length
+            replaceField("webdav-password", "sample")
+            assertEquals(6, passwordLength())
+            replaceField("webdav-url", "https://changed.example.test/dav/")
+            assertEquals("Changing servers must clear the old login", 0, passwordLength())
+            compose.onNodeWithContentDescription(label(R.string.show_password)).assertExists()
+            replaceField("webdav-password", "sample")
+            assertEquals(6, passwordLength())
+            replaceField("webdav-username", "second-user")
+            assertEquals("Changing usernames must clear the old login", 0, passwordLength())
             val testAction = requireNotNull(compose.onNodeWithText(label(R.string.test_connection)).performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             val saveAction = requireNotNull(compose.onNodeWithText(label(R.string.save)).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             compose.runOnUiThread { assertTrue(testAction()); assertTrue(testAction()); assertTrue(saveAction()) }

@@ -127,7 +127,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
     fun saveWebDavSettings(baseUrl: String, username: String, password: String) {
         viewModelScope.launch {
             try {
-                val cleanUrl = baseUrl.trim().trimEnd('/')
+                val cleanUrl = WebDavSyncService.normalizeCollectionUrl(baseUrl).trimEnd('/')
                 withContext(Dispatchers.IO) { secureSettings.save(cleanUrl, username.trim(), password) }
                 _uiState.update { it.copy(webDavUrl = cleanUrl, webDavUsername = username.trim(), webDavPassword = password,
                     webDavCredentialUnavailable = false, message = "WebDAV 设置已加密保存") }

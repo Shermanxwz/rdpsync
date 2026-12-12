@@ -62,7 +62,7 @@
     <string name="webdav_title">Profile sync</string>
     <string name="webdav_subtitle">Your own WebDAV, your connection list.</string>
     <string name="webdav_url">WebDAV collection URL</string>
-    <string name="webdav_security">Default sync sends profiles only (rdpsync_profiles.json), never RDP passwords. Backups are not end-to-end encrypted; use HTTPS. Older clients only recognize the legacy password file.</string>
+    <string name="webdav_security">Re-enter the WebDAV password after changing the URL or username. Default sync sends profiles only (rdpsync_profiles.json), never RDP passwords. Backups are not end-to-end encrypted; use HTTPS. Older clients only recognize the legacy password file.</string>
     <string name="webdav_locked">The saved WebDAV password cannot be decrypted. Re-enter it explicitly; leaving it blank will not overwrite the original.</string>
     <string name="test_connection">Test connection</string>
     <string name="sync_merge">Merge profiles (recommended)</string>

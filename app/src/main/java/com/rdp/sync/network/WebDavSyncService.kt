@@ -190,7 +190,7 @@ object WebDavSyncService {
         throw SyncFailure.invalidFormat()
     }
 
-    private fun normalizeCollectionUrl(baseUrl: String): String {
+    internal fun normalizeCollectionUrl(baseUrl: String): String {
         val trimmed = baseUrl.trim().trimEnd('/')
         val suffix = SyncFile.entries.firstOrNull { trimmed.endsWith("/${it.fileName}", ignoreCase = true) }
         val directory = if (suffix == null) trimmed else trimmed.dropLast(suffix.fileName.length + 1)
