@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// CI-only candidate. Do not define this symbol in release builds or register a production runner.
-#if RDPSYNC_WEBVIEW2_TERMINAL_CI
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,16 +26,14 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
     private readonly SshTerminalWebBridge _bridge = new();
     private readonly SshTerminalBrowserPolicy _policy = new();
     private readonly SshTerminalEmbeddedAssets _assets;
-    private readonly ContentControl _mount;
     private readonly TaskCompletionSource<bool> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CoreWebView2? _core;
     private bool _failed;
     private bool _disposed;
 
-    private WebView2SshTerminalRenderer(SshTerminalEmbeddedAssets assets, ContentControl mount)
+    internal WebView2SshTerminalRenderer()
     {
-        _assets = assets;
-        _mount = mount;
+        _assets = SshTerminalEmbeddedAssets.LoadPackaged(typeof(WebView2SshTerminalRenderer).Assembly);
         // A separate native row stays outside WebView2's HWND and cannot be drawn over by terminal output.
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -74,31 +70,35 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
     public event Action<ReadOnlyMemory<byte>>? Input;
     public event Action<uint, uint>? ResizeRequested;
 
-    /// <summary>CI supplies a verified runtime environment (fresh profile, no external network). This never installs one.</summary>
-    internal static async Task<WebView2SshTerminalRenderer> CreateForAcceptanceAsync(
-        CoreWebView2Environment existingIsolatedEnvironment, ContentControl loadedAcceptanceMount, CancellationToken ct)
+    internal event Action? Failed;
+    internal uint Columns { get; private set; } = 80;
+    internal uint Rows { get; private set; } = 24;
+
+    internal async Task InitializeAsync(CancellationToken ct)
     {
-        loadedAcceptanceMount.Dispatcher.VerifyAccess();
-        ct.ThrowIfCancellationRequested();
-        if (!loadedAcceptanceMount.IsLoaded || loadedAcceptanceMount.Content is not null)
-            throw new InvalidOperationException("An empty loaded CI viewport is required.");
-        // Fail before the WebView/runtime is constructed if any resource is missing or changed.
-        var assets = SshTerminalEmbeddedAssets.LoadPackaged(typeof(WebView2SshTerminalRenderer).Assembly);
-        var renderer = new WebView2SshTerminalRenderer(assets, loadedAcceptanceMount);
+        _root.Dispatcher.VerifyAccess();
+        if (!_root.IsLoaded || _disposed || _core is not null)
+            throw new InvalidOperationException("A fresh, mounted terminal is required.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        token.ThrowIfCancellationRequested();
         try
         {
-            // Initialization itself is an SDK operation without a CancellationToken. Do not navigate
-            // after cancellation; dispose the native control on the UI thread in the catch path.
-            loadedAcceptanceMount.Content = renderer.View;
-            var options = existingIsolatedEnvironment.CreateCoreWebView2ControllerOptions();
+            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "RdpSync", "TerminalBrowser");
+            var environment = await CoreWebView2Environment.CreateAsync(null, data,
+                new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --no-first-run"))
+                .WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            var options = environment.CreateCoreWebView2ControllerOptions();
             options.IsInPrivateModeEnabled = true;
-            await renderer._browser.EnsureCoreWebView2Async(existingIsolatedEnvironment, options);
-            ct.ThrowIfCancellationRequested();
-            renderer.Attach();
-            await renderer._ready.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-            return renderer;
+            await _browser.EnsureCoreWebView2Async(environment, options).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            Attach();
+            await _ready.Task.WaitAsync(token);
         }
-        catch { renderer.Dispose(); throw; }
+        catch { Dispose(); throw; }
     }
 
     private void Attach()
@@ -195,7 +195,11 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
             {
                 case SshTerminalMessageKind.Ready: _ready.TrySetResult(true); break;
                 case SshTerminalMessageKind.Input: Input?.Invoke(message.Bytes); break;
-                case SshTerminalMessageKind.Resize: ResizeRequested?.Invoke(message.Columns, message.Rows); break;
+                case SshTerminalMessageKind.Resize:
+                    Columns = message.Columns;
+                    Rows = message.Rows;
+                    ResizeRequested?.Invoke(Columns, Rows);
+                    break;
             }
         };
 
@@ -240,6 +244,7 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
         _bridge.Dispose();
         _ready.TrySetException(new IOException("The isolated SSH terminal renderer failed."));
         _browser.IsEnabled = false;
+        if (!_disposed) Failed?.Invoke();
     }
 
     public void Dispose()
@@ -250,7 +255,5 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
         MarkFailed();
         _core = null;
         _browser.Dispose();
-        if (ReferenceEquals(_mount.Content, _root)) _mount.Content = null;
     }
 }
-#endif

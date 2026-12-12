@@ -2,7 +2,7 @@ name: Windows CI
 
 on:
   push:
-    branches: [main, feat/windows-v1.5.0]
+    branches: [main]
     paths:
       - 'windows/**'
       - '.github/workflows/windows.yml'
@@ -73,6 +73,9 @@ jobs:
             }
           } finally { Pop-Location }
 
+      - name: Restore and verify the three pinned offline terminal assets
+        run: python windows/restore-terminal.py
+
       - name: Restore NuGet dependencies
         run: dotnet restore windows/RdpSync.sln
 
@@ -95,6 +98,24 @@ jobs:
             -o "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
           Get-ChildItem "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
 
+      - name: Ensure the disposable Windows runner has the WebView2 Runtime
+        shell: pwsh
+        run: |
+          $runtime = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application\*\msedgewebview2.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Microsoft\EdgeWebView\Application\*\msedgewebview2.exe')
+          )
+          if (-not ($runtime | Where-Object { Test-Path -Path $_ -PathType Leaf })) {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+              throw 'WebView2 Runtime bootstrapper signature was not verified.'
+            }
+            $setup = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw 'WebView2 Runtime setup failed.' }
+          }
+
       - name: Run live Desktop GUI + HTTP WebDAV + TCP X.224 RDP real-environment acceptance
         shell: pwsh
         run: |
@@ -116,7 +137,8 @@ jobs:
           Write-Host $reportRaw
 
           $report = $reportRaw | ConvertFrom-Json
-          if (-not $report.ok -or $proc.ExitCode -ne 0) {
+          $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
+          if (-not $report.ok -or $proc.ExitCode -ne 0 -or $ssh.Count -ne 1) {
             throw "Live GUI acceptance failed! ExitCode=$($proc.ExitCode)"
           }
 
@@ -149,7 +171,3 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/04-home-cards-light.png
             ${{ runner.temp }}/rdpsync-e2e-report/05-rdp-tabwindow-live.png
           if-no-files-found: warn
-
-      - name: Compile isolated WebView2 adapter against pinned SDK (no runtime or upload)
-        if: github.event_name == 'pull_request'
-        run: dotnet build windows/Ui/Ui.csproj -c Release -p:RdpSyncWebView2TerminalCI=true

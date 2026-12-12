@@ -13,6 +13,19 @@ public sealed class SshTerminalEmbeddedAssetsTests
     private const string AbcSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     [TestMethod]
+    public void DesktopAssemblyContainsExactOfflineTerminalAndLicense()
+    {
+        var assets = SshTerminalEmbeddedAssets.LoadPackaged(typeof(SshTerminalEmbeddedAssets).Assembly);
+        foreach (var path in new[] { "index.html", "terminal.js", "xterm.css", "xterm.js" })
+        {
+            Assert.IsTrue(assets.TryOpen("https://rdpsync-terminal.invalid/v1/" + path, "GET", out var body, out var headers));
+            using (body) Assert.IsTrue(body!.Length > 0);
+            StringAssert.Contains(headers, "connect-src 'none'");
+        }
+        Assert.IsFalse(assets.TryOpen("https://rdpsync-terminal.invalid/v1/xterm.LICENSE", "GET", out _, out _));
+    }
+
+    [TestMethod]
     public void ExactReviewedAssetBytesPassWithoutNormalization()
     {
         using var input = new MemoryStream(Encoding.ASCII.GetBytes("abc"));

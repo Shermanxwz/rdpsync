@@ -486,15 +486,13 @@
     <ItemGroup>
         <InternalsVisibleTo Include="RdpSync.Tests" />
     </ItemGroup>
-    <!-- Compile the conditional renderer only on disposable hosted CI; this does not package or activate Chromium. -->
-    <PropertyGroup Condition="'$(RdpSyncWebView2TerminalCI)' == 'true' and '$(GITHUB_ACTIONS)' == 'true' and '$(RUNNER_ENVIRONMENT)' == 'github-hosted'">
-        <DefineConstants>$(DefineConstants);RDPSYNC_WEBVIEW2_TERMINAL_CI</DefineConstants>
-    </PropertyGroup>
-    <ItemGroup Condition="'$(RdpSyncWebView2TerminalCI)' == 'true' and '$(GITHUB_ACTIONS)' == 'true' and '$(RUNNER_ENVIRONMENT)' == 'github-hosted'">
+    <ItemGroup>
         <PackageReference Include="Microsoft.Web.WebView2" Version="[1.0.4314.35]" />
+        <EmbeddedResource Include="Resources\SshTerminal\index.html;Resources\SshTerminal\terminal.js;obj\terminal\xterm.js;obj\terminal\xterm.css;obj\terminal\xterm.LICENSE">
+            <LogicalName>RdpSync.SshTerminal.%(Filename)%(Extension)</LogicalName>
+        </EmbeddedResource>
     </ItemGroup>
-    <Target Name="GuardRdpSyncWebView2TerminalCI" BeforeTargets="PrepareForBuild"
-            Condition="'$(RdpSyncWebView2TerminalCI)' == 'true' and ('$(GITHUB_ACTIONS)' != 'true' or '$(RUNNER_ENVIRONMENT)' != 'github-hosted')">
-        <Error Text="The opt-in WebView2 source gate is restricted to disposable GitHub-hosted CI." />
+    <Target Name="RequireVerifiedTerminalResources" BeforeTargets="PrepareForBuild">
+        <Error Condition="!Exists('obj\terminal\xterm.LICENSE')" Text="Run python windows/restore-terminal.py before building the desktop client." />
     </Target>
 </Project>

@@ -253,6 +253,28 @@ namespace _1RM.Service.SelfTest
                     ["webDavRequestsHandled"] = webDavServer.RequestCount
                 });
 
+                report["stage"] = "offline-terminal";
+                using (var renderer = new WebView2SshTerminalRenderer())
+                {
+                    var terminal = new Window
+                    {
+                        Title = "RdpSync terminal acceptance", Width = 820, Height = 520,
+                        ShowInTaskbar = false, Content = renderer.View
+                    };
+                    try
+                    {
+                        terminal.Show();
+                        await WaitUiSettledAsync(300);
+                        await renderer.InitializeAsync(cts.Token);
+                        // The JS bridge only acknowledges an output frame inside xterm.write's callback.
+                        await renderer.RenderBytesAsync(Encoding.UTF8.GetBytes("\u001b[32mRDPsync 终端\u001b[0m\r\n"), cts.Token);
+                        await renderer.RenderBytesAsync(Encoding.UTF8.GetBytes("offline renderer ready\r\n"), cts.Token);
+                        steps.Add(new JObject { ["step"] = "06-offline-terminal", ["ok"] = true,
+                            ["acknowledgedFrames"] = 2, ["columns"] = renderer.Columns, ["rows"] = renderer.Rows });
+                    }
+                    finally { terminal.Close(); }
+                }
+                report.Remove("stage");
                 report["ok"] = true;
                 report["completedAtUtc"] = DateTime.UtcNow.ToString("O");
                 File.WriteAllText(Path.Combine(fullReportDir, "ui-acceptance-report.json"), report.ToString(Formatting.Indented), Encoding.UTF8);
@@ -261,7 +283,10 @@ namespace _1RM.Service.SelfTest
             catch (Exception ex)
             {
                 report["ok"] = false;
-                report["error"] = ex.ToString();
+                report["error"] = ex.GetType().Name;
+                report["location"] = ex.TargetSite?.Name;
+                report["inner"] = ex.GetBaseException().GetType().Name;
+                report["completedSteps"] = steps.Count;
                 report["completedAtUtc"] = DateTime.UtcNow.ToString("O");
                 File.WriteAllText(Path.Combine(fullReportDir, "ui-acceptance-report.json"), report.ToString(Formatting.Indented), Encoding.UTF8);
                 App.Close(2);
