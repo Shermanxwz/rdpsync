@@ -427,7 +427,17 @@ class RdpFixtureInstrumentedTest {
             val changedFingerprint = controlRequest("/rotate-certificate", "POST").getString("fingerprint")
             assertNotEquals(expectedFingerprint, changedFingerprint)
             compose.runOnUiThread { device.value = device.value.copy(id = 900001, port = 3389); showing.value = true }
-            waitFor("changed-certificate challenge", 30_000) { RdpConnector.certificateChallenge()?.reason == "changed" && dialogExists("服务器证书已改变") }
+            val rotation = JSONObject()
+            measurements.put("certificate_rotation_review", rotation)
+            waitFor("changed-certificate publication and review window", 30_000) {
+                val live = RdpConnector.certificateChallenge()
+                val expected = live?.reason == "changed" && live.fingerprint == changedFingerprint
+                rotation.put("native_changed", live?.reason == "changed")
+                    .put("matches_rotated_fingerprint", expected)
+                val visible = expected && dialogExists("服务器证书已改变")
+                rotation.put("dialog_visible", visible)
+                visible
+            }
             compose.onNodeWithText("服务器证书已改变").assertExists()
             compose.onNodeWithText(expectedFingerprint).assertExists()
             compose.onNodeWithText(changedFingerprint).assertExists()
@@ -437,6 +447,10 @@ class RdpFixtureInstrumentedTest {
             compose.onNodeWithText("取消连接").performClick()
             compose.mainClock.advanceTimeBy(1500)
             SystemClock.sleep(500)
+            waitFor("cancelled trust attempt releases its challenge and keeps the cancelled state") {
+                RdpConnector.certificateChallenge() == null && dialogExists("已取消证书信任；未发送登录凭据。")
+            }
+            rotation.put("cancel_released_challenge", true)
             assertEquals("cancel must not submit credentials", beforeChangedTrust, controlState().getInt("auth_requests"))
             assertFalse(RdpConnector.isConnected())
             compose.runOnUiThread { showing.value = false }
@@ -445,6 +459,7 @@ class RdpFixtureInstrumentedTest {
             approveCertificate(changedFingerprint, changed = true, authRequestsBefore = beforeChangedTrust)
             waitFor("explicitly approved rotated certificate frame", 60_000) { RdpConnector.isConnected() && fixtureReady() }
             assertTrue(controlState().getInt("auth_requests") > beforeChangedTrust)
+            rotation.put("approved_new_session", true)
             measurements.put("changed_certificate_blocked_until_explicit_reapproval", true)
             assertColor(40, 40, Color.RED)
             screenshot("07-rotated-certificate-approved")

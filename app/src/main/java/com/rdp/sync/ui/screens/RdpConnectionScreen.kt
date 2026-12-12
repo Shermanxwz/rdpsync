@@ -246,13 +246,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 var hwFallbackRetried = false
                 var previouslyConnected = false
                 var transferSetupTried = false
-                while (isActive) {
+                // Cancellation is terminal for this attempt. A late read must never
+                // overwrite the cancellation message or resurrect the rejected session.
+                while (isActive && trustGuard.isActive()) {
                     val snapshot = withContext(Dispatchers.IO) { Triple(RdpConnector.getStatus(), RdpConnector.isConnected(), RdpConnector.certificateChallenge()) }
+                    if (!trustGuard.isActive()) break
                     status = snapshot.first
                     if (input.overloadCount > 0) inputWarning = context.getString(R.string.input_busy)
                     if (input.failedTextSends > 0) inputWarning = context.getString(R.string.text_interrupted)
                     isConnected = snapshot.second
                     sharedDriveState = withContext(Dispatchers.IO) { RdpConnector.sharedDriveState() }
+                    if (!trustGuard.isActive()) break
                     val challenge = snapshot.third
                     if (challenge != null) {
                         connecting = false
@@ -823,6 +827,9 @@ internal fun CertificateTrustDialog(pending: PendingCertificateTrust, saving: Bo
     val context = LocalContext.current
     var independentlyChecked by remember(pending) { mutableStateOf(false) }
     AlertDialog(
+        // A late touch outside the window, e.g. during a full-screen transition,
+        // is not a decision about this certificate. Cancel and Back remain available.
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         onDismissRequest = { if (!saving) onCancel() },
         icon = { Icon(if (pending.changed) Icons.Default.WarningAmber else Icons.Default.VerifiedUser, null, tint = if (pending.changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) },
         title = { Text(if (pending.changed) context.getString(R.string.certificate_changed) else context.getString(R.string.certificate_confirm)) },
