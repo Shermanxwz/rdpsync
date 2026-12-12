@@ -100,11 +100,7 @@ jobs:
           }
 
       - name: Prepare the disposable loopback SSH fixture
-        shell: pwsh
-        run: |
-          $classPath = Join-Path $env:RUNNER_TEMP "rdpsync-ssh-jars"
-          mvn -B -q -f windows/fixtures/ssh/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DoutputDirectory=$classPath"
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to restore the test-only SSH peer.' }
+        run: python windows/fixtures/ssh/restore_peer.py
 
       - name: Check out the pinned Rust test server workspace
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

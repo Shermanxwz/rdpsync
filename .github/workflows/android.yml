@@ -71,6 +71,7 @@ jobs:
           python3 scripts/test-freerdp-flow-patch.py
           python3 scripts/test-product-ui.py
           python3 scripts/fixtures/test_collect_product_ui.py
+          python3 windows/fixtures/ssh/test_restore_peer.py
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '9.0.x'

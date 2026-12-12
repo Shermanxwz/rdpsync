@@ -69,7 +69,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Restore the Android loopback SSH test peer
-        run: mvn -B -q -f windows/fixtures/ssh/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DoutputDirectory=$RUNNER_TEMP/rdpsync-ssh-jars"
+        run: python3 windows/fixtures/ssh/restore_peer.py
       - name: Verify UI states, Android SSH and SFTP on loopback and live Ubuntu input
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
