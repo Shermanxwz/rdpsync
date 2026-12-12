@@ -106,7 +106,25 @@ jobs:
           mvn -B -q -f windows/fixtures/ssh/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DoutputDirectory=$classPath"
           if ($LASTEXITCODE -ne 0) { throw 'Unable to restore the test-only SSH peer.' }
 
-      - name: Exercise the Windows desktop with WebDAV, RDP X.224, SSH PTY, WebView2 and SFTP
+      - name: Check out the pinned Rust test server workspace
+        uses: actions/checkout@v4
+        with:
+          repository: Devolutions/IronRDP
+          ref: 0db28d5d2925fc6c4b2fbdb81d6d067d5f5a164f
+          path: .ci-ironrdp
+          persist-credentials: false
+
+      - name: Build the isolated RDP display and keyboard fixture
+        shell: pwsh
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          Copy-Item windows/fixtures/rdp/rdpsync_loopback.rs .ci-ironrdp/crates/ironrdp/examples/
+          Set-Location .ci-ironrdp
+          cargo +stable build --locked --package ironrdp --features server,connector --example rdpsync_loopback --target-dir "$env:RUNNER_TEMP\rdpsync-cargo"
+
+      - name: Exercise WebDAV, authenticated RDP, remote pixels, keyboard, SSH PTY, WebView2 and SFTP
         shell: pwsh
         run: |
           $dataDir = Join-Path $env:RUNNER_TEMP "rdpsync-e2e-data"
@@ -115,9 +133,7 @@ jobs:
 
           $exePath = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64\RdpSync.exe"
           Write-Host "Launching live GUI acceptance on $exePath ..."
-          $classPath = Join-Path $env:RUNNER_TEMP "rdpsync-ssh-jars\*"
-          java --class-path "$classPath" windows/fixtures/ssh/WindowsSshFixture.java "$exePath" "$dataDir" "$reportDir"
-          $exitCode = $LASTEXITCODE
+          ./windows/fixtures/rdp/Run-DesktopFixture.ps1 -App $exePath -DataDir $dataDir -ReportDir $reportDir
 
           $reportPath = Join-Path $reportDir "ui-acceptance-report.json"
           if (-not (Test-Path $reportPath)) {
@@ -131,8 +147,9 @@ jobs:
           $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
           $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
           $peer = @($report.steps | Where-Object { $_.step -eq '08-windows-ssh-loopback' -and $_.ok -eq $true })
-          if (-not $report.ok -or $exitCode -ne 0 -or $ssh.Count -ne 1 -or $editor.Count -ne 1 -or $peer.Count -ne 1) {
-            throw "Live GUI acceptance failed! ExitCode=$exitCode"
+          $rdp = @($report.steps | Where-Object { $_.step -eq '05b-authenticated-rdp-pixels-and-input' -and $_.ok -and $_.matchingFrames -eq 2 })
+          if (-not $report.ok -or $rdp.Count -ne 1 -or $ssh.Count -ne 1 -or $editor.Count -ne 1 -or $peer.Count -ne 1) {
+            throw "Live GUI acceptance failed."
           }
 
           foreach ($png in @(

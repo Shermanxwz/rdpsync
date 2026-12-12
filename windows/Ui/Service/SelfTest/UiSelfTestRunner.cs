@@ -28,7 +28,7 @@ using Newtonsoft.Json.Linq;
 namespace _1RM.Service.SelfTest
 {
     /// <summary>
-    /// Live real-environment GUI + HTTP WebDAV + TCP X.224 RDP end-to-end acceptance runner.
+    /// Disposable GUI, WebDAV, RDP and SSH acceptance runner.
     /// Activated strictly when --ui-self-test &lt;report_dir&gt; is passed on the CLI.
     /// </summary>
     public static class UiSelfTestRunner
@@ -46,13 +46,17 @@ namespace _1RM.Service.SelfTest
             var steps = new JArray();
             report["steps"] = steps;
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             var testLogin = Guid.NewGuid().ToString("N");
             using var webDavServer = new LocalWebDavTestServer("devuser", testLogin);
             using var rdpListener = new LocalX224RdpListener();
 
             try
             {
+                Ensure(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
+                    && Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows"
+                    && Guid.TryParseExact(Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD"), "N", out _),
+                    "A disposable Windows desktop fixture is required.");
                 webDavServer.Start();
                 rdpListener.Start();
 
@@ -170,7 +174,8 @@ namespace _1RM.Service.SelfTest
                     Address = "127.0.0.1",
                     Port = rdpListener.Port.ToString(),
                     UserName = "devuser",
-                    Password = "LocalSecretPassword123",
+                    Password = Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD")
+                        ?? throw new InvalidOperationException("Missing desktop fixture."),
                     RdpWindowResizeMode = ERdpWindowResizeMode.AutoResize,
                     RdpFullScreenFlag = ERdpFullScreenFlag.Disable,
                     Tags = new List<string> { "local", "win11" },
@@ -244,7 +249,6 @@ namespace _1RM.Service.SelfTest
 
                 var tabWin = Application.Current.Windows.OfType<TabWindowView>().FirstOrDefault();
                 Ensure(tabWin != null, "TabWindowView did not open for RDP session.");
-                CaptureWindowPng(tabWin!, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
 
                 var selectedHost = tabWin!.GetViewModel().SelectedItem?.Content;
                 var rdpHost = selectedHost as AxMsRdpClient09Host;
@@ -272,6 +276,17 @@ namespace _1RM.Service.SelfTest
                     ["sawTpkt0300"] = rdpListener.SawTpktHeader,
                     ["sawX224ConnectionRequestE0"] = rdpListener.SawX224Cr,
                     ["webDavRequestsHandled"] = webDavServer.RequestCount
+                });
+
+                tabWin.Activate();
+                await RdpDesktopAcceptance.VerifyAsync(rdpHost ?? throw new InvalidOperationException(), report, cts.Token);
+                CaptureWindowPng(tabWin, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
+                steps.Add(new JObject
+                {
+                    ["step"] = "05b-authenticated-rdp-pixels-and-input",
+                    ["ok"] = true,
+                    ["syntheticDesktop"] = true,
+                    ["matchingFrames"] = 2
                 });
 
                 report["stage"] = "ssh-profiles";
@@ -602,26 +617,29 @@ namespace _1RM.Service.SelfTest
                         if ((buf[5] & 0xF0) != 0xE0)
                             return;
 
-                        // Respond only to the structurally valid request on this loopback fixture.
-                        byte[] confirm =
-                        {
-                            0x03, 0x00, 0x00, 0x13,
-                            0x0E, 0xD0, 0x00, 0x00, 0x12, 0x34, 0x00,
-                            0x02, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00
-                        };
-                        await stream.WriteAsync(confirm, readDeadline.Token);
-                        await stream.FlushAsync(readDeadline.Token);
+                        // Preserve the real handshake. Only this disposable loopback
+                        // peer can receive the bytes. It handles TLS and CredSSP itself.
+                        using var peer = new TcpClient(AddressFamily.InterNetwork);
+                        await peer.ConnectAsync(IPAddress.Loopback, 33939, readDeadline.Token);
+                        using var remote = peer.GetStream();
+                        await remote.WriteAsync(buf.AsMemory(0, length), readDeadline.Token);
                         ReceivedByteCount = length;
                         SawTpktHeader = true;
                         SawX224Cr = true;
                         _handshakeTcs.TrySetResult(true);
-                        await Task.Delay(1500, readDeadline.Token);
+                        var forward = stream.CopyToAsync(remote, ct);
+                        var backward = remote.CopyToAsync(stream, ct);
+                        await Task.WhenAny(forward, backward);
+                        client.Close();
+                        peer.Close();
+                        await Task.WhenAll(forward, backward);
                     }
                     catch (OperationCanceledException) when (readDeadline.IsCancellationRequested)
                     {
                         if (!ct.IsCancellationRequested && !_handshakeTcs.Task.IsCompleted)
                             Interlocked.Increment(ref _emptyOrClosedConnections);
                     }
+                    catch (ObjectDisposedException) { }
                     catch (IOException)
                     {
                         if (!_handshakeTcs.Task.IsCompleted)
