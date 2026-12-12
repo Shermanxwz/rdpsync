@@ -6,7 +6,7 @@ The current Android application is `com.rdp.sync`, version 1.5.0 (23). The Windo
 
 | Workflow | What must actually happen |
 | --- | --- |
-| [Android CI](../.github/workflows/android.yml) | Build pinned native libraries and both APK variants, verify app identity, JNI and alignment, run native checks, unit tests and lint. The cross-client test must execute in the XML report. The native report ends with the tested commit ID. Compiled host tests and Gradle state stay on the runner. |
+| [Android CI](../.github/workflows/android.yml) | Build pinned native libraries and both APK variants, verify app identity, JNI and alignment, run native checks, unit tests and lint. The cross-client test must execute in the XML report. The native report ends with the tested commit ID. Compiled host tests and Gradle state stay on the runner. For each APK, AAPT2 resolves the compiled manifest's normal and round icons through the resource table and checks each vector layer. Release packaging can shorten paths inside the APK. Check the final verification line in `build/apk-verification.txt`. |
 | [Windows CI](../.github/workflows/windows.yml) | Audit first-party dependencies, generate local RDP wrappers, restore verified terminal assets, build and test, then launch the published app in temporary storage. Inspect the JSON steps as well as the six PNGs. |
 | [Product UI](../.github/workflows/product-ui-emulator.yml) | Test phone and expanded layouts, keyboard and settings controls, SSH profile navigation, an emulator SSH session using Keystore, directory listing and real Ubuntu IME input. |
 | [Android RDP](../.github/workflows/emulator.yml) | Connect to a temporary remote desktop and check frame changes, input, resizing, IME behavior and weak-link recovery. |

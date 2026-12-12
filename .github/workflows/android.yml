@@ -61,6 +61,7 @@ jobs:
           bash scripts/test-native.sh | tee build/native-checks.txt
           printf 'PASS scripts/test-native.sh %s\n' "$(git rev-parse HEAD)" >> build/native-checks.txt
           python3 scripts/test-native-notices.py
+          python3 scripts/test-apk-icons.py
           python3 scripts/collect-native-notices.py --check
           python3 scripts/fixtures/test_collect_android_evidence.py
           python3 scripts/test-ime-setting-readiness.py
@@ -120,11 +121,15 @@ jobs:
               raise SystemExit("Cross-client acceptance failed, was skipped or did not run")
           print("Both transports completed SSH and SFTP. RDP and SSH metadata round trips and stale writes verified.")
           PY
-      - name: Verify JNI exports, launcher activity, official signature and 16 KiB alignment
+      - name: Verify both APKs, packaged launcher icons, JNI, signatures and 16 KiB alignment
+        shell: bash
         run: |
+          set -euo pipefail
           python3 -u scripts/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
-          python3 -u scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk | tee build/apk-verification.txt
-          package_line="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | sed -n '1p')"
+          python3 -u scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk > build/apk-verification.txt
+          cat build/apk-verification.txt
+          grep -q '^APK verification passed' build/apk-verification.txt
+          package_line="$(grep '^package: ' build/apk-verification.txt)"
           [[ "$package_line" == *"versionCode='23'"* && "$package_line" == *"versionName='1.5.0'"* ]]
       - name: Stage the verified official APK
         if: github.ref == 'refs/heads/main'
