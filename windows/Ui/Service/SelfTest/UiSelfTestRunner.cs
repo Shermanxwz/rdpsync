@@ -28,7 +28,7 @@ using Newtonsoft.Json.Linq;
 namespace _1RM.Service.SelfTest
 {
     /// <summary>
-    /// Live real-environment GUI + HTTP WebDAV + TCP X.224 RDP end-to-end acceptance runner.
+    /// Disposable GUI, WebDAV, RDP and SSH acceptance runner.
     /// Activated strictly when --ui-self-test &lt;report_dir&gt; is passed on the CLI.
     /// </summary>
     public static class UiSelfTestRunner
@@ -46,15 +46,18 @@ namespace _1RM.Service.SelfTest
             var steps = new JArray();
             report["steps"] = steps;
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             var testLogin = Guid.NewGuid().ToString("N");
             using var webDavServer = new LocalWebDavTestServer("devuser", testLogin);
-            using var rdpListener = new LocalX224RdpListener();
+            const int rdpFixturePort = 33939;
 
             try
             {
+                Ensure(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
+                    && Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows"
+                    && Guid.TryParseExact(Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD"), "N", out _),
+                    "A disposable Windows desktop fixture is required.");
                 webDavServer.Start();
-                rdpListener.Start();
 
                 // Seed WebDAV server with authentic Android RdpSync profiles payload
                 var androidSeed = new JObject
@@ -168,9 +171,10 @@ namespace _1RM.Service.SelfTest
                 {
                     DisplayName = "Local Windows VM (Live Test)",
                     Address = "127.0.0.1",
-                    Port = rdpListener.Port.ToString(),
+                    Port = rdpFixturePort.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     UserName = "devuser",
-                    Password = "LocalSecretPassword123",
+                    Password = Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD")
+                        ?? throw new InvalidOperationException("Missing desktop fixture."),
                     RdpWindowResizeMode = ERdpWindowResizeMode.AutoResize,
                     RdpFullScreenFlag = ERdpFullScreenFlag.Disable,
                     Tags = new List<string> { "local", "win11" },
@@ -235,43 +239,47 @@ namespace _1RM.Service.SelfTest
                 mvm.CmdToggleTheme.Execute();
                 await WaitUiSettledAsync(300);
 
-                // Step 6: Launch Live RDP Session to Local X.224 Listener & Verify Real Wire Handshake + TabWindowView Screenshot
+                // The peer validates the unmodified connection request before accepting TLS and CredSSP.
                 var liveTargetVm = listVm.GetOrderedRealServers().First(x => x.DisplayName == "Local Windows VM (Live Test)");
                 liveTargetVm.CmdConnServer?.Execute();
 
-                bool handshakeReceived = await rdpListener.WaitForX224HandshakeAsync(TimeSpan.FromSeconds(20));
-                await WaitUiSettledAsync(800);
-
-                var tabWin = Application.Current.Windows.OfType<TabWindowView>().FirstOrDefault();
-                Ensure(tabWin != null, "TabWindowView did not open for RDP session.");
-                CaptureWindowPng(tabWin!, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
-
-                var selectedHost = tabWin!.GetViewModel().SelectedItem?.Content;
-                var rdpHost = selectedHost as AxMsRdpClient09Host;
-                bool expectedTarget = selectedHost?.ProtocolServer is RDP activeRdp
-                    && activeRdp.Address == "127.0.0.1" && activeRdp.GetPort() == rdpListener.Port;
-                report["rdpDiagnostic"] = new JObject
+                report["stage"] = "rdp-open-tab";
+                TabWindowView? tabWin = null;
+                AxMsRdpClient09Host? rdpHost = null;
+                for (int attempt = 0; attempt < 80 && rdpHost == null; attempt++)
                 {
-                    ["expectedLoopbackTarget"] = expectedTarget,
-                    ["hostStatus"] = selectedHost?.Status.ToString(),
-                    ["activeX"] = rdpHost?.ConnectionDiagnostic,
-                    ["tcpAccepted"] = rdpListener.TcpAccepted,
-                    ["tcpConnections"] = rdpListener.ConnectionsAccepted,
-                    ["emptyOrClosedConnections"] = rdpListener.EmptyOrClosedConnections,
-                    ["bytes"] = rdpListener.ReceivedByteCount
-                };
-                Ensure(expectedTarget && handshakeReceived && rdpListener.ReceivedByteCount >= 11
-                        && rdpListener.SawTpktHeader && rdpListener.SawX224Cr,
-                    "The selected ActiveX tab did not complete the expected loopback TPKT/X.224 request.");
-
+                    await WaitUiSettledAsync(150);
+                    tabWin = Application.Current.Windows.OfType<TabWindowView>().FirstOrDefault();
+                    rdpHost = tabWin?.GetViewModel().SelectedItem?.Content as AxMsRdpClient09Host;
+                }
+                if (tabWin == null || rdpHost?.ProtocolServer is not RDP activeRdp ||
+                    activeRdp.Address != "127.0.0.1" || activeRdp.GetPort() != rdpFixturePort)
+                    throw new InvalidOperationException("Expected the loopback ActiveX tab.");
                 steps.Add(new JObject
                 {
-                    ["step"] = "05-live-rdp-x224-handshake",
+                    ["step"] = "05-live-rdp-tab",
                     ["ok"] = true,
-                    ["rdpWireBytesReceived"] = rdpListener.ReceivedByteCount,
-                    ["sawTpkt0300"] = rdpListener.SawTpktHeader,
-                    ["sawX224ConnectionRequestE0"] = rdpListener.SawX224Cr,
+                    ["expectedLoopbackTarget"] = true,
                     ["webDavRequestsHandled"] = webDavServer.RequestCount
+                });
+                bool wasTopmost = tabWin.Topmost;
+                tabWin.Topmost = true;
+                tabWin.Activate();
+                try
+                {
+                    await RdpDesktopAcceptance.VerifyAsync(rdpHost, report, cts.Token);
+                }
+                finally
+                {
+                    CaptureWindowPng(tabWin, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
+                    tabWin.Topmost = wasTopmost;
+                }
+                steps.Add(new JObject
+                {
+                    ["step"] = "05b-authenticated-rdp-pixels-and-input",
+                    ["ok"] = true,
+                    ["syntheticDesktop"] = true,
+                    ["matchingFrames"] = 2
                 });
 
                 report["stage"] = "ssh-profiles";
@@ -538,115 +546,6 @@ namespace _1RM.Service.SelfTest
             {
                 try { _cts?.Cancel(); } catch { }
                 try { _listener.Stop(); _listener.Close(); } catch { }
-            }
-        }
-
-        private sealed class LocalX224RdpListener : IDisposable
-        {
-            private readonly TcpListener _tcp;
-            private readonly TaskCompletionSource<bool> _handshakeTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            private CancellationTokenSource? _cts;
-            public int Port { get; }
-            public int ReceivedByteCount { get; private set; }
-            public bool SawTpktHeader { get; private set; }
-            public bool SawX224Cr { get; private set; }
-            private int _connectionsAccepted;
-            private int _emptyOrClosedConnections;
-            public bool TcpAccepted => ConnectionsAccepted > 0;
-            public int ConnectionsAccepted => Volatile.Read(ref _connectionsAccepted);
-            public int EmptyOrClosedConnections => Volatile.Read(ref _emptyOrClosedConnections);
-
-            public LocalX224RdpListener()
-            {
-                _tcp = new TcpListener(IPAddress.Loopback, 0);
-                _tcp.Start();
-                Port = ((IPEndPoint)_tcp.LocalEndpoint).Port;
-            }
-
-            public void Start()
-            {
-                _cts = new CancellationTokenSource();
-                _ = Task.Run(() => AcceptLoopAsync(_cts.Token));
-            }
-
-            public async Task<bool> WaitForX224HandshakeAsync(TimeSpan timeout)
-            {
-                var completed = await Task.WhenAny(_handshakeTcs.Task, Task.Delay(timeout));
-                return completed == _handshakeTcs.Task && await _handshakeTcs.Task;
-            }
-
-            private async Task AcceptLoopAsync(CancellationToken ct)
-            {
-                // A connect-only or closed socket must not consume the one chance
-                // to see the real ActiveX request. Bound this fixture to eight sockets.
-                try
-                {
-                    for (int attempt = 0; attempt < 8 && !_handshakeTcs.Task.IsCompleted; attempt++)
-                    {
-                        var client = await _tcp.AcceptTcpClientAsync(ct);
-                        Interlocked.Increment(ref _connectionsAccepted);
-                        _ = ObserveRequestAsync(client, ct);
-                    }
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-                catch (SocketException) when (ct.IsCancellationRequested) { }
-            }
-
-            private async Task ObserveRequestAsync(TcpClient client, CancellationToken ct)
-            {
-                using (client)
-                using (var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
-                {
-                    readDeadline.CancelAfter(TimeSpan.FromSeconds(10));
-                    try
-                    {
-                        using var stream = client.GetStream();
-                        var buf = new byte[1024];
-                        await stream.ReadExactlyAsync(buf.AsMemory(0, 4), readDeadline.Token);
-                        int length = (buf[2] << 8) | buf[3];
-                        if (length < 11 || length > buf.Length || buf[0] != 0x03 || buf[1] != 0x00)
-                            return;
-                        await stream.ReadExactlyAsync(buf.AsMemory(4, length - 4), readDeadline.Token);
-                        if ((buf[5] & 0xF0) != 0xE0)
-                            return;
-
-                        // Respond only to the structurally valid request on this loopback fixture.
-                        byte[] confirm =
-                        {
-                            0x03, 0x00, 0x00, 0x13,
-                            0x0E, 0xD0, 0x00, 0x00, 0x12, 0x34, 0x00,
-                            0x02, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00
-                        };
-                        await stream.WriteAsync(confirm, readDeadline.Token);
-                        await stream.FlushAsync(readDeadline.Token);
-                        ReceivedByteCount = length;
-                        SawTpktHeader = true;
-                        SawX224Cr = true;
-                        _handshakeTcs.TrySetResult(true);
-                        await Task.Delay(1500, readDeadline.Token);
-                    }
-                    catch (OperationCanceledException) when (readDeadline.IsCancellationRequested)
-                    {
-                        if (!ct.IsCancellationRequested && !_handshakeTcs.Task.IsCompleted)
-                            Interlocked.Increment(ref _emptyOrClosedConnections);
-                    }
-                    catch (IOException)
-                    {
-                        if (!_handshakeTcs.Task.IsCompleted)
-                            Interlocked.Increment(ref _emptyOrClosedConnections);
-                    }
-                    catch (SocketException)
-                    {
-                        if (!_handshakeTcs.Task.IsCompleted)
-                            Interlocked.Increment(ref _emptyOrClosedConnections);
-                    }
-                }
-            }
-
-            public void Dispose()
-            {
-                try { _cts?.Cancel(); } catch { }
-                try { _tcp.Stop(); } catch { }
             }
         }
     }
