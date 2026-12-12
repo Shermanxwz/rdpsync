@@ -15,7 +15,7 @@ RdpSync manages remote desktop connections, SSH terminals and read-only SFTP bro
 
 1. Create a private HTTPS WebDAV collection. Use a dedicated application password and limit access to that collection.
 2. Open WebDAV settings on each device, enter the same directory and account and test the connection. Changing either field clears the password in the editor. Save the new settings explicitly.
-3. For RDP, upload the first device’s profiles. On the other device, download or merge them. Matching local passwords survive a profile-only import. Avoid simultaneous RDP edits because the RDP files use whole-file writes.
+3. For RDP, upload the first device’s profiles. On the other device, download or merge them. Matching local passwords survive a profile-only import. Merge checks for changes when the server supplies a strong ETag. Avoid simultaneous edits on servers without version checks. Upload replaces the whole selected file.
 4. For SSH, choose the WebDAV catalog on Windows. On Android, review the number of local hosts offered for sync. Confirm the displayed file and account before proceeding. Review the server fingerprint independently on every device before providing local credentials. A synced profile alone does not confer trust.
 
 | File in the collection | Contents | Use |

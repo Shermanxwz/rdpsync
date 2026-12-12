@@ -49,6 +49,7 @@ namespace _1RM.Service.Sync
             401 => new WebDavSyncException("WebDAV 认证失败 (HTTP 401)，请检查用户名或密码。", code),
             403 => new WebDavSyncException("WebDAV 权限不足 (HTTP 403)，请确认该目录允许读写。", code),
             404 => new WebDavSyncException("WebDAV 路径不存在 (HTTP 404)。", code),
+            412 or 428 => new WebDavSyncException($"云端文件已变化或要求版本校验 (HTTP {code})，请重新读取后合并。", code),
             _ => new WebDavSyncException($"WebDAV 请求失败 (HTTP {code})。", code)
         };
 
@@ -130,13 +131,36 @@ namespace _1RM.Service.Sync
             return "WebDAV 连接正常，目录可读写。";
         }
 
-        public async Task<string> SyncToCloudAsync(
+        // Only a merge uses validators. Bind the GET and PUT to the same credentials and file.
+        private sealed class Snapshot(List<JObject> rows, bool missing, EntityTagHeaderValue? strongTag)
+        {
+            public List<JObject> Rows { get; } = rows;
+            public bool Missing { get; } = missing;
+            public EntityTagHeaderValue? StrongTag { get; } = strongTag;
+        }
+
+        internal async Task<T> MergeCloudAsync<T>(
+            string baseUrl, string username, string password, SyncFile file,
+            Func<List<JObject>, (JArray Payload, T Result)> merge, CancellationToken ct)
+        {
+            var previous = await ReadAsync(baseUrl, username, password, file, true, ct).ConfigureAwait(false);
+            var (payload, result) = merge(previous.Rows);
+            await WriteAsync(payload, baseUrl, username, password, file, ct, previous).ConfigureAwait(false);
+            return result;
+        }
+
+        public Task<string> SyncToCloudAsync(
             JArray devices,
             string baseUrl,
             string username,
             string password,
             SyncFile file = SyncFile.Profiles,
-            CancellationToken ct = default)
+            CancellationToken ct = default) =>
+            WriteAsync(devices, baseUrl, username, password, file, ct, null);
+
+        private async Task<string> WriteAsync(
+            JArray devices, string baseUrl, string username, string password,
+            SyncFile file, CancellationToken ct, Snapshot? previous)
         {
             var cleanBaseUrl = NormalizeCollectionUrl(baseUrl);
             await EnsureCollectionExistsAsync(cleanBaseUrl, username, password, ct).ConfigureAwait(false);
@@ -152,6 +176,8 @@ namespace _1RM.Service.Sync
             var targetUrl = BuildFileUrl(cleanBaseUrl, file);
 
             using var req = CreateRequest(HttpMethod.Put, targetUrl, username, password);
+            if (previous?.Missing == true) req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+            else if (previous?.StrongTag is { } tag) req.Headers.IfMatch.Add(tag);
             req.Content = new StringContent(payload, Encoding.UTF8, JsonMediaType);
 
             using var resp = await SendSafeAsync(req, ct).ConfigureAwait(false);
@@ -165,7 +191,11 @@ namespace _1RM.Service.Sync
             string password,
             SyncFile file = SyncFile.Profiles,
             bool missingIsEmpty = false,
-            CancellationToken ct = default)
+            CancellationToken ct = default) =>
+            (await ReadAsync(baseUrl, username, password, file, missingIsEmpty, ct).ConfigureAwait(false)).Rows;
+
+        private async Task<Snapshot> ReadAsync(
+            string baseUrl, string username, string password, SyncFile file, bool missingIsEmpty, CancellationToken ct)
         {
             var cleanBaseUrl = NormalizeCollectionUrl(baseUrl);
             await EnsureCollectionExistsAsync(cleanBaseUrl, username, password, ct).ConfigureAwait(false);
@@ -177,7 +207,7 @@ namespace _1RM.Service.Sync
             if (resp.StatusCode == HttpStatusCode.NotFound)
             {
                 if (missingIsEmpty)
-                    return new List<JObject>();
+                    return new Snapshot(new List<JObject>(), true, null);
                 throw WebDavSyncException.MissingFile(file);
             }
 
@@ -193,7 +223,8 @@ namespace _1RM.Service.Sync
                     throw WebDavSyncException.InvalidFormat();
                 result.Add(obj);
             }
-            return result;
+            var validator = resp.Headers.ETag is { IsWeak: false } tag && tag.Tag != "*" ? tag : null;
+            return new Snapshot(result, false, validator);
         }
 
         public static JArray ParseDevicesArray(string jsonStr)

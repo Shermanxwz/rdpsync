@@ -29,7 +29,26 @@ object WebDavSyncService {
     fun syncToCloud(devices: JSONArray, baseUrl: String, username: String, password: String, file: SyncFile = SyncFile.PROFILES): Result<String> =
         safeSync { syncToCloudUnsafe(devices, baseUrl, username, password, file).getOrThrow() }
 
-    private fun syncToCloudUnsafe(devices: JSONArray, baseUrl: String, username: String, password: String, file: SyncFile): Result<String> {
+    private class Snapshot(val rows: List<JSONObject>, val missing: Boolean, val strongTag: String?)
+
+    private fun String?.strongEntityTag(): String? = this?.takeIf { tag ->
+        tag.length >= 2 && tag.first() == '"' && tag.last() == '"' &&
+            tag.substring(1, tag.lastIndex).none { it == '"' || it.isISOControl() || it == ' ' }
+    }
+
+    /** Keep the validator and the write in this operation. Explicit Upload retains overwrite semantics. */
+    internal fun <T> mergeCloud(
+        baseUrl: String, username: String, password: String, file: SyncFile,
+        merge: (List<JSONObject>) -> Pair<JSONArray, T>,
+    ): Result<T> = safeSync {
+        val read = syncFromCloudUnsafe(baseUrl, username, password, file, true).getOrThrow()
+        val (payload, result) = merge(read.rows)
+        syncToCloudUnsafe(payload, baseUrl, username, password, file, read).getOrThrow()
+        result
+    }
+
+    private fun syncToCloudUnsafe(devices: JSONArray, baseUrl: String, username: String, password: String,
+        file: SyncFile, previous: Snapshot? = null): Result<String> {
         val cleanBaseUrl = normalizeCollectionUrl(baseUrl)
         ensureCollectionExists(cleanBaseUrl, username, password).getOrElse { return Result.failure(it) }
         val targetUrl = buildFileUrl(cleanBaseUrl, file)
@@ -45,15 +64,19 @@ object WebDavSyncService {
             .put(payload.toRequestBody(MEDIA_TYPE.toMediaType()))
             .header("Authorization", basicAuth(username, password))
             .header("Content-Type", MEDIA_TYPE)
+            .apply {
+                if (previous?.missing == true) header("If-None-Match", "*")
+                else previous?.strongTag?.let { header("If-Match", it) }
+            }
             .build()
 
         return executeUnit(request, "Synced ${devices.length()} devices")
     }
 
     fun syncFromCloud(baseUrl: String, username: String, password: String, file: SyncFile = SyncFile.PROFILES, missingIsEmpty: Boolean = false): Result<List<JSONObject>> =
-        safeSync { syncFromCloudUnsafe(baseUrl, username, password, file, missingIsEmpty).getOrThrow() }
+        safeSync { syncFromCloudUnsafe(baseUrl, username, password, file, missingIsEmpty).getOrThrow().rows }
 
-    private fun syncFromCloudUnsafe(baseUrl: String, username: String, password: String, file: SyncFile, missingIsEmpty: Boolean): Result<List<JSONObject>> {
+    private fun syncFromCloudUnsafe(baseUrl: String, username: String, password: String, file: SyncFile, missingIsEmpty: Boolean): Result<Snapshot> {
         val cleanBaseUrl = normalizeCollectionUrl(baseUrl)
         ensureCollectionExists(cleanBaseUrl, username, password).getOrElse { return Result.failure(it) }
         val request = Request.Builder()
@@ -64,14 +87,14 @@ object WebDavSyncService {
 
         return try {
             client.newCall(request).execute().use { response ->
-                if (response.code == 404) return if (missingIsEmpty) Result.success(emptyList()) else
+                if (response.code == 404) return if (missingIsEmpty) Result.success(Snapshot(emptyList(), true, null)) else
                     Result.failure(SyncFailure.missing(file))
                 if (!response.isSuccessful) return Result.failure(SyncFailure.http(response.code))
                 val jsonStr = response.body?.string().orEmpty()
                 val devicesArray = parseDevicesArray(jsonStr)
                 val devices = mutableListOf<JSONObject>()
                 for (i in 0 until devicesArray.length()) devices.add(devicesArray.getJSONObject(i))
-                Result.success(devices)
+                Result.success(Snapshot(devices, false, response.header("ETag").strongEntityTag()))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -110,10 +133,7 @@ object WebDavSyncService {
             // Never remove a resource on a failed write or mismatched read-back.
             if (response.peekBody(marker.length + 1L).string() != marker)
                 return Result.failure(SyncFailure.invalidFormat())
-            response.header("ETag")?.takeIf { tag ->
-                tag.length >= 2 && tag.first() == '"' && tag.last() == '"' &&
-                    tag.substring(1, tag.lastIndex).none { it == '"' || it.isISOControl() }
-            }
+            response.header("ETag").strongEntityTag()
         }
         val delete = Request.Builder().url(testUrl).header("Authorization", auth)
             .apply { if (validator != null) header("If-Match", validator) }

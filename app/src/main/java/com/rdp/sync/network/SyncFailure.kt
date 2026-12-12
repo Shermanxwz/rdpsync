@@ -16,6 +16,7 @@ class SyncFailure private constructor(message: String) : IOException(message) {
             401, 403 -> "HTTP $code: 认证失败或无权限，请检查用户名、密码和目录权限。"
             404 -> "HTTP 404: WebDAV 路径不存在。"
             405 -> "HTTP 405: 服务端不允许当前方法，请检查 WebDAV 目录地址。"
+            412, 428 -> "远端文件已更改或需要版本验证，本次写入未完成。请重新读取后合并。"
             409 -> "HTTP 409: 父目录不存在，请检查目录权限。"
             else -> "HTTP $code: WebDAV 服务器请求失败。"
         })

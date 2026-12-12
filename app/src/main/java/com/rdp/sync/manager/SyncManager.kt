@@ -60,9 +60,10 @@ object SyncManager {
     fun mergeDevices(localDevices: List<Device>, includePasswords: Boolean = false): Result<DeviceSyncResult> = safeSync {
         val c = requireConfig()
         if (includePasswords && localDevices.any { it.credentialUnavailable }) throw CredentialStorageException()
-        val remote = parseDevices(WebDavSyncService.syncFromCloud(c.baseUrl, c.username, c.password, file(includePasswords), missingIsEmpty = true).getOrThrow(), includePasswords)
-        val merged = SyncPolicy.merge(localDevices, remote)
-        WebDavSyncService.syncToCloud(devicesToJsonArray(merged, includePasswords), c.baseUrl, c.username, c.password, file(includePasswords)).getOrThrow()
+        val merged = WebDavSyncService.mergeCloud(c.baseUrl, c.username, c.password, file(includePasswords)) { rows ->
+            val next = SyncPolicy.merge(localDevices, parseDevices(rows, includePasswords))
+            devicesToJsonArray(next, includePasswords) to next
+        }.getOrThrow()
         DeviceSyncResult("已合并 ${merged.size} 台设备（相同设备以本机为准）；文件：${file(includePasswords).fileName}", merged, mergeOnlyNew = true)
     }
 

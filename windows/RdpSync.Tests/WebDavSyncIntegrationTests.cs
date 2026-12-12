@@ -278,9 +278,21 @@ namespace RdpSync.Tests
                 Assert.IsFalse(legacyBody.Contains("separate.invalid") || legacyBody.Contains("other-source-secret"));
                 Assert.IsTrue(legacyBody.Contains("KeepMyLocalPassword!"));
 
+                // Another client won the first-create race. A retry must not discard its data.
+                server.RejectMerge = true;
+                var createdElsewhere = await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+                    manager.ExecuteSyncAsync(SyncDirection.Merge, false, cfgSvc.WebDav, globalData, dsSvc));
+                Assert.AreEqual(412, createdElsewhere.StatusCode);
+                Assert.AreEqual(1, server.RejectedPutCount);
+                Assert.AreEqual("*", server.LastIfNoneMatch);
+                Assert.IsNull(server.LastIfMatch);
+                server.RejectMerge = false;
+
                 // 4. Upload passwordless profiles (rdpsync_profiles.json)
                 var upRes = await manager.ExecuteSyncAsync(SyncDirection.Upload, includePasswords: false, cfgSvc.WebDav, globalData, dsSvc);
                 Assert.AreEqual(2, upRes.TotalCount);
+                Assert.IsNull(server.LastIfMatch);
+                Assert.IsNull(server.LastIfNoneMatch);
 
                 var cloudProfilesRaw = server.GetStored("/deep/nested/rdpsync/rdpsync_profiles.json");
                 Assert.IsFalse(cloudProfilesRaw.Contains("KeepMyLocalPassword!", StringComparison.Ordinal));
@@ -312,6 +324,19 @@ namespace RdpSync.Tests
                 });
                 server.SetStored("/deep/nested/rdpsync/rdpsync_profiles.json", cloudRoot.ToString());
 
+                // A stale revision must not insert Gamma into SQLite or reorder any local card.
+                server.RejectMerge = true;
+                var stale = await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+                    manager.ExecuteSyncAsync(SyncDirection.Merge, false, cfgSvc.WebDav, globalData, dsSvc));
+                Assert.AreEqual(412, stale.StatusCode);
+                Assert.AreEqual(2, server.RejectedPutCount);
+                Assert.AreEqual("\"server-version\"", server.LastIfMatch);
+                Assert.IsNull(server.LastIfNoneMatch);
+                Assert.AreEqual(2, cfgSvc.LocalDataSource.Database_GetServers().Items.Count);
+                Assert.AreEqual(0, LocalityListViewService.Settings.ServerCustomOrder[rdpB.Id]);
+                Assert.AreEqual(cloudRoot.ToString(), server.GetStored("/deep/nested/rdpsync/rdpsync_profiles.json"));
+                server.RejectMerge = false;
+
                 // 6. Download passwordless profiles -> must apply remote rename & new Gamma device WITHOUT wiping Alpha's local password!
                 var downRes = await manager.ExecuteSyncAsync(SyncDirection.Download, includePasswords: false, cfgSvc.WebDav, globalData, dsSvc);
                 Assert.AreEqual(3, downRes.TotalCount);
@@ -324,6 +349,13 @@ namespace RdpSync.Tests
                 Assert.AreEqual("Alpha Box (Renamed on Android)", alphaAfter.DisplayName);
                 Assert.AreEqual("KeepMyLocalPassword!", alphaAfter.Password, "Passwordless download must NEVER overwrite local password!");
                 Assert.AreEqual(0, LocalityListViewService.Settings.ServerCustomOrder[alphaAfter.Id]);
+
+                globalData.VmItemList = afterServers.Select(s => new _1RM.View.ProtocolBaseViewModel(s)).ToList();
+                var merged = await manager.ExecuteSyncAsync(SyncDirection.Merge, false, cfgSvc.WebDav, globalData, dsSvc);
+                Assert.AreEqual(3, merged.TotalCount);
+                Assert.AreEqual("\"server-version\"", server.LastIfMatch);
+                Assert.IsNull(server.LastIfNoneMatch);
+                Assert.AreEqual(3, cfgSvc.LocalDataSource.Database_GetServers().Items.Count);
             }
             finally
             {
@@ -335,6 +367,10 @@ namespace RdpSync.Tests
         {
             private readonly HttpListener _listener = new();
             private readonly string _expectedAuth;
+            public volatile bool RejectMerge;
+            public int RejectedPutCount { get; private set; }
+            public string? LastIfMatch { get; private set; }
+            public string? LastIfNoneMatch { get; private set; }
             private readonly ConcurrentDictionary<string, string> _files = new(StringComparer.OrdinalIgnoreCase);
             private readonly ConcurrentDictionary<string, bool> _dirs = new(StringComparer.OrdinalIgnoreCase);
             private CancellationTokenSource? _cts;
@@ -388,6 +424,14 @@ namespace RdpSync.Tests
                                     resp.StatusCode = 201;
                                     break;
                                 case "PUT":
+                                    LastIfMatch = req.Headers["If-Match"];
+                                    LastIfNoneMatch = req.Headers["If-None-Match"];
+                                    if (RejectMerge)
+                                    {
+                                        RejectedPutCount++;
+                                        resp.StatusCode = 412;
+                                        break;
+                                    }
                                     using (var sr = new StreamReader(req.InputStream, Encoding.UTF8))
                                         _files[fk] = await sr.ReadToEndAsync();
                                     resp.StatusCode = 201;
@@ -395,6 +439,7 @@ namespace RdpSync.Tests
                                 case "GET":
                                     if (_files.TryGetValue(fk, out var body))
                                     {
+                                        resp.Headers["ETag"] = "\"server-version\"";
                                         var b = Encoding.UTF8.GetBytes(body);
                                         resp.StatusCode = 200;
                                         await resp.OutputStream.WriteAsync(b);

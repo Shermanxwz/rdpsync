@@ -276,9 +276,12 @@ namespace _1RM.Service.Sync
 
             // Merge: bidirectional merge (local edits win on conflict, new remote devices imported, merged list pushed to cloud)
             {
-                var rawRemote = await _webDav.SyncFromCloudAsync(url, userName, password, syncFile, missingIsEmpty: true, ct);
-                var remoteRecords = ParseRemoteRecords(rawRemote, includePasswords);
-                var merged = MergeRecords(localRecords, remoteRecords);
+                // A failed or stale PUT must leave the database and the displayed order unchanged.
+                var merged = await _webDav.MergeCloudAsync(url, userName, password, syncFile, rows =>
+                {
+                    var next = MergeRecords(localRecords, ParseRemoteRecords(rows, includePasswords));
+                    return (RecordsToJsonArray(next, includePasswords), next);
+                }, ct);
 
                 var orderedIds = new List<string>(merged.Count);
                 foreach (var rec in merged)
@@ -298,8 +301,6 @@ namespace _1RM.Service.Sync
                 }
 
                 orderedIds.AddRange(currentVms.Where(vm => vm.Server is not RDP || !ReferenceEquals(vm.Server.DataSource, localSource)).Select(vm => vm.Id));
-                var payload = RecordsToJsonArray(merged, includePasswords);
-                await _webDav.SyncToCloudAsync(payload, url, userName, password, syncFile, ct);
 
                 PersistCustomOrderAndReload(orderedIds, appData);
                 var msg = $"已双向合并 {merged.Count} 台设备并同步排序至 {syncFile.FileName()}";

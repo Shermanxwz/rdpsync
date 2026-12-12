@@ -140,6 +140,28 @@ class SafeSyncTest {
         val safe = SyncManager.parseDevices(listOf(injected), false).single()
         assertFalse(safe.passwordProvided); assertEquals("", safe.password)
     }
+
+    @Test fun mergeUsesTheObservedRevisionAndDoesNotRetryAsAnOverwrite() {
+        val writes = mutableListOf<Pair<String?, String?>>()
+        var missing = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                "PROPFIND" -> MockResponse().setResponseCode(207)
+                "GET" -> if (missing) MockResponse().setResponseCode(404)
+                    else MockResponse().setBody("[]").setHeader("ETag", "\"v1\"")
+                "PUT" -> {
+                    writes.add(request.getHeader("If-Match") to request.getHeader("If-None-Match"))
+                    MockResponse().setResponseCode(412)
+                }
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+        assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
+        missing = true
+        assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
+        assertEquals(listOf("\"v1\"" to null, null to "*"), writes)
+    }
+
     @Test fun malformedMergeNeverOverwritesRemoteOrLocalAndMissingFileCreatesOnlySafeFile() {
         getResponse = MockResponse().setBody("{}")
         assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
