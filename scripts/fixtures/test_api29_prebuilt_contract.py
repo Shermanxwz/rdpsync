@@ -2,6 +2,7 @@
 """Temporary-fixture shell checks; no real SDK removal or Android runtime test."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -171,8 +172,13 @@ elif sys.argv[1] == '--uninstall':
         self.assertIn('app.tasks.named(name).configure { enabled = false }', init)
         self.assertIn('sha256sum -c build/api29-prebuilt-evidence/input-sha256.txt >"$OUT/prebuilt-after.txt"\ncollect', source)
         workflow = (ROOT/'.github/workflows/api29-layout-emulator.yml').read_text()
-        self.assertLess(workflow.index('actions/cache/save@v4'), workflow.index('run: bash scripts/fixtures/prepare-api29-prebuilt.sh'))
-        self.assertLess(workflow.index('run: bash scripts/fixtures/prepare-api29-prebuilt.sh'), workflow.index('uses: reactivecircus/android-emulator-runner@v2'))
+        cache = re.search(r'uses: actions/cache/save@[0-9a-f]{40}\b', workflow)
+        emulator = re.search(r'uses: reactivecircus/android-emulator-runner@[0-9a-f]{40}\b', workflow)
+        self.assertIsNotNone(cache)
+        self.assertIsNotNone(emulator)
+        prepare = workflow.index('run: bash scripts/fixtures/prepare-api29-prebuilt.sh')
+        self.assertLess(cache.start(), prepare)
+        self.assertLess(prepare, emulator.start())
         self.assertIn('build/api29-prebuilt-evidence/', workflow)
 
 

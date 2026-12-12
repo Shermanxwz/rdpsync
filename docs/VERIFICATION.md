@@ -13,7 +13,7 @@ The current Android application is `com.rdp.sync`, version 1.5.0 (23). The Windo
 | [API 29](../.github/workflows/api29-layout-emulator.yml) | Measure immersive fullscreen behavior and usable space above the keyboard on an older Android version. |
 | [GNOME RDP](../.github/workflows/gnome-emulator.yml) | Verify a real Wayland test surface through headless extension and mirror modes. Display geometry alone cannot satisfy the visual oracle. |
 | [xrdp transfers](../.github/workflows/xrdp-file-emulator.yml) | Exercise real clipboard file transfer, the redirected drive, read-only and write grants, revocation and storage edge cases. |
-| [Resize comparison](../.github/workflows/reference-resize.yml) | Compare the pinned FreeRDP client with a controlled upstream baseline. |
+| [Resize comparison](../.github/workflows/reference-resize.yml) | Require all four live resize combinations on xrdp 0.10.6.1. Inspect the separate 0.9.24 comparison report for actual successes and known reactivation failures. |
 | [Public source privacy](../.github/workflows/public-source.yml) | Check tracked files and intermediate changes, including authorship, without printing matching secret content. This automated check has a limited rule set. |
 
 ### Cross-client and desktop evidence

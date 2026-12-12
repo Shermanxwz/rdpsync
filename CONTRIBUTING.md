@@ -7,6 +7,7 @@ RdpSync supports Android and Windows. Its main features are remote desktops, SSH
 - Do not commit real RDP hosts, usernames, passwords, WebDAV URLs, access tokens, private keys, personal contact details, or screenshots containing sensitive desktop content.
 - Check your Git author and committer email before pushing. Use a GitHub noreply address to keep a private address out of history. Run `PRIVACY_BASE=$(git merge-base origin/main HEAD) python3 scripts/check-public-source.py` on committed changes before publishing a branch. The check prints categories and counts only. Review screenshots, logs and commit messages yourself as well.
 - Use placeholders such as `example.com`, `user`, `password`, and `<repository-url>` in documentation and examples.
+- Use full upstream commit IDs for external GitHub Actions. Review release notes and action inputs before updating. Keep the recorded emulator revision in sync with the reviewed IME fixture.
 - Keep source changes focused. Avoid unrelated formatting churn in files you are not changing.
 - Prefer clear bug reports with reproducible steps, Android version, device model, server type, and app version.
 

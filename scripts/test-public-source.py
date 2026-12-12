@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -60,6 +61,17 @@ class PublicSourceTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn(b"sensitive-history-path", result.stdout)
             self.assertNotIn(b"do-not-print-this", result.stdout)
+
+    def test_remote_actions_are_pinned(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        checked = 0
+        for workflow in workflows.glob("*.yml"):
+            for action in re.findall(r"(?m)^\s*(?:- *)?uses:\s*([^\s#]+)", workflow.read_text()):
+                if action.startswith("./"):
+                    continue
+                self.assertRegex(action, r"^[a-zA-Z0-9_.\-/]+@[a-f0-9]{40}$")
+                checked += 1
+        self.assertGreater(checked, 0)
 
     def test_public_build_inputs(self):
         self.assertFalse(inspect(b"-----BEGIN OPENSSH PRIVATE KEY-----"))
