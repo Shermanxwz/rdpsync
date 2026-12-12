@@ -5,6 +5,12 @@ enum class SharedDriveMode(val nativeValue: Int) {
     OFF(0), READ_ONLY(1), READ_WRITE(2)
 }
 
+/** The system permission alone never upgrades a private copy share to full storage. */
+enum class SharedDriveSource { APP_SPACE, PHONE_STORAGE }
+
+internal fun grantedDriveMode(mode: SharedDriveMode, source: SharedDriveSource, phonePermission: Boolean): SharedDriveMode =
+    if (source == SharedDriveSource.PHONE_STORAGE && !phonePermission) SharedDriveMode.OFF else mode
+
 enum class SharedDriveStatus(val nativeValue: Int) {
     OFF(0), REQUESTED(1), CAPABLE(2), ACCEPTED(3), USED(4),
     UNSUPPORTED(-1), REJECTED(-2), REVOKED(-3), TRANSPORT_UNAVAILABLE(-4),

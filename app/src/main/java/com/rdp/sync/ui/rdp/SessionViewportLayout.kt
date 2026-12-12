@@ -212,7 +212,10 @@ internal fun SessionViewportLayout(
             localSafe
         )
         floatingChromeActive = fullscreen || geometry.imeOccluded
-        val quickBarReserve = if (geometry.imeOccluded) quickBarPlaceable.height.coerceAtMost(geometry.localDesktopHeight / 3) else 0
+        // Hide the full strip on short keyboards rather than covering the remaining desktop.
+        // The floating session menu still exposes shortcuts without changing the negotiated size.
+        val quickBarReserve = if (geometry.imeOccluded &&
+            quickBarPlaceable.height <= geometry.localDesktopHeight / 10) quickBarPlaceable.height else 0
         val effectiveLocalDesktopHeight = (geometry.localDesktopHeight - quickBarReserve).coerceAtLeast(0)
         val desktopPlaceable = children[1].measure(Constraints.fixed(geometry.width, effectiveLocalDesktopHeight))
         onLogicalViewport(IntSize(geometry.logicalDesktopWidth, geometry.logicalDesktopHeight))
@@ -220,7 +223,7 @@ internal fun SessionViewportLayout(
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             desktopPlaceable.place(geometry.left, geometry.desktopTop)
-            if (geometry.imeOccluded && quickBarPlaceable.height > 0) {
+            if (quickBarReserve > 0) {
                 quickBarPlaceable.place(geometry.left, geometry.desktopTop + effectiveLocalDesktopHeight)
             }
             if (fullscreen || geometry.imeOccluded) {

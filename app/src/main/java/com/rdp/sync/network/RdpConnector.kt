@@ -200,7 +200,8 @@ object RdpConnector {
 
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
-    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false): Boolean {
+    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false,
+        driveSource: SharedDriveSource = SharedDriveSource.APP_SPACE): Boolean {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
             return false
@@ -221,18 +222,13 @@ object RdpConnector {
             touchFailedCode = 0
             nativeEnableNextTextBridge(!compatibilityMode)
             nativeEnableNextHardwareDecode(!compatibilityMode && hardwareDecode)
-            var effectiveDriveMode = sharedDriveMode
-            val ctx = appContext
-            if (effectiveDriveMode != SharedDriveMode.OFF && ctx != null) {
-                if (PhoneStorageAccess.hasAllFilesAccess(ctx)) {
-                    nativeSetPhoneStorageRoot(PhoneStorageAccess.storageRootPath())
-                } else {
-                    nativeSetPhoneStorageRoot("")
-                    effectiveDriveMode = SharedDriveMode.OFF
-                }
-            } else if (effectiveDriveMode == SharedDriveMode.OFF && ctx != null) {
-                nativeSetPhoneStorageRoot("")
-            }
+            val phoneRequested = sharedDriveMode != SharedDriveMode.OFF &&
+                driveSource == SharedDriveSource.PHONE_STORAGE
+            val phoneGranted = phoneRequested && appContext?.let(PhoneStorageAccess::hasAllFilesAccess) == true
+            val effectiveDriveMode = grantedDriveMode(sharedDriveMode, driveSource, phoneGranted)
+            // Reset the native selector on every attempt, even after a previous phone mount.
+            // An invalid selector must never reuse the old directory or broaden the grant.
+            check(nativeSetPhoneStorageRoot(if (phoneGranted) PhoneStorageAccess.storageRootPath() else ""))
             val result = nativeConnect7(
                 host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
                 width, height, enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled, effectiveDriveMode.nativeValue
