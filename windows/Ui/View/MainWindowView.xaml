@@ -329,10 +329,9 @@
                                                     Command="{Binding CmdWebDavDownload}"
                                                     Content="↓ 从 WebDAV 下载覆盖" />
 
-                                            <CheckBox Margin="6,10,6,8"
-                                                      IsChecked="{Binding WebDavIncludePasswords, Mode=TwoWay}"
-                                                      Foreground="{DynamicResource RsTextSecondaryBrush}"
-                                                      Content="同步密码 (rdpsync_devices.json)" />
+                                            <TextBlock Margin="6,10,6,8"
+                                                       Foreground="{DynamicResource RsTextSecondaryBrush}"
+                                                       Text="{Binding WebDavFileSummary}" />
 
                                             <Button Style="{StaticResource TopPillButtonStyle}"
                                                     HorizontalAlignment="Stretch"
@@ -518,7 +517,6 @@
 
         <!-- Inline Android-Aligned WebDAV Settings Modal Dialog -->
         <Grid Background="{DynamicResource RsOverlayScrimBrush}"
-              IsVisibleChanged="WebDavDialog_OnIsVisibleChanged"
               Visibility="{Binding IsWebDavDialogOpen, Converter={StaticResource ConverterBool2Visible}}">
             <Border Width="460"
                     VerticalAlignment="Center"
@@ -579,15 +577,15 @@
                     </Border>
 
                     <CheckBox Margin="0,12,0,4"
-                              IsChecked="{Binding WebDavIncludePasswords, Mode=TwoWay}"
+                              IsChecked="{Binding WebDavEditIncludePasswords, Mode=TwoWay}"
                               Foreground="{DynamicResource RsTextSecondaryBrush}"
-                              Content="默认包含密码同步 (读写 rdpsync_devices.json)" />
+                              Content="同步明文 RDP 密码 (rdpsync_devices.json)" />
 
                     <TextBlock Margin="0,4,0,0"
                                FontSize="11.5"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource RsTextSecondaryBrush}"
-                               Text="安全说明：WebDAV 凭证使用 Windows DPAPI 绑定当前系统账户加密保存；默认仅同步不含密码的 rdpsync_profiles.json，无需公网暴露 MySQL。" />
+                               Text="本机使用 Windows DPAPI 保存 WebDAV 密码。更改地址或用户名后请重新输入。默认同步不含密码的 rdpsync_profiles.json。" />
 
                     <!-- Connection Test / Validation Notice -->
                     <Border Margin="0,12,0,0"

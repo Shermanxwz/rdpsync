@@ -21,6 +21,7 @@ namespace _1RM.View
             Vm = vm;
             _configurationService = configurationService;
             this.DataContext = Vm;
+            PropertyChangedEventManager.AddHandler(Vm, OnWebDavPasswordChanged, nameof(Vm.WebDavEditPassword));
             Title = Assert.APP_DISPLAY_NAME;
 
             this.Width = localityService.MainWindowWidth;
@@ -111,15 +112,10 @@ namespace _1RM.View
             }
         }
 
-        private void WebDavDialog_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        private void OnWebDavPasswordChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.NewValue is true && DataContext is MainWindowViewModel vm && WebDavPasswordBox != null)
-            {
-                if (WebDavPasswordBox.Password != vm.WebDavEditPassword)
-                {
-                    WebDavPasswordBox.Password = vm.WebDavEditPassword ?? string.Empty;
-                }
-            }
+            if (WebDavPasswordBox.Password != Vm.WebDavEditPassword)
+                WebDavPasswordBox.Password = Vm.WebDavEditPassword;
         }
 
         public void ResetLocation()
