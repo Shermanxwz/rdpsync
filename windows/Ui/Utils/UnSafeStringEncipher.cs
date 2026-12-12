@@ -47,6 +47,9 @@ namespace _1RM.Utils
             catch (CryptographicException) { return null; }
         }
 
+        public static bool IsProtected(string? value) =>
+            value?.StartsWith(Prefix, StringComparison.Ordinal) == true;
+
         public static string EncryptOnce(string value)
             => string.IsNullOrEmpty(value) || value.StartsWith(Prefix, StringComparison.Ordinal)
                 ? value : SimpleEncrypt(value);

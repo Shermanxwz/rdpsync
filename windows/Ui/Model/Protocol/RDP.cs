@@ -130,6 +130,11 @@ namespace _1RM.Model.Protocol
             set => SetAndNotifyIfChanged(ref _domain, value);
         }
 
+        // Preserve the Android CredSSP identity hint as metadata. It is not an
+        // ActiveX load-balancing cookie and must never enter that request field.
+        public string SyncedServerName { get; set; } = "";
+        public bool MissingProfilePassword { get; set; }
+
         private string _loadBalanceInfo = "";
         public string LoadBalanceInfo
         {

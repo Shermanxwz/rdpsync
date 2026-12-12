@@ -26,6 +26,61 @@ namespace RdpSync.Tests
     public class WebDavSyncIntegrationTests
     {
         [TestMethod]
+        public void LoadBalancingCookiesNeverBecomeTheAndroidCredSspIdentity()
+        {
+            var local = new RDP
+            {
+                Address = "desktop.invalid", UserName = "reader", Password = "only-here",
+                LoadBalanceInfo = "routing-cookie-local", RdpWidth = null, RdpHeight = null
+            };
+            var original = RdpSyncWebDavManager.ServerToRecord(local, 0)!;
+            Assert.AreEqual("", original.RdpServerName);
+            Assert.AreEqual(1280, original.Width);
+            Assert.AreEqual(720, original.Height);
+            Assert.AreEqual("", original.Password);
+            Assert.IsFalse(original.PasswordProvided);
+            original.RdpServerName = "android-identity";
+            var updated = (RDP)RdpSyncWebDavManager.CreateOrUpdateServerFromRecord(original, local);
+            Assert.AreEqual("routing-cookie-local", updated.LoadBalanceInfo);
+            foreach (bool include in new[] { false, true })
+            {
+                var record = RdpSyncWebDavManager.ServerToRecord(updated, 0, include)!;
+                Assert.AreEqual("android-identity", record.RdpServerName);
+                var wire = RdpSyncWebDavManager.RecordsToJsonArray(new[] { record }, include).ToString();
+                Assert.IsFalse(wire.Contains("routing-cookie-local", StringComparison.Ordinal));
+                Assert.AreEqual(include, wire.Contains("only-here", StringComparison.Ordinal));
+            }
+            var added = (RDP)RdpSyncWebDavManager.CreateOrUpdateServerFromRecord(original, null);
+            Assert.AreEqual("", added.LoadBalanceInfo);
+            Assert.IsFalse(added.EnableClipboard == true || added.EnableDiskDrives == true);
+            Assert.IsTrue(added.AskPasswordWhenConnect == true);
+            Assert.ThrowsException<WebDavSyncException>(() => RdpSyncWebDavManager.ServerToRecord(added, 0, true));
+            added.Password = "typed-locally";
+            Assert.AreEqual("typed-locally", RdpSyncWebDavManager.ServerToRecord(added, 0, true)!.Password);
+        }
+
+        [TestMethod]
+        public void UnreadablePasswordsCannotBeSilentlyReplacedWithAnEmptyExport()
+        {
+            const string broken = "RDPSYNC-DPAPI:v1:invalid!";
+            var local = new RDP { Address = "desktop.invalid", Password = broken, GatewayPassword = broken };
+            var row = RdpSyncWebDavManager.ServerToRecord(local, 0)!;
+            Assert.IsFalse(row.PasswordProvided);
+            var clone = (RDP)RdpSyncWebDavManager.CreateOrUpdateServerFromRecord(row, local);
+            Assert.AreEqual(broken, clone.Password);
+            Assert.AreEqual(broken, clone.GatewayPassword);
+            Assert.ThrowsException<WebDavSyncException>(() => RdpSyncWebDavManager.ServerToRecord(local, 0, true));
+            Assert.ThrowsException<WebDavSyncException>(() => RdpSyncWebDavManager.RecordsToJsonArray(new[] { row }, true));
+
+            row.PasswordProvided = true;
+            row.Password = "";
+            var explicitlyEmpty = (RDP)RdpSyncWebDavManager.CreateOrUpdateServerFromRecord(row, null);
+            var restored = RdpSyncWebDavManager.ServerToRecord(explicitlyEmpty, 0, true)!;
+            Assert.IsTrue(restored.PasswordProvided);
+            Assert.AreEqual("", restored.Password);
+        }
+
+        [TestMethod]
         public void LegacyExportsCannotIncludeSshEvenWhenPasswordSyncIsRequested()
         {
             var ssh = new SSH { Address = "fixture.invalid", UserName = "tester", Password = "local-only" };
@@ -210,7 +265,18 @@ namespace RdpSync.Tests
                 var dbServers = cfgSvc.LocalDataSource.Database_GetServers().Items;
                 globalData.VmItemList = dbServers.Select(s => new _1RM.View.ProtocolBaseViewModel(s)).ToList();
 
+                var unrelated = new RDP
+                {
+                    DisplayName = "Other database", Address = "separate.invalid", UserName = "separate",
+                    Password = "other-source-secret", DataSource = new SqliteSource("second-source")
+                };
+                globalData.VmItemList.Add(new _1RM.View.ProtocolBaseViewModel(unrelated));
                 var manager = new RdpSyncWebDavManager(svc);
+                var legacyUpload = await manager.ExecuteSyncAsync(SyncDirection.Upload, true, cfgSvc.WebDav, globalData, dsSvc);
+                Assert.AreEqual(2, legacyUpload.TotalCount);
+                var legacyBody = server.GetStored("/deep/nested/rdpsync/rdpsync_devices.json");
+                Assert.IsFalse(legacyBody.Contains("separate.invalid") || legacyBody.Contains("other-source-secret"));
+                Assert.IsTrue(legacyBody.Contains("KeepMyLocalPassword!"));
 
                 // 4. Upload passwordless profiles (rdpsync_profiles.json)
                 var upRes = await manager.ExecuteSyncAsync(SyncDirection.Upload, includePasswords: false, cfgSvc.WebDav, globalData, dsSvc);

@@ -9,6 +9,7 @@ using _1RM.Model.Protocol;
 using _1RM.Model.Protocol.Base;
 using _1RM.Service.DataSource;
 using _1RM.Service.Locality;
+using _1RM.Utils;
 using Newtonsoft.Json.Linq;
 
 namespace _1RM.Service.Sync
@@ -39,63 +40,48 @@ namespace _1RM.Service.Sync
             _webDav = webDav ?? new WebDavSyncService();
         }
 
-        public static WebDavDeviceRecord? ServerToRecord(ProtocolBase server, int sortOrder)
+        public static WebDavDeviceRecord? ServerToRecord(ProtocolBase server, int sortOrder, bool includePasswords = false)
         {
-            if (server is not RDP addrServer)
-                return null;
-
-            var clone = (ProtocolBaseWithAddressPort)addrServer.Clone();
-            clone.DecryptToConnectLevel();
-
-            var host = (clone.Address ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(host))
-                return null;
-
-            int port = clone.GetPort();
+            if (server is not RDP rdp) return null;
+            var host = (rdp.Address ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(host)) return null;
+            int port = rdp.GetPort();
             if (port <= 0 || port > 65535) port = 3389;
 
-            string rawUser = (clone as ProtocolBaseWithAddressPortUserPwd)?.UserName?.Trim() ?? string.Empty;
-            bool emptyUser = string.IsNullOrEmpty(rawUser);
-            string username = emptyUser ? "Administrator" : rawUser;
-            string password = (clone as ProtocolBaseWithAddressPortUserPwd)?.Password ?? string.Empty;
-
-            string domain = string.Empty;
-            string rdpServerName = string.Empty;
-            int width = 1280;
-            int height = 720;
+            string rawUser = rdp.UserName?.Trim() ?? string.Empty;
+            string password = string.Empty;
+            if (includePasswords)
+            {
+                if (rdp.MissingProfilePassword && string.IsNullOrEmpty(rdp.Password))
+                    throw new WebDavSyncException("本机有尚未填写密码的 RDP 资料，已停止含密码同步。");
+                password = UnSafeStringEncipher.IsProtected(rdp.Password)
+                    ? UnSafeStringEncipher.SimpleDecrypt(rdp.Password)
+                        ?? throw new WebDavSyncException("无法解密本机 RDP 密码，已停止含密码同步。")
+                    : rdp.Password ?? string.Empty;
+            }
 
             var meta = new JObject
             {
-                ["protocol"] = clone.Protocol,
-                ["emptyUser"] = emptyUser
+                ["protocol"] = rdp.Protocol,
+                ["emptyUser"] = rawUser.Length == 0,
+                ["rdpResizeMode"] = (int)(rdp.RdpWindowResizeMode ?? ERdpWindowResizeMode.AutoResize),
+                ["rdpFullScreenFlag"] = (int)(rdp.RdpFullScreenFlag ?? ERdpFullScreenFlag.EnableFullScreen)
             };
-
-            if (!string.IsNullOrEmpty(clone.ColorHex))
-                meta["colorHex"] = clone.ColorHex;
-
-            if (clone is RDP rdp)
-            {
-                domain = rdp.Domain ?? string.Empty;
-                rdpServerName = rdp.LoadBalanceInfo ?? string.Empty;
-                width = (rdp.RdpWidth ?? 1280) >= 320 ? rdp.RdpWidth!.Value : 1280;
-                height = (rdp.RdpHeight ?? 720) >= 240 ? rdp.RdpHeight!.Value : 720;
-                meta["rdpResizeMode"] = (int)(rdp.RdpWindowResizeMode ?? ERdpWindowResizeMode.AutoResize);
-                meta["rdpFullScreenFlag"] = (int)(rdp.RdpFullScreenFlag ?? ERdpFullScreenFlag.EnableFullScreen);
-            }
+            if (!string.IsNullOrEmpty(rdp.ColorHex)) meta["colorHex"] = rdp.ColorHex;
 
             return new WebDavDeviceRecord
             {
-                Id = Math.Abs((long)clone.Id.GetHashCode()) + 1,
-                Name = string.IsNullOrWhiteSpace(clone.DisplayName) ? host : clone.DisplayName,
+                Id = (long)sortOrder + 1,
+                Name = string.IsNullOrWhiteSpace(rdp.DisplayName) ? host : rdp.DisplayName,
                 Host = host,
                 Port = port,
-                Username = username,
+                Username = rawUser.Length == 0 ? "Administrator" : rawUser,
                 Password = password,
-                PasswordProvided = true,
-                Domain = domain,
-                RdpServerName = rdpServerName,
-                Width = width,
-                Height = height,
+                PasswordProvided = includePasswords,
+                Domain = rdp.Domain ?? string.Empty,
+                RdpServerName = rdp.SyncedServerName ?? string.Empty,
+                Width = rdp.RdpWidth is >= 320 ? rdp.RdpWidth.Value : 1280,
+                Height = rdp.RdpHeight is >= 240 ? rdp.RdpHeight.Value : 720,
                 SortOrder = sortOrder,
                 WindowsMeta = meta
             };
@@ -112,11 +98,12 @@ namespace _1RM.Service.Sync
             if (existing != null)
             {
                 target = (ProtocolBase)existing.Clone();
-                target.DecryptToConnectLevel();
+                // Keep untouched DPAPI fields byte-for-byte, including unreadable
+                // credentials, gateway secrets and alternate logins.
             }
             else
             {
-                target = new RDP { EnableDiskDrives = false };
+                target = new RDP { EnableDiskDrives = false, EnableClipboard = false };
                 target.Id = string.Empty; // Let SQLite assign a fresh ULID on insert
             }
 
@@ -145,7 +132,17 @@ namespace _1RM.Service.Sync
             if (target is RDP rdp)
             {
                 rdp.Domain = rec.Domain ?? string.Empty;
-                rdp.LoadBalanceInfo = rec.RdpServerName ?? string.Empty;
+                rdp.SyncedServerName = rec.RdpServerName ?? string.Empty;
+                if (rec.PasswordProvided)
+                {
+                    if (rdp.MissingProfilePassword) rdp.AskPasswordWhenConnect = false;
+                    rdp.MissingProfilePassword = false;
+                }
+                else if (existing == null)
+                {
+                    rdp.MissingProfilePassword = true;
+                    rdp.AskPasswordWhenConnect = true;
+                }
                 rdp.RdpWidth = Math.Max(320, rec.Width);
                 rdp.RdpHeight = Math.Max(240, rec.Height);
 
@@ -193,8 +190,13 @@ namespace _1RM.Service.Sync
             var localSource = sourceService.LocalDataSource
                 ?? throw new WebDavSyncException("本地 SQLite 数据源未就绪。");
 
+            if (direction != SyncDirection.Upload && !localSource.IsWritable)
+                throw new WebDavSyncException("本机数据库为只读，无法导入或合并。");
+
             var syncFile = includePasswords ? SyncFile.LegacyWithPasswords : SyncFile.Profiles;
 
+            // Other databases can be mounted in the same window. They are never
+            // part of the local SQLite user's DAV collection, even in legacy mode.
             var currentVms = appData.VmItemList
                 .OrderBy(v => LocalityListViewService.Settings.ServerCustomOrder.TryGetValue(v.Id, out var ord) ? ord : v.CustomOrder)
                 .ThenBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -204,7 +206,9 @@ namespace _1RM.Service.Sync
             var identityToExistingServer = new Dictionary<string, ProtocolBase>(StringComparer.Ordinal);
             for (int i = 0; i < currentVms.Count; i++)
             {
-                var rec = ServerToRecord(currentVms[i].Server, i);
+                var server = currentVms[i].Server;
+                if (!ReferenceEquals(server.DataSource, localSource)) continue;
+                var rec = ServerToRecord(server, localRecords.Count, includePasswords && direction != SyncDirection.Download);
                 if (rec != null)
                 {
                     localRecords.Add(rec);
@@ -240,14 +244,16 @@ namespace _1RM.Service.Sync
                     {
                         var updated = CreateOrUpdateServerFromRecord(remoteRec, existing);
                         updated.DataSource = localSource;
-                        localSource.Database_UpdateServer(new[] { updated });
+                        if (!localSource.IsWritable || !localSource.Database_UpdateServer(new[] { updated }).IsSuccess)
+                            throw new WebDavSyncException("本机数据库更新失败，导入未完成。");
                         orderedIds.Add(existing.Id);
                     }
                     else
                     {
                         var created = CreateOrUpdateServerFromRecord(remoteRec, null);
                         created.DataSource = localSource;
-                        localSource.Database_InsertServer(created);
+                        if (!localSource.IsWritable || !localSource.Database_InsertServer(created).IsSuccess)
+                            throw new WebDavSyncException("本机数据库写入失败，导入未完成。");
                         orderedIds.Add(created.Id);
                     }
                 }
@@ -255,7 +261,7 @@ namespace _1RM.Service.Sync
                 // Retain unmatched local servers after imported ones (exact Android download behavior)
                 foreach (var vm in currentVms)
                 {
-                    var rec = ServerToRecord(vm.Server, 0);
+                    var rec = ReferenceEquals(vm.Server.DataSource, localSource) ? ServerToRecord(vm.Server, 0) : null;
                     if (rec == null || !touchedIdentities.Contains(rec.StableIdentity))
                     {
                         orderedIds.Add(vm.Id);
@@ -285,12 +291,13 @@ namespace _1RM.Service.Sync
                     {
                         var created = CreateOrUpdateServerFromRecord(rec, null);
                         created.DataSource = localSource;
-                        localSource.Database_InsertServer(created);
+                        if (!localSource.IsWritable || !localSource.Database_InsertServer(created).IsSuccess)
+                            throw new WebDavSyncException("本机数据库写入失败，导入未完成。");
                         orderedIds.Add(created.Id);
                     }
                 }
 
-                orderedIds.AddRange(currentVms.Where(vm => vm.Server is not RDP).Select(vm => vm.Id));
+                orderedIds.AddRange(currentVms.Where(vm => vm.Server is not RDP || !ReferenceEquals(vm.Server.DataSource, localSource)).Select(vm => vm.Id));
                 var payload = RecordsToJsonArray(merged, includePasswords);
                 await _webDav.SyncToCloudAsync(payload, url, userName, password, syncFile, ct);
 

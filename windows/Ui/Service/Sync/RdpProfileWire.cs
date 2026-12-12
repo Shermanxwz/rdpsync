@@ -116,6 +116,8 @@ namespace _1RM.Service.Sync
                 };
                 if (includePasswords)
                 {
+                    if (!d.PasswordProvided)
+                        throw new WebDavSyncException("含密码文件缺少登录信息，已取消上传。");
                     obj["password"] = d.Password ?? string.Empty;
                 }
                 if (d.WindowsMeta != null && d.WindowsMeta.HasValues)
