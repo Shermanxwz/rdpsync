@@ -268,10 +268,11 @@ namespace _1RM.Service.SelfTest
                 try
                 {
                     await RdpDesktopAcceptance.VerifyAsync(rdpHost, report, cts.Token);
+                    await RdpDesktopAcceptance.CaptureTabAsync(tabWin, rdpHost,
+                        Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"), report, cts.Token);
                 }
                 finally
                 {
-                    CaptureWindowPng(tabWin, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
                     tabWin.Topmost = wasTopmost;
                 }
                 steps.Add(new JObject

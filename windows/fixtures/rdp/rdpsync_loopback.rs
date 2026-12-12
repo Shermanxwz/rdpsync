@@ -19,6 +19,16 @@ const HEIGHT: u16 = 600;
 static KEY_SEEN: AtomicBool = AtomicBool::new(false);
 
 struct TestSurface;
+struct Frames {
+    before: Vec<u8>,
+    after: Vec<u8>,
+}
+
+fn frame(path: &str) -> Vec<u8> {
+    let bytes = std::fs::read(path).expect("load deterministic BGRA test surface");
+    assert_eq!(bytes.len(), usize::from(WIDTH) * usize::from(HEIGHT) * 4);
+    bytes
+}
 
 impl RdpServerInputHandler for TestSurface {
     fn keyboard(&mut self, event: KeyboardEvent) {
@@ -38,21 +48,20 @@ impl RdpServerDisplay for TestSurface {
     async fn updates(&mut self, _: DisplayContext) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
         KEY_SEEN.store(false, Ordering::SeqCst);
         std::fs::write("rdp-active", b"1").expect("record active RDP session");
-        Ok(Box::new(TestSurface))
+        Ok(Box::new(Frames { before: frame("first.bgra"), after: frame("second.bgra") }))
     }
 }
 
 #[async_trait::async_trait]
-impl RdpServerDisplayUpdates for TestSurface {
+impl RdpServerDisplayUpdates for Frames {
     async fn next_update(&mut self) -> ServerResult<Option<DisplayUpdate>> {
         tokio::time::sleep(Duration::from_millis(240)).await;
-        let color: [u8; 4] = if KEY_SEEN.load(Ordering::SeqCst) {
+        let data = if KEY_SEEN.load(Ordering::SeqCst) {
             std::fs::write("rdp-key", b"1").expect("record key receipt");
-            [24, 137, 232, 255]
+            self.after.clone()
         } else {
-            [197, 166, 24, 255]
+            self.before.clone()
         };
-        let data = color.repeat(usize::from(WIDTH) * usize::from(HEIGHT));
         Ok(Some(DisplayUpdate::Bitmap(BitmapUpdate {
             x: 0, y: 0,
             width: NonZeroU16::new(WIDTH).expect("width"),
@@ -111,7 +120,7 @@ async fn main() -> anyhow::Result<()> {
             // The test creates exactly one authenticated desktop.
             let result = server.run_connection(socket).await;
             if result.is_err() {
-                std::fs::write("rdp-closed", b"1")?;
+                std::fs::write("rdp-error", b"1")?;
             }
             return Ok(());
         }

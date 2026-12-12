@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -10,13 +13,14 @@ using Newtonsoft.Json.Linq;
 
 namespace _1RM.Service.SelfTest;
 
-/// <summary>Read only nine points inside the live loopback control. WPF VisualBrush omits child HWNDs.</summary>
+/// <summary>Check the live loopback control independently of the test peer and the PNG.</summary>
 internal static class RdpDesktopAcceptance
 {
     internal static async Task VerifyAsync(AxMsRdpClient09Host host, JObject report, CancellationToken token)
     {
         report["stage"] = "rdp-first-frame";
         await WaitForColorAsync(host, 24, 166, 197, report, token);
+        report["rdpFirstSample"] = report["rdpSample"]!.DeepClone();
         var control = (AxHost)host.RdpHost.Child;
         report["stage"] = "rdp-remote-input";
         control.Focus();
@@ -87,6 +91,65 @@ internal static class RdpDesktopAcceptance
         finally { ReleaseDC(IntPtr.Zero, dc); }
     }
 
+    // VisualBrush excludes the native child. Capture only our tab and its RDP
+    // child HWND. Never copy the screen or synthesize an image from the fixture.
+    internal static async Task CaptureTabAsync(System.Windows.Window tab, AxMsRdpClient09Host host,
+        string path, JObject report, CancellationToken token)
+    {
+        var top = new WindowInteropHelper(tab).Handle;
+        var control = (AxHost)host.RdpHost.Child;
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            await Task.Delay(200, token);
+            if (!control.IsHandleCreated || !control.Visible || top == IntPtr.Zero ||
+                !IsChild(top, control.Handle) || !GetClientRect(top, out var area) ||
+                area.Right is < 200 or > 4096 || area.Bottom is < 200 or > 4096) continue;
+            var pt = control.PointToScreen(new Point(control.Width / 2, control.Height / 2));
+            var target = WindowFromPoint(pt);
+            if (target != control.Handle && !IsChild(control.Handle, target)) continue;
+            var local = pt;
+            if (!ScreenToClient(top, ref local) || local.X < 0 || local.X >= area.Right ||
+                local.Y < 0 || local.Y >= area.Bottom) continue;
+
+            using var image = new Bitmap(area.Right, area.Bottom, PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(image))
+            {
+                var dc = g.GetHdc();
+                try
+                {
+                    if (!PrintWindow(top, dc, 3)) continue; // client only, render full content
+                    // Some ActiveX versions paint into a separate native surface.
+                    var offset = new Point();
+                    if (ClientToScreen(target, ref offset) && ScreenToClient(top, ref offset) &&
+                        GetClientRect(target, out var child))
+                    {
+                        var source = GetDC(target);
+                        if (source != IntPtr.Zero)
+                        {
+                            try { BitBlt(dc, offset.X, offset.Y, child.Right, child.Bottom, source, 0, 0, 0x00CC0020); }
+                            finally { ReleaseDC(target, source); }
+                        }
+                    }
+                }
+                finally { g.ReleaseHdc(dc); }
+            }
+            var color = image.GetPixel(local.X, local.Y);
+            if (Math.Abs(color.R - 232) > 18 || Math.Abs(color.G - 137) > 18 || Math.Abs(color.B - 24) > 18) continue;
+            image.Save(path, ImageFormat.Png);
+            report["rdpCapturedPostInput"] = true;
+            return;
+        }
+        throw new InvalidOperationException("The native RDP frame is absent from the tab capture.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Bounds rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr dst, int x, int y, int width, int height,
+        IntPtr src, int srcX, int srcY, uint operation);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(System.Drawing.Point point);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);

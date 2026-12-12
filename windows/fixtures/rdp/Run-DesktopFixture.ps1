@@ -38,6 +38,8 @@ try {
     $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root','LocalMachine')
     try { $store.Open('ReadWrite'); $store.Add($leaf) } finally { $store.Close() }
 
+    & (Join-Path $PSScriptRoot 'New-TestFrame.ps1') -Directory $dir
+    & (Join-Path $PSScriptRoot 'New-TestFrame.ps1') -Directory $dir -AfterKey
     $binary = Join-Path $env:RUNNER_TEMP 'rdpsync-cargo\debug\examples\rdpsync_loopback.exe'
     $peer = Start-Process -FilePath $binary -WorkingDirectory $dir -NoNewWindow -PassThru
     $ready = $false
@@ -65,7 +67,7 @@ try {
             x224RequestBytes = $count
             activeDisplay = $active
             expectedKey = $keySeen
-            peerClosed = Test-Path (Join-Path $dir 'rdp-closed')
+            connectionError = Test-Path (Join-Path $dir 'rdp-error')
         }
         $report | ConvertTo-Json -Depth 12 | Set-Content $path -Encoding utf8
     }

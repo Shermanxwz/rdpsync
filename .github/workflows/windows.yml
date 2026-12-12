@@ -148,7 +148,7 @@ jobs:
           $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
           $peer = @($report.steps | Where-Object { $_.step -eq '08-windows-ssh-loopback' -and $_.ok -eq $true })
           $rdp = @($report.steps | Where-Object { $_.step -eq '05b-authenticated-rdp-pixels-and-input' -and $_.ok -and $_.matchingFrames -eq 2 })
-          if (-not $report.ok -or $rdp.Count -ne 1 -or $ssh.Count -ne 1 -or $editor.Count -ne 1 -or $peer.Count -ne 1) {
+          if (-not $report.ok -or -not $report.rdpCapturedPostInput -or $rdp.Count -ne 1 -or $ssh.Count -ne 1 -or $editor.Count -ne 1 -or $peer.Count -ne 1) {
             throw "Live GUI acceptance failed."
           }
 
