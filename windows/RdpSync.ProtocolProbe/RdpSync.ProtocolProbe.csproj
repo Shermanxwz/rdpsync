@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Same implementation as the WPF client. No UI, real credentials, local storage or published binaries. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="[2026.0.1]" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
+    <Compile Include="../Ui/Service/Sync/DeviceIdentity.cs;../Ui/Service/Sync/RdpProfileWire.cs;../Ui/Service/Sync/WebDavSyncService.cs;../Ui/Service/Sync/SshProfileWire.cs" />
+    <Compile Include="../Ui/Service/Ssh/SshEndpoint.cs;../Ui/Service/Ssh/SshHostFingerprint.cs;../Ui/Service/Ssh/SshTrustCoordinator.cs;../Ui/Service/Ssh/NativeSshSession.cs;../Ui/Service/Ssh/SshTerminalChannel.cs;../Ui/Service/Ssh/ReadOnlySftp.cs" />
+    <Compile Include="../Ui/Service/Ssh/SshProfileDav.cs;../Ui/Service/Ssh/SshProfileSync.cs" />
+  </ItemGroup>
+</Project>

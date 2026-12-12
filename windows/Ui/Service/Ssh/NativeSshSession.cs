@@ -46,6 +46,17 @@ public sealed class NativeSshSession : IDisposable
     private static async Task<NativeSshSession> ConnectAsync(string host, int port, string username,
         AuthenticationMethod auth, PrivateKeyFile? key, string? expectedFingerprint, CancellationToken ct)
     {
+        var client = await ConnectVerifiedAsync(host, port, username, auth, expectedFingerprint,
+            info => new SshClient(info), ct).ConfigureAwait(false);
+        return new NativeSshSession(client, key);
+    }
+
+    // Both transports refuse unknown or changed keys in the actual KEX callback.
+    internal static async Task<T> ConnectVerifiedAsync<T>(string host, int port, string username,
+        AuthenticationMethod auth, string? expectedFingerprint, Func<ConnectionInfo, T> create,
+        CancellationToken ct) where T : BaseClient
+    {
+        EnsureVerifiedFingerprint(expectedFingerprint);
         if (Uri.CheckHostName(host) == UriHostNameType.Unknown || port is < 1 or > 65535 ||
             string.IsNullOrWhiteSpace(username) || username.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
             throw new ArgumentException("Invalid SSH endpoint");
@@ -53,7 +64,8 @@ public sealed class NativeSshSession : IDisposable
         string? rejected = null;
         int verified = 0;
         var connection = new ConnectionInfo(host, port, username, auth) { Timeout = TimeSpan.FromSeconds(12) };
-        var client = new SshClient(connection) { KeepAliveInterval = TimeSpan.FromSeconds(15) };
+        var client = create(connection);
+        client.KeepAliveInterval = TimeSpan.FromSeconds(15);
         client.HostKeyReceived += (_, e) =>
         {
             e.CanTrust = false;
@@ -69,7 +81,7 @@ public sealed class NativeSshSession : IDisposable
             await client.ConnectAsync(ct).ConfigureAwait(false);
             if (Volatile.Read(ref verified) == 0 || Volatile.Read(ref rejected) is not null)
                 throw new IOException("SSH host key was not verified");
-            return new NativeSshSession(client, key);
+            return client;
         }
         catch (OperationCanceledException) { client.Dispose(); throw; }
         catch

@@ -71,7 +71,7 @@ class AndroidSshPtyLoopbackTest {
         }
     }
 
-    private class FixtureShell(
+    internal class FixtureShell(
         private val requested: CompletableFuture<Triple<String?, String?, String?>>,
         private val resized: CompletableFuture<Pair<String?, String?>>,
         private val receipt: CompletableFuture<String>,

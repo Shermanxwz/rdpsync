@@ -80,6 +80,8 @@ internal sealed class SshTerminalChannel : IDisposable
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             await _pty.WriteAsync(bytes, ct).ConfigureAwait(false);
+            // SSH.NET ShellStream may retain a small write until its buffer is flushed.
+            await _pty.FlushAsync(ct).ConfigureAwait(false);
         }
         finally { _serialize.Release(); }
     }

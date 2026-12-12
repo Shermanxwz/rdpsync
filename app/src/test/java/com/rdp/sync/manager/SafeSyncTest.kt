@@ -38,6 +38,17 @@ class SafeSyncTest {
     }
     @After fun cleanup() { server.shutdown() }
 
+    @Test fun mixedProtocolsCannotBeImportedAsRdpOrReuploaded() {
+        val mixed = JSONObject().put("host", "fixture.invalid").put("username", "tester")
+            .put("password", "local-only").put("windowsMeta", JSONObject().put("protocol", "SSH"))
+        for (secrets in listOf(false, true)) {
+            assertTrue(runCatching { SyncManager.parseDevices(listOf(mixed), secrets) }.isFailure)
+        }
+        getResponse = MockResponse().setBody(JSONObject().put("devices", JSONArray().put(mixed)).toString())
+        assertTrue(SyncManager.mergeDevices(listOf(device)).isFailure)
+        assertFalse(paths.any { it.startsWith("PUT") })
+    }
+
     @Test fun remoteHttpAndUserInfoAreRejectedWithoutNetwork() {
         listOf("http://fixture.invalid/files", "https://fake-user:do-not-echo@fixture.invalid/files",
             "https://fixture.invalid/files?token=do-not-echo", "https://fixture.invalid/files#fragment").forEach { url ->

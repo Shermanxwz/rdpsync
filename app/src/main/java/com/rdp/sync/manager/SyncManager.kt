@@ -67,6 +67,11 @@ object SyncManager {
     }
 
     internal fun parseDevices(objects: List<JSONObject>, includePasswords: Boolean): List<Device> = try { objects.mapIndexed { index, obj ->
+        // A mixed legacy export must never turn SSH accounts into RDP devices.
+        val meta = if (obj.isNull("windowsMeta")) null else obj.getJSONObject("windowsMeta")
+        listOfNotNull(obj, meta).forEach { source ->
+            if (source.has("protocol")) require((source.get("protocol") as String).equals("RDP", ignoreCase = true))
+        }
         val host = obj.stringField("host", required = true).trim()
         val username = obj.stringField("username", required = true).trim()
         require(host.isNotEmpty() && username.isNotEmpty()) { "云端设备格式不正确，本机数据未改动" }

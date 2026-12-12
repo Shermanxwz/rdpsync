@@ -26,6 +26,42 @@ namespace RdpSync.Tests
     public class WebDavSyncIntegrationTests
     {
         [TestMethod]
+        public void LegacyExportsCannotIncludeSshEvenWhenPasswordSyncIsRequested()
+        {
+            var ssh = new SSH { Address = "fixture.invalid", UserName = "tester", Password = "local-only" };
+            Assert.IsNull(RdpSyncWebDavManager.ServerToRecord(ssh, 0));
+            Assert.IsNull(RdpSyncWebDavManager.ServerToRecord(new VNC(), 0));
+            var mixed = new JObject
+            {
+                ["host"] = "fixture.invalid", ["username"] = "tester", ["password"] = "local-only",
+                ["windowsMeta"] = new JObject { ["protocol"] = "SSH" }
+            };
+            foreach (var secrets in new[] { false, true })
+                Assert.ThrowsException<WebDavSyncException>(() =>
+                    RdpSyncWebDavManager.ParseRemoteRecords(new[] { mixed }, secrets));
+        }
+
+        [TestMethod]
+        public void PrivateExtensionsAndLocalSharingGrantsCannotCrossTheRdpBoundary()
+        {
+            var local = new RDP { Address = "fixture.invalid", UserName = "tester", Note = "local-only",
+                EnableDiskDrives = false, EnableClipboard = false };
+            var row = RdpSyncWebDavManager.ServerToRecord(local, 0)!;
+            Assert.IsFalse(row.WindowsMeta!.ContainsKey("note"));
+            row.WindowsMeta["note"] = "local-only";
+            row.WindowsMeta["extra"] = new JObject { ["password"] = "local-only" };
+            row.WindowsMeta["enableDiskDrives"] = true;
+            row.WindowsMeta["enableClipboard"] = true;
+            row.Password = "local-only";
+            var wire = RdpSyncWebDavManager.RecordsToJsonArray(new[] { row }, false).ToString();
+            Assert.IsFalse(wire.Contains("local-only", StringComparison.Ordinal));
+            Assert.IsFalse(wire.Contains("enableDiskDrives", StringComparison.Ordinal));
+            var restored = (RDP)RdpSyncWebDavManager.CreateOrUpdateServerFromRecord(row, local);
+            Assert.IsFalse(restored.EnableDiskDrives == true || restored.EnableClipboard == true);
+            Assert.AreEqual("local-only", restored.Note);
+        }
+
+        [TestMethod]
         public void NormalizeCollectionUrl_StripsKnownFileNamesAndEnsuresTrailingSlash()
         {
             Assert.AreEqual(

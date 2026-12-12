@@ -13,26 +13,6 @@ using Newtonsoft.Json.Linq;
 
 namespace _1RM.Service.Sync
 {
-    public sealed class WebDavDeviceRecord
-    {
-        public long Id { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public string Host { get; set; } = string.Empty;
-        public int Port { get; set; } = 3389;
-        public string Username { get; set; } = "Administrator";
-        public string Password { get; set; } = string.Empty;
-        public bool PasswordProvided { get; set; }
-        public string Domain { get; set; } = string.Empty;
-        public string RdpServerName { get; set; } = string.Empty;
-        public int Width { get; set; } = 1280;
-        public int Height { get; set; } = 720;
-        public int SortOrder { get; set; }
-        public JObject? WindowsMeta { get; set; }
-
-        public string StableIdentity =>
-            DeviceIdentity.BuildStableIdentity(Host, Port, Username, Domain, RdpServerName);
-    }
-
     public sealed class DeviceSyncResult
     {
         public string Message { get; }
@@ -48,9 +28,9 @@ namespace _1RM.Service.Sync
     /// <summary>
     /// Bidirectional sync coordinator matching rdpsync-android SyncManager.kt &amp; SyncPolicy.kt.
     /// Synchronizes device profiles, passwords (optional), custom card ordering (sortOrder),
-    /// and lossless Windows-specific metadata (windowsMeta).
+    /// and an explicit subset of Windows display preferences (windowsMeta).
     /// </summary>
-    public sealed class RdpSyncWebDavManager
+    public sealed partial class RdpSyncWebDavManager
     {
         private readonly WebDavSyncService _webDav;
 
@@ -59,128 +39,9 @@ namespace _1RM.Service.Sync
             _webDav = webDav ?? new WebDavSyncService();
         }
 
-        public static List<WebDavDeviceRecord> MergeRecords(
-            IReadOnlyList<WebDavDeviceRecord> local,
-            IReadOnlyList<WebDavDeviceRecord> remote)
-        {
-            // Exact SyncPolicy.kt rule: remote inserted first, then local overwrites matching stableIdentity (local edits win).
-            var map = new Dictionary<string, WebDavDeviceRecord>(StringComparer.Ordinal);
-            var insertionOrder = new List<string>();
-
-            void Put(WebDavDeviceRecord rec)
-            {
-                var key = rec.StableIdentity;
-                if (!map.ContainsKey(key))
-                    insertionOrder.Add(key);
-                map[key] = rec;
-            }
-
-            foreach (var r in remote) Put(r);
-            foreach (var l in local) Put(l);
-
-            return insertionOrder
-                .Select(k => map[k])
-                .OrderBy(d => d.SortOrder)
-                .ThenBy(d => (d.Name ?? string.Empty).ToLowerInvariant(), StringComparer.Ordinal)
-                .ThenBy(d => d.Host ?? string.Empty, StringComparer.Ordinal)
-                .ThenBy(d => d.Port)
-                .Select((d, idx) =>
-                {
-                    d.SortOrder = idx;
-                    return d;
-                })
-                .ToList();
-        }
-
-        public static JArray RecordsToJsonArray(IEnumerable<WebDavDeviceRecord> records, bool includePasswords)
-        {
-            var sorted = records
-                .OrderBy(d => d.SortOrder)
-                .ThenBy(d => (d.Name ?? string.Empty).ToLowerInvariant(), StringComparer.Ordinal)
-                .ThenBy(d => d.Host ?? string.Empty, StringComparer.Ordinal)
-                .ThenBy(d => d.Port)
-                .ToList();
-
-            var arr = new JArray();
-            for (int i = 0; i < sorted.Count; i++)
-            {
-                var d = sorted[i];
-                var username = string.IsNullOrWhiteSpace(d.Username) ? "Administrator" : d.Username.Trim();
-                var obj = new JObject
-                {
-                    ["id"] = d.Id > 0 ? d.Id : i + 1,
-                    ["name"] = string.IsNullOrWhiteSpace(d.Name) ? d.Host : d.Name,
-                    ["host"] = d.Host.Trim(),
-                    ["port"] = Math.Clamp(d.Port, 1, 65535),
-                    ["username"] = username,
-                    ["domain"] = d.Domain ?? string.Empty,
-                    ["rdpServerName"] = d.RdpServerName ?? string.Empty,
-                    ["width"] = Math.Max(320, d.Width),
-                    ["height"] = Math.Max(240, d.Height),
-                    ["sortOrder"] = d.SortOrder >= 0 ? d.SortOrder : i
-                };
-                if (includePasswords)
-                {
-                    obj["password"] = d.Password ?? string.Empty;
-                }
-                if (d.WindowsMeta != null && d.WindowsMeta.HasValues)
-                {
-                    obj["windowsMeta"] = d.WindowsMeta.DeepClone();
-                }
-                arr.Add(obj);
-            }
-            return arr;
-        }
-
-        public static List<WebDavDeviceRecord> ParseRemoteRecords(IReadOnlyList<JObject> objects, bool includePasswords)
-        {
-            var list = new List<WebDavDeviceRecord>(objects.Count);
-            for (int index = 0; index < objects.Count; index++)
-            {
-                var obj = objects[index];
-                var host = ReadStringField(obj, "host", required: true).Trim();
-                var username = ReadStringField(obj, "username", required: true).Trim();
-                if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(username))
-                    throw WebDavSyncException.InvalidFormat();
-
-                bool hasPassword = includePasswords && obj.TryGetValue("password", out var pwTok) && pwTok.Type != JTokenType.Null;
-                string password = hasPassword ? ReadStringField(obj, "password", required: true) : string.Empty;
-
-                int port = ReadIntField(obj, "port", 3389);
-                port = Math.Clamp(port, 1, 65535);
-                int width = Math.Max(320, ReadIntField(obj, "width", 1280));
-                int height = Math.Max(240, ReadIntField(obj, "height", 720));
-                int sortOrder = Math.Max(0, ReadIntField(obj, "sortOrder", index));
-
-                var name = ReadStringField(obj, "name", required: false);
-                if (string.IsNullOrWhiteSpace(name))
-                    name = host;
-
-                JObject? winMeta = obj["windowsMeta"] as JObject;
-
-                list.Add(new WebDavDeviceRecord
-                {
-                    Id = 0,
-                    Name = name,
-                    Host = host,
-                    Port = port,
-                    Username = username,
-                    Password = password,
-                    PasswordProvided = hasPassword,
-                    Domain = ReadStringField(obj, "domain", required: false),
-                    RdpServerName = ReadStringField(obj, "rdpServerName", required: false),
-                    Width = width,
-                    Height = height,
-                    SortOrder = sortOrder,
-                    WindowsMeta = winMeta != null ? (JObject)winMeta.DeepClone() : null
-                });
-            }
-            return list;
-        }
-
         public static WebDavDeviceRecord? ServerToRecord(ProtocolBase server, int sortOrder)
         {
-            if (server is not ProtocolBaseWithAddressPort addrServer)
+            if (server is not RDP addrServer)
                 return null;
 
             var clone = (ProtocolBaseWithAddressPort)addrServer.Clone();
@@ -206,14 +67,9 @@ namespace _1RM.Service.Sync
             var meta = new JObject
             {
                 ["protocol"] = clone.Protocol,
-                ["ulid"] = clone.Id,
                 ["emptyUser"] = emptyUser
             };
 
-            if (clone.Tags != null && clone.Tags.Count > 0)
-                meta["tags"] = new JArray(clone.Tags);
-            if (!string.IsNullOrEmpty(clone.Note))
-                meta["note"] = clone.Note;
             if (!string.IsNullOrEmpty(clone.ColorHex))
                 meta["colorHex"] = clone.ColorHex;
 
@@ -225,8 +81,6 @@ namespace _1RM.Service.Sync
                 height = (rdp.RdpHeight ?? 720) >= 240 ? rdp.RdpHeight!.Value : 720;
                 meta["rdpResizeMode"] = (int)(rdp.RdpWindowResizeMode ?? ERdpWindowResizeMode.AutoResize);
                 meta["rdpFullScreenFlag"] = (int)(rdp.RdpFullScreenFlag ?? ERdpFullScreenFlag.EnableFullScreen);
-                meta["enableClipboard"] = rdp.EnableClipboard ?? true;
-                meta["enableDiskDrives"] = rdp.EnableDiskDrives ?? false;
             }
 
             return new WebDavDeviceRecord
@@ -249,7 +103,8 @@ namespace _1RM.Service.Sync
 
         public static ProtocolBase CreateOrUpdateServerFromRecord(WebDavDeviceRecord rec, ProtocolBase? existing)
         {
-            string requestedProtocol = rec.WindowsMeta?["protocol"]?.Value<string>() ?? RDP.ProtocolName;
+            if (existing is not null and not RDP) throw WebDavSyncException.InvalidFormat();
+            RequireRdp(rec.WindowsMeta?["protocol"]);
             bool emptyUser = rec.WindowsMeta?["emptyUser"]?.Value<bool>() == true;
             string effectiveUser = emptyUser ? string.Empty : rec.Username;
 
@@ -261,11 +116,7 @@ namespace _1RM.Service.Sync
             }
             else
             {
-                target = string.Equals(requestedProtocol, SSH.ProtocolName, StringComparison.OrdinalIgnoreCase)
-                    ? new SSH()
-                    : string.Equals(requestedProtocol, VNC.ProtocolName, StringComparison.OrdinalIgnoreCase)
-                        ? new VNC()
-                        : new RDP();
+                target = new RDP { EnableDiskDrives = false };
                 target.Id = string.Empty; // Let SQLite assign a fresh ULID on insert
             }
 
@@ -311,19 +162,11 @@ namespace _1RM.Service.Sync
                         rdp.RdpWindowResizeMode = (ERdpWindowResizeMode)rec.WindowsMeta["rdpResizeMode"]!.Value<int>();
                     if (rec.WindowsMeta["rdpFullScreenFlag"] != null)
                         rdp.RdpFullScreenFlag = (ERdpFullScreenFlag)rec.WindowsMeta["rdpFullScreenFlag"]!.Value<int>();
-                    if (rec.WindowsMeta["enableClipboard"] != null)
-                        rdp.EnableClipboard = rec.WindowsMeta["enableClipboard"]!.Value<bool>();
-                    if (rec.WindowsMeta["enableDiskDrives"] != null)
-                        rdp.EnableDiskDrives = rec.WindowsMeta["enableDiskDrives"]!.Value<bool>();
                 }
             }
 
             if (rec.WindowsMeta != null)
             {
-                if (rec.WindowsMeta["tags"] is JArray tagsArr)
-                    target.Tags = tagsArr.Values<string>().Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!).ToList();
-                if (rec.WindowsMeta["note"] != null)
-                    target.Note = rec.WindowsMeta["note"]!.Value<string>() ?? string.Empty;
                 if (rec.WindowsMeta["colorHex"] != null)
                     target.ColorHex = rec.WindowsMeta["colorHex"]!.Value<string>() ?? string.Empty;
             }
@@ -443,6 +286,7 @@ namespace _1RM.Service.Sync
                     }
                 }
 
+                orderedIds.AddRange(currentVms.Where(vm => vm.Server is not RDP).Select(vm => vm.Id));
                 var payload = RecordsToJsonArray(merged, includePasswords);
                 await _webDav.SyncToCloudAsync(payload, config.Url, config.UserName, password, syncFile, ct).ConfigureAwait(false);
 
@@ -472,27 +316,6 @@ namespace _1RM.Service.Sync
             config.LastSyncSummary = summary;
             config.LastSyncTime = DateTime.Now;
             IoC.TryGet<ConfigurationService>()?.Save();
-        }
-
-        private static string ReadStringField(JObject obj, string name, bool required)
-        {
-            if (!obj.TryGetValue(name, out var token) || token.Type == JTokenType.Null)
-            {
-                if (required) throw WebDavSyncException.InvalidFormat();
-                return string.Empty;
-            }
-            if (token.Type != JTokenType.String)
-                throw WebDavSyncException.InvalidFormat();
-            return token.Value<string>() ?? string.Empty;
-        }
-
-        private static int ReadIntField(JObject obj, string name, int defaultValue)
-        {
-            if (!obj.TryGetValue(name, out var token) || token.Type == JTokenType.Null)
-                return defaultValue;
-            if (token.Type == JTokenType.Integer)
-                return token.Value<int>();
-            throw WebDavSyncException.InvalidFormat();
         }
     }
 }

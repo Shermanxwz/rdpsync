@@ -71,6 +71,13 @@ jobs:
           python3 scripts/test-freerdp-flow-patch.py
           python3 scripts/test-product-ui.py
           python3 scripts/fixtures/test_collect_product_ui.py
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build Windows protocol sources for the two-client loopback test
+        run: |
+          dotnet build windows/RdpSync.ProtocolProbe -c Release -o "$RUNNER_TEMP/rdpsync-probe"
+          echo "RDPSYNC_PROTOCOL_PROBE=$RUNNER_TEMP/rdpsync-probe/RdpSync.ProtocolProbe.dll" >> "$GITHUB_ENV"
       - name: Configure persistent official release keystore
         if: github.ref == 'refs/heads/main'
         env:
@@ -99,6 +106,17 @@ jobs:
       - name: Remove temporary signing material
         if: always() && github.ref == 'refs/heads/main'
         run: rm -f -- "$RUNNER_TEMP/keystore/rdpsync-release.p12"
+      - name: Require a fresh successful Android to Windows to Android round trip
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          folder = pathlib.Path("app/build/test-results/testDebugUnitTest")
+          report, = folder.glob("TEST-*.CrossClientLoopbackTest.xml")
+          cases = ET.parse(report).findall(".//testcase[@name='androidWindowsAndroid']")
+          if len(cases) != 1 or any(len(case) for case in cases):
+              raise SystemExit("Cross-client acceptance failed, was skipped or did not run")
+          print("Both transports completed SSH and SFTP. RDP and SSH metadata round trips and stale writes verified.")
+          PY
       - name: Verify JNI exports, launcher activity, official signature and 16 KiB alignment
         run: |
           python3 -u scripts/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
