@@ -44,4 +44,9 @@
     <string name="ssh_hosts_filter_group">Groups</string>
     <string name="ssh_hosts_filter_tag">Tags</string>
     <string name="ssh_hosts_no_matches">No matching SSH hosts</string>
+    <string name="ssh_host_actions">Actions for %1$s</string>
+    <string name="ssh_move_up">Move up</string>
+    <string name="ssh_move_down">Move down</string>
+    <string name="ssh_delete_title">Delete %1$s?</string>
+    <string name="ssh_delete_effects">This removes the profile and its saved login from this device. The next manual sync can also remove the profile from WebDAV and other devices. The server and its files are unchanged.</string>
 </resources>

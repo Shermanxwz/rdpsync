@@ -44,4 +44,9 @@
     <string name="ssh_hosts_filter_group">分组</string>
     <string name="ssh_hosts_filter_tag">标签</string>
     <string name="ssh_hosts_no_matches">没有匹配的 SSH 主机</string>
+    <string name="ssh_host_actions">管理 %1$s</string>
+    <string name="ssh_move_up">上移</string>
+    <string name="ssh_move_down">下移</string>
+    <string name="ssh_delete_title">删除 %1$s？</string>
+    <string name="ssh_delete_effects">此设备上的主机配置和已保存的登录凭据将被删除。下一次手动同步可能同时移除 WebDAV 和其他设备中的这条配置。服务器和远端文件不受影响。</string>
 </resources>

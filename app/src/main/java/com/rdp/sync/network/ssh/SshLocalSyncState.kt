@@ -25,6 +25,35 @@ internal data class SshLocalSyncState(
     // Keep bindings even after remote deletion; local credential files may still exist.
     val bindings: Map<String, SshBoundHost> = emptyMap(),
 ) {
+    fun saveRow(profile: SshProfileWire): SshLocalSyncState {
+        val old = profiles.firstOrNull { it.id == profile.id }
+        if (old != null) return withProfiles(profiles.map {
+            if (it.id == old.id) profile.copy(sortOrder = old.sortOrder) else it
+        })
+        val last = profiles.maxOfOrNull { it.sortOrder } ?: -1
+        if (last < 1_000_000) return withProfiles(profiles + profile.copy(sortOrder = last + 1))
+        return withProfiles((profiles + profile).mapIndexed { index, p -> p.copy(sortOrder = index) })
+    }
+
+    fun exchangeRows(id: String, neighborId: String): SshLocalSyncState {
+        val a = profiles.indexOfFirst { it.id == id }
+        val b = profiles.indexOfFirst { it.id == neighborId }
+        require(a >= 0 && b >= 0 && a != b)
+        val swapped = profiles.toMutableList()
+        java.util.Collections.swap(swapped, a, b)
+        // Swapping visible neighbors leaves hidden rows in their original positions.
+        val distinct = profiles.map { it.sortOrder }.distinct().size == profiles.size
+        return withProfiles(swapped.mapIndexed { i, p ->
+            p.copy(sortOrder = if (distinct) profiles[i].sortOrder else i)
+        })
+    }
+
+    fun removeRow(id: String): SshLocalSyncState {
+        require(profiles.any { it.id == id })
+        // Preserve the ancestor for three-way deletion and the original UUID binding.
+        return withProfiles(profiles.filterNot { it.id == id })
+    }
+
     fun withProfiles(rows: List<SshProfileWire>): SshLocalSyncState {
         SshProfileCodec.encode(rows)
         val next = bindings.toMutableMap()

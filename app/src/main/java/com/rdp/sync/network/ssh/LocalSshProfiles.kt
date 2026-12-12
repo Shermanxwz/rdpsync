@@ -17,13 +17,28 @@ internal class LocalSshProfiles(context: Context) {
 
     fun list(): List<SshProfileWire> = synchronized(lock) { read().profiles }
 
-    fun save(profile: SshProfileWire) = synchronized(lock) {
-        val state = read()
-        val existing = state.profiles.firstOrNull { it.id == profile.id }
-        val sort = existing?.sortOrder ?: ((state.profiles.maxOfOrNull { it.sortOrder } ?: -1) + 1)
-        val profiles = (state.profiles.filterNot { it.id == profile.id } + profile.copy(sortOrder = sort))
-            .sortedWith(compareBy({ it.sortOrder }, { it.id }))
-        write(SshLocalStateCodec.encode(state.withProfiles(profiles)))
+    fun update(
+        expected: List<SshProfileWire>,
+        change: (SshLocalSyncState) -> SshLocalSyncState,
+    ): List<SshProfileWire> = synchronized(lock) {
+        val current = read()
+        check(current.profiles == expected)
+        val next = change(current)
+        write(SshLocalStateCodec.encode(next))
+        next.profiles
+    }
+
+    fun remove(
+        expected: List<SshProfileWire>, id: String, credentials: LocalSshCredentialStore,
+    ): List<SshProfileWire> = synchronized(lock) {
+        val current = read()
+        check(current.profiles == expected)
+        val next = current.removeRow(id)
+        val encoded = SshLocalStateCodec.encode(next)
+        // Keep the row accessible for retry if its credential cannot be removed.
+        credentials.forget(java.util.UUID.fromString(id))
+        write(encoded)
+        next.profiles
     }
 
     /**

@@ -14,6 +14,31 @@ class SshManualSyncTest {
     private fun remote(rows: List<SshProfileWire>, missing: Boolean = false, tag: String? = "\"test-etag\"") =
         SshDavSnapshot(rows, Any(), missing, tag)
 
+    @Test fun deleteIsPropagatedOnlyWhenRemoteHasNotChangedAndBindingSurvives() {
+        val known = listOf(row)
+        val before = SshLocalSyncState(ancestors = mapOf(scope to known)).withProfiles(known)
+        val removed = before.removeRow(row.id)
+        val tx = prepareSshManualSync(removed, scope, remote(known))
+        assertTrue(tx.push)
+        assertTrue(tx.state.profiles.isEmpty())
+        assertThrows(SshProfileIdentityConflict::class.java) { tx.state.saveRow(row.copy(host = "changed.invalid")) }
+        assertThrows(SshProfileMergeConflict::class.java) {
+            prepareSshManualSync(removed, scope, remote(listOf(row.copy(name = "edited"))))
+        }
+    }
+
+    @Test fun exchangingVisibleNeighborsPreservesHiddenPositionsAndRoundTrips() {
+        val hidden = row.copy(id = java.util.UUID.randomUUID().toString(), name = "other", sortOrder = 42)
+        val end = row.copy(id = java.util.UUID.randomUUID().toString(), name = "end", sortOrder = 77)
+        val before = SshLocalSyncState().withProfiles(listOf(row, hidden, end))
+        val next = before.exchangeRows(row.id, end.id)
+        assertEquals(listOf(end.id, hidden.id, row.id), next.profiles.map { it.id })
+        assertEquals(hidden, next.profiles[1])
+        assertEquals(next, SshLocalStateCodec.decode(SshLocalStateCodec.encode(next).decodeToString()))
+        assertEquals(1, next.saveRow(end.copy(name = "updated")).profiles.first().sortOrder)
+        assertEquals(before.profiles, next.exchangeRows(end.id, row.id).profiles)
+    }
+
     @Test fun oldFileMigratesAndScopedAncestorSurvivesSerialization() {
         val old = SshProfileCodec.encode(listOf(row))
         val initial = SshLocalStateCodec.decode(old)

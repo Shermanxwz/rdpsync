@@ -15,6 +15,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.CardDefaults
@@ -129,6 +132,7 @@ internal fun SshProfilesScreen(
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<EditHost?>(null) }
+    var deleteTarget by remember { mutableStateOf<SshProfileWire?>(null) }
     var credentialTarget by remember { mutableStateOf<SshProfileWire?>(null) }
     var pin by remember { mutableStateOf<HostPinPrompt?>(null) }
     var terminalReview by remember { mutableStateOf<SshProfileWire?>(null) }
@@ -167,6 +171,22 @@ internal fun SshProfilesScreen(
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { message = R.string.ssh_hosts_connection_error }
             finally { provided?.clearCredential(); busy = false }
+        }
+    }
+
+    fun updateHosts(change: (List<SshProfileWire>) -> List<SshProfileWire>) {
+        if (busy) return
+        busy = true
+        message = null
+        val expected = listings
+        scope.launch {
+            try {
+                listings = withContext(Dispatchers.IO) { change(expected) }
+                sshSyncCount = null
+                message = R.string.ssh_hosts_saved
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { message = R.string.ssh_hosts_storage_error }
+            finally { busy = false }
         }
     }
 
@@ -297,6 +317,34 @@ internal fun SshProfilesScreen(
                             IconButton(onClick = { edit = EditHost(host) }, enabled = !busy) {
                                 Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.ssh_hosts_edit))
                             }
+                            Box {
+                                var options by remember(host.id) { mutableStateOf(false) }
+                                IconButton(onClick = { options = true }, enabled = !busy) {
+                                    Icon(Icons.Default.MoreVert,
+                                        contentDescription = stringResource(R.string.ssh_host_actions, host.name))
+                                }
+                                DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+                                    val index = visibleHosts.indexOf(host)
+                                    for (offset in listOf(-1, 1)) {
+                                        val other = visibleHosts.getOrNull(index + offset)
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(if (offset < 0) R.string.ssh_move_up else R.string.ssh_move_down)) },
+                                            enabled = !busy && other != null,
+                                            onClick = {
+                                                options = false
+                                                if (other != null) updateHosts { expected ->
+                                                    repo.update(expected) { it.exchangeRows(host.id, other.id) }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.delete), color = colors.error) },
+                                        enabled = !busy,
+                                        onClick = { options = false; deleteTarget = host },
+                                    )
+                                }
+                            }
                         }
                         TextButton(onClick = { credentialTarget = host }, enabled = !busy) {
                             Text(stringResource(R.string.ssh_hosts_credentials_any))
@@ -425,21 +473,35 @@ internal fun SshProfilesScreen(
         )
     }
 
+    deleteTarget?.let { host ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.ssh_delete_title, host.name)) },
+            text = { Text(stringResource(R.string.ssh_delete_effects)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        deleteTarget = null
+                        updateHosts { expected -> repo.remove(expected, host.id, secrets) }
+                    },
+                    modifier = Modifier.testTag("ssh_delete_confirm"),
+                ) { Text(stringResource(R.string.delete), color = colors.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }, modifier = Modifier.testTag("ssh_delete_cancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
     edit?.let { draft ->
         HostEditor(
             source = draft.source,
             onDismiss = { edit = null },
             onSave = { profile ->
                 edit = null
-                busy = true
-                scope.launch {
-                    try {
-                        listings = withContext(Dispatchers.IO) { repo.save(profile); repo.list() }
-                        message = R.string.ssh_hosts_saved
-                    } catch (cancel: CancellationException) { throw cancel }
-                    catch (_: Exception) { message = R.string.ssh_hosts_storage_error }
-                    finally { busy = false }
-                }
+                updateHosts { expected -> repo.update(expected) { it.saveRow(profile) } }
             },
         )
     }
