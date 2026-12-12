@@ -127,7 +127,7 @@ namespace _1RM.Model.Protocol
 
         public string GetExePath()
         {
-            var path = OtherNameAttributeExtensions.Replace(this, ExePath);
+            var path = RunnerMacros.Replace(this, ExePath);
             path = Environment.ExpandEnvironmentVariables(path);
             return path;
         }

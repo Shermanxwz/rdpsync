@@ -7,7 +7,7 @@ namespace _1RM.View.Guidance
     /// <summary>
     /// GuidanceWindow.xaml 的交互逻辑
     /// </summary>
-    public partial class GuidanceWindow : AppWindow
+    public partial class GuidanceWindow : AppChromeWindow
     {
         public GuidanceWindowViewModel SettingsPageViewModel { get; }
         public GuidanceWindow(GuidanceWindowViewModel vm)

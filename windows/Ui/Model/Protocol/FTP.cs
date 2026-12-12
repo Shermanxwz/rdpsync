@@ -16,7 +16,7 @@ namespace _1RM.Model.Protocol
         }
 
         private string _startupPath = "/";
-        [OtherName(Name = "STARTUP_PATH")]
+        [RunnerField(Name = "STARTUP_PATH")]
         public string StartupPath
         {
             get => _startupPath;

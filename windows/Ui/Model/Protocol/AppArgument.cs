@@ -209,7 +209,7 @@ public class AppArgument : NotifyPropertyChangedBase, ICloneable, IDataErrorInfo
 
         if (app != null)
         {
-            value = OtherNameAttributeExtensions.Replace(app, value);
+            value = RunnerMacros.Replace(app, value);
         }
         value = Environment.ExpandEnvironmentVariables(value);
 

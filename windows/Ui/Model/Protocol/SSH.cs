@@ -18,7 +18,7 @@ namespace _1RM.Model.Protocol
 
         private int? _sshVersion = 2;
 
-        [OtherName(Name = "SSH_VERSION")]
+        [RunnerField(Name = "SSH_VERSION")]
         public int? SshVersion
         {
             get => _sshVersion;
@@ -27,7 +27,7 @@ namespace _1RM.Model.Protocol
 
         private string _startupAutoCommand = "";
 
-        [OtherName(Name = "STARTUP_AUTO_COMMAND")]
+        [RunnerField(Name = "STARTUP_AUTO_COMMAND")]
         public string StartupAutoCommand
         {
             get => _startupAutoCommand;

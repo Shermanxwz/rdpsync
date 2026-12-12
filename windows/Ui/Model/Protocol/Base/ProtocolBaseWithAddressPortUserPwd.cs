@@ -21,7 +21,7 @@ namespace _1RM.Model.Protocol.Base
 
         public const string MACRO_USERNAME = "%1RM_USERNAME%";
         private string _userName = "";
-        [OtherName(Name = "1RM_USERNAME")]
+        [RunnerField(Name = "1RM_USERNAME")]
         public string UserName
         {
             get => _userName;
@@ -44,7 +44,6 @@ namespace _1RM.Model.Protocol.Base
 
         public const string MACRO_PASSWORD = "%1RM_PASSWORD%";
         private string _password = "";
-        [OtherName(Name = "1RM_PASSWORD")]
         public string Password
         {
             get => _password;
@@ -73,7 +72,7 @@ namespace _1RM.Model.Protocol.Base
 
         public const string MACRO_PRIVATE_KEY_PATH = "%1RM_PRIVATE_KEY_PATH%";
         private string _privateKey = "";
-        [OtherName(Name = "1RM_PRIVATE_KEY_PATH")]
+        [RunnerField(Name = "1RM_PRIVATE_KEY_PATH")]
         public string PrivateKey
         {
             get => _privateKey;

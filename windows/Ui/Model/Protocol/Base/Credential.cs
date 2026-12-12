@@ -63,7 +63,7 @@ namespace _1RM.Model.Protocol.Base
 
 
         private string _address = "";
-        [OtherName(Name = "1RM_HOSTNAME")]
+        [RunnerField(Name = "1RM_HOSTNAME")]
         public string Address
         {
             get => _address;
@@ -77,7 +77,7 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _port = "";
-        [OtherName(Name = "1RM_PORT")]
+        [RunnerField(Name = "1RM_PORT")]
         public string Port
         {
             get => _port;
@@ -91,7 +91,7 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _userName = "";
-        [OtherName(Name = "1RM_USERNAME")]
+        [RunnerField(Name = "1RM_USERNAME")]
         public string UserName
         {
             get => _userName;
@@ -105,7 +105,6 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _password = "";
-        [OtherName(Name = "1RM_PASSWORD")]
         public string Password
         {
             get => _password;
@@ -119,7 +118,7 @@ namespace _1RM.Model.Protocol.Base
         }
 
         private string _privateKeyPath = "";
-        [OtherName(Name = "1RM_PRIVATE_KEY_PATH")]
+        [RunnerField(Name = "1RM_PRIVATE_KEY_PATH")]
         public string PrivateKeyPath
         {
             get => _privateKeyPath;

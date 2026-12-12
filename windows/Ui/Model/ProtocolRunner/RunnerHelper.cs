@@ -117,9 +117,14 @@ namespace _1RM.Model.ProtocolRunner
                 }
 
                 // make environment variables
+                if (RunnerMacros.UsesPassword(exeArguments) || er.EnvironmentVariables.Any(v => RunnerMacros.UsesPassword(v.Value)))
+                {
+                    MessageBoxHelper.ErrorAlert("Edit this external runner to remove the password placeholder and sign in inside the client.");
+                    return new Tuple<bool, string, string, Dictionary<string, string>>(false, "", "", new Dictionary<string, string>());
+                }
                 foreach (var kv in er.EnvironmentVariables)
                 {
-                    environmentVariables.Add(kv.Key, OtherNameAttributeExtensions.Replace(protocol, kv.Value.Replace("%SSH_PRIVATE_KEY_PATH%", "%1RM_PRIVATE_KEY_PATH%")));
+                    environmentVariables.Add(kv.Key, RunnerMacros.Replace(protocol, kv.Value.Replace("%SSH_PRIVATE_KEY_PATH%", "%1RM_PRIVATE_KEY_PATH%")));
                 }
 
 
@@ -154,7 +159,7 @@ namespace _1RM.Model.ProtocolRunner
                     new Dictionary<string, string>());
             }
             exePath = tmp.Item2;
-            exeArguments = OtherNameAttributeExtensions.Replace(protocol, exeArguments);
+            exeArguments = RunnerMacros.Replace(protocol, exeArguments);
             return new Tuple<bool, string, string, Dictionary<string, string>>(true, exePath, exeArguments, environmentVariables);
         }
 
