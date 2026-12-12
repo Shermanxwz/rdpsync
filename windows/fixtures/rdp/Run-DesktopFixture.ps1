@@ -55,8 +55,21 @@ try {
     $desktopExit = $LASTEXITCODE
     $active = Test-Path (Join-Path $dir 'rdp-active')
     $keySeen = Test-Path (Join-Path $dir 'rdp-key')
-    Write-Host "RDP peer observed an active display=$active, matching key=$keySeen"
-    if ($desktopExit -ne 0 -or !$active -or !$keySeen) { throw "Desktop peer acceptance failed ($desktopExit)." }
+    $tpkt = Join-Path $dir 'rdp-x224'
+    $count = if (Test-Path $tpkt) { [int][IO.File]::ReadAllText($tpkt) } else { 0 }
+    Write-Host "RDP peer observed a $count-byte TPKT/X.224 request, active display=$active, matching key=$keySeen"
+    $path = Join-Path $ReportDir 'ui-acceptance-report.json'
+    if (Test-Path $path) {
+        $report = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
+        $report.rdpPeer = @{
+            x224RequestBytes = $count
+            activeDisplay = $active
+            expectedKey = $keySeen
+            peerClosed = Test-Path (Join-Path $dir 'rdp-closed')
+        }
+        $report | ConvertTo-Json -Depth 12 | Set-Content $path -Encoding utf8
+    }
+    if ($desktopExit -ne 0 -or $count -lt 11 -or !$active -or !$keySeen) { throw "Desktop peer acceptance failed ($desktopExit)." }
 } finally {
     $env:RDPSYNC_TEST_RDP_PASSWORD = $null
     if ($peer -and !$peer.HasExited) { $peer.Kill(); $peer.WaitForExit() }

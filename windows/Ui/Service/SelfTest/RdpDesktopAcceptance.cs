@@ -29,7 +29,7 @@ internal static class RdpDesktopAcceptance
     private static async Task WaitForColorAsync(AxMsRdpClient09Host host, int red, int green, int blue,
         JObject report, CancellationToken token)
     {
-        for (int attempt = 0; attempt < 100; attempt++)
+        for (int attempt = 0; attempt < 170; attempt++)
         {
             token.ThrowIfCancellationRequested();
             report["rdpActiveX"] = host.ConnectionDiagnostic;

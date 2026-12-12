@@ -64,6 +64,28 @@ impl RdpServerDisplayUpdates for TestSurface {
     }
 }
 
+// Inspect only the TPKT length and the connection-request type. Leave the
+// entire request buffered for IronRDP and never store or log handshake data.
+async fn request_size(socket: &tokio::net::TcpStream) -> std::io::Result<Option<usize>> {
+    let mut prefix = [0_u8; 1024];
+    loop {
+        let count = socket.peek(&mut prefix).await?;
+        if count == 0 {
+            return Ok(None); // A connection-only availability check.
+        }
+        if count >= 6 {
+            let length = usize::from(u16::from_be_bytes([prefix[2], prefix[3]]));
+            if prefix[0..2] != [3, 0] || !(11..=prefix.len()).contains(&length) || prefix[5] & 0xf0 != 0xe0 {
+                return Ok(None);
+            }
+            if count >= length {
+                return Ok(Some(length));
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
     anyhow::ensure!(std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted"));
@@ -79,6 +101,20 @@ async fn main() -> anyhow::Result<()> {
         password: std::env::var("RDPSYNC_TEST_RDP_PASSWORD")?,
         domain: None,
     }));
-    server.run().await?;
-    Ok(())
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:33939").await?;
+    for _ in 0..8 {
+        let (socket, _) = listener.accept().await?;
+        let probe = tokio::time::timeout(Duration::from_secs(3), request_size(&socket)).await;
+        if let Ok(Ok(Some(bytes))) = probe {
+            std::fs::write("rdp-x224", bytes.to_string())?;
+            socket.set_nodelay(true)?;
+            // The test creates exactly one authenticated desktop.
+            let result = server.run_connection(socket).await;
+            if result.is_err() {
+                std::fs::write("rdp-closed", b"1")?;
+            }
+            return Ok(());
+        }
+    }
+    anyhow::bail!("No RDP request arrived on the loopback listener")
 }
