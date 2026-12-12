@@ -278,9 +278,18 @@ namespace _1RM.Service.SelfTest
                     ["webDavRequestsHandled"] = webDavServer.RequestCount
                 });
 
+                bool wasTopmost = tabWin.Topmost;
+                tabWin.Topmost = true;
                 tabWin.Activate();
-                await RdpDesktopAcceptance.VerifyAsync(rdpHost ?? throw new InvalidOperationException(), report, cts.Token);
-                CaptureWindowPng(tabWin, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
+                try
+                {
+                    await RdpDesktopAcceptance.VerifyAsync(rdpHost ?? throw new InvalidOperationException(), report, cts.Token);
+                }
+                finally
+                {
+                    CaptureWindowPng(tabWin, Path.Combine(fullReportDir, "05-rdp-tabwindow-live.png"));
+                    tabWin.Topmost = wasTopmost;
+                }
                 steps.Add(new JObject
                 {
                     ["step"] = "05b-authenticated-rdp-pixels-and-input",
