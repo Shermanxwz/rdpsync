@@ -32,6 +32,21 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Inventory tracked Windows dependency callers (not license clearance)
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          RDPSYNC_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: ./windows/audit-license-callers.ps1
+
+      - name: Upload Windows dependency caller inventory
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdpsync-windows-dependency-callers-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/rdpsync-windows-license-callers.json
+          if-no-files-found: error
+
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@v4
         with:
