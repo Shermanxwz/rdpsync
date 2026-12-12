@@ -16,4 +16,7 @@
     <string name="sftp_link">Link (cannot open): %1$s</string>
     <string name="sftp_file">%1$s · %2$d bytes</string>
     <string name="sftp_uses_saved_credential">After you confirm, only this device’s saved credential is used for the server shown above.</string>
+    <string name="sftp_link_unavailable">Symbolic link · not opened</string>
+    <string name="sftp_folder_kind">Folder</string>
+    <string name="sftp_size_bytes">%1$d bytes</string>
 </resources>

@@ -16,4 +16,7 @@
     <string name="sftp_link">链接（不可打开）：%1$s</string>
     <string name="sftp_file">%1$s · %2$d 字节</string>
     <string name="sftp_uses_saved_credential">确认后，仅使用本机保存的凭据连接上面这台服务器。</string>
+    <string name="sftp_link_unavailable">软链接，不可打开</string>
+    <string name="sftp_folder_kind">文件夹</string>
+    <string name="sftp_size_bytes">%1$d 字节</string>
 </resources>

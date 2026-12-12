@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -103,42 +124,98 @@ internal fun SftpDirectoryBrowser(
         }
     }
 
-    Column(Modifier.fillMaxSize().testTag("sftp_directory_preview").padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.sftp_browser_title), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.sftp_target, host.username, host.host, host.port))
-        Text(stringResource(R.string.sftp_read_only))
-        Text(stringResource(R.string.sftp_uses_saved_credential))
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        message?.let { Text(stringResource(it), Modifier.testTag("sftp_browse_error")) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClose, modifier = Modifier.testTag("sftp_close_preview")) { Text(stringResource(R.string.sftp_close)) }
-            if (listing == null) Button(onClick = { load(SftpPath.Root) }, enabled = !busy,
-                modifier = Modifier.testTag("sftp_confirm_browse")) { Text(stringResource(R.string.sftp_browse_home)) }
-            listing?.path?.parent?.let { parent ->
-                TextButton(onClick = { load(parent) }, enabled = !busy) { Text(stringResource(R.string.sftp_up)) }
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("sftp_directory_preview").padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.sftp_browser_title), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.sftp_target, host.username, host.host, host.port),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                listing?.path?.let { path ->
+                    IconButton(onClick = { load(path) }, enabled = !busy) {
+                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sftp_refresh))
+                    }
+                }
+                IconButton(onClose, modifier = Modifier.testTag("sftp_close_preview")) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.sftp_close))
+                }
             }
-            listing?.path?.let { path ->
-                TextButton(onClick = { load(path) }, enabled = !busy) { Text(stringResource(R.string.sftp_refresh)) }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            message?.let {
+                Surface(color = colors.errorContainer, contentColor = colors.onErrorContainer,
+                    shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().testTag("sftp_browse_error")) {
+                    Text(stringResource(it), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                }
             }
-        }
-        listing?.let { current ->
-            Text(current.path.label, style = MaterialTheme.typography.titleMedium)
-            if (current.limited) Text(stringResource(R.string.sftp_listing_limited))
-            if (current.items.isEmpty()) Text(stringResource(R.string.sftp_empty))
-            LazyColumn(Modifier.weight(1f)) {
-                items(current.items, key = { it.name }) { entry ->
-                    val child = if (entry.folder) current.path.child(entry.name) else null
-                    if (child != null) {
-                        TextButton(onClick = { load(child) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.sftp_folder, entry.name))
+            val current = listing
+            if (current == null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Folder, contentDescription = null, tint = colors.primary)
+                        Text(stringResource(R.string.sftp_read_only), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.sftp_uses_saved_credential), style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant)
+                        Button(onClick = { load(SftpPath.Root) }, enabled = !busy,
+                            modifier = Modifier.testTag("sftp_confirm_browse")) {
+                            Text(stringResource(R.string.sftp_browse_home))
                         }
-                    } else {
-                        val text = when {
-                            entry.link -> stringResource(R.string.sftp_link, entry.name)
-                            entry.byteSize != null -> stringResource(R.string.sftp_file, entry.name, entry.byteSize)
-                            else -> entry.name
+                    }
+                }
+            } else {
+                Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Text(current.path.label, Modifier.horizontalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        current.path.parent?.let { parent ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AssistChip(onClick = { load(SftpPath.Root) }, enabled = !busy, label = { Text("~") })
+                                TextButton(onClick = { load(parent) }, enabled = !busy) { Text(stringResource(R.string.sftp_up)) }
+                            }
                         }
-                        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                }
+                if (current.limited) Text(stringResource(R.string.sftp_listing_limited), color = colors.onSurfaceVariant)
+                if (current.items.isEmpty()) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerLow) {
+                        Text(stringResource(R.string.sftp_empty), Modifier.fillMaxWidth().padding(12.dp))
+                    }
+                }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(current.items, key = { it.name }) { entry ->
+                        val child = if (entry.folder) current.path.child(entry.name) else null
+                        val secondary = when {
+                            entry.link -> stringResource(R.string.sftp_link_unavailable)
+                            entry.folder -> stringResource(R.string.sftp_folder_kind)
+                            entry.byteSize != null -> stringResource(R.string.sftp_size_bytes, entry.byteSize)
+                            else -> null
+                        }
+                        val supporting: (@Composable () -> Unit)? = if (secondary == null) null else {
+                            { Text(secondary) }
+                        }
+                        ListItem(
+                            headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = supporting,
+                            leadingContent = {
+                                Icon(when {
+                                    entry.link -> Icons.Default.Link
+                                    entry.folder -> Icons.Default.Folder
+                                    else -> Icons.Default.InsertDriveFile
+                                }, contentDescription = null, tint = colors.primary)
+                            },
+                            colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
+                            modifier = if (child == null) Modifier else Modifier.clickable(enabled = !busy, role = Role.Button) { load(child) },
+                        )
                     }
                 }
             }
