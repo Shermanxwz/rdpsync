@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.rdp.sync.network.ssh.*
+import java.io.DataInputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real Android crypto, known-host persistence, PTY grid, resize and read-only directory listing. */
+@RunWith(AndroidJUnit4::class)
+class SshDeviceLoopbackTest {
+    @Test fun verifiedTerminalAndSftpWithDeviceKeystore() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("disposableSsh") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profileId = UUID.randomUUID()
+        val endpoint = SshEndpoint.of("127.0.0.1", 49213)
+        val pins = LocalSshHostPins(context)
+        val secrets = LocalSshCredentialStore(context)
+        val transport = AndroidSshTransport(pins)
+        val profile = SshProfileWire(profileId.toString(), "Fixture", endpoint.host, endpoint.port,
+            "fixture", "", emptyList(), "", "", 0)
+
+        runBlocking(Dispatchers.IO) {
+            val (expected, login) = Socket().use { socket ->
+                socket.soTimeout = 5_000
+                socket.connect(InetSocketAddress("127.0.0.1", 49212), 5_000)
+                DataInputStream(socket.getInputStream()).use { it.readUTF() to it.readUTF().toByteArray() }
+            }
+            val auth = SshAuth.Password(login)
+            try {
+                assertNull(pins.read(endpoint))
+                val required = assertThrows(HostPinRequired::class.java) {
+                    transport.connect(endpoint, profile.username, auth).close()
+                }
+                assertFalse(required.prompt.changed)
+                assertTrue("Independent host fingerprint mismatch", expected == required.prompt.presentedFingerprint)
+                assertTrue(transport.trustDisplayedPin(required.prompt))
+                assertTrue(LocalSshHostPins(context).read(endpoint) == expected)
+
+                SshTerminalSession { cols, rows ->
+                    transport.openTerminal(endpoint, profile.username, auth, cols, rows)
+                }.use { terminal ->
+                    suspend fun awaitText(text: String) {
+                        withTimeout(20_000) {
+                            terminal.frame.first { frame ->
+                                frame.lines.any { line -> text in line.joinToString("") { it.text } }
+                            }
+                        }
+                    }
+                    terminal.start(SshTerminalSession.Size(96, 24))
+                    awaitText("ready")
+                    terminal.resize(SshTerminalSession.Size(105, 36))
+                    assertTrue(terminal.send("abc"))
+                    awaitText("fixture:abc")
+                    assertEquals(36, terminal.frame.value.lines.size)
+                    assertEquals(105, terminal.frame.value.lines.first().size)
+                }
+                secrets.save(profileId, auth)
+                login.fill(0)
+                val reopened = SavedSftpDirectoryReader(LocalSshCredentialStore(context),
+                    AndroidSshTransport(LocalSshHostPins(context)))
+                val listing = reopened.list(profile, SftpPath.Root)
+                assertFalse(listing.limited)
+                val file = listing.items.single()
+                assertEquals("roundtrip.txt", file.name)
+                assertFalse(file.link || file.folder)
+                assertEquals(5L, file.byteSize)
+            } finally {
+                login.fill(0)
+                secrets.forget(profileId)
+                assertNull(secrets.load(profileId))
+            }
+        }
+    }
+}

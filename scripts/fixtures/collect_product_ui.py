@@ -142,6 +142,7 @@ def verify_xml(out, layout):
     reports = list(base.rglob('TEST*.xml')); assert reports
     found = set()
     ssh_found = set()
+    device_ssh = []
     for report in reports:
         assert report.stat().st_mtime_ns >= marker.stat().st_mtime_ns
         root = ET.parse(report).getroot()
@@ -150,13 +151,17 @@ def verify_xml(out, layout):
         for case in root.iter('testcase'):
             assert not any(case.find(k) is not None for k in ('failure', 'error', 'skipped'))
             name = case.get('name')
-            if case.get('classname') == 'com.rdp.sync.SshProfilesUiTest':
+            if case.get('classname') == 'com.rdp.sync.SshDeviceLoopbackTest':
+                device_ssh.append(name)
+            elif case.get('classname') == 'com.rdp.sync.SshProfilesUiTest':
                 assert name not in ssh_found; ssh_found.add(name)
             else:
                 assert case.get('classname') == CLASS
                 assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
     assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found
+    assert device_ssh == ['verifiedTerminalAndSftpWithDeviceKeystore'], device_ssh
+    (out / 'verified-ssh-on-emulator.json').write_text(json.dumps({'methods': device_ssh, 'layout': layout}, indent=2))
     (out / 'verified-ssh-ui-smoke.json').write_text(json.dumps({'methods': sorted(ssh_found), 'layout': layout}, indent=2))
     (out / 'verified-ui-tests.json').write_text(json.dumps({
         'tests': len(found), 'failures': 0, 'errors': 0, 'skipped': 0,

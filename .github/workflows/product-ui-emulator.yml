@@ -68,7 +68,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Actual final UI screenshots and controls, no server
+      - name: Restore the Android loopback SSH test peer
+        run: mvn -B -q -f windows/fixtures/ssh/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DoutputDirectory=$RUNNER_TEMP/rdpsync-ssh-jars"
+      - name: Verify UI states, Android SSH and SFTP on loopback and live Ubuntu input
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
