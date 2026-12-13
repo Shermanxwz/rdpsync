@@ -91,7 +91,7 @@ namespace _1RM.View
             if (_sshProfiles == null)
             {
                 _sshProfiles = new Ssh.SshProfilesWindow(() => _configurationService.WebDav) { Owner = this };
-                _sshProfiles.Closed += (_, _) => _sshProfiles = null;
+                _sshProfiles.Closed += (_, _) => { _sshProfiles = null; Vm.RefreshSshHosts(); };
                 _sshProfiles.Show();
             }
             else

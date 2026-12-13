@@ -1,208 +1,262 @@
-﻿<UserControl x:Class="_1RM.View.Settings.SettingsPageView"
+<UserControl x:Class="_1RM.View.Settings.SettingsPageView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:attachProperty="clr-namespace:RdpSync.Platform"
              xmlns:settings="clr-namespace:_1RM.View.Settings"
-             xmlns:s="https://github.com/canton7/Stylet"
-             xmlns:view="clr-namespace:_1RM.View"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance settings:SettingsPageViewModel}"
-             Background="White"
-             d:DesignHeight="2450" d:DesignWidth="1000">
+             d:DesignHeight="680" d:DesignWidth="960">
+    <UserControl.Resources>
+        <Style x:Key="SettingsCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource RsCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="22,18" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+        </Style>
 
-    <Grid Background="{DynamicResource BackgroundBrush}" Grid.IsSharedSizeScope="True">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto"></ColumnDefinition>
-            <ColumnDefinition Width="*"></ColumnDefinition>
-        </Grid.ColumnDefinitions>
+        <Style x:Key="SettingsCardTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource RsTextPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
 
-        <StackPanel Background="{DynamicResource PrimaryMidBrush}">
-            <StackPanel.Resources>
-                <Style x:Key="TabButtonStyle" TargetType="Button" BasedOn="{StaticResource ButtonBarPrimaryStyle}">
-                    <Setter Property="Cursor" Value="Hand"></Setter>
-                    <Setter Property="Width" Value="200"></Setter>
-                    <Setter Property="Height" Value="40"></Setter>
-                    <Setter Property="BorderThickness" Value="0 0 0 1"></Setter>
-                    <Setter Property="BorderBrush" Value="Transparent"></Setter>
-                    <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="Transparent"></Setter>
-                    <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="Transparent"></Setter>
-                    <Setter Property="attachProperty:Interaction.Opacity" Value="1"></Setter>
-                    <Setter Property="attachProperty:Interaction.OpacityOnMouseDown" Value="1"></Setter>
-                    <Setter Property="attachProperty:Interaction.OpacityOnMouseDown" Value="1"></Setter>
-                    <Setter Property="attachProperty:Interaction.BorderOpacity" Value="1"></Setter>
-                    <Setter Property="attachProperty:Interaction.BorderOpacityOnMouseDown" Value="1"></Setter>
-                    <Setter Property="attachProperty:Interaction.BorderOpacityOnMouseDown" Value="1"></Setter>
-                </Style>
-            </StackPanel.Resources>
+        <Style x:Key="SettingsFieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource RsTextPrimaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
 
+        <Style x:Key="SettingsHintTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource RsTextSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
 
-            <Button Width="200" Height="40"
-                    Command="{Binding CmdShowPage}"
-                    CommandParameter="{x:Static view:EnumMainWindowPage.SettingsGeneral}"
-                    Content="{DynamicResource system_options_general_title}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Value="{x:Static view:EnumMainWindowPage.SettingsGeneral}" Binding="{Binding CurrentPage}">
-                                <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundAccent" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundOnMouseDown" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundAccent" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundOnMouseDown" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="Cursor" Value="Arrow"></Setter>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
+        <Style x:Key="ThemeSegmentButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Background" Value="{DynamicResource RsSurfaceHighBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource RsTextSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
 
+    <Grid Background="{DynamicResource RsBackgroundBrush}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="720" Margin="28,22,28,36" HorizontalAlignment="Stretch">
+                <Grid Margin="0,0,0,20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-            <Button Width="200" Height="40"
-                    Command="{Binding CmdShowPage}"
-                    CommandParameter="{x:Static view:EnumMainWindowPage.SettingsLauncher}"
-                    Content="{DynamicResource Launcher}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Value="{x:Static view:EnumMainWindowPage.SettingsLauncher}" Binding="{Binding CurrentPage}">
-                                <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundAccent" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundOnMouseDown" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundAccent" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundOnMouseDown" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="Cursor" Value="Arrow"></Setter>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
+                    <Button Grid.Column="0"
+                            Style="{StaticResource TopPillButtonStyle}"
+                            Margin="0,0,16,0"
+                            Command="{Binding CmdSaveAndGoBack}"
+                            Content="← 返回" />
 
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="设置"
+                                   FontSize="20"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RsTextPrimaryBrush}" />
+                        <TextBlock Text="外观主题、启动行为与远程连接偏好"
+                                   FontSize="12"
+                                   Margin="0,2,0,0"
+                                   Foreground="{DynamicResource RsTextSecondaryBrush}" />
+                    </StackPanel>
+                </Grid>
 
-            <Button Width="200" Height="40"
-                    Command="{Binding CmdShowPage}"
-                    CommandParameter="{x:Static view:EnumMainWindowPage.SettingsData}"
-                    Content="{DynamicResource system_options_data_security_database}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Value="{x:Static view:EnumMainWindowPage.SettingsData}" Binding="{Binding CurrentPage}">
-                                <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundAccent" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundOnMouseDown" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundAccent" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundOnMouseDown" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="Cursor" Value="Arrow"></Setter>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
+                <Border Style="{StaticResource SettingsCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="外观与语言" Style="{StaticResource SettingsCardTitleStyle}" />
 
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="主题模式" Style="{StaticResource SettingsFieldLabelStyle}" />
+                                <TextBlock Text="与 RdpSync Android 端一致的深色 / 浅色双主题"
+                                           Margin="0,2,0,0"
+                                           Style="{StaticResource SettingsHintTextStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Command="{Binding CmdSelectDarkTheme}" Margin="0,0,8,0" Content="☾ 深色模式">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ThemeSegmentButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDarkTheme}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Command="{Binding CmdSelectLightTheme}" Content="☀ 浅色模式">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ThemeSegmentButtonStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsLightTheme}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
 
-            <Button Width="200" Height="40"
-                    Command="{Binding CmdShowPage}"
-                    CommandParameter="{x:Static view:EnumMainWindowPage.SettingsCredentialVault}"
-                    Content="{DynamicResource 'Credentials Vault'}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Value="{x:Static view:EnumMainWindowPage.SettingsCredentialVault}" Binding="{Binding CurrentPage}">
-                                <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundAccent" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundOnMouseDown" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundAccent" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundOnMouseDown" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="Cursor" Value="Arrow"></Setter>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="界面语言" Style="{StaticResource SettingsFieldLabelStyle}" />
+                                <TextBlock Text="切换应用界面显示语言"
+                                           Margin="0,2,0,0"
+                                           Style="{StaticResource SettingsHintTextStyle}" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      Style="{StaticResource ComboBoxAccentStyle}"
+                                      ItemsSource="{Binding GeneralSettingViewModel.Languages}"
+                                      SelectedValue="{Binding GeneralSettingViewModel.Language}"
+                                      DisplayMemberPath="Value"
+                                      SelectedValuePath="Key" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
+                <Border Style="{StaticResource SettingsCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="启动与窗口" Style="{StaticResource SettingsCardTitleStyle}" />
 
-            <Button Width="200" Height="40"
-                    Command="{Binding CmdShowPage}"
-                    CommandParameter="{x:Static view:EnumMainWindowPage.SettingsTheme}"
-                    Content="{DynamicResource Theme}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Value="{x:Static view:EnumMainWindowPage.SettingsTheme}" Binding="{Binding CurrentPage}">
-                                <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundAccent" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundOnMouseDown" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundAccent" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundOnMouseDown" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="Cursor" Value="Arrow"></Setter>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
+                        <CheckBox Margin="0,0,0,14"
+                                  IsChecked="{Binding GeneralSettingViewModel.AppStartAutomatically}"
+                                  Content="开机自动启动 RdpSync" />
 
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="点击主窗口关闭按钮时" Style="{StaticResource SettingsFieldLabelStyle}" />
+                                <TextBlock Text="选择直接退出程序或最小化到系统托盘"
+                                           Margin="0,2,0,0"
+                                           Style="{StaticResource SettingsHintTextStyle}" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      Style="{StaticResource ComboBoxAccentStyle}"
+                                      SelectedIndex="{Binding GeneralSettingViewModel.CloseButtonBehavior}">
+                                <ComboBoxItem Content="退出程序" />
+                                <ComboBoxItem Content="最小化到系统托盘" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
-            <Button Width="200" Height="40"
-                    Command="{Binding CmdShowPage}"
-                    CommandParameter="{x:Static view:EnumMainWindowPage.SettingsRunners}"
-                    Content="{DynamicResource Protocol}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource TabButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Value="{x:Static view:EnumMainWindowPage.SettingsRunners}" Binding="{Binding CurrentPage}">
-                                <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundAccent" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BackgroundOnMouseDown" Value="{DynamicResource BackgroundBrush}"></Setter>
-                                <Setter Property="Foreground" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundAccent" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.ForegroundOnMouseDown" Value="{DynamicResource BackgroundTextBrush}"></Setter>
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseOver" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="attachProperty:Interaction.BorderBrushOnMouseDown" Value="{DynamicResource AccentMidBrush}"></Setter>
-                                <Setter Property="Cursor" Value="Arrow"></Setter>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
+                <Border Style="{StaticResource SettingsCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="连接与会话" Style="{StaticResource SettingsCardTitleStyle}" />
 
+                        <CheckBox Margin="0,0,0,12"
+                                  IsChecked="{Binding GeneralSettingViewModel.ConfirmBeforeClosingSession}"
+                                  Content="关闭正在运行的远程会话前弹出确认提示" />
 
-        </StackPanel>
+                        <CheckBox Margin="0,0,0,12"
+                                  IsChecked="{Binding GeneralSettingViewModel.CopyPortWhenCopyAddress}"
+                                  Content="复制主机地址时自动包含端口号" />
 
+                        <CheckBox Margin="0,0,0,12"
+                                  IsChecked="{Binding GeneralSettingViewModel.ShowSessionIconInSessionWindow}"
+                                  Content="在会话窗口标签页显示协议图标" />
 
+                        <CheckBox IsChecked="{Binding GeneralSettingViewModel.TabWindowSetFocusToLocalDesktopOnMouseLeaveRdpWindow}"
+                                  Content="鼠标移出 RDP 窗口时自动交还本地桌面焦点" />
+                    </StackPanel>
+                </Border>
 
-        <Button Grid.Column="0"
-                VerticalAlignment="Bottom"
-                Width="200" Height="40"
-                Foreground="{DynamicResource PrimaryTextBrush}"
-                Background="{DynamicResource PrimaryDarkBrush}"
-                Style="{StaticResource ButtonBarAccentStyle}"
-                attachProperty:Interaction.BackgroundAccent="{DynamicResource AccentMidBrush}"
-                Command="{Binding CmdSaveAndGoBack}"
-                Content="{DynamicResource Back}">
-        </Button>
+                <Border Style="{StaticResource SettingsCardStyle}" Margin="0">
+                    <StackPanel>
+                        <TextBlock Text="维护与数据" Style="{StaticResource SettingsCardTitleStyle}" />
 
-        <ContentControl Grid.Column="1" s:View.Model="{Binding SelectedViewModel}"></ContentControl>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                <TextBlock Text="本地数据目录" Style="{StaticResource SettingsFieldLabelStyle}" />
+                                <TextBlock Text="{Binding DataDirectoryPath, Mode=OneWay}"
+                                           Margin="0,2,0,0"
+                                           FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                                           Style="{StaticResource SettingsHintTextStyle}" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource TopPillButtonStyle}"
+                                    Margin="0"
+                                    Command="{Binding CmdOpenDataFolder}"
+                                    Content="打开目录" />
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
+                                <TextBlock Text="运行诊断日志" Style="{StaticResource SettingsFieldLabelStyle}" />
+                                <TextBlock Text="{Binding GeneralSettingViewModel.LogPath, Mode=OneWay}"
+                                           Margin="0,2,0,0"
+                                           FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                                           Style="{StaticResource SettingsHintTextStyle}" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource TopPillButtonStyle}"
+                                    Margin="0"
+                                    Command="{Binding GeneralSettingViewModel.CmdExploreTo}"
+                                    Content="定位日志" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

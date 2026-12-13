@@ -14,6 +14,9 @@ using _1RM.View.Utils;
 using Stylet;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using _1RM.Service.Ssh;
+using _1RM.View.Ssh;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -41,6 +44,28 @@ namespace _1RM.View
         SettingsLauncher,
         SettingsTheme,
         SettingsRunners,
+    }
+
+    public enum EnumProtocolFilter
+    {
+        All,
+        Rdp,
+        Ssh,
+    }
+
+    public sealed class SshHostCardItem
+    {
+        internal SshProfileWire Profile { get; }
+        public string DisplayName => string.IsNullOrWhiteSpace(Profile.Name) ? Profile.Host : Profile.Name;
+        public string ProtocolSpecText => $"SSH · {Profile.Port}";
+        public string EndpointText => $"{Profile.Username}@{Profile.Host}:{Profile.Port}";
+        public IReadOnlyList<string> Tags => Profile.Tags;
+        public bool HasTags => Profile.Tags.Count > 0;
+
+        internal SshHostCardItem(SshProfileWire profile)
+        {
+            Profile = profile;
+        }
     }
 
     public class MainWindowViewModel : MaskLayerContainerScreenBase
@@ -86,11 +111,6 @@ namespace _1RM.View
                     RaisePropertyChanged(nameof(ActiveServerViewModel));
                     NotifyReorderStateChanged();
                 }
-                Execute.OnUIThread(() =>
-                {
-                    if (this.View is MainWindowView v)
-                        v.PopupMenu.IsOpen = false;
-                });
             }
         }
 
@@ -127,9 +147,82 @@ namespace _1RM.View
         public bool IsReorderMode => (ActiveServerViewModel as ServerListPageViewModel)?.IsReorderMode == true;
         public bool CanReorder => CurrentView != EnumServerViewStatus.Tree && (IoC.TryGet<ServerListPageViewModel>()?.CanReorder == true);
         public string ReorderButtonText => IsReorderMode ? "✓ 完成" : "⇅ 排序";
-        public string ServerCountBadgeText => $"{IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count} 台设备";
+        public string ServerCountBadgeText => $"{(IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count) + SshHostCount} 台设备";
         public bool IsDarkTheme => IoC.TryGet<ThemeService>()?.IsDarkTheme ?? true;
         public string ThemeButtonText => IsDarkTheme ? "☀" : "☾";
+
+        public void NotifyThemeStateChanged()
+        {
+            RaisePropertyChanged(nameof(IsDarkTheme));
+            RaisePropertyChanged(nameof(ThemeButtonText));
+        }
+
+        private IReadOnlyList<SshProfileWire> _allSshHosts = Array.Empty<SshProfileWire>();
+        public ObservableCollection<SshHostCardItem> FilteredSshHosts { get; } = new();
+
+        private EnumProtocolFilter _protocolFilter = EnumProtocolFilter.All;
+        public EnumProtocolFilter ProtocolFilter
+        {
+            get => _protocolFilter;
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _protocolFilter, value))
+                {
+                    RaisePropertyChanged(nameof(IsFilterAll));
+                    RaisePropertyChanged(nameof(IsFilterRdp));
+                    RaisePropertyChanged(nameof(IsFilterSsh));
+                    RaisePropertyChanged(nameof(ShowRdpSection));
+                    RaisePropertyChanged(nameof(ShowSshSection));
+                    RaisePropertyChanged(nameof(ShowSshEmptyState));
+                }
+            }
+        }
+
+        public bool IsFilterAll => ProtocolFilter == EnumProtocolFilter.All;
+        public bool IsFilterRdp => ProtocolFilter == EnumProtocolFilter.Rdp;
+        public bool IsFilterSsh => ProtocolFilter == EnumProtocolFilter.Ssh;
+        public int SshHostCount => _allSshHosts.Count;
+        public string SshFilterLabel => SshHostCount > 0 ? $"SSH ({SshHostCount})" : "SSH";
+        public bool HasSshHosts => FilteredSshHosts.Count > 0;
+        public bool ShowRdpSection => ProtocolFilter is EnumProtocolFilter.All or EnumProtocolFilter.Rdp;
+        public bool ShowSshSection => ProtocolFilter == EnumProtocolFilter.Ssh || (ProtocolFilter == EnumProtocolFilter.All && HasSshHosts);
+        public bool ShowSshEmptyState => ProtocolFilter == EnumProtocolFilter.Ssh && !HasSshHosts;
+
+        public void RefreshSshHosts()
+        {
+            try
+            {
+                _allSshHosts = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).ReadLocalMetadata();
+            }
+            catch
+            {
+                _allSshHosts = Array.Empty<SshProfileWire>();
+            }
+            ApplySshFilter();
+        }
+
+        public void ApplySshFilter()
+        {
+            var query = (MainFilterString ?? string.Empty).Trim();
+            bool Matches(string text) => string.IsNullOrEmpty(query) || text.Contains(query, StringComparison.OrdinalIgnoreCase);
+            var matched = _allSshHosts
+                .Where(r => Matches(r.Name) || Matches(r.Host) || Matches(r.Username) || Matches(r.Group) || r.Tags.Any(Matches))
+                .Select(r => new SshHostCardItem(r))
+                .ToArray();
+
+            Execute.OnUIThread(() =>
+            {
+                FilteredSshHosts.Clear();
+                foreach (var item in matched)
+                    FilteredSshHosts.Add(item);
+                RaisePropertyChanged(nameof(SshHostCount));
+                RaisePropertyChanged(nameof(SshFilterLabel));
+                RaisePropertyChanged(nameof(HasSshHosts));
+                RaisePropertyChanged(nameof(ShowSshSection));
+                RaisePropertyChanged(nameof(ShowSshEmptyState));
+                RaisePropertyChanged(nameof(ServerCountBadgeText));
+            });
+        }
 
         public void NotifyReorderStateChanged()
         {
@@ -510,7 +603,7 @@ namespace _1RM.View
             _appData = appData;
             SourceService = sourceService;
             ConfigurationService = configurationService;
-            CurrentView = IoC.Get<ConfigurationService>().General.ServerViewStatus;
+            CurrentView = EnumServerViewStatus.Card;
         }
 
         public Action? OnMainWindowViewLoaded = null;
@@ -600,6 +693,7 @@ namespace _1RM.View
                 ShowMe();
             };
 
+            RefreshSshHosts();
             OnMainWindowViewLoaded?.Invoke();
         }
 
@@ -671,8 +765,8 @@ namespace _1RM.View
                 ConfigurationService.Theme.BackgroundTextColor = preset.BackgroundTextColor;
                 themeSvc.ApplyTheme(ConfigurationService.Theme);
                 ConfigurationService.Save();
-                RaisePropertyChanged(nameof(IsDarkTheme));
-                RaisePropertyChanged(nameof(ThemeButtonText));
+                NotifyThemeStateChanged();
+                SettingViewModel.ShowPage(EnumMainWindowPage.SettingsGeneral);
             }
         });
 
@@ -715,6 +809,37 @@ namespace _1RM.View
             SyncBannerText = string.Empty;
         });
 
+        private RelayCommand? _cmdFilterAll;
+        public RelayCommand CmdFilterAll => _cmdFilterAll ??= new RelayCommand(_ => ProtocolFilter = EnumProtocolFilter.All);
+
+        private RelayCommand? _cmdFilterRdp;
+        public RelayCommand CmdFilterRdp => _cmdFilterRdp ??= new RelayCommand(_ => ProtocolFilter = EnumProtocolFilter.Rdp);
+
+        private RelayCommand? _cmdFilterSsh;
+        public RelayCommand CmdFilterSsh => _cmdFilterSsh ??= new RelayCommand(_ =>
+        {
+            RefreshSshHosts();
+            ProtocolFilter = EnumProtocolFilter.Ssh;
+        });
+
+        private RelayCommand? _cmdOpenSshTerminal;
+        public RelayCommand CmdOpenSshTerminal => _cmdOpenSshTerminal ??= new RelayCommand(o =>
+        {
+            if (o is not SshHostCardItem item || this.View is not Window owner) return;
+            var scope = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).Scope;
+            var creds = new SshDeviceCredentials(SshSessionWindows.Root, scope, item.Profile);
+            SshSessionWindows.Open(owner, item.Profile, creds, listing: false);
+        });
+
+        private RelayCommand? _cmdOpenSshSftp;
+        public RelayCommand CmdOpenSshSftp => _cmdOpenSshSftp ??= new RelayCommand(o =>
+        {
+            if (o is not SshHostCardItem item || this.View is not Window owner) return;
+            var scope = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).Scope;
+            var creds = new SshDeviceCredentials(SshSessionWindows.Root, scope, item.Profile);
+            SshSessionWindows.Open(owner, item.Profile, creds, listing: true);
+        });
+
         private RelayCommand? _cmdGoSysOptionsPage;
         public RelayCommand CmdGoSysOptionsPage
         {
@@ -725,8 +850,6 @@ namespace _1RM.View
                     ShowSetting = true;
                     EditorViewModel = null;
                     IoC.Get<GeneralSettingViewModel>().AppStartAutomatically = SetSelfStartingHelper.IsSelfStart(Assert.APP_NAME);
-                    if (this.View is MainWindowView v)
-                        v.PopupMenu.IsOpen = false;
                 }, o => IsShownList);
             }
         }
@@ -738,8 +861,6 @@ namespace _1RM.View
             {
                 return _cmdGoAboutPage ??= new RelayCommand((o) =>
                 {
-                    if (this.View is MainWindowView v)
-                        v.PopupMenu.IsOpen = false;
                     MaskLayerController.ShowWindowWithMask(AboutViewModel, this);
                 });
             }
@@ -772,8 +893,6 @@ namespace _1RM.View
                 {
                     SetServerOrderBy(o);
                     ActiveServerViewModel?.ApplySort();
-                    if (this.View is MainWindowView v)
-                        v.PopupMenu.IsOpen = false;
                 });
             }
         }
@@ -889,6 +1008,7 @@ namespace _1RM.View
                     {
                         if (_mainFilterString != MainFilterString) return;
                         ActiveServerViewModel?.CalcServerVisibleAndRefresh();
+                        ApplySshFilter();
                     });
                 }
             }

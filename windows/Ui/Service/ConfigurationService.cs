@@ -104,7 +104,7 @@ namespace _1RM.Service
 
     public class LauncherConfig
     {
-        public bool LauncherEnabled = true;
+        public bool LauncherEnabled = false;
 
 #if DEBUG
         public HotkeyModifierKeys HotKeyModifiers = HotkeyModifierKeys.Shift;

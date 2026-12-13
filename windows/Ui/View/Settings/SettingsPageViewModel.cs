@@ -1,17 +1,15 @@
-﻿using System.ComponentModel;
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using _1RM.Model;
 using _1RM.Service;
-using _1RM.Utils;
 using _1RM.Service.DataSource;
-using _1RM.View.Settings.DataSource;
-using _1RM.View.Settings.General;
-using _1RM.View.Settings.Launcher;
-using _1RM.View.Settings.ProtocolConfig;
-using _1RM.View.Settings.Theme;
 using _1RM.Service.DataSource.DAO;
-using _1RM.View.Settings.CredentialVault;
+using _1RM.Utils;
+using _1RM.View.Settings.General;
 
 namespace _1RM.View.Settings
 {
@@ -21,7 +19,6 @@ namespace _1RM.View.Settings
         private ConfigurationService _configurationService => IoC.Get<ConfigurationService>();
         private readonly GlobalData _appData;
 
-
         public SettingsPageViewModel(DataSourceService dataSourceService, GlobalData appData)
         {
             _dataSourceService = dataSourceService;
@@ -30,9 +27,9 @@ namespace _1RM.View.Settings
 
         protected override void OnViewLoaded()
         {
-            ShowPage(CurrentPage);
+            RaisePropertyChanged(nameof(IsDarkTheme));
+            RaisePropertyChanged(nameof(IsLightTheme));
         }
-
 
         private INotifyPropertyChanged? _selectedViewModel;
         public INotifyPropertyChanged SelectedViewModel
@@ -43,35 +40,10 @@ namespace _1RM.View.Settings
 
         public void ShowPage(EnumMainWindowPage page)
         {
-            if (page == EnumMainWindowPage.ListView
-                || page == EnumMainWindowPage.About
-                || CurrentPage == page)
-                return;
-
-            CurrentPage = page;
-            switch (page)
-            {
-                case EnumMainWindowPage.SettingsGeneral:
-                    SelectedViewModel = GeneralSettingViewModel;
-                    break;
-                case EnumMainWindowPage.SettingsData:
-                    SelectedViewModel = IoC.Get<DataSourceViewModel>();
-                    break;
-                case EnumMainWindowPage.SettingsCredentialVault:
-                    SelectedViewModel = IoC.Get<CredentialVaultViewModel>();
-                    break;
-                case EnumMainWindowPage.SettingsLauncher:
-                    SelectedViewModel = IoC.Get<LauncherSettingViewModel>();
-                    break;
-                case EnumMainWindowPage.SettingsTheme:
-                    SelectedViewModel = IoC.Get<ThemeSettingViewModel>();
-                    break;
-                case EnumMainWindowPage.SettingsRunners:
-                    SelectedViewModel = IoC.Get<ProtocolRunnerSettingsPageViewModel>();
-                    break;
-                default:
-                    return;
-            }
+            CurrentPage = EnumMainWindowPage.SettingsGeneral;
+            SelectedViewModel = GeneralSettingViewModel;
+            RaisePropertyChanged(nameof(IsDarkTheme));
+            RaisePropertyChanged(nameof(IsLightTheme));
         }
 
         private EnumMainWindowPage _currentPage = EnumMainWindowPage.SettingsGeneral;
@@ -89,11 +61,65 @@ namespace _1RM.View.Settings
         }
 
         public GeneralSettingViewModel GeneralSettingViewModel => IoC.Get<GeneralSettingViewModel>();
-        public LauncherSettingViewModel LauncherSettingViewModel => IoC.Get<LauncherSettingViewModel>();
 
+        public bool IsDarkTheme => IoC.TryGet<ThemeService>()?.IsDarkTheme ?? true;
+        public bool IsLightTheme => !IsDarkTheme;
+
+        public string DataDirectoryPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "RdpSync");
+
+        private void ApplyThemeByName(string targetName)
+        {
+            var themeSvc = IoC.Get<ThemeService>();
+            if (!themeSvc.Themes.TryGetValue(targetName, out var preset))
+                return;
+
+            _configurationService.Theme.ThemeName = targetName;
+            _configurationService.Theme.PrimaryMidColor = preset.PrimaryMidColor;
+            _configurationService.Theme.PrimaryLightColor = preset.PrimaryLightColor;
+            _configurationService.Theme.PrimaryDarkColor = preset.PrimaryDarkColor;
+            _configurationService.Theme.PrimaryTextColor = preset.PrimaryTextColor;
+            _configurationService.Theme.AccentMidColor = preset.AccentMidColor;
+            _configurationService.Theme.AccentLightColor = preset.AccentLightColor;
+            _configurationService.Theme.AccentDarkColor = preset.AccentDarkColor;
+            _configurationService.Theme.AccentTextColor = preset.AccentTextColor;
+            _configurationService.Theme.BackgroundColor = preset.BackgroundColor;
+            _configurationService.Theme.BackgroundTextColor = preset.BackgroundTextColor;
+            themeSvc.ApplyTheme(_configurationService.Theme);
+            _configurationService.Save();
+
+            RaisePropertyChanged(nameof(IsDarkTheme));
+            RaisePropertyChanged(nameof(IsLightTheme));
+            IoC.TryGet<MainWindowViewModel>()?.NotifyThemeStateChanged();
+        }
+
+        private RelayCommand? _cmdSelectDarkTheme;
+        public RelayCommand CmdSelectDarkTheme => _cmdSelectDarkTheme ??= new RelayCommand(_ => ApplyThemeByName("Dark"));
+
+        private RelayCommand? _cmdSelectLightTheme;
+        public RelayCommand CmdSelectLightTheme => _cmdSelectLightTheme ??= new RelayCommand(_ => ApplyThemeByName("Light"));
+
+        private RelayCommand? _cmdOpenDataFolder;
+        public RelayCommand CmdOpenDataFolder => _cmdOpenDataFolder ??= new RelayCommand(_ =>
+        {
+            try
+            {
+                Directory.CreateDirectory(DataDirectoryPath);
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = DataDirectoryPath,
+                    UseShellExecute = true,
+                });
+            }
+            catch
+            {
+                // Ignore shell launch errors on headless runners.
+            }
+        });
 
         public bool TabHeaderShowIconButton
-		{
+        {
             get => _configurationService.General.TabHeaderShowIconButton;
             set
             {
@@ -133,40 +159,11 @@ namespace _1RM.View.Settings
         {
             get
             {
-                return _cmdSaveAndGoBack ??= new RelayCommand((o) =>
+                return _cmdSaveAndGoBack ??= new RelayCommand(_ =>
                 {
-                    // check if Db is ok
-                    var res = _dataSourceService.LocalDataSource?.Database_SelfCheck() ?? DatabaseStatus.New(EnumDatabaseStatus.AccessDenied);
-                    if (res.Status != EnumDatabaseStatus.OK)
-                    {
-                        ShowPage(EnumMainWindowPage.SettingsData);
-                        MessageBoxHelper.ErrorAlert(res.GetErrorMessage);
-                        return;
-                    }
-
-                    // do not check additional sources here, because team database may not be connected when one leaves working place.
-                    //foreach (var additionalSource in _dataSourceService.AdditionalSources)
-                    //{
-                    //    var status = additionalSource.Value.Database_SelfCheck();
-                    //    if (status.Status != EnumDatabaseStatus.OK)
-                    //    {
-                    //        ShowPage(EnumMainWindowPage.SettingsData);
-                    //        MessageBoxHelper.ErrorAlert(status.GetErrorMessage);
-                    //        return;
-                    //    }
-                    //}
-
-                    if (_configurationService.Launcher.LauncherEnabled != IoC.TryGet<LauncherWindowViewModel>()?.SetHotKey(_configurationService.Launcher.LauncherEnabled, _configurationService.Launcher.HotKeyModifiers, _configurationService.Launcher.HotKeyKey))
-                    {
-                        ShowPage(EnumMainWindowPage.SettingsLauncher);
-                        MessageBoxHelper.ErrorAlert(IoC.Translate("hotkey_registered_fail"));
-                        return;
-                    }
-
                     Task.Factory.StartNew(() =>
                     {
                         _configurationService.Save();
-                        IoC.Get<ProtocolConfigurationService>().Save();
                     });
 
                     IoC.Get<MainWindowViewModel>().ShowList(false);
@@ -175,14 +172,12 @@ namespace _1RM.View.Settings
             }
         }
 
-
-
         private RelayCommand? _cmdShowPage;
         public RelayCommand CmdShowPage
         {
             get
             {
-                return _cmdShowPage ??= new RelayCommand((o) =>
+                return _cmdShowPage ??= new RelayCommand(o =>
                 {
                     if (o is EnumMainWindowPage page)
                     {

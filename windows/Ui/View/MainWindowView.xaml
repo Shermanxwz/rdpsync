@@ -275,9 +275,6 @@
                                 </Popup>
                             </Grid>
 
-                            <Button x:Name="OpenSshProfilesButton" Style="{StaticResource TopPillButtonStyle}"
-                                    Click="OpenSshProfiles" ToolTip="SSH 主机、终端和只读 SFTP" Content="SSH" />
-
                             <!-- Primary + New Device Button -->
                             <Button Style="{StaticResource TopPrimaryPillButtonStyle}"
                                     Command="{Binding CmdAddNewServer}"
@@ -293,56 +290,11 @@
                                     Content="{Binding ThemeButtonText, Mode=OneWay}" />
                         </StackPanel>
 
-                        <!-- More / View / Settings Menu -->
-                        <Grid Width="40" VerticalAlignment="Stretch">
-                            <CheckBox Name="CbPopForMenu" Width="40" VerticalAlignment="Stretch" Cursor="Hand">
-                                <CheckBox.Template>
-                                    <ControlTemplate>
-                                        <Border Name="BG" Background="Transparent">
-                                            <Path Data="F1 M 88 -60.5 L 0 -60.5 L 0 -66 L 88 -66 Z M 88 -16.5 L 0 -16.5 L 0 -22 L 88 -22 Z M 88 -38.5 L 0 -38.5 L 0 -44 L 88 -44 Z"
-                                                  Width="12" Height="11"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                  Fill="{DynamicResource RsTextPrimaryBrush}" Opacity="0.85" Stretch="Fill" />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="CheckBox.IsMouseOver" Value="True">
-                                                <Setter TargetName="BG" Property="Background" Value="{DynamicResource RsSurfaceHighBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </CheckBox.Template>
-                            </CheckBox>
-                        </Grid>
-
-                        <Popup Name="PopupMenu"
-                               AllowsTransparency="True"
-                               IsOpen="{Binding ElementName=CbPopForMenu, Path=IsChecked}"
-                               StaysOpen="False"
-                               PlacementTarget="{Binding ElementName=CbPopForMenu}">
-                            <Border Margin="4" CornerRadius="12" Padding="4"
-                                    BorderThickness="1"
-                                    BorderBrush="{DynamicResource RsBorderBrush}"
-                                    Background="{DynamicResource RsTopBarBrush}">
-                                <StackPanel Orientation="Vertical" MinWidth="168">
-                                    <MenuItem Header="WebDAV 云同步设置" Command="{Binding CmdOpenWebDavDialog}" />
-                                    <MenuItem Header="{DynamicResource Options}" Command="{Binding CmdGoSysOptionsPage}" />
-                                    <MenuItem Header="{DynamicResource ListViewMode}">
-                                        <MenuItem Header="{DynamicResource ListViewMode_Card}" Command="{Binding CmdToggleCardView}" />
-                                        <MenuItem Header="{DynamicResource ListViewMode_List}" Command="{Binding CmdToggleListView}" />
-                                        <MenuItem Header="{DynamicResource ListViewMode_Tree}" Command="{Binding CmdToggleTreeView}" />
-                                    </MenuItem>
-                                    <MenuItem Header="{DynamicResource Sorting}">
-                                        <MenuItem Header="{DynamicResource 'Sort by drag'}" Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.Custom}" />
-                                        <MenuItem Header="{DynamicResource Name}" Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.NameAsc}" />
-                                        <MenuItem Header="{DynamicResource Hostname}" Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.AddressAsc}" />
-                                        <MenuItem Header="{DynamicResource Protocol}" Command="{Binding CmdReOrder}" CommandParameter="{x:Static locality:EnumServerOrderBy.ProtocolAsc}" />
-                                    </MenuItem>
-                                    <MenuItem Header="{DynamicResource About}" Command="{Binding CmdGoAboutPage}" />
-                                    <Separator Style="{StaticResource SeparatorBaseStyle}" />
-                                    <MenuItem Header="{DynamicResource Exit}" Command="{Binding CmdExit}" />
-                                </StackPanel>
-                            </Border>
-                        </Popup>
+                        <!-- Direct Settings Button -->
+                        <Button Style="{StaticResource TopPillButtonStyle}"
+                                Width="34" Padding="0" Margin="2,0,8,0"
+                                Command="{Binding CmdGoSysOptionsPage}"
+                                ToolTip="设置" Content="⚙" />
 
                         <!-- Window Caption Buttons -->
                         <Button Name="BtnMinimize" Style="{StaticResource ButtonBarPrimaryStyle}"
@@ -424,9 +376,213 @@
                 </Grid>
             </Border>
 
-            <!-- Row 2: Main Content Area (Server Cards / Settings / Editor) -->
+            <!-- Row 2: Main Content Area (Unified RDP + SSH Cards / Settings / Editor) -->
             <Grid Grid.Row="2">
-                <ContentControl s:View.Model="{Binding ActiveServerViewModel}" />
+                <Grid Visibility="{Binding IsShownList, Converter={StaticResource ConverterBool2Visible}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="26,12,26,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Command="{Binding CmdFilterAll}" Content="全部" Margin="0,0,6,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource TopPillButtonStyle}">
+                                        <Setter Property="Height" Value="28" />
+                                        <Setter Property="Padding" Value="14,0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterAll}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+
+                            <Button Command="{Binding CmdFilterRdp}" Content="RDP" Margin="0,0,6,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource TopPillButtonStyle}">
+                                        <Setter Property="Height" Value="28" />
+                                        <Setter Property="Padding" Value="14,0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterRdp}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+
+                            <Button Command="{Binding CmdFilterSsh}" Content="{Binding SshFilterLabel, Mode=OneWay}" Margin="0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource TopPillButtonStyle}">
+                                        <Setter Property="Height" Value="28" />
+                                        <Setter Property="Padding" Value="14,0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterSsh}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource RsPrimaryBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+
+                        <Button x:Name="OpenSshProfilesButton"
+                                Grid.Column="1"
+                                Style="{StaticResource TopPillButtonStyle}"
+                                Height="28" Padding="12,0" Margin="0"
+                                Click="OpenSshProfiles"
+                                ToolTip="管理与同步 SSH 主机、终端和只读 SFTP"
+                                Content="SSH 管理 / 同步" />
+                    </Grid>
+
+                    <Grid Grid.Row="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ContentControl Grid.Row="0"
+                                        s:View.Model="{Binding ActiveServerViewModel}"
+                                        Visibility="{Binding ShowRdpSection, Converter={StaticResource ConverterBool2Visible}}" />
+
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Visibility="{Binding ShowSshSection, Converter={StaticResource ConverterBool2Visible}}">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Grid.Row" Value="1" />
+                                    <Setter Property="Grid.RowSpan" Value="1" />
+                                    <Setter Property="MaxHeight" Value="340" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFilterSsh}" Value="True">
+                                            <Setter Property="Grid.Row" Value="0" />
+                                            <Setter Property="Grid.RowSpan" Value="2" />
+                                            <Setter Property="MaxHeight" Value="2000" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <StackPanel Margin="20,8,12,24">
+                                <TextBlock Text="SSH 主机" Margin="8,0,0,6" FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource RsTextSecondaryBrush}"
+                                           Visibility="{Binding IsFilterAll, Converter={StaticResource ConverterBool2Visible}}" />
+
+                                <ItemsControl ItemsSource="{Binding FilteredSshHosts}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type view:SshHostCardItem}">
+                                            <Border Width="298" Height="136" Margin="7" Padding="16,14"
+                                                    CornerRadius="16" BorderThickness="1.2" SnapsToDevicePixels="True">
+                                                <Border.InputBindings>
+                                                    <MouseBinding MouseAction="LeftDoubleClick"
+                                                                  Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                  CommandParameter="{Binding}" />
+                                                </Border.InputBindings>
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource RsCardBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}" />
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource RsCardHoverBrush}" />
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource RsReorderBorderBrush}" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="*" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+                                                    <Grid Grid.Row="0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" Width="42" Height="42" CornerRadius="12"
+                                                                Background="{DynamicResource RsPrimaryContainerBrush}">
+                                                            <TextBlock Text="&gt;_" FontFamily="Cascadia Mono, Consolas" FontSize="15" FontWeight="Bold"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding DisplayName, Mode=OneWay}" FontSize="15" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource RsTextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding ProtocolSpecText, Mode=OneWay}" FontSize="11.5" FontWeight="Medium" Margin="0,2,0,0"
+                                                                       Foreground="{DynamicResource RsPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Button Width="28" Height="28" Margin="0,0,4,0" Padding="0"
+                                                                    Style="{StaticResource TopPillButtonStyle}"
+                                                                    Command="{Binding DataContext.CmdOpenSshSftp, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}" ToolTip="打开只读 SFTP 文件浏览" Content="📁" />
+                                                            <Button Width="32" Height="32" Margin="0" Padding="0"
+                                                                    Style="{StaticResource TopPrimaryPillButtonStyle}"
+                                                                    Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding}" ToolTip="打开 SSH 终端" Content="→" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                    <TextBlock Grid.Row="1" Margin="0,12,0,0" VerticalAlignment="Center" FontSize="12.5"
+                                                               FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                                                               Foreground="{DynamicResource RsTextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                                               Text="{Binding EndpointText, Mode=OneWay}" />
+                                                    <ItemsControl Grid.Row="2" Margin="0,8,0,0" MinHeight="18" ItemsSource="{Binding Tags}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border Margin="0,0,5,0" Padding="6,2" CornerRadius="6"
+                                                                        Background="{DynamicResource RsSurfaceHighBrush}">
+                                                                    <TextBlock Text="{Binding StringFormat='#{0}'}" FontSize="11"
+                                                                               Foreground="{DynamicResource RsTextSecondaryBrush}" />
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Margin="8,24,8,0" Padding="28,24" MaxWidth="420" HorizontalAlignment="Center"
+                                        CornerRadius="16" Background="{DynamicResource RsCardBrush}"
+                                        BorderBrush="{DynamicResource RsBorderBrush}" BorderThickness="1"
+                                        Visibility="{Binding ShowSshEmptyState, Converter={StaticResource ConverterBool2Visible}}">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Text="暂无 SSH 主机" FontSize="16" FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center" Foreground="{DynamicResource RsTextPrimaryBrush}" />
+                                        <TextBlock Text="点击下方按钮添加新 SSH 主机，或通过 WebDAV 与 Android 端同步。"
+                                                   Margin="0,6,0,16" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource RsTextSecondaryBrush}" />
+                                        <Button Style="{StaticResource TopPrimaryPillButtonStyle}" HorizontalAlignment="Center"
+                                                Click="OpenSshProfiles" Content="添加 / 同步 SSH 主机" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
 
                 <ContentControl s:View.Model="{Binding SettingViewModel}"
                                 Visibility="{Binding ShowSetting, Converter={StaticResource ConverterBool2Visible}}" />
