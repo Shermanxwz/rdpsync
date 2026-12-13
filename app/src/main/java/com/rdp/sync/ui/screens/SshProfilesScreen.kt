@@ -498,37 +498,37 @@ internal fun SshProfilesScreen(
                     verifyProfile()
                     reader.list(profile, path)
                 },
-                readTextFile = { dir, name ->
+                readText = { dir, name ->
                     verifyProfile()
                     reader.readTextFile(profile, dir, name)
                 },
-                writeTextFile = { dir, name, content ->
+                writeText = { dir, name, content ->
                     verifyProfile()
                     reader.writeTextFile(profile, dir, name, content)
                 },
-                downloadFile = { dir, name, out ->
+                download = { dir, name, out ->
                     verifyProfile()
                     reader.downloadFile(profile, dir, name, out)
                 },
-                uploadFile = { dir, name, input ->
+                upload = { dir, name, input ->
                     verifyProfile()
                     reader.uploadFile(profile, dir, name, input)
                 },
-                createDirectory = { dir, name ->
+                createFolder = { dir, name ->
                     verifyProfile()
                     reader.createDirectory(profile, dir, name)
                 },
-                renameItem = { dir, oldName, newName ->
+                rename = { dir, oldName, newName ->
                     verifyProfile()
                     reader.renameItem(profile, dir, oldName, newName)
                 },
-                chmodItem = { dir, name, mode ->
+                chmod = { dir, name, mode ->
                     verifyProfile()
                     reader.chmodItem(profile, dir, name, mode)
                 },
-                deleteItem = { dir, name, isFolder ->
+                delete = { dir, name ->
                     verifyProfile()
-                    reader.deleteItem(profile, dir, name, isFolder)
+                    reader.deleteItem(profile, dir, name, recursive = true)
                 },
             )
         }

@@ -530,7 +530,7 @@ internal fun SshTerminalPreview(
             }
 
             // Floating Selection Action Bar (Copy / Copy All / Paste / Done)
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = selectionMode,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
             ) {
