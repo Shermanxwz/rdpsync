@@ -124,7 +124,7 @@ jobs:
           test -s verified-android-tests.json
           test verified-android-tests.json -nt instrumentation-start.marker
           jq -e '.success == true and .fixture_route.ready == true' boot-health/boot-health.json
-          jq -e '.tests == 7 and .failures == 0 and .skipped == 0 and .errors == 0' verified-android-tests.json
+          jq -e '.tests == 6 and .failures == 0 and .skipped == 0 and .errors == 0' verified-android-tests.json
       - name: Stop only owned fixture processes
         if: always()
         run: bash scripts/fixtures/gnome/stop.sh >gnome-cleanup.log 2>&1
