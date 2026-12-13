@@ -241,13 +241,20 @@ fun DeviceCard(
 ) {
     ProfileCard(
         name = device.name, host = device.host, port = device.port, username = device.username,
-        icon = Icons.Default.Computer, badge = "${device.width} × ${device.height}", detail = "TLS · NLA",
+        icon = Icons.Default.Computer,
+        badge = if (device.adminSession) "Admin" else "",
+        detail = "",
         compact = compact, reorderMode = reorderMode, canMoveUp = canMoveUp, canMoveDown = canMoveDown,
         onMoveUp = onMoveUp, onMoveDown = onMoveDown, onPinTop = onPinTop, onClick = onClick,
-        notice = {
-            if (device.credentialUnavailable) Text(stringResource(if (device.passwordFormat == 2) R.string.password_missing else R.string.password_locked),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        },
+        notice = if (device.credentialUnavailable) {
+            {
+                Text(
+                    stringResource(if (device.passwordFormat == 2) R.string.password_missing else R.string.password_locked),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        } else null,
     )
 }
 
@@ -309,19 +316,21 @@ internal fun ProfileCard(
                 Text(":${port}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, softWrap = false)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)) {
-                    Text(badge, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                }
-                if (detail.isNotEmpty()) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
-                    Text(detail, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                }
-                if (username.isNotEmpty()) {
-                    Text(username, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 2.dp))
+            if (badge.isNotEmpty() || detail.isNotEmpty() || username.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (badge.isNotEmpty()) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)) {
+                        Text(badge, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                    if (detail.isNotEmpty()) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
+                        Text(detail, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                    if (username.isNotEmpty()) {
+                        Text(username, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(vertical = 2.dp))
+                    }
                 }
             }
             notice?.invoke()
