@@ -996,7 +996,10 @@ namespace _1RM.View
                         rdpApp.RemoteApplicationProgram = string.IsNullOrWhiteSpace(NewDeviceExtra2) ? appName : NewDeviceExtra2.Trim();
                     }
                 }
-                if (!_appData.AddServer(created, SourceService.LocalDataSource)) { SshDialogError = "写入本地资料库失败，请检查数据目录权限。"; return; }
+                var localSource = SourceService.LocalDataSource;
+                if (localSource == null) { SshDialogError = "本地资料库未就绪，请重启应用后重试。"; return; }
+                var addRes = _appData.AddServer(created, localSource);
+                if (!addRes.IsSuccess) { SshDialogError = string.IsNullOrWhiteSpace(addRes.ErrorInfo) ? "写入本地资料库失败，请检查数据目录权限。" : $"写入本地资料库失败：{addRes.ErrorInfo}"; return; }
                 IsSshDialogOpen = false;
                 RebuildExtraProtocolTabs();
                 SelectedProtocolTab = created.Protocol;
