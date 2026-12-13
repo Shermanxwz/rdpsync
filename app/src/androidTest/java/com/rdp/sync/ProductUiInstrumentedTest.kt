@@ -97,9 +97,9 @@ class ProductUiInstrumentedTest {
         val webDavCompletion = mutableLongStateOf(0)
         val syntheticInput = RdpInputDispatcher({ _, _, _, _ -> true }, { _, _, _ -> 1 }, { _, _, _ -> 1 }, { _, _, _ -> 1 })
         val syntheticSshHosts = listOf(
-            SshProfileWire(id = "00000000-0000-0000-0000-000000000001", name = "greencloud-sg", host = "sg.example.test", port = 22, username = "root", group = "Prod"),
-            SshProfileWire(id = "00000000-0000-0000-0000-000000000002", name = "tokyo-edge", host = "jp.example.test", port = 22, username = "ops", group = "Edge"),
-            SshProfileWire(id = "00000000-0000-0000-0000-000000000003", name = "ubuntu-lab", host = "lab.example.test", port = 2222, username = "dev", group = "Lab"),
+            SshProfileWire(id = "00000000-0000-0000-0000-000000000001", name = "greencloud-sg", host = "sg.example.test", port = 22, username = "root", group = "Prod", tags = emptyList(), icon = "", color = "", sortOrder = 0),
+            SshProfileWire(id = "00000000-0000-0000-0000-000000000002", name = "tokyo-edge", host = "jp.example.test", port = 22, username = "ops", group = "Edge", tags = emptyList(), icon = "", color = "", sortOrder = 1),
+            SshProfileWire(id = "00000000-0000-0000-0000-000000000003", name = "ubuntu-lab", host = "lab.example.test", port = 2222, username = "dev", group = "Lab", tags = emptyList(), icon = "", color = "", sortOrder = 2),
         )
         val syntheticTerminalPipe = PipedOutputStream()
         val syntheticTerminalSession = SshTerminalSession { _, _ ->
@@ -238,7 +238,7 @@ class ProductUiInstrumentedTest {
                                                 onOpenSftp = {},
                                                 onReconnect = {},
                                                 onAddHost = {},
-                                                onClose = {},
+                                                onBack = {},
                                             )
                                             "sftp_browser" -> SftpDirectoryBrowser(
                                                 host = syntheticSshHosts[0],
