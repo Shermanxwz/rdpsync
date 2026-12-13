@@ -50,6 +50,11 @@ struct RdpTransfer {
     size_t text_utf8_len, text_utf16_len;
     uint8_t text_utf8[RDPSYNC_TEXT_OFFER_MAX_UTF8];
     uint8_t text_utf16[RDPSYNC_TEXT_OFFER_MAX_UTF16];
+    int remote_text_sync, request_remote_text, text_data_inflight, text_data_admitted;
+    uint32_t remote_text_format, text_data_format;
+    uint64_t remote_text_seq;
+    uint8_t* remote_text_utf8;
+    size_t remote_text_utf8_len;
 };
 static atomic_uint_fast64_t next_token = 1;
 static atomic_uint_fast64_t next_wire_id = 1;
@@ -129,21 +134,23 @@ static int zero_trailer_shape(uint16_t type,uint32_t length) {
         default:return 0;
     }
 }
-static int wire_payload_length(const uint8_t* data,size_t size,size_t total,uint32_t* length) {
-    if(!data||size<8||total<8||total>RDPSYNC_TRANSFER_MESSAGE_MAX)return 0;
+static int wire_payload_length_capped(const uint8_t* data,size_t size,size_t total,size_t max_message,uint32_t* length) {
+    if(!data||size<8||total<8||total>max_message)return 0;
     uint32_t declared=get32(data+4);
     if(declared>total-8)return 0;
     size_t extra=total-8-declared;
-    if(extra&&!(extra==4&&zero_trailer_shape(get16(data),declared)))return 0;
+    const uint16_t type=get16(data);
+    const int allow_trailer=(extra==4&&(zero_trailer_shape(type,declared)||(type==CB_FORMAT_DATA_RESPONSE&&max_message>RDPSYNC_TRANSFER_MESSAGE_MAX&&declared<=RDPSYNC_REMOTE_TEXT_MAX)));
+    if(extra&&!allow_trailer)return 0;
     *length=declared;return 1;
 }
-int rdpsync_transfer_ingress(RdpTransferIngress* s,const uint8_t* data,size_t size,uint32_t flags,size_t total) {
+int rdpsync_transfer_ingress_capped(RdpTransferIngress* s,const uint8_t* data,size_t size,uint32_t flags,size_t total,size_t max_message) {
     if(!s)return 0;
     if(flags&(CHANNEL_FLAG_SUSPEND|CHANNEL_FLAG_RESUME))return 1;
-    if(!data||total<8||total>RDPSYNC_TRANSFER_MESSAGE_MAX||!size||size>total)return 0;
+    if(!data||total<8||total>max_message||!size||size>total)return 0;
     if(flags&CHANNEL_FLAG_FIRST) {
         uint32_t declared=0;
-        if(s->active||s->messages>=RDPSYNC_TRANSFER_MAX_MESSAGES||!wire_payload_length(data,size,total,&declared))return 0;
+        if(s->active||s->messages>=RDPSYNC_TRANSFER_MAX_MESSAGES||!wire_payload_length_capped(data,size,total,max_message,&declared))return 0;
         s->active=1;s->total=total;s->received=0;s->payload_end=(size_t)declared+8;
     }
     if(!s->active||total!=s->total||size>s->total-s->received)return 0;
@@ -155,13 +162,22 @@ int rdpsync_transfer_ingress(RdpTransferIngress* s,const uint8_t* data,size_t si
     if(flags&CHANNEL_FLAG_LAST){if(s->received!=s->total)return 0;s->active=0;s->received=0;s->total=0;s->payload_end=0;++s->messages;}
     return 1;
 }
+int rdpsync_transfer_ingress(RdpTransferIngress* s,const uint8_t* data,size_t size,uint32_t flags,size_t total) {
+    return rdpsync_transfer_ingress_capped(s,data,size,flags,total,RDPSYNC_TRANSFER_MESSAGE_MAX);
+}
 /* The generic static-channel worker queues completed PDUs before callbacks.
  * Only explicitly requested data gets a one-message admission slot; other
  * messages share a finite connection-lifetime control-byte budget. */
 int rdpsync_transfer_admit_incoming(RdpTransfer* t,const uint8_t* p,size_t size,size_t total) {
+    if(!t)return 0;
+    pthread_mutex_lock(&t->mutex);
+    const size_t max_message=t->remote_text_sync?(RDPSYNC_REMOTE_TEXT_MAX+1024U):RDPSYNC_TRANSFER_MESSAGE_MAX;
     uint32_t payload=0;
-    if(!t||!wire_payload_length(p,size,total,&payload))return 0;
-    uint16_t type=get16(p);pthread_mutex_lock(&t->mutex);int okay=0;
+    if(!wire_payload_length_capped(p,size,total,max_message,&payload)){
+        if(!t->file_only_blocked)t->error=TF_INVALID;
+        pthread_mutex_unlock(&t->mutex);return 0;
+    }
+    uint16_t type=get16(p);int okay=0;
     if((type==CB_CLIP_CAPS||type==CB_MONITOR_READY)&&total==payload+12U)t->peer_is_xrdp=1;
     if(type==CB_FILECONTENTS_RESPONSE) {
         if(size>=12&&payload>=4&&!t->data_admitted) {
@@ -172,7 +188,8 @@ int rdpsync_transfer_admit_incoming(RdpTransfer* t,const uint8_t* p,size_t size,
         }
     } else if(type==CB_FORMAT_DATA_RESPONSE) {
         if(t->list_inflight&&!t->format_admitted&&payload<=TF_MANIFEST_MAX){t->format_admitted=1;okay=1;}
-    } else if(t->file_only_blocked || (t->text_sent_seq>0 && (type==CB_FORMAT_LIST_RESPONSE || type==CB_FORMAT_DATA_REQUEST))) {
+        else if(t->remote_text_sync&&t->text_data_inflight&&!t->text_data_admitted&&payload<=RDPSYNC_REMOTE_TEXT_MAX){t->text_data_admitted=1;okay=1;}
+    } else if(t->file_only_blocked || (t->remote_text_sync && (type==CB_FORMAT_LIST || type==CB_FORMAT_LIST_RESPONSE || type==CB_FORMAT_DATA_REQUEST)) || (t->text_sent_seq>0 && (type==CB_FORMAT_LIST_RESPONSE || type==CB_FORMAT_DATA_REQUEST))) {
         okay=1;
     } else if(total<=t->incoming_control_remaining) {
         t->incoming_control_remaining-=total;okay=1;
@@ -252,7 +269,7 @@ RdpTransfer* rdpsync_transfer_new(uint64_t gen,int enabled) {
     pthread_mutex_init(&t->mutex,NULL);t->send_remaining=RDPSYNC_TRANSFER_SEND_BYTES;t->control_remaining=RDPSYNC_TRANSFER_CONTROL_BYTES;t->incoming_control_remaining=RDPSYNC_TRANSFER_CONTROL_BYTES;t->generation=gen;t->enabled=enabled;t->capability=enabled?0:-2;
     for(size_t i=0;i<RDPSYNC_TRANSFER_FILES;i++)t->fds[i]=-1;return t;
 }
-void rdpsync_transfer_free(RdpTransfer* t) { if(!t)return;close_offer(t);if(t->text_cond_ready)pthread_cond_destroy(&t->text_cond);pthread_mutex_destroy(&t->mutex);free(t); }
+void rdpsync_transfer_free(RdpTransfer* t) { if(!t)return;close_offer(t);free(t->remote_text_utf8);if(t->text_cond_ready)pthread_cond_destroy(&t->text_cond);pthread_mutex_destroy(&t->mutex);free(t); }
 /* Admit before Client* methods allocate/queue their packet. This is a finite
  * CONNECTION lifetime payload/control budget, not a claim about total process
  * memory. No cancel/reoffer/retry replenishes credit; only teardown does. */
@@ -290,16 +307,49 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
     UINT rc=control_admit(t,24);if(rc)return rc;rc=c->ClientCapabilities(c,&caps);if(rc)return rc;
     pthread_mutex_lock(&t->mutex);t->ready=1;t->capability=t->file_only_blocked?-2:(t->peer_files?1:-1);if(!t->file_only_blocked)t->advertise=1;if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;
 }
+static size_t decode_utf16le_to_utf8(const uint8_t* src,size_t src_len,uint8_t* dst,size_t dst_cap) {
+    size_t i=0,out=0;
+    while(i+1<src_len) {
+        uint32_t cp=(uint32_t)src[i]|((uint32_t)src[i+1]<<8);
+        i+=2;
+        if(cp==0)break;
+        if(cp>=0xD800U&&cp<=0xDBFFU&&i+1<src_len) {
+            uint32_t lo=(uint32_t)src[i]|((uint32_t)src[i+1]<<8);
+            if(lo>=0xDC00U&&lo<=0xDFFFU){cp=0x10000U+(((cp-0xD800U)<<10)|(lo-0xDC00U));i+=2;}
+            else cp=0xFFFDU;
+        } else if(cp>=0xDC00U&&cp<=0xDFFFU) {
+            cp=0xFFFDU;
+        }
+        if(cp<0x80U){if(out+1>dst_cap)break;dst[out++]=(uint8_t)cp;}
+        else if(cp<0x800U){if(out+2>dst_cap)break;dst[out++]=(uint8_t)(0xC0U|(cp>>6));dst[out++]=(uint8_t)(0x80U|(cp&0x3FU));}
+        else if(cp<0x10000U){if(out+3>dst_cap)break;dst[out++]=(uint8_t)(0xE0U|(cp>>12));dst[out++]=(uint8_t)(0x80U|((cp>>6)&0x3FU));dst[out++]=(uint8_t)(0x80U|(cp&0x3FU));}
+        else {if(out+4>dst_cap)break;dst[out++]=(uint8_t)(0xF0U|(cp>>18));dst[out++]=(uint8_t)(0x80U|((cp>>12)&0x3FU));dst[out++]=(uint8_t)(0x80U|((cp>>6)&0x3FU));dst[out++]=(uint8_t)(0x80U|(cp&0x3FU));}
+    }
+    return out;
+}
 static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* f) {
-    RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;uint32_t format=0;
-    if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++)
-        if(f->formats[i].formatName&&!strcmp(f->formats[i].formatName,"FileGroupDescriptorW"))format=f->formats[i].formatId;
+    RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;
+    uint32_t format=0,unicode_fmt=0,utf8_fmt=0,ansi_fmt=0;
+    if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++) {
+        const uint32_t fid=f->formats[i].formatId;
+        const char* fname=f->formats[i].formatName;
+        if(fname&&!strcmp(fname,"FileGroupDescriptorW"))format=fid;
+        else if(fid==13U)unicode_fmt=13U;
+        else if(fname&&(!strcmp(fname,"UTF8_STRING")||!strcmp(fname,"text/plain;charset=utf-8")))utf8_fmt=fid;
+        else if(fid==1U)ansi_fmt=1U;
+    }
+    const uint32_t best_text=unicode_fmt?unicode_fmt:(utf8_fmt?utf8_fmt:ansi_fmt);
     pthread_mutex_lock(&t->mutex);
     const int text_only=t->file_only_blocked;
+    const int sync_remote=t->remote_text_sync;
     t->remote_format=text_only?0:format;
     if(t->receive_token)clear_receive(t,TF_STALE);
+    if(sync_remote&&!format&&best_text&&!t->list_inflight) {
+        t->remote_text_format=best_text;
+        t->request_remote_text=1;
+    }
     pthread_mutex_unlock(&t->mutex);
-    UINT rc=text_only?CHANNEL_RC_OK:control_admit(t,8);
+    UINT rc=(text_only||sync_remote)?CHANNEL_RC_OK:control_admit(t,8);
     if(rc)return rc;
     CLIPRDR_FORMAT_LIST_RESPONSE response={.common={.msgFlags=CB_RESPONSE_OK}};
     return c->ClientFormatListResponse(c,&response);
@@ -345,11 +395,41 @@ static UINT format_request_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT
 static UINT format_data_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_DATA_RESPONSE* p) {
     RdpTransfer* t=transfer_from(c);if(!t||!p)return ERROR_INVALID_PARAMETER;
     pthread_mutex_lock(&t->mutex);
-    if(!t->list_inflight){pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;}
-    t->list_inflight=0;t->format_admitted=0;
-    if(t->receive_token&&t->list_valid&&t->phase==1) {
-        int rc=p->common.msgFlags!=CB_RESPONSE_OK?TF_INVALID:rdpsync_transfer_parse_manifest(p->requestedFormatData,p->common.dataLen,t->received,&t->receive_count,&t->receive_total);
-        t->error=rc;t->phase=rc?5:2;
+    if(t->list_inflight) {
+        t->list_inflight=0;t->format_admitted=0;
+        if(t->receive_token&&t->list_valid&&t->phase==1) {
+            int rc=p->common.msgFlags!=CB_RESPONSE_OK?TF_INVALID:rdpsync_transfer_parse_manifest(p->requestedFormatData,p->common.dataLen,t->received,&t->receive_count,&t->receive_total);
+            t->error=rc;t->phase=rc?5:2;
+        }
+        pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;
+    }
+    if(t->text_data_inflight) {
+        const uint32_t fmt=t->text_data_format;
+        t->text_data_inflight=0;t->text_data_admitted=0;
+        if(t->remote_text_sync&&p->common.msgFlags==CB_RESPONSE_OK&&p->requestedFormatData&&p->common.dataLen>0&&p->common.dataLen<=RDPSYNC_REMOTE_TEXT_MAX) {
+            size_t cap=RDPSYNC_REMOTE_TEXT_MAX;
+            uint8_t* buf=malloc(cap);
+            if(buf) {
+                size_t out_len=0;
+                if(fmt==13U) {
+                    out_len=decode_utf16le_to_utf8(p->requestedFormatData,p->common.dataLen,buf,cap);
+                } else {
+                    size_t n=p->common.dataLen;
+                    if(n>cap)n=cap;
+                    while(n>0&&p->requestedFormatData[n-1]==0)--n;
+                    if(n>0)memcpy(buf,p->requestedFormatData,n);
+                    out_len=n;
+                }
+                if(out_len>0) {
+                    free(t->remote_text_utf8);
+                    t->remote_text_utf8=buf;
+                    t->remote_text_utf8_len=out_len;
+                    ++t->remote_text_seq;
+                } else {
+                    free(buf);
+                }
+            }
+        }
     }
     pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;
 }
@@ -434,7 +514,7 @@ void rdpsync_transfer_attach(RdpTransfer* t,CliprdrClientContext* c) {
     c->ServerFileContentsRequest=contents_request_callback;c->ServerFileContentsResponse=contents_response_callback;pthread_mutex_unlock(&t->mutex);
 }
 void rdpsync_transfer_detach(RdpTransfer* t,CliprdrClientContext* c) {
-    if(!t)return;pthread_mutex_lock(&t->mutex);if(!c||t->context==c){if(c)c->custom=NULL;t->context=NULL;t->ready=0;t->capability=t->file_only_blocked?-2:-1;t->text_utf8_len=0;t->text_utf16_len=0;t->advertise_text=0;close_offer(t);clear_receive(t,TF_DISCONNECTED);if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);}pthread_mutex_unlock(&t->mutex);
+    if(!t)return;pthread_mutex_lock(&t->mutex);if(!c||t->context==c){if(c)c->custom=NULL;t->context=NULL;t->ready=0;t->capability=t->file_only_blocked?-2:-1;t->text_utf8_len=0;t->text_utf16_len=0;t->advertise_text=0;t->request_remote_text=0;t->text_data_inflight=0;t->text_data_admitted=0;close_offer(t);clear_receive(t,TF_DISCONNECTED);if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);}pthread_mutex_unlock(&t->mutex);
 }
 UINT rdpsync_transfer_pump_ex(RdpTransfer* t, int* did_send_out) {
     if(did_send_out)*did_send_out=0;
@@ -470,6 +550,14 @@ UINT rdpsync_transfer_pump_ex(RdpTransfer* t, int* did_send_out) {
                 if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);
             }
         }
+    }
+    if(!rc&&t->remote_text_sync&&t->request_remote_text&&!t->list_inflight&&!t->text_data_inflight&&t->remote_text_format){
+        t->request_remote_text=0;
+        CLIPRDR_FORMAT_DATA_REQUEST p={.requestedFormatId=t->remote_text_format};
+        t->text_data_inflight=1;t->text_data_format=t->remote_text_format;t->text_data_admitted=0;
+        UINT text_rc=c->ClientFormatDataRequest(c,&p);
+        if(!text_rc)sent=1;
+        else {t->text_data_inflight=0;t->text_data_admitted=0;}
     }
     if(!rc&&t->request_list){t->request_list=0;
         if(t->peer_lock){t->remote_clip_id=wire_id_new();CLIPRDR_LOCK_CLIPBOARD_DATA p={.clipDataId=t->remote_clip_id};rc=control_admit_locked(t,12);if(!rc){rc=t->remote_clip_id?c->ClientLockClipboardData(c,&p):ERROR_INVALID_DATA;if(!rc)sent=1;}}
@@ -613,4 +701,32 @@ int rdpsync_transfer_is_xrdp_peer(RdpTransfer* t) {
     const int is_xrdp = t->peer_is_xrdp || (t->ready && !t->peer_lock && t->peer_files);
     pthread_mutex_unlock(&t->mutex);
     return is_xrdp;
+}
+
+void rdpsync_transfer_set_remote_text_sync(RdpTransfer* t, int enabled) {
+    if (!t) return;
+    pthread_mutex_lock(&t->mutex);
+    t->remote_text_sync = enabled ? 1 : 0;
+    if (!t->remote_text_sync) {
+        t->request_remote_text = 0;
+        t->text_data_inflight = 0;
+        t->text_data_admitted = 0;
+    }
+    pthread_mutex_unlock(&t->mutex);
+}
+
+int rdpsync_transfer_poll_remote_text(RdpTransfer* t, uint64_t* last_seq, uint8_t* out, size_t capacity) {
+    if (!t || !last_seq || !out || capacity == 0) return 0;
+    pthread_mutex_lock(&t->mutex);
+    if (!t->remote_text_sync || t->remote_text_seq == 0 || t->remote_text_seq == *last_seq ||
+        !t->remote_text_utf8 || t->remote_text_utf8_len == 0) {
+        pthread_mutex_unlock(&t->mutex);
+        return 0;
+    }
+    size_t n = t->remote_text_utf8_len;
+    if (n > capacity) n = capacity;
+    memcpy(out, t->remote_text_utf8, n);
+    *last_seq = t->remote_text_seq;
+    pthread_mutex_unlock(&t->mutex);
+    return (int)n;
 }

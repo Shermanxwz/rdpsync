@@ -363,7 +363,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         framePacer.notifyUserInteraction(System.nanoTime(), panelMaxFps)
-        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return handleMouse(event)
+        if (isMouseEvent(event)) return handleMouse(event)
         if (bitmap == null) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -601,15 +601,24 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         }
         mouseButtons = current
         if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-            input.enqueueWheel(remote.x.toInt(), remote.y.toInt(), (event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).roundToInt())
-            input.enqueueHWheel(remote.x.toInt(), remote.y.toInt(), (event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).roundToInt())
+            val vScroll = (event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).roundToInt()
+            val hScroll = (event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).roundToInt()
+            if (vScroll != 0) input.enqueueWheel(remote.x.toInt(), remote.y.toInt(), vScroll)
+            if (hScroll != 0) input.enqueueHWheel(remote.x.toInt(), remote.y.toInt(), hScroll)
         }
         invalidate()
         return true
     }
 
+    private fun isMouseEvent(event: MotionEvent): Boolean =
+        event.isFromSource(InputDevice.SOURCE_MOUSE) ||
+            (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE)
+
+    override fun onHoverEvent(event: MotionEvent): Boolean =
+        if (isMouseEvent(event)) handleMouse(event) else super.onHoverEvent(event)
+
     override fun onGenericMotionEvent(event: MotionEvent): Boolean =
-        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) handleMouse(event) else super.onGenericMotionEvent(event)
+        if (isMouseEvent(event)) handleMouse(event) else super.onGenericMotionEvent(event)
 
     override fun onCheckIsTextEditor() = true
 
@@ -802,7 +811,13 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
             KeyEvent.KEYCODE_1 to 0x02, KeyEvent.KEYCODE_2 to 0x03, KeyEvent.KEYCODE_3 to 0x04,
             KeyEvent.KEYCODE_4 to 0x05, KeyEvent.KEYCODE_5 to 0x06, KeyEvent.KEYCODE_6 to 0x07,
             KeyEvent.KEYCODE_7 to 0x08, KeyEvent.KEYCODE_8 to 0x09, KeyEvent.KEYCODE_9 to 0x0A,
-            KeyEvent.KEYCODE_0 to 0x0B, KeyEvent.KEYCODE_SPACE to 0x39
+            KeyEvent.KEYCODE_0 to 0x0B, KeyEvent.KEYCODE_SPACE to 0x39,
+            KeyEvent.KEYCODE_MINUS to 0x0C, KeyEvent.KEYCODE_EQUALS to 0x0D,
+            KeyEvent.KEYCODE_LEFT_BRACKET to 0x1A, KeyEvent.KEYCODE_RIGHT_BRACKET to 0x1B,
+            KeyEvent.KEYCODE_BACKSLASH to 0x2B, KeyEvent.KEYCODE_SEMICOLON to 0x27,
+            KeyEvent.KEYCODE_APOSTROPHE to 0x28, KeyEvent.KEYCODE_GRAVE to 0x29,
+            KeyEvent.KEYCODE_COMMA to 0x33, KeyEvent.KEYCODE_PERIOD to 0x34,
+            KeyEvent.KEYCODE_SLASH to 0x35
         )
     }
 }

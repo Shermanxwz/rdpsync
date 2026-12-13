@@ -475,8 +475,7 @@ internal fun SshProfilesScreen(
                 sftpProfile = profile
             },
             onReconnect = {
-                session.close()
-                terminalReconnectNonce++
+                session.reconnect()
             },
             onAddHost = {
                 session.close()
@@ -868,4 +867,3 @@ private fun SshAuth.clearCredential() {
         is SshAuth.PrivateKey -> { encoded.fill(0); passphrase?.fill(0) }
     }
 }
-

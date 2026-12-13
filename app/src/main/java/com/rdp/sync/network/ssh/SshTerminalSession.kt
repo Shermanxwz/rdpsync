@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -33,6 +34,8 @@ internal class SshTerminalSession(
     private val closing = AtomicBoolean(false)
     private val launched = AtomicBoolean(false)
     private val ref = AtomicReference<PtyHandle?>()
+    private val activeJob = AtomicReference<Job?>()
+    @Volatile private var lastSize = Size(80, 24)
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val keystrokes = Channel<ByteArray>(64, onUndeliveredElement = { it.fill(0) })
     private val sizes = Channel<Size>(Channel.CONFLATED)
@@ -46,11 +49,12 @@ internal class SshTerminalSession(
 
     // One controller per connection attempt. It never silently reconnects or approves a key.
     fun start(size: Size) {
+        lastSize = size
         if (closing.get() || !launched.compareAndSet(false, true)) return
         grid.resize(size.columns, size.rows)
         _frame.value = grid.frame()
         _status.value = Status.CONNECTING
-        work.launch {
+        val job = work.launch {
             try {
                 val handle = open(size.columns, size.rows)
                 ref.set(handle)
@@ -109,10 +113,19 @@ internal class SshTerminalSession(
                 if (!closing.get()) _status.value = Status.FAILED
             } finally {
                 ref.getAndSet(null)?.close()
-                keystrokes.cancel()
-                sizes.cancel()
             }
         }
+        activeJob.set(job)
+    }
+
+    /** Reconnects the SSH transport while preserving the existing 1200-line terminal scrollback grid. */
+    fun reconnect() {
+        if (closing.get()) return
+        activeJob.getAndSet(null)?.cancel()
+        ref.getAndSet(null)?.close()
+        _prompt.value = null
+        launched.set(false)
+        start(lastSize)
     }
 
     /** Input is bounded. True only means queued, not acknowledged by the host. */
@@ -126,7 +139,7 @@ internal class SshTerminalSession(
         return true
     }
 
-    fun resize(size: Size) { if (!closing.get()) sizes.trySend(size) }
+    fun resize(size: Size) { lastSize = size; if (!closing.get()) sizes.trySend(size) }
 
     fun clearScreen() { grid.clearScreen(); _frame.value = grid.frame() }
 

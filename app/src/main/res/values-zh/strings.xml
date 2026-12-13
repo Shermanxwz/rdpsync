@@ -267,4 +267,25 @@
     <string name="sftp_perm_other">其他</string>
     <string name="sftp_open_folder">打开</string>
     <string name="sftp_more_actions">更多操作</string>
+    <string name="experience_section_title">远程共享与体验</string>
+    <string name="clipboard_sync_title">双向剪贴板同步</string>
+    <string name="clipboard_sync_desc">手机与远端电脑复制的文字自动双向同步</string>
+    <string name="remote_audio_title">远端声音</string>
+    <string name="remote_audio_local">手机播放</string>
+    <string name="remote_audio_remote">留在远端电脑</string>
+    <string name="remote_audio_mute">静音</string>
+    <string name="mic_redirect_title">手机麦克风重定向</string>
+    <string name="mic_redirect_desc">在远程桌面中使用手机麦克风录音或语音通话</string>
+    <string name="mic_permission_denied">未授予麦克风权限，已保持关闭。</string>
+    <string name="camera_redirect_title">手机摄像头重定向</string>
+    <string name="camera_redirect_desc">将手机摄像头映射到远程桌面视频应用</string>
+    <string name="camera_permission_denied">未授予摄像头权限，已保持关闭。</string>
+    <string name="hw_decode_short_title">硬件加速解码（H.264 / AVC444）</string>
+    <string name="hw_decode_short_desc">启用 MediaCodec 硬件加速，不兼容时自动回退软件解码</string>
+    <string name="admin_session_title">管理员会话模式（/admin）</string>
+    <string name="admin_session_desc">直接连接 Windows Server 控制台管理员会话</string>
+    <string name="disconnected_banner_title">连接已断开</string>
+    <string name="disconnected_banner_action">一键重新连接</string>
+    <string name="ssh_disconnected_banner">连接已断开 · 一键重新连接</string>
+    <string name="rdp_disconnected_banner">连接已断开 · 一键重新连接</string>
 </resources>

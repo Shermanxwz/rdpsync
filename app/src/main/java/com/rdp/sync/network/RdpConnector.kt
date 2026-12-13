@@ -85,6 +85,13 @@ object RdpConnector {
     external fun nativeGetPeerOsMajor(): Int
     external fun nativeEnableNextTextBridge(enabled: Boolean)
     external fun nativeEnableNextHardwareDecode(enabled: Boolean)
+    external fun nativeEnableNextClipboardSync(enabled: Boolean)
+    external fun nativeSetNextAudioMode(mode: Int)
+    external fun nativeEnableNextMicRedirect(enabled: Boolean)
+    external fun nativeEnableNextCameraRedirect(enabled: Boolean)
+    external fun nativeEnableNextAdminSession(enabled: Boolean)
+    external fun nativeOfferClipboardText(text: String): Boolean
+    external fun nativePollRemoteClipboardText(): String?
     external fun nativeGetWidth(): Int
     external fun nativeGetHeight(): Int
     external fun nativeRequestResize(width: Int, height: Int, desktopScale: Int): Int
@@ -201,7 +208,12 @@ object RdpConnector {
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
     fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false,
-        driveSource: SharedDriveSource = SharedDriveSource.APP_SPACE): Boolean {
+        driveSource: SharedDriveSource = SharedDriveSource.APP_SPACE,
+        clipboardSyncEnabled: Boolean = false,
+        audioMode: Int = 2,
+        micEnabled: Boolean = false,
+        cameraEnabled: Boolean = false,
+        adminSession: Boolean = false): Boolean {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
             return false
@@ -222,6 +234,11 @@ object RdpConnector {
             touchFailedCode = 0
             nativeEnableNextTextBridge(!compatibilityMode)
             nativeEnableNextHardwareDecode(!compatibilityMode && hardwareDecode)
+            nativeEnableNextClipboardSync(!compatibilityMode && clipboardSyncEnabled)
+            nativeSetNextAudioMode(if (compatibilityMode) 2 else audioMode.coerceIn(0, 2))
+            nativeEnableNextMicRedirect(!compatibilityMode && micEnabled)
+            nativeEnableNextCameraRedirect(!compatibilityMode && cameraEnabled)
+            nativeEnableNextAdminSession(adminSession)
             val phoneRequested = sharedDriveMode != SharedDriveMode.OFF &&
                 driveSource == SharedDriveSource.PHONE_STORAGE
             val phoneGranted = phoneRequested && appContext?.let(PhoneStorageAccess::hasAllFilesAccess) == true
@@ -393,6 +410,23 @@ object RdpConnector {
     }
 
     fun sendClipboardText(text: String): Int = safeNative("sendClipboardText", -1) { nativeSendClipboardText(text) }
+
+    fun offerClipboardText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val safe = truncateUtf8(text, 16_384)
+        return safe.isNotEmpty() && safeNative("offerClipboardText", false) { nativeOfferClipboardText(safe) }
+    }
+
+    fun pollRemoteClipboardText(): String? =
+        safeNative("pollRemoteClipboardText", null) { nativePollRemoteClipboardText() }
+
+    private fun truncateUtf8(text: String, maxBytes: Int): String {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= maxBytes) return text
+        var end = maxBytes
+        while (end > 0 && (bytes[end].toInt() and 0xC0) == 0x80) end--
+        return String(bytes, 0, end, Charsets.UTF_8)
+    }
 
     /**
      * Used by the explicit "Send text" dialog: injects arbitrary Chinese, English, or mixed text

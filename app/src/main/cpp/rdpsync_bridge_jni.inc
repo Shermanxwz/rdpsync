@@ -296,11 +296,18 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     failure_stage = "文件传输会话";
     session->file_transfer_enabled = transfer_enabled;
     const int tb_override = atomic_exchange(&g_next_text_bridge, -1);
+    const int want_clip_sync = atomic_exchange(&g_next_clipboard_sync, 0);
+    const int want_audio_mode = atomic_exchange(&g_next_audio_mode, 2);
+    const int want_mic = atomic_exchange(&g_next_mic_redirect, 0);
+    const int want_cam = atomic_exchange(&g_next_camera_redirect, 0);
+    const int want_admin = atomic_exchange(&g_next_admin_session, 0);
     session->text_bridge_enabled = !compatibility && (tb_override != 0);
-    const BOOL cliprdr_active = session->file_transfer_enabled || session->text_bridge_enabled;
+    session->clipboard_sync_enabled = !compatibility && (want_clip_sync != 0);
+    const BOOL cliprdr_active = session->file_transfer_enabled || session->text_bridge_enabled || session->clipboard_sync_enabled;
     session->transfer = rdpsync_transfer_new(session->generation, cliprdr_active);
     if (!session->transfer) { session_destroy(session); goto failure; }
-    rdpsync_transfer_set_text_only(session->transfer, !session->file_transfer_enabled && session->text_bridge_enabled);
+    rdpsync_transfer_set_text_only(session->transfer, !session->file_transfer_enabled && (session->text_bridge_enabled || session->clipboard_sync_enabled));
+    rdpsync_transfer_set_remote_text_sync(session->transfer, session->clipboard_sync_enabled);
     failure_stage = "唤醒事件";
     session->wake_event = CreateEvent(NULL, TRUE, FALSE, NULL);
     if (!session->wake_event) { session_destroy(session); goto failure; }
@@ -326,10 +333,12 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     s_diag(session, "certificate=security-settings-ready");
     failure_stage = "显示与通道设置";
     if (!configure_session_profile(settings, width, height, touch, compatibility) ||
-        !configure_clipboard_profile(settings, session->file_transfer_enabled, session->text_bridge_enabled) ||
+        !configure_clipboard_profile_ex(settings, session->file_transfer_enabled, session->text_bridge_enabled, session->clipboard_sync_enabled) ||
+        !configure_experience_profile(session, settings, compatibility, want_audio_mode, want_mic ? TRUE : FALSE, want_cam ? TRUE : FALSE, want_admin ? TRUE : FALSE) ||
         !rdpsync_drive_configure(session->drive, session->instance->context)) {
         session_destroy(session); goto failure;
     }
+    attach_camera_dynamic_channel(settings, session->camera_enabled ? TRUE : FALSE);
     configure_performance_profile(session, settings, compatibility);
     invariant = certificate_context_failure(session->instance, session, 1);
     if (invariant) { failure_stage = invariant; session_destroy(session); goto failure; }
@@ -669,6 +678,69 @@ JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextTe
 JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextHardwareDecode(JNIEnv* e, jobject o, jboolean enabled) {
     (void)e; (void)o;
     atomic_store(&g_next_hw_h264, enabled ? 1 : 0);
+}
+JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextClipboardSync(JNIEnv* e, jobject o, jboolean enabled) {
+    (void)e; (void)o;
+    atomic_store(&g_next_clipboard_sync, enabled ? 1 : 0);
+}
+JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSetNextAudioMode(JNIEnv* e, jobject o, jint mode) {
+    (void)e; (void)o;
+    const int clamped = (mode >= 0 && mode <= 2) ? (int)mode : 2;
+    atomic_store(&g_next_audio_mode, clamped);
+}
+JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextMicRedirect(JNIEnv* e, jobject o, jboolean enabled) {
+    (void)e; (void)o;
+    atomic_store(&g_next_mic_redirect, enabled ? 1 : 0);
+}
+JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextCameraRedirect(JNIEnv* e, jobject o, jboolean enabled) {
+    (void)e; (void)o;
+    atomic_store(&g_next_camera_redirect, enabled ? 1 : 0);
+}
+JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextAdminSession(JNIEnv* e, jobject o, jboolean enabled) {
+    (void)e; (void)o;
+    atomic_store(&g_next_admin_session, enabled ? 1 : 0);
+}
+JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeOfferClipboardText(JNIEnv* e, jobject o, jstring jtext) {
+    (void)o;
+    if (!jtext) return JNI_FALSE;
+    const char* utf8 = (*e)->GetStringUTFChars(e, jtext, NULL);
+    if (!utf8) return JNI_FALSE;
+    size_t len = strlen(utf8);
+    if (len > RDPSYNC_TEXT_OFFER_MAX_UTF8) len = RDPSYNC_TEXT_OFFER_MAX_UTF8;
+    jboolean ok = JNI_FALSE;
+    pthread_mutex_lock(&g_lock);
+    RdpSession* s = g_session;
+    if (s && atomic_load(&s->connected) && !atomic_load(&s->terminating) && s->transfer && len > 0) {
+        if (rdpsync_transfer_offer_text(s->transfer, (const uint8_t*)utf8, len) > 0) {
+            if (s->wake_event) SetEvent(s->wake_event);
+            ok = JNI_TRUE;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    (*e)->ReleaseStringUTFChars(e, jtext, utf8);
+    return ok;
+}
+JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativePollRemoteClipboardText(JNIEnv* e, jobject o) {
+    (void)o;
+    uint8_t* buf = NULL;
+    int len = 0;
+    pthread_mutex_lock(&g_lock);
+    RdpSession* s = g_session;
+    if (s && atomic_load(&s->connected) && !atomic_load(&s->terminating) && s->transfer && s->clipboard_sync_enabled) {
+        buf = malloc(RDPSYNC_REMOTE_TEXT_MAX + 1U);
+        if (buf) {
+            len = rdpsync_transfer_poll_remote_text(s->transfer, &s->polled_remote_text_seq, buf, RDPSYNC_REMOTE_TEXT_MAX);
+            if (len > 0) buf[len] = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (!buf || len <= 0) {
+        free(buf);
+        return NULL;
+    }
+    jstring result = (*e)->NewStringUTF(e, (const char*)buf);
+    free(buf);
+    return result;
 }
 
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetPeerOsMajor(JNIEnv* e, jobject o) {

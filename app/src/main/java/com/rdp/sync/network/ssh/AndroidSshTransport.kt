@@ -161,7 +161,7 @@ class AndroidSshTransport(private val pins: SshHostPins) {
         session.setHostKeyRepository(trust)
         session.setConfig("StrictHostKeyChecking", "yes")
         session.setConfig("PreferredAuthentications", if (auth is SshAuth.Password) "password" else "publickey")
-        session.setServerAliveInterval(15_000)
+        session.setServerAliveInterval(20_000)
         session.setServerAliveCountMax(3)
         try {
             when (auth) {

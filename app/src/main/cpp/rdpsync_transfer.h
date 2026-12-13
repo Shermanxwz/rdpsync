@@ -13,6 +13,7 @@
 #define RDPSYNC_TRANSFER_CHUNK 65536
 #define RDPSYNC_TRANSFER_PEER_RANGE (8U * 1024 * 1024)
 #define RDPSYNC_TRANSFER_MESSAGE_MAX (RDPSYNC_TRANSFER_CHUNK + 1024U)
+#define RDPSYNC_REMOTE_TEXT_MAX (512U * 1024U)
 /* Negative results are stable JNI/storage error codes; no endpoint/file text. */
 enum { TF_DISCONNECTED=-1, TF_UNAVAILABLE=-2, TF_BUSY=-3, TF_STALE=-4,
        TF_INVALID=-5, TF_IO=-6, TF_CANCELLED=-7, TF_TIMEOUT=-8, TF_QUOTA=-9,
@@ -21,6 +22,7 @@ typedef struct { uint16_t name[RDPSYNC_TRANSFER_NAME + 1]; uint64_t size; } RdpT
 typedef struct RdpTransfer RdpTransfer;
 typedef struct { size_t total, received, payload_end; uint32_t messages; int active; } RdpTransferIngress;
 int rdpsync_transfer_ingress(RdpTransferIngress* state, const uint8_t* data, size_t size, uint32_t flags, size_t total);
+int rdpsync_transfer_ingress_capped(RdpTransferIngress* state, const uint8_t* data, size_t size, uint32_t flags, size_t total, size_t max_message);
 int rdpsync_transfer_admit_incoming(RdpTransfer* transfer, const uint8_t* first, size_t size, size_t total);
 /* Local staging only: runtime_cache is the immutable Application-initialized
  * directory, never a JNI path argument. Returns an owned CLOEXEC readonly fd. */
@@ -62,4 +64,6 @@ int rdpsync_transfer_wait_text_served(RdpTransfer* transfer, uint64_t seq, int t
 int rdpsync_transfer_is_unix_peer(RdpTransfer* transfer);
 int rdpsync_transfer_is_ready(RdpTransfer* transfer);
 int rdpsync_transfer_is_xrdp_peer(RdpTransfer* t);
+void rdpsync_transfer_set_remote_text_sync(RdpTransfer* transfer, int enabled);
+int rdpsync_transfer_poll_remote_text(RdpTransfer* transfer, uint64_t* last_seq, uint8_t* out, size_t capacity);
 #endif

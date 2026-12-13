@@ -43,6 +43,11 @@
 #include "rdpsync_ubuntu_ime.h"
 static atomic_int g_next_text_bridge = -1;
 static atomic_int g_next_hw_h264 = 0;
+static atomic_int g_next_clipboard_sync = 0;
+static atomic_int g_next_audio_mode = 2; /* 0=LOCAL, 1=REMOTE, 2=MUTE */
+static atomic_int g_next_mic_redirect = 0;
+static atomic_int g_next_camera_redirect = 0;
+static atomic_int g_next_admin_session = 0;
 static pthread_mutex_t g_ubuntu_text_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_input_sync_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_input_sync_cond;
@@ -116,7 +121,10 @@ struct RdpSession {
     RdpgfxClientContext* gfx;
     RdpTransfer* transfer;
     RdpDrive* drive;
-    int file_transfer_enabled, text_bridge_enabled, peer_os_major, hw_h264_active, hw_h264_failed;
+    int file_transfer_enabled, text_bridge_enabled, clipboard_sync_enabled;
+    int audio_playback_enabled, remote_console_audio_enabled, mic_enabled, camera_enabled, admin_session;
+    int peer_os_major, hw_h264_active, hw_h264_failed;
+    uint64_t polled_remote_text_seq;
     RdpTransferIngress transfer_ingress;
     pReceiveChannelData receive_channel_data;
     int gfx_ready, gfx_last_codec;
@@ -569,11 +577,12 @@ static BOOL receive_channel_data(freerdp* instance, UINT16 id, const BYTE* data,
         return FALSE;
     }
     if (name && strcmp(name, CLIPRDR_SVC_CHANNEL_NAME) == 0 && s &&
-        s->text_bridge_enabled && !s->file_transfer_enabled) {
+        (s->text_bridge_enabled || s->clipboard_sync_enabled) && !s->file_transfer_enabled) {
+        const size_t max_msg = s->clipboard_sync_enabled ? (RDPSYNC_REMOTE_TEXT_MAX + 1024U) : RDPSYNC_TRANSFER_MESSAGE_MAX;
         if (!s->transfer_ingress.active && s->transfer_ingress.messages >= 4096U) {
             s->transfer_ingress.messages = 0;
         }
-        if (!rdpsync_transfer_ingress(&s->transfer_ingress, data, size, flags, total)) {
+        if (!rdpsync_transfer_ingress_capped(&s->transfer_ingress, data, size, flags, total, max_msg)) {
             s->transfer_ingress = (RdpTransferIngress){0};
             s_diag(s, "text-bridge=ignored-nonstandard-cliprdr-pdu");
             return TRUE;
@@ -586,11 +595,16 @@ static BOOL receive_channel_data(freerdp* instance, UINT16 id, const BYTE* data,
         }
         return s->receive_channel_data && s->receive_channel_data(instance, id, data, size, flags, total);
     }
-    if (name && strcmp(name, CLIPRDR_SVC_CHANNEL_NAME) == 0 &&
-        (!s || !rdpsync_transfer_ingress(&s->transfer_ingress, data, size, flags, total))) {
-        s_error(s, "文件传输通道消息超出安全限制");
-        s_diag(s, "file-transfer=ingress-framing-rejected");
-        return FALSE;
+    if (name && strcmp(name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        const size_t max_msg = (s && s->clipboard_sync_enabled) ? (RDPSYNC_REMOTE_TEXT_MAX + 1024U) : RDPSYNC_TRANSFER_MESSAGE_MAX;
+        if (s && s->clipboard_sync_enabled && !s->transfer_ingress.active && s->transfer_ingress.messages >= 4096U) {
+            s->transfer_ingress.messages = 0;
+        }
+        if (!s || !rdpsync_transfer_ingress_capped(&s->transfer_ingress, data, size, flags, total, max_msg)) {
+            s_error(s, "文件传输通道消息超出安全限制");
+            s_diag(s, "file-transfer=ingress-framing-rejected");
+            return FALSE;
+        }
     }
     if (name && strcmp(name, CLIPRDR_SVC_CHANNEL_NAME) == 0 &&
         (flags & CHANNEL_FLAG_FIRST) && !(flags & (CHANNEL_FLAG_SUSPEND | CHANNEL_FLAG_RESUME)) &&
@@ -846,7 +860,9 @@ static BOOL configure_session_profile(rdpSettings* settings, int width, int heig
     /* RDPDR pulls in rdpsnd sys:fake for protocol compatibility, not playback.
      * Both microphone capture and actual playback remain explicitly disabled. */
     PROFILE_SETTING(bool, FreeRDP_AudioPlayback, FALSE);
+    PROFILE_SETTING(bool, FreeRDP_RemoteConsoleAudio, FALSE);
     PROFILE_SETTING(bool, FreeRDP_AudioCapture, FALSE);
+    PROFILE_SETTING(bool, FreeRDP_ConsoleSession, FALSE);
     /* GNOME Remote Desktop requires real RDPGFX even when AVC is disabled.
      * Upstream GDI handles RemoteFX progressive/planar/uncompressed decoding. */
     PROFILE_SETTING(bool, FreeRDP_SupportGraphicsPipeline, !compatibility);
@@ -884,25 +900,58 @@ static void configure_performance_profile(RdpSession* session, rdpSettings* sett
         if (session) session->hw_h264_active = 0;
     }
 }
-static UINT32 expected_clipboard_feature_mask(BOOL file_enabled, BOOL text_bridge_enabled) {
+static UINT32 expected_clipboard_feature_mask(BOOL file_enabled, BOOL text_bridge_enabled, BOOL clipboard_sync_enabled) {
     UINT32 mask = 0;
     if (file_enabled) {
         mask |= CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES;
     }
-    if (text_bridge_enabled) {
-        /* Strictly outbound local-to-remote CF_UNICODETEXT only; remote text is never pulled. */
+    if (text_bridge_enabled || clipboard_sync_enabled) {
         mask |= CLIPRDR_FLAG_LOCAL_TO_REMOTE;
+    }
+    if (clipboard_sync_enabled) {
+        mask |= CLIPRDR_FLAG_REMOTE_TO_LOCAL;
     }
     return mask;
 }
-static BOOL configure_clipboard_profile(rdpSettings* settings, BOOL file_enabled, BOOL text_bridge_enabled) {
-    const BOOL redirect = (file_enabled || text_bridge_enabled) ? TRUE : FALSE;
+static BOOL configure_clipboard_profile_ex(rdpSettings* settings, BOOL file_enabled, BOOL text_bridge_enabled, BOOL clipboard_sync_enabled) {
+    const BOOL redirect = (file_enabled || text_bridge_enabled || clipboard_sync_enabled) ? TRUE : FALSE;
     return freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, redirect) &&
         freerdp_settings_set_uint32(settings, FreeRDP_ClipboardFeatureMask,
-            expected_clipboard_feature_mask(file_enabled, text_bridge_enabled));
+            expected_clipboard_feature_mask(file_enabled, text_bridge_enabled, clipboard_sync_enabled));
+}
+static BOOL configure_clipboard_profile(rdpSettings* settings, BOOL file_enabled, BOOL text_bridge_enabled) {
+    return configure_clipboard_profile_ex(settings, file_enabled, text_bridge_enabled, FALSE);
 }
 static BOOL configure_transfer_profile(rdpSettings* settings, BOOL enabled) {
-    return configure_clipboard_profile(settings, enabled, FALSE);
+    return configure_clipboard_profile_ex(settings, enabled, FALSE, FALSE);
+}
+static BOOL configure_experience_profile(RdpSession* session, rdpSettings* settings, BOOL compatibility,
+    int audio_mode, BOOL mic_enabled, BOOL camera_enabled, BOOL admin_session) {
+    const BOOL playback = (!compatibility && audio_mode == 0) ? TRUE : FALSE;
+    const BOOL remote_audio = (!compatibility && audio_mode == 1) ? TRUE : FALSE;
+    const BOOL capture = (!compatibility && mic_enabled) ? TRUE : FALSE;
+    const BOOL camera = (!compatibility && camera_enabled) ? TRUE : FALSE;
+    const BOOL console = admin_session ? TRUE : FALSE;
+    if (session) {
+        session->audio_playback_enabled = playback ? 1 : 0;
+        session->remote_console_audio_enabled = remote_audio ? 1 : 0;
+        session->mic_enabled = capture ? 1 : 0;
+        session->camera_enabled = camera ? 1 : 0;
+        session->admin_session = console ? 1 : 0;
+    }
+    return freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, playback) &&
+        freerdp_settings_set_bool(settings, FreeRDP_RemoteConsoleAudio, remote_audio) &&
+        freerdp_settings_set_bool(settings, FreeRDP_AudioCapture, capture) &&
+        freerdp_settings_set_bool(settings, FreeRDP_ConsoleSession, console);
+}
+static void attach_camera_dynamic_channel(rdpSettings* settings, BOOL camera_enabled) {
+    if (!settings || !camera_enabled) return;
+    const char* argv[1] = {"rdpecam"};
+    ADDIN_ARGV* args = freerdp_addin_argv_new(1, argv);
+    if (!args) return;
+    if (!freerdp_dynamic_channel_collection_add(settings, args)) {
+        freerdp_addin_argv_free(args);
+    }
 }
 static BOOL load_session_channels(freerdp* instance) {
     RdpSession* drive_owner = s_from_ctx(instance->context);
@@ -910,21 +959,28 @@ static BOOL load_session_channels(freerdp* instance) {
     if (!freerdp_client_load_channels(instance)) return FALSE;
     const rdpSettings* settings = instance->context->settings;
     RdpSession* owner = s_from_ctx(instance->context);
-    const BOOL file_enabled = owner && owner->file_transfer_enabled;
-    const BOOL text_enabled = owner && owner->text_bridge_enabled;
-    const BOOL transfer_enabled = (file_enabled || text_enabled) ? TRUE : FALSE;
+    const BOOL file_enabled = (owner && owner->file_transfer_enabled) ? TRUE : FALSE;
+    const BOOL text_enabled = (owner && owner->text_bridge_enabled) ? TRUE : FALSE;
+    const BOOL clip_sync = (owner && owner->clipboard_sync_enabled) ? TRUE : FALSE;
+    const BOOL transfer_enabled = (file_enabled || text_enabled || clip_sync) ? TRUE : FALSE;
     if (freerdp_settings_get_bool(settings, FreeRDP_RedirectClipboard) != transfer_enabled ||
         freerdp_settings_get_uint32(settings, FreeRDP_ClipboardFeatureMask) !=
-            expected_clipboard_feature_mask(file_enabled, text_enabled)) {
+            expected_clipboard_feature_mask(file_enabled, text_enabled, clip_sync)) {
         LOGE("Channel loading unexpectedly changed clipboard policy");
         return FALSE;
     }
     /* Check AFTER upstream dependency expansion, not only our initial options.
-     * A duplicate load can turn fake rdpsnd into AudioPlayback=TRUE. */
-    if (freerdp_settings_get_bool(settings, FreeRDP_AudioPlayback) ||
-        freerdp_settings_get_bool(settings, FreeRDP_AudioCapture) ||
+     * Every audio/mic/console flag must match the owner's explicit toggle (fail-closed when OFF). */
+    const BOOL expected_playback = (owner && owner->audio_playback_enabled) ? TRUE : FALSE;
+    const BOOL expected_remote_audio = (owner && owner->remote_console_audio_enabled) ? TRUE : FALSE;
+    const BOOL expected_capture = (owner && owner->mic_enabled) ? TRUE : FALSE;
+    const BOOL expected_console = (owner && owner->admin_session) ? TRUE : FALSE;
+    if (freerdp_settings_get_bool(settings, FreeRDP_AudioPlayback) != expected_playback ||
+        freerdp_settings_get_bool(settings, FreeRDP_RemoteConsoleAudio) != expected_remote_audio ||
+        freerdp_settings_get_bool(settings, FreeRDP_AudioCapture) != expected_capture ||
+        freerdp_settings_get_bool(settings, FreeRDP_ConsoleSession) != expected_console ||
         !rdpsync_drive_settings_valid(owner ? owner->drive : NULL, settings)) {
-        LOGE("Channel loading unexpectedly enabled audio or device redirection");
+        LOGE("Channel loading unexpectedly changed audio, capture, console, or device redirection");
         RdpSession* session = s_from_ctx(instance->context);
         if (session) s_error(session, "通道隐私设置不一致，已阻止连接");
         return FALSE;

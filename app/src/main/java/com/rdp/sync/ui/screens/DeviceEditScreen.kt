@@ -3,7 +3,9 @@ package com.rdp.sync.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,6 +36,7 @@ fun DeviceEditScreen(device: Device?, onSave: (Device) -> Unit, onCancel: () -> 
     var password by remember(device?.id) { mutableStateOf(device?.password.orEmpty()) }
     var domain by rememberSaveable(device?.id) { mutableStateOf(device?.domain.orEmpty()) }
     var rdpServerName by rememberSaveable(device?.id) { mutableStateOf(device?.rdpServerName.orEmpty()) }
+    var adminSession by rememberSaveable(device?.id) { mutableStateOf(device?.adminSession ?: false) }
     var showPassword by remember { mutableStateOf(false) }
     var attemptedSave by remember { mutableStateOf(false) }
     val port = portText.toIntOrNull()
@@ -45,7 +48,7 @@ fun DeviceEditScreen(device: Device?, onSave: (Device) -> Unit, onCancel: () -> 
         if (!canSave || !validPort || !validRequired) return
         onSave(Device(id = device?.id ?: 0, name = name, host = host, port = requireNotNull(port),
             username = username, password = password, domain = domain, rdpServerName = rdpServerName,
-            width = device?.width ?: 1280, height = device?.height ?: 720))
+            width = device?.width ?: 1280, height = device?.height ?: 720, adminSession = adminSession))
     }
     BackHandler(enabled = isSaving) { /* Keep the atomic credential write owned by this route. */ }
     Scaffold(topBar = {
@@ -90,6 +93,20 @@ fun DeviceEditScreen(device: Device?, onSave: (Device) -> Unit, onCancel: () -> 
                 OutlinedTextField(rdpServerName, { rdpServerName = it }, label = { Text(stringResource(R.string.server_name)) },
                     placeholder = { Text(stringResource(R.string.server_name_hint)) }, supportingText = { Text(stringResource(R.string.server_name_help)) },
                     singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth())
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .toggleable(value = adminSession, enabled = !isSaving, role = Role.Switch, onValueChange = { adminSession = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.admin_session_title), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.admin_session_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = adminSession, onCheckedChange = null, enabled = !isSaving)
+                }
                 Button(onClick = ::save, enabled = canSave, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                     if (isSaving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.Check, null)

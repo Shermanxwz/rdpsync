@@ -132,9 +132,42 @@ int main(void) {
         (CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES));
     assert(load_session_channels(&profile_instance));
 
+    /* Bidirectional clipboard sync explicitly opted-in permits REMOTE_TO_LOCAL;
+     * when OFF it stays strictly forbidden (tested above). */
+    transfer_owner.file_transfer_enabled = 0;
+    transfer_owner.text_bridge_enabled = 1;
+    transfer_owner.clipboard_sync_enabled = 1;
+    assert(configure_clipboard_profile_ex(NULL, FALSE, TRUE, TRUE));
+    assert(uint_options[FreeRDP_ClipboardFeatureMask] ==
+        (CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL));
+    assert(load_session_channels(&profile_instance));
+
+    /* 3-mode audio (LOCAL=0, REMOTE=1, MUTE=2), mic (AUDIN), and /admin (ConsoleSession) */
+    assert(configure_experience_profile(&transfer_owner, NULL, FALSE, 0, FALSE, FALSE, FALSE));
+    assert(bool_options[FreeRDP_AudioPlayback] && !bool_options[FreeRDP_RemoteConsoleAudio] && !bool_options[FreeRDP_AudioCapture]);
+    assert(load_session_channels(&profile_instance));
+    bool_options[FreeRDP_AudioCapture] = TRUE;
+    assert(!load_session_channels(&profile_instance)); /* mic not opted in -> fail-closed */
+
+    assert(configure_experience_profile(&transfer_owner, NULL, FALSE, 1, TRUE, TRUE, TRUE));
+    assert(!bool_options[FreeRDP_AudioPlayback] && bool_options[FreeRDP_RemoteConsoleAudio]);
+    assert(bool_options[FreeRDP_AudioCapture] && bool_options[FreeRDP_ConsoleSession]);
+    assert(load_session_channels(&profile_instance));
+    bool_options[FreeRDP_AudioPlayback] = TRUE;
+    assert(!load_session_channels(&profile_instance)); /* playback unexpected in REMOTE mode */
+
+    assert(configure_experience_profile(&transfer_owner, NULL, FALSE, 2, FALSE, FALSE, FALSE));
+    assert(!bool_options[FreeRDP_AudioPlayback] && !bool_options[FreeRDP_RemoteConsoleAudio] &&
+        !bool_options[FreeRDP_AudioCapture] && !bool_options[FreeRDP_ConsoleSession]);
+    assert(load_session_channels(&profile_instance));
+    bool_options[FreeRDP_ConsoleSession] = TRUE;
+    assert(!load_session_channels(&profile_instance)); /* admin console not opted in */
+
+    assert(configure_experience_profile(&transfer_owner, NULL, FALSE, 2, FALSE, FALSE, FALSE));
     assert(configure_transfer_profile(NULL, FALSE));
     transfer_owner.file_transfer_enabled = 0;
     transfer_owner.text_bridge_enabled = 0;
+    transfer_owner.clipboard_sync_enabled = 0;
     assert(load_session_channels(&profile_instance));
 
     char root[] = "/tmp/rdpsync-runtime-test-XXXXXX";

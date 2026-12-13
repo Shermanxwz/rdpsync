@@ -268,4 +268,25 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="sftp_perm_other">Other</string>
     <string name="sftp_open_folder">Open</string>
     <string name="sftp_more_actions">More actions</string>
+    <string name="experience_section_title">Remote sharing &amp; experience</string>
+    <string name="clipboard_sync_title">Bidirectional clipboard sync</string>
+    <string name="clipboard_sync_desc">Sync copied text seamlessly between phone and remote computer</string>
+    <string name="remote_audio_title">Remote sound</string>
+    <string name="remote_audio_local">Play on phone</string>
+    <string name="remote_audio_remote">Keep on remote</string>
+    <string name="remote_audio_mute">Mute</string>
+    <string name="mic_redirect_title">Microphone redirection</string>
+    <string name="mic_redirect_desc">Use your phone microphone inside the remote session</string>
+    <string name="mic_permission_denied">Microphone permission denied. Microphone redirection remains off.</string>
+    <string name="camera_redirect_title">Camera redirection</string>
+    <string name="camera_redirect_desc">Share your phone camera with remote video apps</string>
+    <string name="camera_permission_denied">Camera permission denied. Camera redirection remains off.</string>
+    <string name="hw_decode_short_title">Hardware video decoding</string>
+    <string name="hw_decode_short_desc">H.264 / AVC444 MediaCodec acceleration with auto software fallback</string>
+    <string name="admin_session_title">Administrator console session (/admin)</string>
+    <string name="admin_session_desc">Connect directly to the Windows Server admin console session</string>
+    <string name="disconnected_banner_title">Connection lost</string>
+    <string name="disconnected_banner_action">Tap to reconnect</string>
+    <string name="ssh_disconnected_banner">Connection lost · Tap to reconnect</string>
+    <string name="rdp_disconnected_banner">Connection lost · Tap to reconnect</string>
 </resources>

@@ -22,8 +22,22 @@ import com.rdp.sync.ui.components.ProductNotice
 import com.rdp.sync.ui.components.SectionHeading
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.view.WindowManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Refresh
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rdp.sync.storage.RdpAudioMode
+import com.rdp.sync.storage.SessionExperiencePrefs
+import java.util.concurrent.atomic.AtomicReference
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -129,6 +143,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         preferences.getBoolean("adaptive_quality", false),
         preferences.getBoolean("hardware_decode", false)
     )) }
+    var clipboardSyncEnabled by remember(preferences) {
+        mutableStateOf(SessionExperiencePrefs.isClipboardSyncEnabled(context))
+    }
+    var audioMode by remember(preferences) {
+        mutableStateOf(SessionExperiencePrefs.getAudioMode(context))
+    }
     // A temporary trackpad toggle never overrides touch-first on the next session.
     var pointerMode by remember(device.id) { mutableStateOf(SessionUiDefaults.POINTER_MODE) }
     var attempt by remember(device.id) { mutableIntStateOf(0) }
@@ -166,6 +186,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val uiScope = rememberCoroutineScope()
     var status by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(context.getString(R.string.measuring_screen)) }
     var isConnected by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
+    var hadConnected by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
     var connecting by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(true) }
     var viewportSize by remember(device.id) { mutableStateOf(IntSize.Zero) }
     var inputWarning by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
@@ -222,6 +243,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionPassword = device.password
                 val connectionDomain = device.domain
                 val initialHardwareDecode = latestSettings.hardwareDecode
+                val connectionClipboardSync = SessionExperiencePrefs.isClipboardSyncEnabled(context)
+                val connectionAudioMode = SessionExperiencePrefs.getAudioMode(context)
+                val connectionMicEnabled = SessionExperiencePrefs.shouldEnableMicOnConnect(context)
+                val connectionCameraEnabled = SessionExperiencePrefs.shouldEnableCameraOnConnect(context)
+                val connectionAdminSession = device.adminSession
                 suspend fun connect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode) = withContext(Dispatchers.IO) {
                     attemptDriveGrant.connect { grantedMode ->
                         val connected = RdpConnector.connectDevice(
@@ -231,7 +257,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             fileTransferEnabled = connectionFileTransferEnabled,
                             sharedDriveMode = grantedMode,
                             driveSource = connectionSource,
-                            hardwareDecode = hwDecode && !compatibility
+                            hardwareDecode = hwDecode && !compatibility,
+                            clipboardSyncEnabled = connectionClipboardSync,
+                            audioMode = connectionAudioMode.code,
+                            micEnabled = connectionMicEnabled,
+                            cameraEnabled = connectionCameraEnabled,
+                            adminSession = connectionAdminSession
                         )
                         connected to RdpConnector.sessionGeneration()
                     }
@@ -266,6 +297,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     }
                     if (isConnected) {
                         previouslyConnected = true
+                        hadConnected = true
                         connecting = false
                         peerIsUnix = withContext(Dispatchers.IO) { RdpConnector.isPeerUnix() }
                         val display = withContext(Dispatchers.IO) {
@@ -342,6 +374,61 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         }
     }
     DisposableEffect(input, trustGuard, attemptDriveGrant) { onDispose { attemptDriveGrant.requestRevocation(); trustGuard.invalidate(); input.shutdown() } }
+
+    // Keep screen awake strictly while an RDP session is actively connected.
+    DisposableEffect(isConnected, context) {
+        val window = context.findRdpActivity()?.window
+        if (isConnected) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Bidirectional Android <-> Windows text clipboard sync with loopback guard (512 KB cap).
+    val lastSyncedClipboardText = remember(endpoint, attempt) { AtomicReference<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(isConnected, clipboardSyncEnabled, endpoint, attempt, lifecycleOwner) {
+        if (!isConnected || !clipboardSyncEnabled) {
+            onDispose {}
+        } else {
+            val systemClipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            fun pushLocalClipboard() {
+                val clip = runCatching { systemClipboard?.primaryClip }.getOrNull() ?: return
+                if (clip.itemCount <= 0) return
+                val text = runCatching { clip.getItemAt(0).coerceToText(context)?.toString() }.getOrNull()
+                if (text.isNullOrEmpty()) return
+                if (text == lastSyncedClipboardText.get()) return
+                lastSyncedClipboardText.set(text)
+                uiScope.launch(Dispatchers.IO) { RdpConnector.offerClipboardText(text) }
+            }
+            val clipListener = ClipboardManager.OnPrimaryClipChangedListener { pushLocalClipboard() }
+            val lifecycleObserver = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) pushLocalClipboard()
+            }
+            systemClipboard?.addPrimaryClipChangedListener(clipListener)
+            lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+            pushLocalClipboard()
+            onDispose {
+                systemClipboard?.removePrimaryClipChangedListener(clipListener)
+                lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            }
+        }
+    }
+    LaunchedEffect(isConnected, clipboardSyncEnabled, endpoint, attempt) {
+        if (!isConnected || !clipboardSyncEnabled) return@LaunchedEffect
+        val systemClipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        while (isActive && isConnected && clipboardSyncEnabled) {
+            val remoteText = withContext(Dispatchers.IO) { RdpConnector.pollRemoteClipboardText() }
+            if (!remoteText.isNullOrEmpty() && remoteText != lastSyncedClipboardText.get()) {
+                lastSyncedClipboardText.set(remoteText)
+                runCatching {
+                    systemClipboard?.setPrimaryClip(ClipData.newPlainText("RDPSync", remoteText))
+                }
+            }
+            delay(350)
+        }
+    }
 
     fun saveSettings(value: SessionDisplaySettings) {
         val hwChanged = value.hardwareDecode != settings.hardwareDecode
@@ -464,13 +551,40 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         update = { it.setPointerMode(pointerMode); it.setLogicalViewport(viewportSize.width, viewportSize.height) },
                         modifier = Modifier.fillMaxSize()
                     )
-                } else Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (connecting) CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(UiMessages.text(context, status), color = Color.White, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { showReconnect = true }) { Text(context.getString(R.string.reconnect)) }
-                    TextButton(onClick = { diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
+                } else {
+                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (connecting) CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text(UiMessages.text(context, status), color = Color.White, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { reconnect() }) { Text(context.getString(R.string.reconnect)) }
+                        TextButton(onClick = { diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
+                    }
+                    if (!connecting && !credentialsUnavailable && (hadConnected || status.contains("失败") || status.contains("断开"))) {
+                        Surface(
+                            onClick = { reconnect() },
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xE60F172A),
+                            border = BorderStroke(1.dp, Color(0xFF334155)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = context.getString(R.string.rdp_disconnected_banner),
+                                    color = Color(0xFFF8FAFC),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -656,7 +770,19 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         onSharedDrive = { showSettings = false; openSharedDrive() },
         onChange = ::saveSettings, onDismiss = { showSettings = false }, onDiagnostics = {
         diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true
-    })
+    },
+        clipboardSyncEnabled = clipboardSyncEnabled,
+        onClipboardSyncChange = { enabled ->
+            clipboardSyncEnabled = enabled
+            SessionExperiencePrefs.setClipboardSyncEnabled(context, enabled)
+            if (isConnected) reconnectRequired = true
+        },
+        audioMode = audioMode,
+        onAudioModeChange = { mode ->
+            audioMode = mode
+            SessionExperiencePrefs.setAudioMode(context, mode)
+            if (isConnected) reconnectRequired = true
+        })
     if (showReconnect) AlertDialog(onDismissRequest = { showReconnect = false }, title = { Text(context.getString(R.string.reconnect_title)) }, text = { Text(context.getString(R.string.reconnect_body)) },
         confirmButton = { TextButton(onClick = { showReconnect = false; reconnect() }) { Text(context.getString(R.string.reconnect)) } }, dismissButton = { TextButton(onClick = { showReconnect = false }) { Text(context.getString(R.string.cancel)) } })
     if (showPaste) {
@@ -737,7 +863,11 @@ internal fun SessionFloatingControls(input: RdpInputDispatcher, fullscreen: Bool
 internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Device, sessionInfo: String, adaptiveInfo: String, inputWarning: String,
     reconnectRequired: Boolean,
     onReconnect: () -> Unit, onChange: (SessionDisplaySettings) -> Unit, onDismiss: () -> Unit, onDiagnostics: () -> Unit,
-    onSharedDrive: () -> Unit = {}) {
+    onSharedDrive: () -> Unit = {},
+    clipboardSyncEnabled: Boolean = true,
+    onClipboardSyncChange: (Boolean) -> Unit = {},
+    audioMode: RdpAudioMode = RdpAudioMode.LOCAL,
+    onAudioModeChange: (RdpAudioMode) -> Unit = {}) {
     val context = LocalContext.current
     AlertDialog(onDismissRequest = onDismiss, title = { Text(context.getString(R.string.display_network)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -791,6 +921,28 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
                 Text(context.getString(R.string.hardware_decode), modifier = Modifier.padding(start = 8.dp))
             }
             Text(context.getString(R.string.hardware_decode_help), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = clipboardSyncEnabled, role = Role.Switch,
+                onValueChange = onClipboardSyncChange
+            ).semantics { contentDescription = context.getString(R.string.clipboard_sync_title) }, verticalAlignment = Alignment.CenterVertically) {
+                Switch(clipboardSyncEnabled, onCheckedChange = null)
+                Text(context.getString(R.string.clipboard_sync_title), modifier = Modifier.padding(start = 8.dp))
+            }
+            Text(context.getString(R.string.remote_audio_title), style = MaterialTheme.typography.titleSmall)
+            RdpAudioMode.entries.forEach { mode ->
+                val audioLabel = context.getString(when (mode) {
+                    RdpAudioMode.LOCAL -> R.string.remote_audio_local
+                    RdpAudioMode.REMOTE -> R.string.remote_audio_remote
+                    RdpAudioMode.MUTE -> R.string.remote_audio_mute
+                })
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = audioMode == mode, role = Role.RadioButton,
+                    onClick = { onAudioModeChange(mode) }
+                ), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = audioMode == mode, onClick = null)
+                    Text(audioLabel, modifier = Modifier.weight(1f))
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text(context.getString(R.string.gesture_help), style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
@@ -843,4 +995,10 @@ internal fun CertificateTrustDialog(pending: PendingCertificateTrust, saving: Bo
         confirmButton = { TextButton(onClick = onTrust, enabled = independentlyChecked && !saving) { Text(if (saving) context.getString(R.string.saving) else if (pending.changed) context.getString(R.string.fingerprint_replace) else context.getString(R.string.fingerprint_save)) } },
         dismissButton = { TextButton(onClick = onCancel, enabled = !saving) { Text(context.getString(R.string.cancel_connection)) } }
     )
+}
+
+private tailrec fun Context.findRdpActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findRdpActivity()
+    else -> null
 }

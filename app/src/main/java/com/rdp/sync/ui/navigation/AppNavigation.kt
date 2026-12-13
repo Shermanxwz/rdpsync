@@ -95,6 +95,7 @@ fun AppNavigation() {
                         rdpServerName = device.rdpServerName,
                         width = device.width,
                         height = device.height,
+                        adminSession = device.adminSession,
                         onSaved = { navController.popFrom(backStackEntry) }
                     )
                 },

@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -65,6 +68,9 @@ import com.rdp.sync.R
 import com.rdp.sync.network.ssh.SshProfileWire
 import com.rdp.sync.network.ssh.SshTerminalSession
 import com.rdp.sync.network.ssh.mapTerminalKeyInput
+import com.rdp.sync.storage.SessionExperiencePrefs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private val TermBg = Color(0xFF0E1320)
@@ -191,7 +197,18 @@ internal fun SshTerminalPreview(
     var alt by remember { mutableStateOf(false) }
     var showSymbols by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var fontSizeSp by remember(defaultFontSizeSp) { mutableFloatStateOf(defaultFontSizeSp) }
+    var fontSizeSp by remember(context, defaultFontSizeSp) {
+        mutableFloatStateOf(SessionExperiencePrefs.getSshFontSizeSp(context, defaultFontSizeSp))
+    }
+    var zoomPillSp by remember { mutableStateOf<Float?>(null) }
+    fun updateFontSizeSp(next: Float, showPill: Boolean = false) {
+        val stepped = ((next.coerceIn(SessionExperiencePrefs.SSH_FONT_MIN_SP, SessionExperiencePrefs.SSH_FONT_MAX_SP) * 2f).roundToInt()) / 2f
+        if (stepped != fontSizeSp) {
+            fontSizeSp = stepped
+            SessionExperiencePrefs.setSshFontSizeSp(context, stepped)
+        }
+        if (showPill) zoomPillSp = stepped
+    }
     var scrollOffsetLines by remember { mutableIntStateOf(0) }
     var scrollDragRemainder by remember { mutableFloatStateOf(0f) }
     var selectionMode by remember { mutableStateOf(initialSelectionMode) }
@@ -203,6 +220,9 @@ internal fun SshTerminalPreview(
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) { delay(2000); toastMessage = null }
+    }
+    LaunchedEffect(zoomPillSp) {
+        if (zoomPillSp != null) { delay(1200); zoomPillSp = null }
     }
 
     val density = LocalDensity.current
@@ -233,6 +253,16 @@ internal fun SshTerminalPreview(
     }
 
     val connected = status == SshTerminalSession.Status.CONNECTED
+    // Keep screen awake strictly while an SSH session is actively connected.
+    DisposableEffect(connected, view) {
+        val hostWindow = (view.parent as? DialogWindowProvider)?.window ?: context.findSshActivity()?.window
+        if (connected) hostWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else hostWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            hostWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     fun sendRaw(value: String) {
         if (value.isNotEmpty()) { scrollOffsetLines = 0; session.send(value) }
     }
@@ -248,14 +278,51 @@ internal fun SshTerminalPreview(
     }
     fun pasteFromClipboard() {
         val clip = clipboard.getText()?.text ?: return
-        if (clip.isNotEmpty() && connected) sendRaw(clip.replace("\r\n", "\r").replace("\n", "\r"))
+        if (clip.isEmpty() || !connected) return
+        val normalized = clip.replace("\r\n", "\r").replace("\n", "\r")
+        scrollOffsetLines = 0
+        val bracketed = "\u001b[200~$normalized\u001b[201~"
+        if (bracketed.toByteArray(Charsets.UTF_8).size <= 4096) {
+            session.send(bracketed)
+        } else {
+            session.send("\u001b[200~")
+            var idx = 0
+            while (idx < normalized.length) {
+                val end = (idx + 1024).coerceAtMost(normalized.length)
+                session.send(normalized.substring(idx, end))
+                idx = end
+            }
+            session.send("\u001b[201~")
+        }
     }
+    fun isSmartTokenChar(ch: Char): Boolean =
+        ch.isLetterOrDigit() || ch in "_-./:~?=&%#@+"
     fun enterSelectionAt(row: Int? = null, col: Int? = null) {
         selectionMode = true
         keyboardController?.hide()
         val topGlobalRow = (frame.scrollback.size - scrollOffsetLines).coerceAtLeast(0)
         val r = row ?: topGlobalRow
         val c = col ?: 0
+        val line = frame.lineAt(r)
+        if (row != null && col != null && line != null && line.isNotEmpty()) {
+            val clamped = c.coerceIn(0, line.lastIndex)
+            val tapped = line[clamped].text.firstOrNull() ?: ' '
+            if (!tapped.isWhitespace() && isSmartTokenChar(tapped)) {
+                var left = clamped
+                while (left > 0) {
+                    val ch = line[left - 1].text.firstOrNull() ?: ' '
+                    if (!ch.isWhitespace() && isSmartTokenChar(ch)) left-- else break
+                }
+                var right = clamped
+                while (right < line.lastIndex) {
+                    val ch = line[right + 1].text.firstOrNull() ?: ' '
+                    if (!ch.isWhitespace() && isSmartTokenChar(ch)) right++ else break
+                }
+                selStart = r to left
+                selEnd = r to right
+                return
+            }
+        }
         selStart = r to c
         selEnd = r to (c + 12).coerceAtMost((frame.lines.firstOrNull()?.lastIndex ?: 0).coerceAtLeast(0))
     }
@@ -317,16 +384,16 @@ internal fun SshTerminalPreview(
                             onClick = { showMenu = false; session.clearScreen(); scrollOffsetLines = 0 },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ssh_term_font_smaller) + " (${formatFontSp((fontSizeSp - 1f).coerceAtLeast(9.5f))})", color = TermTextPrimary) },
+                            text = { Text(stringResource(R.string.ssh_term_font_smaller) + " (${formatFontSp((fontSizeSp - 1f).coerceAtLeast(SessionExperiencePrefs.SSH_FONT_MIN_SP))})", color = TermTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.TextDecrease, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
-                            enabled = fontSizeSp > 9.5f,
-                            onClick = { fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(9.5f) },
+                            enabled = fontSizeSp > SessionExperiencePrefs.SSH_FONT_MIN_SP,
+                            onClick = { updateFontSizeSp(fontSizeSp - 1f, showPill = true) },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ssh_term_font_larger) + " (${formatFontSp((fontSizeSp + 1f).coerceAtMost(18.5f))})", color = TermTextPrimary) },
+                            text = { Text(stringResource(R.string.ssh_term_font_larger) + " (${formatFontSp((fontSizeSp + 1f).coerceAtMost(SessionExperiencePrefs.SSH_FONT_MAX_SP))})", color = TermTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.TextIncrease, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
-                            enabled = fontSizeSp < 18.5f,
-                            onClick = { fontSizeSp = (fontSizeSp + 1f).coerceAtMost(18.5f) },
+                            enabled = fontSizeSp < SessionExperiencePrefs.SSH_FONT_MAX_SP,
+                            onClick = { updateFontSizeSp(fontSizeSp + 1f, showPill = true) },
                         )
                         if (onReconnect != null) {
                             DropdownMenuItem(
@@ -369,33 +436,45 @@ internal fun SshTerminalPreview(
             }
         }
 
-        // Subtle status pill ONLY when not connected
+        // Compact frosted dark top banner when disconnected or connecting
         if (!connected) {
+            val canQuickReconnect = onReconnect != null && (status == SshTerminalSession.Status.CLOSED || status == SshTerminalSession.Status.FAILED)
             Surface(
-                color = Color(0xFF1A2236),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-                shape = RoundedCornerShape(8.dp),
+                color = Color(0xE6161E31),
+                border = BorderStroke(1.dp, if (canQuickReconnect) Color(0xFF334155) else Color(0xFF232C42)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .let { base -> if (canQuickReconnect) base.clickable { onReconnect?.invoke() } else base },
+                shape = RoundedCornerShape(10.dp),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val statusText = when (status) {
-                        SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> stringResource(R.string.ssh_terminal_status_connecting)
-                        SshTerminalSession.Status.CLOSED -> stringResource(R.string.ssh_terminal_status_closed)
-                        SshTerminalSession.Status.FAILED -> stringResource(R.string.ssh_terminal_status_failed)
-                        SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
-                        SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
-                        else -> ""
-                    }
-                    Text(statusText, color = Color(0xFFFBBF24), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    if (prompt != null) {
-                        Text(stringResource(R.string.ssh_terminal_pin_pending), color = TermTextMuted, fontSize = 11.sp)
-                    }
-                    if (onReconnect != null && (status == SshTerminalSession.Status.CLOSED || status == SshTerminalSession.Status.FAILED)) {
-                        TextButton(onClick = onReconnect, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                            Text(stringResource(R.string.ssh_term_reconnect), color = TermEmerald, fontSize = 12.sp)
+                    if (canQuickReconnect) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = TermEmerald, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = stringResource(R.string.ssh_disconnected_banner),
+                            color = TermTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        val statusText = when (status) {
+                            SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> stringResource(R.string.ssh_terminal_status_connecting)
+                            SshTerminalSession.Status.CLOSED -> stringResource(R.string.ssh_terminal_status_closed)
+                            SshTerminalSession.Status.FAILED -> stringResource(R.string.ssh_terminal_status_failed)
+                            SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
+                            SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
+                            else -> ""
+                        }
+                        Text(statusText, color = Color(0xFFFBBF24), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        if (prompt != null) {
+                            Text(stringResource(R.string.ssh_terminal_pin_pending), color = TermTextMuted, fontSize = 11.sp)
                         }
                     }
                 }
@@ -446,6 +525,34 @@ internal fun SshTerminalPreview(
                     .background(TermBg)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .onSizeChanged { viewport = it }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var prevSpan = 0f
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                if (pressed.size >= 2) {
+                                    val p0 = pressed[0].position
+                                    val p1 = pressed[1].position
+                                    val span = hypot(p0.x - p1.x, p0.y - p1.y)
+                                    if (prevSpan > 16f && span > 16f) {
+                                        val ratio = span / prevSpan
+                                        if (ratio < 0.97f || ratio > 1.03f) {
+                                            updateFontSizeSp(fontSizeSp * ratio, showPill = true)
+                                            prevSpan = span
+                                        }
+                                    } else {
+                                        prevSpan = span
+                                    }
+                                    pressed.forEach { it.consume() }
+                                } else {
+                                    prevSpan = 0f
+                                }
+                            }
+                        }
+                    }
                     .pointerInput(selectionMode, cellWidth, cellHeight, frame.scrollback.size, scrollOffsetLines) {
                         detectTapGestures(
                             onTap = {
@@ -615,6 +722,23 @@ internal fun SshTerminalPreview(
                         Icon(Icons.Default.ArrowDownward, null, tint = TermEmerald, modifier = Modifier.size(14.dp))
                         Text(stringResource(R.string.ssh_term_scroll_bottom), color = TermEmerald, fontSize = 11.sp)
                     }
+                }
+            }
+
+            zoomPillSp?.let { sp ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xE6161E31),
+                    border = BorderStroke(1.dp, TermEmerald.copy(alpha = 0.45f)),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                ) {
+                    Text(
+                        text = formatFontSp(sp),
+                        color = TermEmerald,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
                 }
             }
 
