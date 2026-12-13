@@ -257,8 +257,6 @@ namespace _1RM.View.ServerView
             {
                 return _cmdAdd ??= new RelayCommand((o) =>
                 {
-                    if (View is ServerListPageView view)
-                        view.CbPopForInExport.IsChecked = false;
                     GlobalEventHelper.OnGoToServerAddPage?.Invoke(TagFilters.Where<TagFilter>(x => x.IsIncluded == true).Select(x => x.TagName).ToList(), o as DataSourceBase);
                 });
             }
@@ -283,7 +281,6 @@ namespace _1RM.View.ServerView
                                 try
                                 {
                                     MaskLayerController.ShowProcessingRing(IoC.Translate("Caution: Your data will be saved unencrypted!"));
-                                    view.CbPopForInExport.IsChecked = false;
                                     var path = SelectFileHelper.SaveFile(
                                         title: IoC.Translate("Caution: Your data will be saved unencrypted!"),
                                         filter: "json|*.json",
@@ -329,8 +326,6 @@ namespace _1RM.View.ServerView
                 return new Tuple<DataSourceBase?, string?>(null, null);
             }
             // select file with filter
-            if (this.View is ServerListPageView view)
-                view.CbPopForInExport.IsChecked = false;
             var path = SelectFileHelper.OpenFile(title: IoC.Translate("import_server_dialog_title"), filter: filter);
             return path == null ? new Tuple<DataSourceBase?, string?>(null, null) : new Tuple<DataSourceBase?, string?>(source, path);
         }
@@ -351,8 +346,6 @@ namespace _1RM.View.ServerView
             }
 
             // select file with filter
-            if (this.View is ServerListPageView view)
-                view.CbPopForInExport.IsChecked = false;
             var path = SelectFileHelper.OpenFile(title: IoC.Translate("import_server_dialog_title"), filter: filter);
             return path == null ? new Tuple<DataSourceBase?, string?>(null, null) : new Tuple<DataSourceBase?, string?>(source, path);
         }
