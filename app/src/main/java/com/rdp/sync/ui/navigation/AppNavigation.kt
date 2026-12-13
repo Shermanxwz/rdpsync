@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -22,6 +24,11 @@ import com.rdp.sync.ui.screens.RdpConnectionScreen
 import com.rdp.sync.ui.screens.SshProfilesScreen
 import com.rdp.sync.ui.screens.WebDavSettingsDialog
 import com.rdp.sync.viewmodel.DeviceViewModel
+
+// An outgoing toolbar can still receive taps during the exit animation. Only the
+// entry that owns the callback may pop itself, and never the last screen.
+private fun NavController.popFrom(source: NavBackStackEntry): Boolean =
+    currentBackStackEntry === source && previousBackStackEntry != null && popBackStack()
 
 @Composable
 fun AppNavigation() {
@@ -51,10 +58,10 @@ fun AppNavigation() {
             )
         }
 
-        composable("ssh_profiles") {
+        composable("ssh_profiles") { backStackEntry ->
             var showSettings by remember { mutableStateOf(false) }
             SshProfilesScreen(
-                onBack = { navController.popBackStack() },
+                onBack = { navController.popFrom(backStackEntry) },
                 davTarget = viewModel.sshDavTargetFor(uiState),
                 onSettings = { showSettings = true },
                 onSync = viewModel::syncSshProfiles,
@@ -72,7 +79,7 @@ fun AppNavigation() {
             )
         }
 
-        composable("device_edit") {
+        composable("device_edit") { backStackEntry ->
             DeviceEditScreen(
                 device = null,
                 errorMessage = uiState.error,
@@ -88,10 +95,10 @@ fun AppNavigation() {
                         rdpServerName = device.rdpServerName,
                         width = device.width,
                         height = device.height,
-                        onSaved = { navController.popBackStack() }
+                        onSaved = { navController.popFrom(backStackEntry) }
                     )
                 },
-                onCancel = { navController.popBackStack() }
+                onCancel = { navController.popFrom(backStackEntry) }
             )
         }
 
@@ -107,9 +114,9 @@ fun AppNavigation() {
                     errorMessage = uiState.error,
                     isSaving = uiState.isSaving,
                     onSave = { updatedDevice ->
-                        viewModel.updateDevice(updatedDevice, onSaved = { navController.popBackStack() })
+                        viewModel.updateDevice(updatedDevice, onSaved = { navController.popFrom(backStackEntry) })
                     },
-                    onCancel = { navController.popBackStack() }
+                    onCancel = { navController.popFrom(backStackEntry) }
                 )
             }
         }
@@ -123,7 +130,7 @@ fun AppNavigation() {
             if (device != null) {
                 DeviceDetailScreen(
                     device = device,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popFrom(backStackEntry) },
                     onEdit = { navController.navigate("device_edit/${device.id}") },
                     onConnect = {
                         val endpoint = CertificateEndpoint.of(device.id, device.host, device.port, device.rdpServerName)
@@ -135,8 +142,7 @@ fun AppNavigation() {
                         navController.navigate("rdp_connection/${device.id}")
                     },
                     onDelete = {
-                        viewModel.deleteDevice(device)
-                        navController.popBackStack()
+                        if (navController.popFrom(backStackEntry)) viewModel.deleteDevice(device)
                     }
                 )
             }
@@ -159,7 +165,9 @@ fun AppNavigation() {
                 RdpConnectionScreen(
                     device = device,
                     initialSharedDriveMode = initialMode,
-                    onBack = { sharedDriveGrant = null; navController.popBackStack() }
+                    onBack = {
+                        if (navController.popFrom(backStackEntry)) sharedDriveGrant = null
+                    }
                 )
             }
         }

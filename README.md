@@ -189,7 +189,7 @@ export JAVA_HOME=/path/to/jdk-21
 bash scripts/build-apk.sh
 ```
 
-The script builds FreeRDP and OpenSSL from pinned sources, runs tests and lint, verifies APKs and writes a checksum. The current source builds `com.rdp.sync`, version 1.5.1, code 24. A development signer cannot upgrade an official installation. Test on a disposable emulator or a separate device and keep your existing installation intact.
+The script builds FreeRDP and OpenSSL from pinned sources, runs tests and lint, verifies APKs and writes a checksum. The current source builds `com.rdp.sync`, version 1.5.2, code 25. A development signer cannot upgrade an official installation. Test on a disposable emulator or a separate device and keep your existing installation intact.
 
 ### Build the Windows candidate
 

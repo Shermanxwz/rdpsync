@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2 (Android)
+
+- Fix a blank home screen after tapping Back twice in quick succession. A departing SSH or RDP screen can only close itself. A delayed callback from an earlier visit cannot close a newly opened screen.
+- Cover repeated taps, Android Back and nested editor navigation on phone and expanded layouts.
+
 ## 1.5.1
 
 - Reuse the RDP list, sorting controls, sync menu and settings on Android. Tap a host to open a terminal or use the folder icon for SFTP.

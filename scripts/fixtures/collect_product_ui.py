@@ -141,6 +141,7 @@ def verify_xml(out, layout):
     marker = out / 'instrumentation-start.marker'
     reports = list(base.rglob('TEST*.xml')); assert reports
     found = set()
+    navigation = set()
     ssh_found = set()
     device_ssh = []
     for report in reports:
@@ -151,7 +152,10 @@ def verify_xml(out, layout):
         for case in root.iter('testcase'):
             assert not any(case.find(k) is not None for k in ('failure', 'error', 'skipped'))
             name = case.get('name')
-            if case.get('classname') == 'com.rdp.sync.SshDeviceLoopbackTest':
+            if case.get('classname') == 'com.rdp.sync.AppNavigationTest':
+                assert name not in navigation
+                navigation.add(name)
+            elif case.get('classname') == 'com.rdp.sync.SshDeviceLoopbackTest':
                 device_ssh.append(name)
             elif case.get('classname') == 'com.rdp.sync.SshProfilesUiTest':
                 assert name not in ssh_found; ssh_found.add(name)
@@ -159,13 +163,17 @@ def verify_xml(out, layout):
                 assert case.get('classname') == CLASS
                 assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
+    assert navigation == {'repeatedSshBackKeepsHomeUsable',
+                          'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
+                          'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
     assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found
     assert device_ssh == ['verifiedTerminalAndSftpWithDeviceKeystore'], device_ssh
     (out / 'verified-ssh-on-emulator.json').write_text(json.dumps({'methods': device_ssh, 'layout': layout}, indent=2))
     (out / 'verified-ssh-ui-smoke.json').write_text(json.dumps({'methods': sorted(ssh_found), 'layout': layout}, indent=2))
     (out / 'verified-ui-tests.json').write_text(json.dumps({
         'tests': len(found), 'failures': 0, 'errors': 0, 'skipped': 0,
-        'class': CLASS, 'methods': sorted(found), 'layout': layout, 'after_only': True}, indent=2))
+        'class': CLASS, 'methods': sorted(found), 'navigation': sorted(navigation),
+        'layout': layout, 'after_only': True}, indent=2))
 
 
 if __name__ == '__main__':

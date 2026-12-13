@@ -90,7 +90,7 @@ class LauncherTests(unittest.TestCase):
             (root / "scripts").mkdir()
             (root / "build").mkdir()
             (root / "scripts/verify-apk.py").write_text(
-                "import sys\nprint(\"package: versionCode='24' versionName='1.5.1'\")\n"
+                "import sys\nprint(\"package: versionCode='25' versionName='1.5.2'\")\n"
                 "print('APK verification passed')\nsys.exit(19 if 'release' in sys.argv[1] else 0)\n")
             result = subprocess.run(["bash", "-e", "-c", body], cwd=root, capture_output=True)
             self.assertEqual(result.returncode, 19, result.stderr)
