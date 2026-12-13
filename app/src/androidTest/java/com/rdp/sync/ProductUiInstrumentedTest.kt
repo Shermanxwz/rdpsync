@@ -441,7 +441,7 @@ class ProductUiInstrumentedTest {
             if ("sftp-browser" in capturePlan) {
                 show("sftp_browser", capture = false)
                 compose.onNodeWithText("docker-compose.yml").assertIsDisplayed()
-                compose.onNodeWithText("rwxr-xr-x", substring = true).assertExists()
+                compose.onAllNodesWithText("rwxr-xr-x", substring = true).onFirst().assertExists()
                 screenshot("$prefix-sftp-browser")
             }
             assertEquals("Every planned image must be captured exactly once", capturePlan.map { "$prefix-$it.png" }.toSet(), capturedFiles.map { it.getString("filename") }.toSet())
