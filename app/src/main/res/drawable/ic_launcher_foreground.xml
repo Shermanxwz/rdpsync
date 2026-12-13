@@ -4,43 +4,40 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Soft grounded screen shadow -->
+    <path
+        android:fillColor="#48031216"
+        android:pathData="M35.5,33.5H72.5A7.5,7.5 0,0 1,80 41V60.5A7.5,7.5 0,0 1,72.5 68H35.5A7.5,7.5 0,0 1,28 60.5V41A7.5,7.5 0,0 1,35.5 33.5Z" />
+    <!-- Obsidian glass remote display -->
+    <path
+        android:fillColor="#FF091519"
+        android:pathData="M35.5,31H72.5A7.5,7.5 0,0 1,80 38.5V58A7.5,7.5 0,0 1,72.5 65.5H35.5A7.5,7.5 0,0 1,28 58V38.5A7.5,7.5 0,0 1,35.5 31Z" />
+    <!-- Subtle inner glass top rim -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#93C5FD"
-        android:strokeAlpha="0.76"
-        android:strokeWidth="4.2"
-        android:strokeLineCap="round"
-        android:pathData="M30,74Q54,55 78,74" />
+        android:strokeColor="#24FFFFFF"
+        android:strokeWidth="0.6"
+        android:pathData="M35.5,31.3H72.5A7.2,7.2 0,0 1,79.7 38.5V58A7.2,7.2 0,0 1,72.5 65.2H35.5A7.2,7.2 0,0 1,28.3 58V38.5A7.2,7.2 0,0 1,35.5 31.3Z" />
+    <!-- Luminous mint '>' chevron -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#E0F2FE"
-        android:strokeAlpha="0.92"
-        android:strokeWidth="3.0"
-        android:strokeLineCap="round"
-        android:pathData="M36,74Q54,61 72,74" />
-    <path
-        android:fillColor="#0F172A"
-        android:pathData="M32,31L76,31A5,5 0 0,1 81,36L81,60A5,5 0 0,1 76,65L32,65A5,5 0 0,1 27,60L27,36A5,5 0 0,1 32,31Z" />
-    <path
-        android:fillColor="#F0F9FF"
-        android:pathData="M34,35L74,35A3,3 0 0,1 77,38L77,58A3,3 0 0,1 74,61L34,61A3,3 0 0,1 31,58L31,38A3,3 0 0,1 34,35Z" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#2563EB"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:pathData="M38,45L51,45M38,52L60,52" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#0EA5E9"
-        android:strokeWidth="3.5"
+        android:strokeColor="#FF5EEAD4"
+        android:strokeWidth="4.9"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M64,41L72,48L64,55" />
+        android:pathData="M40.2,41.2L51.4,48.3L40.2,55.4" />
+    <!-- Pure white '_' prompt bar -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M49,65L59,65L59,71L49,71Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF8FAFC"
+        android:strokeWidth="4.7"
+        android:strokeLineCap="round"
+        android:pathData="M57.4,54.6H67.8" />
+    <!-- Minimal floating pure-white base capsule -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M43,70L65,70A2.5,2.5 0 0,1 65,75L43,75A2.5,2.5 0 0,1 43,70Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#F5F0FDFA"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:pathData="M44.2,74.2H63.8" />
 </vector>

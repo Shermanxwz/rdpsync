@@ -134,18 +134,49 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
 
     private static Button CreateToolbarButton(string label, string tooltip, Action onClick, bool isAccent = false)
     {
+        var borderFactory = new FrameworkElementFactory(typeof(Border));
+        borderFactory.Name = "Bd";
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        borderFactory.SetValue(Border.SnapsToDevicePixelsProperty, true);
+        borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(Control.Background))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
+        });
+        borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(Control.BorderBrush))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
+        });
+        borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding(nameof(Control.BorderThickness))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
+        });
+        borderFactory.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding(nameof(Control.Padding))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
+        });
+        var presenterFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenterFactory.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenterFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        borderFactory.AppendChild(presenterFactory);
+
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = borderFactory };
+        var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hoverTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.86, "Bd"));
+        template.Triggers.Add(hoverTrigger);
+
         var btn = new Button
         {
             Content = label,
             ToolTip = tooltip,
             FontSize = 11.5,
             FontWeight = isAccent ? FontWeights.SemiBold : FontWeights.Normal,
-            Padding = new Thickness(8, 3, 8, 3),
-            Margin = new Thickness(4, 0, 0, 0),
-            MinHeight = 24,
+            Padding = new Thickness(9, 3, 9, 3),
+            Margin = new Thickness(5, 0, 0, 0),
+            MinHeight = 25,
             BorderThickness = new Thickness(1),
             Cursor = System.Windows.Input.Cursors.Hand,
-            Focusable = false
+            Focusable = false,
+            Template = template
         };
         btn.SetResourceReference(Control.BackgroundProperty, isAccent ? "RsPrimaryContainerBrush" : "RsCardBrush");
         btn.SetResourceReference(Control.ForegroundProperty, isAccent ? "RsPrimaryBrush" : "RsTextPrimaryBrush");
