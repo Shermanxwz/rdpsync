@@ -32,7 +32,9 @@
         "editor",
         "profiles",
         "session-menu-open",
-        "settings-options"
+        "settings-options",
+        "sftp-browser",
+        "ssh-terminal"
       ]
     },
     "englishLight": {
@@ -54,6 +56,8 @@
         "empty",
         "plaintext-warning",
         "profiles",
+        "sftp-browser",
+        "ssh-terminal",
         "trust",
         "webdav"
       ]
@@ -70,6 +74,9 @@
         "profiles",
         "session-menu-open",
         "settings",
+        "sftp-browser",
+        "ssh-terminal",
+        "ssh-terminal-selection",
         "webdav"
       ]
     },
@@ -84,6 +91,8 @@
         "editor",
         "empty",
         "profiles",
+        "sftp-browser",
+        "ssh-terminal",
         "trust",
         "webdav"
       ]
@@ -100,6 +109,9 @@
         "profiles",
         "session-menu-open",
         "settings",
+        "sftp-browser",
+        "ssh-terminal",
+        "ssh-terminal-selection",
         "webdav"
       ]
     }

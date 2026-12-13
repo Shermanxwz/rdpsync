@@ -21,6 +21,9 @@ STATE_OVERRIDES = {
     'space-busy-error': 'space_busy', 'drive-write-consent': 'drive_consent',
     'drive-stop-confirmation': 'drive_accepted', 'plaintext-warning': 'sync',
     'previous-fingerprint': 'changed',
+    'ssh-terminal': 'ssh_terminal',
+    'ssh-terminal-selection': 'ssh_terminal',
+    'sftp-browser': 'sftp_browser',
 }
 
 
