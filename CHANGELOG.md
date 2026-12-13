@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.7 (Android) - 2026-12-14
+
+- Removed the static `1280 × 720` resolution pill and hardcoded `TLS · NLA` badge from Android home RDP cards so cards stay clean and uncluttered.
+- Home RDP cards now only display status badges when genuinely relevant (`Admin` when `/admin` console session is enabled, or missing/locked password warning).
+
 ## 1.5.6 - 2026-12-14
 
 ### Brand & Unified Icon (Desktop + Mobile 1:1)
