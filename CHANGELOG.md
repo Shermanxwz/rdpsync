@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.5 - 2026-12-14
+
+### Android
+- Redesigned the SSH terminal to match Termius's dark midnight-navy visual language (`#0E1320`, top session tab pills with emerald active state, crisp ANSI palette, bright emerald block cursor) while using the native mobile IME with a compact 2-row Termius accessory bar (selection/copy, paste, `{}` symbol strip, SFTP shortcut, sticky `Ctrl`/`Alt`, arrow keys, `Tab`/`Esc`/`Del`).
+- Added a 1,200-line terminal scrollback buffer and drag text selection with a floating Copy / Copy All / Paste bar, and removed `FLAG_SECURE` (`SecureFlagPolicy.SecureOn`) from SSH dialogs so users can take screenshots freely.
+- Upgraded the Android SFTP browser to a full read/write manager supporting file downloads (SAF), in-app text editing and save-back, permissions (`chmod`), local file uploads, new folders, rename, recursive directory delete, quick action bar, soft light-theme badges, and non-truncating compact metadata.
+- Removed the redundant "Show toolbar" toggle from the connected RDP floating HUD and redesigned the menu into an equal-height symmetric grid (`1 full-width + 2×2`) that stays clean across 320dp/600dp and 1.0x/1.5x font scaling.
+
+### Windows
+- Refined home cards into a balanced 3-column layout (`320×174`) showing full device names without horizontal or vertical clipping, removed multi-select checkboxes, selection green outlines, duplicate actions, and legacy PuTTY/WinSCP blocks, and unified RDP and SSH cards with consistent bottom-row SVG icon buttons.
+- Fixed the reorder banner layout so it pushes the card grid down cleanly without overlapping top-row cards.
+- Replaced the legacy full-page server editor with the modern centered rounded New/Edit Device modal featuring a segmented pill protocol selector and unlocked host/port/username editing for existing SSH profiles.
+- Restored usable protocols with built-in WebView2 `xterm.js` runners for Telnet and Serial, direct SFTP explorer routing, and optional local VNC viewer selection, paired with dynamic top protocol tabs that appear when devices are added and disappear when the last device of a protocol is deleted.
+- Upgraded the Windows SFTP explorer with full dark/light theme support, async text editing/saving, file & folder download, upload, permissions (`chmod`), mkdir, rename, recursive folder delete, context menu, keyboard shortcuts, and human-readable file sizes.
+- Localized remaining raw English SSH WebDAV sync banner messages into clean Chinese.
+
 ## 1.5.2 (Android)
 
 - Fix a blank home screen after tapping Back twice in quick succession. A departing SSH or RDP screen can only close itself. A delayed callback from an earlier visit cannot close a newly opened screen.

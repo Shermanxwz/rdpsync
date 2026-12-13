@@ -87,7 +87,7 @@ jobs:
           $publishDir = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64"
           $distDir = Join-Path $env:RUNNER_TEMP "dist"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          $zipName = "RdpSync-v1.5.4-win-x64-portable.zip"
+          $zipName = "RdpSync-v1.5.5-win-x64-portable.zip"
           $zipPath = Join-Path $distDir $zipName
           $shaPath = Join-Path $distDir "$zipName.sha256"
           Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force
@@ -218,6 +218,6 @@ jobs:
         with:
           name: rdpsync-windows-portable-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            ${{ runner.temp }}/dist/RdpSync-v1.5.4-win-x64-portable.zip
-            ${{ runner.temp }}/dist/RdpSync-v1.5.4-win-x64-portable.zip.sha256
+            ${{ runner.temp }}/dist/RdpSync-v1.5.5-win-x64-portable.zip
+            ${{ runner.temp }}/dist/RdpSync-v1.5.5-win-x64-portable.zip.sha256
           if-no-files-found: error
