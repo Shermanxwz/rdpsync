@@ -1,3 +1,4 @@
+using _1RM.Model.Protocol;
 using _1RM.Service.Sync;
 using _1RM.Model;
 using _1RM.Service.DataSource;
@@ -48,6 +49,11 @@ namespace _1RM.Service
         public bool DoNotCheckNewVersion = false;
         public int CloseButtonBehavior = (int)EnumCloseButtonBehavior.Minimize;
         public bool ConfirmBeforeClosingSession = false;
+        public int TerminalFontSize = 14;
+        public string FullscreenOrbEdge = "Right";
+        public double FullscreenOrbRatio = 0.28;
+        public string LastSshPrivateKeyPath = "";
+        public Dictionary<string, string> SshHostKeyPaths = new(StringComparer.OrdinalIgnoreCase);
         [DefaultValue(true)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool ShowSessionIconInSessionWindow = true;
@@ -176,6 +182,55 @@ namespace _1RM.Service
         #endregion
     }
 
+    public class RdpDefaultsConfig
+    {
+        public bool EnableClipboard { get; set; } = true;
+        public bool EnableDiskDrives { get; set; } = false;
+        public bool EnableRedirectDrivesPlugIn { get; set; } = false;
+        public EAudioRedirectionMode AudioRedirectionMode { get; set; } = EAudioRedirectionMode.RedirectToLocal;
+        public bool EnableAudioCapture { get; set; } = false;
+        public bool EnablePrinters { get; set; } = false;
+        public bool EnableRedirectCameras { get; set; } = false;
+        public bool EnableSmartCardsAndWinHello { get; set; } = false;
+        public bool EnablePorts { get; set; } = false;
+        public ERdpFullScreenFlag RdpFullScreenFlag { get; set; } = ERdpFullScreenFlag.EnableFullScreen;
+        public bool IsConnWithFullScreen { get; set; } = false;
+        public ERdpWindowResizeMode RdpWindowResizeMode { get; set; } = ERdpWindowResizeMode.AutoResize;
+
+        public void ApplyTo(RDP rdp)
+        {
+            rdp.EnableClipboard = EnableClipboard;
+            rdp.EnableDiskDrives = EnableDiskDrives;
+            rdp.EnableRedirectDrivesPlugIn = EnableRedirectDrivesPlugIn;
+            rdp.AudioRedirectionMode = AudioRedirectionMode;
+            rdp.EnableAudioCapture = EnableAudioCapture;
+            rdp.EnablePrinters = EnablePrinters;
+            rdp.EnableRedirectCameras = EnableRedirectCameras;
+            rdp.EnableSmartCardsAndWinHello = EnableSmartCardsAndWinHello;
+            rdp.EnablePorts = EnablePorts;
+            rdp.RdpFullScreenFlag = RdpFullScreenFlag;
+            rdp.IsConnWithFullScreen = IsConnWithFullScreen;
+            rdp.RdpWindowResizeMode = RdpWindowResizeMode;
+            rdp.IsFullScreenWithConnectionBar = false;
+        }
+
+        public void CaptureFrom(RDP rdp)
+        {
+            EnableClipboard = rdp.EnableClipboard ?? true;
+            EnableDiskDrives = rdp.EnableDiskDrives ?? false;
+            EnableRedirectDrivesPlugIn = rdp.EnableRedirectDrivesPlugIn ?? false;
+            AudioRedirectionMode = rdp.AudioRedirectionMode ?? EAudioRedirectionMode.RedirectToLocal;
+            EnableAudioCapture = rdp.EnableAudioCapture ?? false;
+            EnablePrinters = rdp.EnablePrinters ?? false;
+            EnableRedirectCameras = rdp.EnableRedirectCameras ?? false;
+            EnableSmartCardsAndWinHello = rdp.EnableSmartCardsAndWinHello ?? false;
+            EnablePorts = rdp.EnablePorts ?? false;
+            RdpFullScreenFlag = rdp.RdpFullScreenFlag ?? ERdpFullScreenFlag.EnableFullScreen;
+            IsConnWithFullScreen = rdp.IsConnWithFullScreen ?? false;
+            RdpWindowResizeMode = rdp.RdpWindowResizeMode ?? ERdpWindowResizeMode.AutoResize;
+        }
+    }
+
     public class Configuration
     {
         public GeneralConfig General { get; set; } = new GeneralConfig();
@@ -193,6 +248,7 @@ namespace _1RM.Service
 
         public ThemeConfig Theme { get; set; } = new ThemeConfig();
         public WebDavConfig WebDav { get; set; } = new WebDavConfig();
+        public RdpDefaultsConfig RdpDefaults { get; set; } = new RdpDefaultsConfig();
         public EngagementSettings Engagement { get; set; } = new EngagementSettings();
         public List<string> PinnedTags { get; set; } = new List<string>();
         public static Configuration? Load(string path)
@@ -244,6 +300,7 @@ namespace _1RM.Service
 
         public ThemeConfig Theme => _cfg.Theme;
         public WebDavConfig WebDav => _cfg.WebDav;
+        public RdpDefaultsConfig RdpDefaults => _cfg.RdpDefaults;
         public EngagementSettings Engagement => _cfg.Engagement;
         /// <summary>
         /// Tags that show on the tab bar of the main window

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Threading;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using _1RM.Service;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -16,6 +18,7 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
 {
     private readonly WebView2 _browser = new();
     private readonly Grid _root = new();
+    private readonly TextBlock _badge;
     private readonly TextBlock _status = new()
     {
         FontSize = 12,
@@ -23,6 +26,8 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
         TextTrimming = TextTrimming.CharacterEllipsis,
         Visibility = Visibility.Collapsed,
     };
+    private readonly Button _btnSftp;
+    private readonly Button _btnFullscreen;
     private readonly SshTerminalWebBridge _bridge = new();
     private readonly SshTerminalBrowserPolicy _policy = new();
     private readonly SshTerminalEmbeddedAssets _assets;
@@ -30,32 +35,93 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
     private CoreWebView2? _core;
     private bool _failed;
     private bool _disposed;
+    private int _fontSize = 14;
+    private Action? _onOpenSftp;
+    private Action? _onToggleFullscreen;
 
-    internal WebView2SshTerminalRenderer()
+    internal Action? OnOpenSftp
+    {
+        get => _onOpenSftp;
+        set
+        {
+            _onOpenSftp = value;
+            _btnSftp.Visibility = value != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    internal Action? OnToggleFullscreen
+    {
+        get => _onToggleFullscreen;
+        set
+        {
+            _onToggleFullscreen = value;
+            _btnFullscreen.Visibility = value != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    internal WebView2SshTerminalRenderer(string badgeText = "SSH TERMINAL")
     {
         _assets = SshTerminalEmbeddedAssets.LoadPackaged(typeof(WebView2SshTerminalRenderer).Assembly);
+        try
+        {
+            var savedSize = IoC.TryGet<ConfigurationService>()?.General.TerminalFontSize ?? 14;
+            _fontSize = Math.Clamp(savedSize, 10, 24);
+        }
+        catch { _fontSize = 14; }
+
         // A separate native row stays outside WebView2's HWND and cannot be drawn over by terminal output.
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var title = new TextBlock
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _badge = new TextBlock
         {
-            Text = "SSH TERMINAL",
+            Text = badgeText,
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 12, 0),
         };
-        title.SetResourceReference(TextBlock.ForegroundProperty, "RsPrimaryBrush");
+        _badge.SetResourceReference(TextBlock.ForegroundProperty, "RsPrimaryBrush");
         _status.SetResourceReference(TextBlock.ForegroundProperty, "RsTextSecondaryBrush");
         Grid.SetColumn(_status, 1);
-        header.Children.Add(title);
+
+        var toolbar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(toolbar, 2);
+
+        _btnSftp = CreateToolbarButton("SFTP", "打开 SFTP 文件管理", () => _onOpenSftp?.Invoke(), isAccent: true);
+        _btnSftp.Visibility = Visibility.Collapsed;
+        var btnCopy = CreateToolbarButton("复制", "复制选中文本 (Ctrl+Shift+C)", RequestCopy);
+        var btnPaste = CreateToolbarButton("粘贴", "粘贴剪贴板文本 (Ctrl+Shift+V)", PasteFromClipboard);
+        var btnClear = CreateToolbarButton("清屏", "清空终端屏幕", RequestClear);
+        var btnZoomOut = CreateToolbarButton("A-", "缩小字号 (Ctrl+-)", () => AdjustFontSize(-1));
+        var btnZoomIn = CreateToolbarButton("A+", "放大字号 (Ctrl++)", () => AdjustFontSize(1));
+        _btnFullscreen = CreateToolbarButton("全屏", "切换真全屏模式", () => _onToggleFullscreen?.Invoke());
+        _btnFullscreen.Visibility = Visibility.Collapsed;
+
+        toolbar.Children.Add(_btnSftp);
+        toolbar.Children.Add(btnCopy);
+        toolbar.Children.Add(btnPaste);
+        toolbar.Children.Add(btnClear);
+        toolbar.Children.Add(btnZoomOut);
+        toolbar.Children.Add(btnZoomIn);
+        toolbar.Children.Add(_btnFullscreen);
+
+        header.Children.Add(_badge);
         header.Children.Add(_status);
+        header.Children.Add(toolbar);
+
         var strip = new Border
         {
-            Padding = new Thickness(12, 8, 12, 8),
+            Padding = new Thickness(12, 6, 10, 6),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = header,
         };
@@ -64,6 +130,28 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
         Grid.SetRow(_browser, 1);
         _root.Children.Add(strip);
         _root.Children.Add(_browser);
+    }
+
+    private static Button CreateToolbarButton(string label, string tooltip, Action onClick, bool isAccent = false)
+    {
+        var btn = new Button
+        {
+            Content = label,
+            ToolTip = tooltip,
+            FontSize = 11.5,
+            FontWeight = isAccent ? FontWeights.SemiBold : FontWeights.Normal,
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(4, 0, 0, 0),
+            MinHeight = 24,
+            BorderThickness = new Thickness(1),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Focusable = false
+        };
+        btn.SetResourceReference(Control.BackgroundProperty, isAccent ? "RsPrimaryContainerBrush" : "RsCardBrush");
+        btn.SetResourceReference(Control.ForegroundProperty, isAccent ? "RsPrimaryBrush" : "RsTextPrimaryBrush");
+        btn.SetResourceReference(Control.BorderBrushProperty, "RsBorderBrush");
+        btn.Click += (_, _) => onClick();
+        return btn;
     }
 
     public FrameworkElement View => _root;
@@ -173,7 +261,6 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
             if (_failed) return;
             if (!_policy.TryComplete(core.Source, e.NavigationId, e.IsSuccess))
             {
-                // Ignore canceled re-navigations after the original main page is ready; they cannot message.
                 if (!_ready.Task.IsCompleted && !e.IsSuccess) MarkFailed();
                 return;
             }
@@ -182,36 +269,153 @@ internal sealed class WebView2SshTerminalRenderer : ISshTerminalRenderer, IDispo
         };
         core.SourceChanged += (_, _) =>
         {
-            // Same-document hash routing does not count as an allowed navigation. No messages afterwards.
             if (_ready.Task.IsCompletedSuccessfully && !SshTerminalWebBridge.IsMainPage(core.Source))
                 MarkFailed();
         };
         core.WebMessageReceived += (_, e) =>
         {
-            // This is the CoreWebView2 top-level sender event, not a frame event.
             if (_failed || !_policy.MainDocumentCanMessage(e.Source, core.Source) ||
                 !_bridge.Receive(e.Source, e.WebMessageAsJson, out var message)) return;
             switch (message.Kind)
             {
-                case SshTerminalMessageKind.Ready: _ready.TrySetResult(true); break;
-                case SshTerminalMessageKind.Input: Input?.Invoke(message.Bytes); break;
+                case SshTerminalMessageKind.Ready:
+                    _ready.TrySetResult(true);
+                    if (_fontSize != 14) PostSetFontSize(_fontSize);
+                    break;
+                case SshTerminalMessageKind.Input:
+                    Input?.Invoke(message.Bytes);
+                    break;
                 case SshTerminalMessageKind.Resize:
                     Columns = message.Columns;
                     Rows = message.Rows;
                     ResizeRequested?.Invoke(Columns, Rows);
                     break;
+                case SshTerminalMessageKind.Copy:
+                    CopyTextToClipboard(Encoding.UTF8.GetString(message.Bytes.Span));
+                    break;
+                case SshTerminalMessageKind.PasteRequest:
+                    PasteFromClipboard();
+                    break;
+                case SshTerminalMessageKind.ContextMenu:
+                    ShowTerminalContextMenu(message.HasSelection);
+                    break;
+                case SshTerminalMessageKind.FontSize:
+                    PersistFontSize((int)message.FontSize);
+                    break;
             }
         };
 
-        // DOM capture and disabled browser accelerators provide a second layer; keep this guard as well.
-        _browser.PreviewKeyDown += (_, e) =>
-        {
-            var mods = Keyboard.Modifiers;
-            if (((mods & ModifierKeys.Control) != 0 && e.Key is Key.V or Key.X or Key.Insert) ||
-                ((mods & ModifierKeys.Shift) != 0 && e.Key is Key.Insert or Key.Delete))
-                e.Handled = true;
-        };
         core.Navigate(SshTerminalWebBridge.Page);
+    }
+
+    private void PostCommandSafe(Func<string> buildJson)
+    {
+        if (_failed || _core is null || !_ready.Task.IsCompletedSuccessfully) return;
+        try
+        {
+            if (_policy.MainDocumentCanMessage(_core.Source, _core.Source))
+                _core.PostWebMessageAsJson(buildJson());
+        }
+        catch { }
+    }
+
+    internal void RequestCopy() => PostCommandSafe(() => _bridge.BuildControlCommand("copy_request"));
+    internal void RequestSelectAll() => PostCommandSafe(() => _bridge.BuildControlCommand("select_all"));
+    internal void RequestClear() => PostCommandSafe(() => _bridge.BuildControlCommand("clear"));
+
+    internal void PasteFromClipboard()
+    {
+        try
+        {
+            if (!Clipboard.ContainsText(TextDataFormat.UnicodeText) && !Clipboard.ContainsText()) return;
+            var text = Clipboard.GetText(TextDataFormat.UnicodeText);
+            if (string.IsNullOrEmpty(text)) return;
+            PostCommandSafe(() => _bridge.BuildPasteCommand(text));
+        }
+        catch { }
+    }
+
+    private static void CopyTextToClipboard(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try { Clipboard.SetText(text, TextDataFormat.UnicodeText); } catch { }
+    }
+
+    internal void AdjustFontSize(int delta)
+    {
+        var next = Math.Clamp(_fontSize + delta, 10, 24);
+        PersistFontSize(next);
+        PostSetFontSize(next);
+    }
+
+    internal void ResetFontSize()
+    {
+        PersistFontSize(14);
+        PostSetFontSize(14);
+    }
+
+    private void PostSetFontSize(int size) => PostCommandSafe(() => _bridge.BuildSetFontSizeCommand(size));
+
+    private void PersistFontSize(int size)
+    {
+        _fontSize = Math.Clamp(size, 10, 24);
+        try
+        {
+            var cfg = IoC.TryGet<ConfigurationService>();
+            if (cfg != null && cfg.General.TerminalFontSize != _fontSize)
+            {
+                cfg.General.TerminalFontSize = _fontSize;
+                cfg.Save();
+            }
+        }
+        catch { }
+    }
+
+    private void ShowTerminalContextMenu(bool hasSelection)
+    {
+        var menuBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F00F172A"));
+        var menuBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"));
+        var textPrimary = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F1F5F9"));
+        var textMuted = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B"));
+
+        var menu = new ContextMenu
+        {
+            Background = menuBg,
+            BorderBrush = menuBorder,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(4),
+            PlacementTarget = _browser
+        };
+
+        MenuItem MakeItem(string header, Action action, bool enabled = true)
+        {
+            var item = new MenuItem
+            {
+                Header = header,
+                IsEnabled = enabled,
+                Foreground = enabled ? textPrimary : textMuted,
+                Background = Brushes.Transparent,
+                FontSize = 13,
+                Padding = new Thickness(10, 6, 14, 6)
+            };
+            item.Click += (_, _) => action();
+            return item;
+        }
+
+        menu.Items.Add(MakeItem("复制", RequestCopy, enabled: hasSelection));
+        menu.Items.Add(MakeItem("粘贴", PasteFromClipboard));
+        menu.Items.Add(MakeItem("全选", RequestSelectAll));
+        menu.Items.Add(MakeItem("清屏", RequestClear));
+        menu.Items.Add(new Separator { Background = menuBorder, Margin = new Thickness(6, 3, 6, 3) });
+        menu.Items.Add(MakeItem("放大字号", () => AdjustFontSize(1)));
+        menu.Items.Add(MakeItem("缩小字号", () => AdjustFontSize(-1)));
+        menu.Items.Add(MakeItem("重置字号", ResetFontSize));
+        if (_onOpenSftp != null)
+        {
+            menu.Items.Add(new Separator { Background = menuBorder, Margin = new Thickness(6, 3, 6, 3) });
+            menu.Items.Add(MakeItem("打开 SFTP", () => _onOpenSftp?.Invoke()));
+        }
+        menu.IsOpen = true;
     }
 
     public Task RenderBytesAsync(ReadOnlyMemory<byte> frame, CancellationToken ct)

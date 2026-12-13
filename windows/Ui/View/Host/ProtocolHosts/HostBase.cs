@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -74,12 +74,28 @@ namespace _1RM.View.Host.ProtocolHosts
             }
         }
 
-        protected HostBase(ProtocolBase protocolServer, bool canFullScreen = false)
+        protected HostBase(ProtocolBase protocolServer, bool canFullScreen = true)
         {
             ProtocolServer = protocolServer;
             CanFullScreen = canFullScreen;
 
             // Add right click menu
+            if (CanFullScreen)
+            {
+                var fsItem = new System.Windows.Controls.MenuItem()
+                {
+                    Header = new TextBlock { Text = "进入全屏" },
+                    Command = new RelayCommand((o) =>
+                    {
+                        if (CanFullScreen && ParentWindow is not FullScreenWindowView)
+                        {
+                            IoC.Get<SessionControlService>().MoveSessionToFullScreen(ConnectionId);
+                        }
+                    })
+                };
+                MenuItems.Add(fsItem);
+            }
+
             {
                 var tb = new TextBlock();
                 tb.SetResourceReference(TextBlock.TextProperty, "Reconnect");
@@ -99,82 +115,6 @@ namespace _1RM.View.Host.ProtocolHosts
                     Command = new RelayCommand((o) => { Close(); }),
                 });
             }
-
-            MenuItems.Add(new System.Windows.Controls.Separator());
-
-            {
-	            var subMenu = new System.Windows.Controls.MenuItem()
-	            {
-		            Header = IoC.Translate("Custom"),
-	            };
-
-
-	            {
-		            var cb = new CheckBox
-		            {
-			            Content = IoC.Translate("Show XXX button", IoC.Translate("Reconnect") ?? ""),
-			            IsHitTestVisible = false,
-		            };
-
-		            var binding = new Binding("TabHeaderShowReConnectButton")
-		            {
-			            Source = SettingsPage,
-			            Mode = BindingMode.TwoWay,
-			            UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
-		            };
-		            cb.SetBinding(CheckBox.IsCheckedProperty, binding);
-		            subMenu.Items.Add(new System.Windows.Controls.MenuItem()
-		            {
-			            Header = cb,
-			            Command = new RelayCommand((_) => { SettingsPage.TabHeaderShowReConnectButton = !SettingsPage.TabHeaderShowReConnectButton; }),
-		            });
-				}
-
-	            {
-		            var cb = new CheckBox
-		            {
-			            Content = IoC.Translate("Show XXX button", IoC.Translate("Close") ?? ""),
-			            IsHitTestVisible = false,
-		            };
-
-		            var binding = new Binding("TabHeaderShowCloseButton")
-		            {
-			            Source = SettingsPage,
-			            Mode = BindingMode.TwoWay,
-			            UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
-		            };
-		            cb.SetBinding(CheckBox.IsCheckedProperty, binding);
-		            subMenu.Items.Add(new System.Windows.Controls.MenuItem()
-		            {
-			            Header = cb,
-			            Command = new RelayCommand((_) => { SettingsPage.TabHeaderShowCloseButton = !SettingsPage.TabHeaderShowCloseButton; }),
-		            });
-				}
-
-
-	            {
-		            var cb = new CheckBox
-		            {
-			            Content = IoC.Translate("Show XXX button", "Icon"),
-			            IsHitTestVisible = false,
-		            };
-
-		            var binding = new Binding("TabHeaderShowIconButton")
-		            {
-			            Source = SettingsPage,
-			            Mode = BindingMode.TwoWay,
-			            UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
-		            };
-		            cb.SetBinding(CheckBox.IsCheckedProperty, binding);
-		            subMenu.Items.Add(new System.Windows.Controls.MenuItem()
-		            {
-			            Header = cb,
-			            Command = new RelayCommand((_) => { SettingsPage.TabHeaderShowIconButton = !SettingsPage.TabHeaderShowIconButton; }),
-		            });
-	            }
-
-				MenuItems.Add(subMenu);
-			}
 
 			MenuItems.Add(new Separator());
 

@@ -52,7 +52,8 @@ namespace RdpSync.Tests
             }
             var added = (RDP)RdpSyncWebDavManager.CreateOrUpdateServerFromRecord(original, null);
             Assert.AreEqual("", added.LoadBalanceInfo);
-            Assert.IsFalse(added.EnableClipboard == true || added.EnableDiskDrives == true);
+            Assert.IsTrue(added.EnableClipboard == true, "New synced RDP devices should default to clipboard enabled.");
+            Assert.IsFalse(added.EnableDiskDrives == true, "New synced RDP devices must not auto-grant local disk drives.");
             Assert.IsTrue(added.AskPasswordWhenConnect == true);
             Assert.ThrowsException<WebDavSyncException>(() => RdpSyncWebDavManager.ServerToRecord(added, 0, true));
             added.Password = "typed-locally";
@@ -362,6 +363,37 @@ namespace RdpSync.Tests
             {
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
+        }
+
+
+        [TestMethod]
+        public void RdpDefaultsPersistAndApplyToNewAndSyncedDevicesWithoutAllowingRemoteGrants()
+        {
+            var defaults = new RdpDefaultsConfig();
+            Assert.IsTrue(defaults.EnableClipboard);
+            Assert.IsFalse(defaults.EnableDiskDrives);
+            Assert.AreEqual(ERdpFullScreenFlag.EnableFullScreen, defaults.RdpFullScreenFlag);
+
+            var edited = new RDP
+            {
+                EnableClipboard = true,
+                EnableDiskDrives = true,
+                EnablePrinters = true,
+                AudioRedirectionMode = EAudioRedirectionMode.LeaveOnRemote,
+                RdpFullScreenFlag = ERdpFullScreenFlag.EnableFullAllScreens,
+                IsConnWithFullScreen = true
+            };
+            defaults.CaptureFrom(edited);
+
+            var nextDevice = new RDP();
+            defaults.ApplyTo(nextDevice);
+            Assert.IsTrue(nextDevice.EnableClipboard == true);
+            Assert.IsTrue(nextDevice.EnableDiskDrives == true);
+            Assert.IsTrue(nextDevice.EnablePrinters == true);
+            Assert.AreEqual(EAudioRedirectionMode.LeaveOnRemote, nextDevice.AudioRedirectionMode);
+            Assert.AreEqual(ERdpFullScreenFlag.EnableFullAllScreens, nextDevice.RdpFullScreenFlag);
+            Assert.IsTrue(nextDevice.IsConnWithFullScreen == true);
+            Assert.IsFalse(nextDevice.IsFullScreenWithConnectionBar == true);
         }
 
         private sealed class MiniDavServer : IDisposable

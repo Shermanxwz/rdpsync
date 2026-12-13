@@ -1,6 +1,6 @@
 using _1RM.Model.Protocol.Base;
 using _1RM.Model.Protocol;
-﻿using _1RM.Model;
+using _1RM.Model;
 using _1RM.Service;
 using _1RM.Service.DataSource;
 using _1RM.Service.DataSource.DAO;
@@ -857,6 +857,154 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(ShowNetworkFields)); RaisePropertyChanged(nameof(ShowAuthFields));
             RaisePropertyChanged(nameof(ShowRemoteAppField)); RaisePropertyChanged(nameof(ShowSerialFields));
             RaisePropertyChanged(nameof(ShowLocalAppFields)); RaisePropertyChanged(nameof(ShowVncFields));
+            RaisePropertyChanged(nameof(ShowRdpSharingOptions)); RaisePropertyChanged(nameof(ShowRdpDisplayModeOptions));
+            RaisePropertyChanged(nameof(ShowSshKeyField)); RaisePropertyChanged(nameof(ShowDeviceAdvancedSection));
+            RaisePropertyChanged(nameof(DeviceAdvancedSummary));
+        }
+
+        public bool ShowRdpSharingOptions => NewDeviceProtocol is "RDP" or "RemoteApp";
+        public bool ShowRdpDisplayModeOptions => string.Equals(NewDeviceProtocol, "RDP", StringComparison.OrdinalIgnoreCase);
+        public bool ShowSshKeyField => string.Equals(NewDeviceProtocol, "SSH", StringComparison.OrdinalIgnoreCase);
+        public bool ShowDeviceAdvancedSection => ShowRdpSharingOptions || ShowSshKeyField;
+
+        private bool _isDeviceAdvancedExpanded;
+        public bool IsDeviceAdvancedExpanded
+        {
+            get => _isDeviceAdvancedExpanded;
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _isDeviceAdvancedExpanded, value))
+                    RaisePropertyChanged(nameof(DeviceAdvancedChevron));
+            }
+        }
+        public string DeviceAdvancedChevron => IsDeviceAdvancedExpanded ? "▾" : "▸";
+
+        private RelayCommand? _cmdToggleDeviceAdvanced;
+        public RelayCommand CmdToggleDeviceAdvanced => _cmdToggleDeviceAdvanced ??= new RelayCommand(_ => IsDeviceAdvancedExpanded = !IsDeviceAdvancedExpanded);
+
+        public string DeviceAdvancedSummary
+        {
+            get
+            {
+                if (ShowSshKeyField)
+                    return string.IsNullOrWhiteSpace(SshEditPrivateKeyPath) ? "默认密码或连接时选密钥" : $"私钥 · {System.IO.Path.GetFileName(SshEditPrivateKeyPath)}";
+                var parts = new List<string>();
+                if (RdpOptEnableClipboard) parts.Add("剪贴板");
+                if (RdpOptAudioModeIndex == 0) parts.Add("本地声音");
+                else if (RdpOptAudioModeIndex == 1) parts.Add("远端声音");
+                else parts.Add("静音");
+                if (RdpOptEnableDiskDrives) parts.Add("本地磁盘");
+                if (RdpOptEnableDrivesPlugIn) parts.Add("热插拔 U 盘");
+                if (RdpOptEnableAudioCapture) parts.Add("麦克风");
+                if (RdpOptEnablePrinters) parts.Add("打印机");
+                if (RdpOptEnableCameras) parts.Add("摄像头");
+                if (RdpOptEnableSmartCards) parts.Add("智能卡");
+                if (RdpOptEnablePorts) parts.Add("本地端口");
+                if (ShowRdpDisplayModeOptions)
+                {
+                    if (RdpOptDisplayModeIndex == 1) parts.Add("启动全屏");
+                    else if (RdpOptDisplayModeIndex == 2) parts.Add("多屏全屏");
+                }
+                return parts.Count > 0 ? string.Join(" · ", parts) : "未启用重定向";
+            }
+        }
+
+        private bool _rdpOptEnableClipboard = true;
+        public bool RdpOptEnableClipboard { get => _rdpOptEnableClipboard; set { if (SetAndNotifyIfChanged(ref _rdpOptEnableClipboard, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnableDiskDrives;
+        public bool RdpOptEnableDiskDrives { get => _rdpOptEnableDiskDrives; set { if (SetAndNotifyIfChanged(ref _rdpOptEnableDiskDrives, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnableDrivesPlugIn;
+        public bool RdpOptEnableDrivesPlugIn { get => _rdpOptEnableDrivesPlugIn; set { if (SetAndNotifyIfChanged(ref _rdpOptEnableDrivesPlugIn, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private int _rdpOptAudioModeIndex;
+        public int RdpOptAudioModeIndex { get => _rdpOptAudioModeIndex; set { if (SetAndNotifyIfChanged(ref _rdpOptAudioModeIndex, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnableAudioCapture;
+        public bool RdpOptEnableAudioCapture { get => _rdpOptEnableAudioCapture; set { if (SetAndNotifyIfChanged(ref _rdpOptEnableAudioCapture, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnablePrinters;
+        public bool RdpOptEnablePrinters { get => _rdpOptEnablePrinters; set { if (SetAndNotifyIfChanged(ref _rdpOptEnablePrinters, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnableCameras;
+        public bool RdpOptEnableCameras { get => _rdpOptEnableCameras; set { if (SetAndNotifyIfChanged(ref _rdpOptEnableCameras, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnableSmartCards;
+        public bool RdpOptEnableSmartCards { get => _rdpOptEnableSmartCards; set { if (SetAndNotifyIfChanged(ref _rdpOptEnableSmartCards, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private bool _rdpOptEnablePorts;
+        public bool RdpOptEnablePorts { get => _rdpOptEnablePorts; set { if (SetAndNotifyIfChanged(ref _rdpOptEnablePorts, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private int _rdpOptDisplayModeIndex;
+        public int RdpOptDisplayModeIndex { get => _rdpOptDisplayModeIndex; set { if (SetAndNotifyIfChanged(ref _rdpOptDisplayModeIndex, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); } }
+        private string _rdpOptDomain = string.Empty;
+        public string RdpOptDomain { get => _rdpOptDomain; set => SetAndNotifyIfChanged(ref _rdpOptDomain, value); }
+
+        public IReadOnlyList<string> RdpAudioModes { get; } = new[] { "本地播放", "保留远端", "静音" };
+        public IReadOnlyList<string> RdpDisplayModes { get; } = new[] { "窗口自适应", "启动时直接全屏", "多显示器全屏" };
+
+        private string _sshEditPrivateKeyPath = string.Empty;
+        public string SshEditPrivateKeyPath
+        {
+            get => _sshEditPrivateKeyPath;
+            set { if (SetAndNotifyIfChanged(ref _sshEditPrivateKeyPath, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); }
+        }
+
+        private RelayCommand? _cmdBrowseSshPrivateKey;
+        public RelayCommand CmdBrowseSshPrivateKey => _cmdBrowseSshPrivateKey ??= new RelayCommand(_ =>
+        {
+            var picker = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "选择本机 SSH 私钥文件",
+                CheckFileExists = true,
+                Multiselect = false,
+                AddToRecent = false
+            };
+            if (picker.ShowDialog() == true)
+                SshEditPrivateKeyPath = picker.FileName;
+        });
+
+        public ObservableCollection<string> SerialAvailablePorts { get; } = new();
+        public IReadOnlyList<string> SerialBaudRates { get; } = new[] { "9600", "19200", "38400", "57600", "115200", "230400", "921600" };
+        public IReadOnlyList<string> SerialDataBitsOptions { get; } = new[] { "8", "7", "6", "5" };
+        public IReadOnlyList<string> SerialParityOptions { get; } = new[] { "NONE", "ODD", "EVEN", "MARK", "SPACE" };
+        public IReadOnlyList<string> SerialStopBitsOptions { get; } = new[] { "1", "1.5", "2" };
+
+        private string _serialEditDataBits = "8";
+        public string SerialEditDataBits { get => _serialEditDataBits; set => SetAndNotifyIfChanged(ref _serialEditDataBits, value); }
+        private string _serialEditParity = "NONE";
+        public string SerialEditParity { get => _serialEditParity; set => SetAndNotifyIfChanged(ref _serialEditParity, value); }
+        private string _serialEditStopBits = "1";
+        public string SerialEditStopBits { get => _serialEditStopBits; set => SetAndNotifyIfChanged(ref _serialEditStopBits, value); }
+
+        private void RefreshSerialPorts(string? ensurePort = null)
+        {
+            SerialAvailablePorts.Clear();
+            try
+            {
+                foreach (var p in System.IO.Ports.SerialPort.GetPortNames().OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    SerialAvailablePorts.Add(p);
+            }
+            catch { }
+            if (!string.IsNullOrWhiteSpace(ensurePort) && !SerialAvailablePorts.Contains(ensurePort, StringComparer.OrdinalIgnoreCase))
+                SerialAvailablePorts.Insert(0, ensurePort);
+            if (SerialAvailablePorts.Count == 0)
+                SerialAvailablePorts.Add("COM1");
+        }
+
+        private void LoadRdpDefaultsIntoDialog()
+        {
+            var d = ConfigurationService.RdpDefaults;
+            RdpOptEnableClipboard = d.EnableClipboard;
+            RdpOptEnableDiskDrives = d.EnableDiskDrives;
+            RdpOptEnableDrivesPlugIn = d.EnableRedirectDrivesPlugIn;
+            RdpOptAudioModeIndex = d.AudioRedirectionMode switch
+            {
+                EAudioRedirectionMode.LeaveOnRemote => 1,
+                EAudioRedirectionMode.Disabled => 2,
+                _ => 0
+            };
+            RdpOptEnableAudioCapture = d.EnableAudioCapture;
+            RdpOptEnablePrinters = d.EnablePrinters;
+            RdpOptEnableCameras = d.EnableRedirectCameras;
+            RdpOptEnableSmartCards = d.EnableSmartCardsAndWinHello;
+            RdpOptEnablePorts = d.EnablePorts;
+            RdpOptDisplayModeIndex = d.RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullAllScreens
+                ? 2
+                : (d.IsConnWithFullScreen ? 1 : 0);
+            RdpOptDomain = string.Empty;
         }
 
         public string NewDeviceIconText => NewDeviceProtocol switch
@@ -930,7 +1078,42 @@ namespace _1RM.View
             SshEditUsername = server is ProtocolBaseWithAddressPortUserPwd up ? (up.UserName ?? string.Empty) : string.Empty;
             SshEditPassword = string.Empty;
             NewDeviceExtra1 = server switch { RdpApp ra => ra.RemoteApplicationName ?? string.Empty, Serial s1 => s1.SerialPort ?? "COM1", LocalApp la => la.ExePath ?? string.Empty, VNC vnc => vnc.ViewerPath ?? string.Empty, _ => string.Empty };
-            NewDeviceExtra2 = server is RdpApp ra2 ? (ra2.RemoteApplicationProgram ?? string.Empty) : string.Empty;
+            NewDeviceExtra2 = server switch { RdpApp ra2 => ra2.RemoteApplicationProgram ?? string.Empty, LocalApp la2 => la2.GetArguments(false) ?? string.Empty, _ => string.Empty };
+            IsDeviceAdvancedExpanded = false;
+            if (server is RDP rdpEdit)
+            {
+                RdpOptEnableClipboard = rdpEdit.EnableClipboard ?? true;
+                RdpOptEnableDiskDrives = rdpEdit.EnableDiskDrives ?? false;
+                RdpOptEnableDrivesPlugIn = rdpEdit.EnableRedirectDrivesPlugIn ?? false;
+                RdpOptAudioModeIndex = rdpEdit.AudioRedirectionMode switch { EAudioRedirectionMode.LeaveOnRemote => 1, EAudioRedirectionMode.Disabled => 2, _ => 0 };
+                RdpOptEnableAudioCapture = rdpEdit.EnableAudioCapture ?? false;
+                RdpOptEnablePrinters = rdpEdit.EnablePrinters ?? false;
+                RdpOptEnableCameras = rdpEdit.EnableRedirectCameras ?? false;
+                RdpOptEnableSmartCards = rdpEdit.EnableSmartCardsAndWinHello ?? false;
+                RdpOptEnablePorts = rdpEdit.EnablePorts ?? false;
+                RdpOptDisplayModeIndex = rdpEdit.RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullAllScreens ? 2 : (rdpEdit.IsConnWithFullScreen == true ? 1 : 0);
+                RdpOptDomain = rdpEdit.Domain ?? string.Empty;
+            }
+            else if (server is RdpApp raEdit)
+            {
+                RdpOptEnableClipboard = raEdit.EnableClipboard ?? true;
+                RdpOptEnableDiskDrives = raEdit.EnableDiskDrives ?? false;
+                RdpOptEnableDrivesPlugIn = raEdit.EnableRedirectDrivesPlugIn ?? false;
+                RdpOptAudioModeIndex = raEdit.AudioRedirectionMode switch { EAudioRedirectionMode.LeaveOnRemote => 1, EAudioRedirectionMode.Disabled => 2, _ => 0 };
+                RdpOptEnableAudioCapture = raEdit.EnableAudioCapture ?? false;
+                RdpOptEnablePrinters = raEdit.EnablePrinters ?? false;
+                RdpOptEnableCameras = raEdit.EnableRedirectCameras ?? false;
+                RdpOptEnableSmartCards = raEdit.EnableSmartCardsAndWinHello ?? false;
+                RdpOptEnablePorts = raEdit.EnablePorts ?? false;
+                RdpOptDomain = raEdit.Domain ?? string.Empty;
+            }
+            else if (server is Serial serEdit)
+            {
+                RefreshSerialPorts(serEdit.SerialPort);
+                SerialEditDataBits = string.IsNullOrWhiteSpace(serEdit.DataBits) ? "8" : serEdit.DataBits;
+                SerialEditParity = string.IsNullOrWhiteSpace(serEdit.Parity) ? "NONE" : serEdit.Parity.ToUpperInvariant();
+                SerialEditStopBits = string.IsNullOrWhiteSpace(serEdit.StopBits) ? "1" : serEdit.StopBits;
+            }
             SshDialogError = string.Empty;
             RaisePropertyChanged(nameof(NewDeviceProtocol));
             NotifyDialogLayoutChanged();
@@ -951,8 +1134,18 @@ namespace _1RM.View
                 : proto switch { "RDP" or "RemoteApp" => "3389", "SSH" or "SFTP" => "22", "FTP" => "21", "VNC" => "5900", "Telnet" => "23", "Serial" => "9600", _ => string.Empty };
             SshEditUsername = row?.Username ?? (proto is "RDP" or "RemoteApp" ? "Administrator" : proto is "SSH" or "SFTP" ? "root" : string.Empty);
             SshEditPassword = string.Empty;
-            NewDeviceExtra1 = proto == "Serial" ? "COM1" : string.Empty;
+            RefreshSerialPorts(null);
+            NewDeviceExtra1 = proto == "Serial" ? (SerialAvailablePorts.FirstOrDefault() ?? "COM1") : string.Empty;
             NewDeviceExtra2 = string.Empty;
+            SerialEditDataBits = "8";
+            SerialEditParity = "NONE";
+            SerialEditStopBits = "1";
+            IsDeviceAdvancedExpanded = false;
+            LoadRdpDefaultsIntoDialog();
+            if (row != null && ConfigurationService.General.SshHostKeyPaths.TryGetValue(row.Id, out var savedKey))
+                SshEditPrivateKeyPath = savedKey;
+            else
+                SshEditPrivateKeyPath = string.Empty;
             SshDialogError = string.Empty;
             RaisePropertyChanged(nameof(NewDeviceProtocol));
             NotifyDialogLayoutChanged();
@@ -1004,6 +1197,17 @@ namespace _1RM.View
                     {
                         try { new SshDeviceCredentials(SshSessionWindows.Root, store.Scope, prev).Forget(); } catch { }
                     }
+                    var keyPath = (SshEditPrivateKeyPath ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(keyPath))
+                    {
+                        ConfigurationService.General.SshHostKeyPaths[id] = keyPath;
+                        ConfigurationService.General.LastSshPrivateKeyPath = keyPath;
+                    }
+                    else
+                    {
+                        ConfigurationService.General.SshHostKeyPaths.Remove(id);
+                    }
+                    ConfigurationService.Save();
                     IsSshDialogOpen = false;
                     RefreshSshHosts();
                     SelectedProtocolTab = "SSH";
@@ -1024,12 +1228,26 @@ namespace _1RM.View
                     if (string.IsNullOrWhiteSpace(com)) { SshDialogError = "请填写串口名称（例如 COM3）。"; return; }
                     serial.SerialPort = com;
                     serial.BitRate = string.IsNullOrWhiteSpace(SshEditPort) ? "9600" : SshEditPort.Trim();
+                    serial.DataBits = string.IsNullOrWhiteSpace(SerialEditDataBits) ? "8" : SerialEditDataBits.Trim();
+                    serial.Parity = string.IsNullOrWhiteSpace(SerialEditParity) ? "NONE" : SerialEditParity.Trim().ToUpperInvariant();
+                    serial.StopBits = string.IsNullOrWhiteSpace(SerialEditStopBits) ? "1" : SerialEditStopBits.Trim();
                 }
                 else if (target is LocalApp app)
                 {
                     var exe = (NewDeviceExtra1 ?? string.Empty).Trim();
                     if (string.IsNullOrWhiteSpace(exe)) { SshDialogError = "请填写本地程序路径。"; return; }
                     app.ExePath = exe;
+                    var rawArgs = (NewDeviceExtra2 ?? string.Empty).Trim();
+                    app.ArgumentList.Clear();
+                    if (!string.IsNullOrEmpty(rawArgs))
+                    {
+                        app.ArgumentList.Add(new AppArgument
+                        {
+                            Type = AppArgumentType.Const,
+                            Name = "Args",
+                            Value = rawArgs
+                        });
+                    }
                 }
                 else
                 {
@@ -1044,11 +1262,59 @@ namespace _1RM.View
                         if (!isUpdating || !string.IsNullOrEmpty(SshEditPassword))
                             up.Password = SshEditPassword ?? string.Empty;
                     }
+                    var selectedAudio = RdpOptAudioModeIndex switch
+                    {
+                        1 => EAudioRedirectionMode.LeaveOnRemote,
+                        2 => EAudioRedirectionMode.Disabled,
+                        _ => EAudioRedirectionMode.RedirectToLocal
+                    };
+                    if (target is RDP rdpTarget)
+                    {
+                        rdpTarget.Domain = (RdpOptDomain ?? string.Empty).Trim();
+                        rdpTarget.EnableClipboard = RdpOptEnableClipboard;
+                        rdpTarget.EnableDiskDrives = RdpOptEnableDiskDrives;
+                        rdpTarget.EnableRedirectDrivesPlugIn = RdpOptEnableDrivesPlugIn;
+                        rdpTarget.AudioRedirectionMode = selectedAudio;
+                        rdpTarget.EnableAudioCapture = RdpOptEnableAudioCapture;
+                        rdpTarget.EnablePrinters = RdpOptEnablePrinters;
+                        rdpTarget.EnableRedirectCameras = RdpOptEnableCameras;
+                        rdpTarget.EnableSmartCardsAndWinHello = RdpOptEnableSmartCards;
+                        rdpTarget.EnablePorts = RdpOptEnablePorts;
+                        rdpTarget.IsFullScreenWithConnectionBar = false;
+                        if (RdpOptDisplayModeIndex == 2)
+                        {
+                            rdpTarget.RdpFullScreenFlag = ERdpFullScreenFlag.EnableFullAllScreens;
+                            rdpTarget.IsConnWithFullScreen = true;
+                        }
+                        else if (RdpOptDisplayModeIndex == 1)
+                        {
+                            rdpTarget.RdpFullScreenFlag = ERdpFullScreenFlag.EnableFullScreen;
+                            rdpTarget.IsConnWithFullScreen = true;
+                        }
+                        else
+                        {
+                            rdpTarget.RdpFullScreenFlag = ERdpFullScreenFlag.EnableFullScreen;
+                            rdpTarget.IsConnWithFullScreen = false;
+                            rdpTarget.RdpWindowResizeMode = ERdpWindowResizeMode.AutoResize;
+                        }
+                        ConfigurationService.RdpDefaults.CaptureFrom(rdpTarget);
+                        ConfigurationService.Save();
+                    }
                     if (target is RdpApp rdpApp)
                     {
                         var appName = (NewDeviceExtra1 ?? string.Empty).Trim();
                         rdpApp.RemoteApplicationName = appName;
                         rdpApp.RemoteApplicationProgram = string.IsNullOrWhiteSpace(NewDeviceExtra2) ? appName : NewDeviceExtra2.Trim();
+                        rdpApp.Domain = (RdpOptDomain ?? string.Empty).Trim();
+                        rdpApp.EnableClipboard = RdpOptEnableClipboard;
+                        rdpApp.EnableDiskDrives = RdpOptEnableDiskDrives;
+                        rdpApp.EnableRedirectDrivesPlugIn = RdpOptEnableDrivesPlugIn;
+                        rdpApp.AudioRedirectionMode = selectedAudio;
+                        rdpApp.EnableAudioCapture = RdpOptEnableAudioCapture;
+                        rdpApp.EnablePrinters = RdpOptEnablePrinters;
+                        rdpApp.EnableRedirectCameras = RdpOptEnableCameras;
+                        rdpApp.EnableSmartCardsAndWinHello = RdpOptEnableSmartCards;
+                        rdpApp.EnablePorts = RdpOptEnablePorts;
                     }
                     if (target is VNC vnc)
                     {

@@ -123,6 +123,45 @@ public sealed class SshTerminalWebBridgeTests
         Assert.IsTrue(current.Receive(Page, Ready(fresh), out _));
     }
 
+    [TestMethod]
+    public void CopyPasteContextMenuAndFontSizeRoundTripAndOsc52RemainsBlocked()
+    {
+        using var bridge = new SshTerminalWebBridge();
+        var nonce = Activate(bridge);
+
+        // Copy message from terminal selection
+        var copyB64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("hello 中文"));
+        Assert.IsTrue(bridge.Receive(Page, JsonSerializer.Serialize(new { v = 1, kind = "copy", nonce, data = copyB64 }), out var copyMsg));
+        Assert.AreEqual(SshTerminalMessageKind.Copy, copyMsg.Kind);
+        Assert.AreEqual("hello 中文", System.Text.Encoding.UTF8.GetString(copyMsg.Bytes.Span));
+
+        // Paste request & host paste command
+        Assert.IsTrue(bridge.Receive(Page, JsonSerializer.Serialize(new { v = 1, kind = "paste_request", nonce }), out var pasteReq));
+        Assert.AreEqual(SshTerminalMessageKind.PasteRequest, pasteReq.Kind);
+        using var pasteDoc = JsonDocument.Parse(bridge.BuildPasteCommand("ls -la\r\n"));
+        Assert.AreEqual("paste", pasteDoc.RootElement.GetProperty("kind").GetString());
+        Assert.AreEqual(nonce, pasteDoc.RootElement.GetProperty("nonce").GetString());
+        Assert.AreEqual("ls -la\r\n", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(pasteDoc.RootElement.GetProperty("data").GetString()!)));
+
+        // Context menu & font size bounds (10..24)
+        Assert.IsTrue(bridge.Receive(Page, JsonSerializer.Serialize(new { v = 1, kind = "context_menu", nonce, hasSelection = true }), out var ctxMsg));
+        Assert.AreEqual(SshTerminalMessageKind.ContextMenu, ctxMsg.Kind);
+        Assert.IsTrue(ctxMsg.HasSelection);
+        Assert.IsTrue(bridge.Receive(Page, JsonSerializer.Serialize(new { v = 1, kind = "font_size", nonce, size = 18 }), out var fontMsg));
+        Assert.AreEqual(SshTerminalMessageKind.FontSize, fontMsg.Kind);
+        Assert.AreEqual(18u, fontMsg.FontSize);
+        Assert.IsFalse(bridge.Receive(Page, JsonSerializer.Serialize(new { v = 1, kind = "font_size", nonce, size = 99 }), out _));
+
+        // Confirm OSC 52 and OSC 8 remain blocked in packaged terminal.js
+        var assets = SshTerminalEmbeddedAssets.LoadPackaged(typeof(SshTerminalEmbeddedAssets).Assembly);
+        Assert.IsTrue(assets.TryOpen("https://rdpsync-terminal.invalid/v1/terminal.js", "GET", out var stream, out _));
+        using var reader = new System.IO.StreamReader(stream!);
+        var js = reader.ReadToEnd();
+        StringAssert.Contains(js, "registerOscHandler(52, () => true)");
+        StringAssert.Contains(js, "registerOscHandler(8, () => true)");
+        StringAssert.Contains(js, "scrollback: 5000");
+    }
+
     private static string Begin(SshTerminalWebBridge bridge)
     {
         using var hello = JsonDocument.Parse(bridge.BeginAfterNavigation(Page));

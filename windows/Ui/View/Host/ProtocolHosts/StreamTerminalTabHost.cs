@@ -16,15 +16,23 @@ namespace _1RM.View.Host.ProtocolHosts;
 /// <summary>Native WebView2 xterm.js terminal runner for Telnet (TCP + IAC) and Serial (COM) sessions.</summary>
 internal sealed class StreamTerminalTabHost : HostBase
 {
-    private readonly WebView2SshTerminalRenderer _renderer = new();
+    private readonly WebView2SshTerminalRenderer _renderer;
     private CancellationTokenSource? _cts;
     private Stream? _activeStream;
     private TcpClient? _tcpClient;
     private SerialPort? _serialPort;
     private bool _closed;
 
-    public StreamTerminalTabHost(ProtocolBase protocol) : base(protocol)
+    public StreamTerminalTabHost(ProtocolBase protocol) : base(protocol, canFullScreen: true)
     {
+        _renderer = new WebView2SshTerminalRenderer((protocol.Protocol ?? "TERMINAL").ToUpperInvariant());
+        _renderer.OnToggleFullscreen = () =>
+        {
+            if (ParentWindow is FullScreenWindowView)
+                _1RM.Service.IoC.Get<_1RM.Service.SessionControlService>().MoveProtocolHostToTab(ConnectionId);
+            else
+                _1RM.Service.IoC.Get<_1RM.Service.SessionControlService>().MoveSessionToFullScreen(ConnectionId);
+        };
         Content = _renderer.View;
         _renderer.Input += OnUserInput;
         _renderer.Failed += OnRendererFailed;
@@ -146,7 +154,22 @@ internal sealed class StreamTerminalTabHost : HostBase
     {
         var portName = string.IsNullOrWhiteSpace(serial.SerialPort) ? "COM1" : serial.SerialPort.Trim();
         var baud = int.TryParse(serial.BitRate, NumberStyles.None, CultureInfo.InvariantCulture, out var b) && b > 0 ? b : 9600;
-        var sp = new SerialPort(portName, baud, Parity.None, 8, StopBits.One) { ReadTimeout = 500, WriteTimeout = 500 };
+        var dataBits = int.TryParse(serial.DataBits, NumberStyles.None, CultureInfo.InvariantCulture, out var db) && db is >= 5 and <= 8 ? db : 8;
+        var parity = (serial.Parity ?? "NONE").Trim().ToUpperInvariant() switch
+        {
+            "ODD" => Parity.Odd,
+            "EVEN" => Parity.Even,
+            "MARK" => Parity.Mark,
+            "SPACE" => Parity.Space,
+            _ => Parity.None
+        };
+        var stopBits = (serial.StopBits ?? "1").Trim() switch
+        {
+            "1.5" => StopBits.OnePointFive,
+            "2" => StopBits.Two,
+            _ => StopBits.One
+        };
+        var sp = new SerialPort(portName, baud, parity, dataBits, stopBits) { ReadTimeout = 500, WriteTimeout = 500 };
         sp.Open();
         _serialPort = sp;
         _activeStream = sp.BaseStream;

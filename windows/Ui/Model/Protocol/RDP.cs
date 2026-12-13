@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Linq;
 using Newtonsoft.Json;
@@ -183,7 +183,7 @@ namespace _1RM.Model.Protocol
             set => SetAndNotifyIfChanged(ref _isConnWithFullScreen, value);
         }
 
-        private bool? _isFullScreenWithConnectionBar = true;
+        private bool? _isFullScreenWithConnectionBar = false;
         public bool? IsFullScreenWithConnectionBar
         {
             get => _isFullScreenWithConnectionBar;
@@ -277,8 +277,8 @@ namespace _1RM.Model.Protocol
 
         #region resource switch
 
-        private bool? _enableClipboard = false;
-        [DefaultValue(false)]
+        private bool? _enableClipboard = true;
+        [DefaultValue(true)]
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Populate)]
         public bool? EnableClipboard
         {

@@ -1,4 +1,4 @@
-﻿using _1RM.Model;
+using _1RM.Model;
 using _1RM.Model.Protocol;
 using _1RM.Service.Locality;
 using _1RM.Utils;
@@ -304,7 +304,7 @@ namespace _1RM.View.Host.ProtocolHosts
         {
             Debug.Assert(_rdpClient != null); if (_rdpClient == null) return;
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            _rdpClient.AdvancedSettings6.DisplayConnectionBar = _rdpSettings.IsFullScreenWithConnectionBar == true;
+            _rdpClient.AdvancedSettings6.DisplayConnectionBar = false;
             if (_rdpClient.AdvancedSettings6.DisplayConnectionBar)
             {
                 _rdpClient.AdvancedSettings6.ConnectionBarShowPinButton = true;
@@ -550,7 +550,7 @@ namespace _1RM.View.Host.ProtocolHosts
             switch (_rdpSettings.RdpFullScreenFlag)
             {
                 case ERdpFullScreenFlag.Disable:
-                    base.CanFullScreen = false;
+                    base.CanFullScreen = true;
                     break;
 
                 case ERdpFullScreenFlag.EnableFullAllScreens:
@@ -786,8 +786,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
         protected override void GoFullScreen()
         {
-            if (_rdpSettings.RdpFullScreenFlag == ERdpFullScreenFlag.Disable
-                || ParentWindow is not FullScreenWindowView
+            if (ParentWindow is not FullScreenWindowView
                 || _rdpClient?.FullScreen == true)
             {
                 return;

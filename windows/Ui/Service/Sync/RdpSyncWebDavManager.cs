@@ -103,7 +103,10 @@ namespace _1RM.Service.Sync
             }
             else
             {
-                target = new RDP { EnableDiskDrives = false, EnableClipboard = false };
+                var freshRdp = new RDP();
+                var rdpDefaults = IoC.TryGet<ConfigurationService>()?.RdpDefaults ?? new RdpDefaultsConfig();
+                rdpDefaults.ApplyTo(freshRdp);
+                target = freshRdp;
                 target.Id = string.Empty; // Let SQLite assign a fresh ULID on insert
             }
 
@@ -150,7 +153,7 @@ namespace _1RM.Service.Sync
                 {
                     // Sensible desktop default when importing from Android: auto-resize window unless specified
                     rdp.RdpWindowResizeMode = ERdpWindowResizeMode.AutoResize;
-                    rdp.RdpFullScreenFlag = ERdpFullScreenFlag.Disable;
+                    // Keep RdpFullScreenFlag from saved global RdpDefaultsConfig (default: EnableFullScreen).
                 }
 
                 if (rec.WindowsMeta != null)

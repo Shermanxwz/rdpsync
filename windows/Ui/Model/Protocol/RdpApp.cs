@@ -1,4 +1,5 @@
-﻿using System;
+using System.Linq;
+using System;
 using Newtonsoft.Json;
 using _1RM.Model.Protocol.Base;
 using _1RM.Service;
@@ -80,6 +81,33 @@ namespace _1RM.Model.Protocol
         /// To rdp file object
         /// </summary>
         /// <returns></returns>
+        private string _domain = "";
+        public string Domain { get => _domain; set => SetAndNotifyIfChanged(ref _domain, value); }
+
+        private bool? _enableClipboard = true;
+        public bool? EnableClipboard { get => _enableClipboard; set => SetAndNotifyIfChanged(ref _enableClipboard, value); }
+
+        private bool? _enableDiskDrives = false;
+        public bool? EnableDiskDrives { get => _enableDiskDrives; set => SetAndNotifyIfChanged(ref _enableDiskDrives, value); }
+
+        private bool? _enableRedirectDrivesPlugIn = false;
+        public bool? EnableRedirectDrivesPlugIn { get => _enableRedirectDrivesPlugIn; set => SetAndNotifyIfChanged(ref _enableRedirectDrivesPlugIn, value); }
+
+        private bool? _enableAudioCapture = false;
+        public bool? EnableAudioCapture { get => _enableAudioCapture; set => SetAndNotifyIfChanged(ref _enableAudioCapture, value); }
+
+        private bool? _enablePrinters = false;
+        public bool? EnablePrinters { get => _enablePrinters; set => SetAndNotifyIfChanged(ref _enablePrinters, value); }
+
+        private bool? _enableRedirectCameras = false;
+        public bool? EnableRedirectCameras { get => _enableRedirectCameras; set => SetAndNotifyIfChanged(ref _enableRedirectCameras, value); }
+
+        private bool? _enableSmartCardsAndWinHello = false;
+        public bool? EnableSmartCardsAndWinHello { get => _enableSmartCardsAndWinHello; set => SetAndNotifyIfChanged(ref _enableSmartCardsAndWinHello, value); }
+
+        private bool? _enablePorts = false;
+        public bool? EnablePorts { get => _enablePorts; set => SetAndNotifyIfChanged(ref _enablePorts, value); }
+
         public RdpConfig ToRdpConfig()
         {
             var a = RdpFileAdditionalSettings + $"\ndisableremoteappcapscheck:i:0";
@@ -114,6 +142,28 @@ namespace _1RM.Model.Protocol
             else if (this.AudioQualityMode == EAudioQualityMode.High)
                 rdpConfig.AudioQualityMode = 2;
 
+            rdpConfig.Domain = Domain;
+            rdpConfig.RedirectClipboard = EnableClipboard == true ? 1 : 0;
+            rdpConfig.RedirectDrives = EnableDiskDrives == true ? 1 : 0;
+            rdpConfig.DriveStoreDirect = (EnableDiskDrives == true, EnableRedirectDrivesPlugIn == true) switch
+            {
+                (true, true) => "*",
+                (true, false) => string.Join(";", System.IO.DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => d.Name.TrimEnd('\\'))),
+                (false, true) => "DynamicDrives",
+                _ => ""
+            };
+            rdpConfig.AudioMode = AudioRedirectionMode switch
+            {
+                EAudioRedirectionMode.RedirectToLocal => 0,
+                EAudioRedirectionMode.LeaveOnRemote => 1,
+                EAudioRedirectionMode.Disabled => 2,
+                _ => 0
+            };
+            rdpConfig.AudioCaptureMode = EnableAudioCapture == true ? 1 : 0;
+            rdpConfig.RedirectPrinters = EnablePrinters == true ? 1 : 0;
+            rdpConfig.CameraStoreDirect = EnableRedirectCameras == true ? "*" : "";
+            rdpConfig.RedirectSmartCards = EnableSmartCardsAndWinHello == true ? 1 : 0;
+            rdpConfig.RedirectComPorts = EnablePorts == true ? 1 : 0;
             return rdpConfig;
         }
         #region IDataErrorInfo

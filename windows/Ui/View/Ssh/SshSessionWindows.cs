@@ -121,7 +121,7 @@ internal static class SshSessionWindows
                 (pin, ct) => window.Dispatcher.InvokeAsync(() =>
                     ResolveLogin(window, title, pin, credentials, legacy, row, ct, selectLogin), DispatcherPriority.Normal, ct).Task);
             if (listing) SshSftpExplorer.Show(window, native);
-            else ShowTerminal(window, row, native);
+            else ShowTerminal(window, parent, row, credentials, legacy, native);
         }
         catch (Exception)
         {
@@ -129,20 +129,90 @@ internal static class SshSessionWindows
         }
     }
 
-    private static void ShowTerminal(Window window, SshProfileWire row, VerifiedNativeSsh native)
+    private static void ShowTerminal(Window window, Window parent, SshProfileWire row,
+        SshDeviceCredentials? credentials, SSH? legacy, VerifiedNativeSsh native)
     {
-        var renderer = new WebView2SshTerminalRenderer();
+        var renderer = new WebView2SshTerminalRenderer("SSH TERMINAL");
         var cts = new CancellationTokenSource();
         var host = new NativeSshTabHost(new SSH
         {
             DisplayName = row.Name, Address = row.Host, UserName = row.Username,
             Port = row.Port.ToString(CultureInfo.InvariantCulture)
         }, renderer, native.TerminalAsync);
+
+        bool isFullscreen = false;
+        WindowStyle prevStyle = WindowStyle.SingleBorderWindow;
+        ResizeMode prevResize = ResizeMode.CanResize;
+        WindowState prevState = WindowState.Normal;
+        Rect prevBounds = new Rect(100, 100, 940, 600);
+        _1RM.View.Host.FullscreenFloatingOrbWindow? orb = null;
+
+        void ExitStandaloneFullscreen()
+        {
+            if (!isFullscreen) return;
+            isFullscreen = false;
+            orb?.DetachAndClose();
+            orb = null;
+            window.WindowStyle = prevStyle;
+            window.ResizeMode = prevResize;
+            window.WindowState = prevState;
+            if (prevState == WindowState.Normal)
+            {
+                window.Left = prevBounds.Left;
+                window.Top = prevBounds.Top;
+                window.Width = prevBounds.Width;
+                window.Height = prevBounds.Height;
+            }
+        }
+
+        void EnterStandaloneFullscreen()
+        {
+            if (isFullscreen) return;
+            isFullscreen = true;
+            prevStyle = window.WindowStyle;
+            prevResize = window.ResizeMode;
+            prevState = window.WindowState;
+            prevBounds = new Rect(window.Left, window.Top, window.Width, window.Height);
+
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var screen = handle != IntPtr.Zero
+                ? System.Windows.Forms.Screen.FromHandle(handle)
+                : (System.Windows.Forms.Screen.PrimaryScreen ?? System.Windows.Forms.Screen.AllScreens[0]);
+            var screenEx = new RdpSync.Platform.DisplayArea(screen);
+            var scale = screenEx.ScaleFactor > 0 ? screenEx.ScaleFactor : 1.0;
+
+            window.WindowState = WindowState.Normal;
+            window.WindowStyle = WindowStyle.None;
+            window.ResizeMode = ResizeMode.NoResize;
+            window.Left = screen.Bounds.Left / scale;
+            window.Top = screen.Bounds.Top / scale;
+            window.Width = Math.Ceiling(screen.Bounds.Width / scale);
+            window.Height = Math.Ceiling(screen.Bounds.Height / scale);
+
+            orb?.DetachAndClose();
+            orb = new _1RM.View.Host.FullscreenFloatingOrbWindow(
+                window,
+                onExitFullscreen: ExitStandaloneFullscreen,
+                onReconnect: () => host.ReConn(),
+                onSendCtrlAltDel: null,
+                onDisconnectAndClose: () => window.Close());
+            orb.AttachAndShow();
+        }
+
+        renderer.OnOpenSftp = () => Open(parent, row, credentials, listing: true, legacy: legacy);
+        renderer.OnToggleFullscreen = () =>
+        {
+            if (isFullscreen) ExitStandaloneFullscreen();
+            else EnterStandaloneFullscreen();
+        };
+
         window.Content = host;
         renderer.Failed += host.RendererFailed;
         renderer.ShowStatus("正在加载本地终端…");
         window.Closed += (_, _) =>
         {
+            orb?.DetachAndClose();
+            orb = null;
             cts.Cancel();
             host.Close();
             renderer.Failed -= host.RendererFailed;

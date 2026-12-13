@@ -14,10 +14,10 @@ namespace RdpSync.Tests;
 [TestClass]
 public sealed class LocalRedirectionTests
 {
-    private static void AssertPrivate(RdpConfig file)
+    private static void AssertPrivate(RdpConfig file, int expectedClipboard = 1)
     {
         Assert.AreEqual(0, file.RedirectDrives);
-        Assert.AreEqual(0, file.RedirectClipboard);
+        Assert.AreEqual(expectedClipboard, file.RedirectClipboard);
         Assert.AreEqual(0, file.RedirectComPorts);
         Assert.AreEqual(0, file.RedirectPosDevices);
         Assert.AreEqual(0, file.RedirectPrinters);

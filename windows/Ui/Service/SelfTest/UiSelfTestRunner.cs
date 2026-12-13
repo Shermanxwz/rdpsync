@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -477,6 +477,77 @@ namespace _1RM.Service.SelfTest
                 mvm.ShowSetting = false;
                 await WaitUiSettledAsync(200);
                 steps.Add(new JObject { ["step"] = "10-17-wave2b-ui-acceptance", ["ok"] = true, ["dynamicTabCleanup"] = true, ["unifiedEditModal"] = true });
+
+                // 18 & 19: RDP Unified Modal with Expanded Sharing/Display Options (Dark & Light)
+                mvm.OpenUnifiedDeviceDialog(null, "RDP");
+                mvm.SshEditName = "Prod-WinServer-01";
+                mvm.SshEditHost = "192.168.10.25";
+                mvm.SshEditPort = "3389";
+                mvm.SshEditUsername = "Administrator";
+                mvm.RdpOptEnableClipboard = true;
+                mvm.RdpOptEnableDiskDrives = true;
+                mvm.RdpOptDomain = "CORP";
+                mvm.IsDeviceAdvancedExpanded = true;
+                await WaitUiSettledAsync(350);
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "18-rdp-modal-options-dark.png"));
+
+                if (mvm.IsDarkTheme) { mvm.CmdToggleTheme.Execute(); await WaitUiSettledAsync(350); }
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "19-rdp-modal-options-light.png"));
+                mvm.IsSshDialogOpen = false;
+                if (!mvm.IsDarkTheme) { mvm.CmdToggleTheme.Execute(); await WaitUiSettledAsync(300); }
+
+                // 20: Fullscreen Floating Orb & 4-Item Menu (Dark) + live orb lifecycle verification
+                var orbHostWin = new Window
+                {
+                    Title = "RdpSync Fullscreen Preview",
+                    Width = 1040,
+                    Height = 640,
+                    WindowStyle = WindowStyle.None,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    Content = _1RM.View.Host.FullscreenFloatingOrbWindow.BuildPreviewCanvas()
+                };
+                orbHostWin.Show();
+                var liveOrb = new _1RM.View.Host.FullscreenFloatingOrbWindow(
+                    orbHostWin, () => { }, () => { }, () => { }, () => { });
+                try
+                {
+                    liveOrb.AttachAndShow();
+                    await WaitUiSettledAsync(300);
+                    CaptureWindowPng(orbHostWin, Path.Combine(fullReportDir, "20-fullscreen-orb-menu-dark.png"));
+                }
+                finally
+                {
+                    liveOrb.DetachAndClose();
+                    orbHostWin.Close();
+                }
+
+                // 21: SSH Terminal Dark Top Toolbar (SFTP / Copy / Paste / Clear / A- / A+ / Fullscreen)
+                var sshToolbarWin = new Window
+                {
+                    Title = "SSH · root @ 10.0.0.12:22",
+                    Width = 960,
+                    Height = 580,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
+                sshToolbarWin.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "RsBackgroundBrush");
+                var termRenderer = new _1RM.View.Host.ProtocolHosts.WebView2SshTerminalRenderer("SSH TERMINAL");
+                termRenderer.OnOpenSftp = () => { };
+                termRenderer.OnToggleFullscreen = () => { };
+                termRenderer.ShowStatus("已连接 · root@10.0.0.12:22");
+                sshToolbarWin.Content = termRenderer.View;
+                sshToolbarWin.Show();
+                try
+                {
+                    await WaitUiSettledAsync(350);
+                    CaptureWindowPng(sshToolbarWin, Path.Combine(fullReportDir, "21-ssh-terminal-toolbar-dark.png"));
+                }
+                finally
+                {
+                    termRenderer.Dispose();
+                    sshToolbarWin.Close();
+                }
+
+                steps.Add(new JObject { ["step"] = "18-21-wave4a-windows-full-experience", ["ok"] = true });
 
                 report.Remove("stage");
                 report["ok"] = true;

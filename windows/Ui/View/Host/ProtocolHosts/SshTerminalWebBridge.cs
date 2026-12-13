@@ -2,16 +2,32 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace _1RM.View.Host.ProtocolHosts;
 
-internal enum SshTerminalMessageKind { Ready, Input, Resize, OutputAcknowledged }
+internal enum SshTerminalMessageKind
+{
+    Ready,
+    Input,
+    Resize,
+    OutputAcknowledged,
+    Copy,
+    PasteRequest,
+    ContextMenu,
+    FontSize
+}
 
 internal readonly record struct SshTerminalMessage(
-    SshTerminalMessageKind Kind, ReadOnlyMemory<byte> Bytes = default, uint Columns = 0, uint Rows = 0);
+    SshTerminalMessageKind Kind,
+    ReadOnlyMemory<byte> Bytes = default,
+    uint Columns = 0,
+    uint Rows = 0,
+    bool HasSelection = false,
+    uint FontSize = 0);
 
 /// <summary>
 /// Dependency-free protocol for one future WebView2 terminal page. The embedder must serve only
@@ -54,6 +70,47 @@ internal sealed class SshTerminalWebBridge : IDisposable
         }
     }
 
+    internal string BuildControlCommand(string kind)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (!_ready) throw new InvalidOperationException("The SSH renderer is not ready.");
+            return JsonSerializer.Serialize(new { v = 1, kind, nonce = _nonce });
+        }
+    }
+
+    internal string BuildSetFontSizeCommand(int size)
+    {
+        var clamped = Math.Clamp(size, 10, 24);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (!_ready) throw new InvalidOperationException("The SSH renderer is not ready.");
+            return JsonSerializer.Serialize(new { v = 1, kind = "set_font_size", nonce = _nonce, size = clamped });
+        }
+    }
+
+    internal string BuildPasteCommand(string text)
+    {
+        if (string.IsNullOrEmpty(text)) throw new ArgumentException("Paste text cannot be empty.", nameof(text));
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length > MaxFrameBytes)
+            bytes = bytes.AsSpan(0, MaxFrameBytes).ToArray();
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            if (!_ready) throw new InvalidOperationException("The SSH renderer is not ready.");
+            return JsonSerializer.Serialize(new
+            {
+                v = 1,
+                kind = "paste",
+                nonce = _nonce,
+                data = Convert.ToBase64String(bytes)
+            });
+        }
+    }
+
     internal bool Receive(string source, string payload, out SshTerminalMessage message)
     {
         message = default;
@@ -85,6 +142,27 @@ internal sealed class SshTerminalWebBridge : IDisposable
                     TryBase64(data, out var bytes))
                 {
                     message = new(SshTerminalMessageKind.Input, bytes);
+                    return true;
+                }
+                if (kind == "copy" && fields.Count == 4 && ReadString("data", fields, out var copyData) &&
+                    TryBase64(copyData, out var copyBytes))
+                {
+                    message = new(SshTerminalMessageKind.Copy, copyBytes);
+                    return true;
+                }
+                if (kind == "paste_request" && fields.Count == 3)
+                {
+                    message = new(SshTerminalMessageKind.PasteRequest);
+                    return true;
+                }
+                if (kind == "context_menu" && fields.Count == 4 && ReadBool("hasSelection", fields, out var hasSel))
+                {
+                    message = new(SshTerminalMessageKind.ContextMenu, HasSelection: hasSel);
+                    return true;
+                }
+                if (kind == "font_size" && fields.Count == 4 && ReadUint("size", fields, out var sz) && sz is >= 10 and <= 24)
+                {
+                    message = new(SshTerminalMessageKind.FontSize, FontSize: sz);
                     return true;
                 }
                 if (kind == "resize" && fields.Count == 5 &&
@@ -170,6 +248,15 @@ internal sealed class SshTerminalWebBridge : IDisposable
         value = 0;
         return fields.TryGetValue(key, out var field) && field.ValueKind == JsonValueKind.Number &&
             field.TryGetUInt32(out value);
+    }
+
+    private static bool ReadBool(string key, Dictionary<string, JsonElement> fields, out bool value)
+    {
+        value = false;
+        if (!fields.TryGetValue(key, out var field)) return false;
+        if (field.ValueKind == JsonValueKind.True) { value = true; return true; }
+        if (field.ValueKind == JsonValueKind.False) { value = false; return true; }
+        return false;
     }
 
     private static bool TryBase64(string text, out byte[] bytes)

@@ -1,4 +1,5 @@
-﻿using System;
+using RdpSync.Platform;
+using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Interop;
@@ -6,6 +7,7 @@ using _1RM.Model;
 using _1RM.Model.Protocol;
 using _1RM.Service;
 using _1RM.Service.Locality;
+using _1RM.Utils;
 using _1RM.View.Host.ProtocolHosts;
 using Stylet;
 
@@ -14,6 +16,8 @@ namespace _1RM.View.Host
     public partial class FullScreenWindowView : AppWindow
     {
         private HostBase? _host = null;
+        private FullscreenFloatingOrbWindow? _orb = null;
+
         public HostBase? Host
         {
             get => _host;
@@ -79,10 +83,55 @@ namespace _1RM.View.Host
 
         private void OnWindowClosed(object? sender, EventArgs e)
         {
+            DetachOrb();
             if (Host != null)
             {
                 IoC.Get<SessionControlService>().CloseProtocolHostAsync(Host.ConnectionId);
             }
+        }
+
+        private void DetachOrb()
+        {
+            if (_orb != null)
+            {
+                _orb.DetachAndClose();
+                _orb = null;
+            }
+        }
+
+        private void ApplyGenericBorderlessFullscreen()
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            var screen = handle != IntPtr.Zero
+                ? System.Windows.Forms.Screen.FromHandle(handle)
+                : (System.Windows.Forms.Screen.PrimaryScreen ?? System.Windows.Forms.Screen.AllScreens[0]);
+            var screenEx = new DisplayArea(screen);
+            var scale = screenEx.ScaleFactor > 0 ? screenEx.ScaleFactor : 1.0;
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            Left = screen.Bounds.Left / scale;
+            Top = screen.Bounds.Top / scale;
+            Width = Math.Ceiling(screen.Bounds.Width / scale);
+            Height = Math.Ceiling(screen.Bounds.Height / scale);
+        }
+
+        private void AttachOrbForHost(HostBase host)
+        {
+            DetachOrb();
+            Action onExit = host is AxMsRdpClient09Host rdpHost
+                ? () => rdpHost.ExitFullScreenToWindow()
+                : () => IoC.Get<SessionControlService>().MoveProtocolHostToTab(host.ConnectionId);
+            Action? onCtrlAltDel = host is AxMsRdpClient09Host rdpHost2
+                ? () => rdpHost2.SendCtrlAltDel()
+                : null;
+            _orb = new FullscreenFloatingOrbWindow(
+                this,
+                onExitFullscreen: onExit,
+                onReconnect: () => host.ReConn(),
+                onSendCtrlAltDel: onCtrlAltDel,
+                onDisconnectAndClose: () => IoC.Get<SessionControlService>().CloseProtocolHostAsync(host.ConnectionId));
+            _orb.AttachAndShow();
         }
 
         private void SetContent()
@@ -100,7 +149,16 @@ namespace _1RM.View.Host
                     this.Title = Host.ProtocolServer.DisplayName + " - " + Host.ProtocolServer.SubTitle;
                     this.Icon = IoC.Get<ConfigurationService>().General.ShowSessionIconInSessionWindow ?
                         Host.ProtocolServer.IconImg : null;
+                    if (Host is not AxMsRdpClient09Host)
+                    {
+                        ApplyGenericBorderlessFullscreen();
+                    }
                     Host.SetParentWindow(this);
+                    AttachOrbForHost(Host);
+                }
+                else if (Host == null)
+                {
+                    DetachOrb();
                 }
             });
         }
@@ -111,10 +169,17 @@ namespace _1RM.View.Host
             {
                 Host = null;
                 Host = host;
-                if(host == null)
+                if (host == null)
+                {
+                    DetachOrb();
                     this.Hide();
+                }
                 else
+                {
                     this.Show();
+                    if (this.IsLoaded && _orb == null)
+                        AttachOrbForHost(host);
+                }
             });
         }
 

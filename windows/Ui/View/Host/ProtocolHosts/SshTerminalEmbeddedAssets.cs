@@ -26,8 +26,8 @@ internal sealed class SshTerminalEmbeddedAssets
     {
         new("index.html", SshTerminalWebBridge.Page, "text/html; charset=utf-8", 997,
             "19425d97880f2cce6fbdf0dda996011f7e7e3968c4f1a95ba0b44062761592bc"),
-        new("terminal.js", "https://rdpsync-terminal.invalid/v1/terminal.js", "text/javascript; charset=utf-8", 4878,
-            "7146728911a1eae8d7bbc9f9c346112df8539a7a14c266c333e5939dc6f2e7cc"),
+        new("terminal.js", "https://rdpsync-terminal.invalid/v1/terminal.js", "text/javascript; charset=utf-8", 8961,
+            "ebd6ad939f358501e8a69ee035c3df9b6c59a3a4a26e3611f1483d9242601fa1"),
         new("xterm.js", "https://rdpsync-terminal.invalid/v1/xterm.js", "text/javascript; charset=utf-8", 289441,
             "1f991ac3b4b283ebf96e60ae23a00a52765dd3a2e46fa6fdda9f1aab032f7495"),
         new("xterm.css", "https://rdpsync-terminal.invalid/v1/xterm.css", "text/css; charset=utf-8", 5559,

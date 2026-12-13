@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
@@ -128,7 +128,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 // https://learn.microsoft.com/windows/win32/termserv/imstscaxevents-ondisconnected
                 const int disconnectReasonLocalNotError = 1;  // Local disconnection. This is not an error code. Note that this will also be returned if the user cancels the RdpClient's attempt to reconnect.
                 const int disconnectReasonRemoteByUser = 2;   // Remote disconnection by user (via 'Disconnect', 'Signout', 'Shutdown' and 'Reboot'). This is not an error code.
-                const int disconnectReasonByServer = 3;       // Remote disconnection by server. This will be returned when switching to another connection. This is not an error code.
+                const int disconnectReasonByServer = 3;       // Remote disconnection by server. This is not an error code.
 
                 string reason = _rdpClient.GetErrorDescription((uint)e.discReason, (uint)_rdpClient.ExtendedDisconnectReason) ?? "";
                 ExtendedDisconnectReasonCode excode = _rdpClient.ExtendedDisconnectReason;
@@ -294,7 +294,7 @@ namespace _1RM.View.Host.ProtocolHosts
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 
             // WARNING!: EnableFullAllScreens do not need a SetRdpResolution
-            if (_rdpSettings.RdpFullScreenFlag == ERdpFullScreenFlag.EnableFullScreen)
+            if (_rdpSettings.RdpFullScreenFlag != ERdpFullScreenFlag.EnableFullAllScreens)
             {
                 switch (_rdpSettings.RdpWindowResizeMode)
                 {
@@ -331,5 +331,37 @@ namespace _1RM.View.Host.ProtocolHosts
         }
 
         #endregion event handler
+
+        public void SendCtrlAltDel()
+        {
+            Execute.OnUIThread(() =>
+            {
+                try
+                {
+                    if (_rdpClient?.GetOcx() is { } native)
+                    {
+                        _rdpClient.Focus();
+                        new MsRdpClientNonScriptableWrapper(native).SendKeys(
+                            new int[] { 0x1d, 0x38, 0x53, 0x53, 0x38, 0x1d },
+                            new bool[] { false, false, false, true, true, true });
+                    }
+                }
+                catch { }
+            });
+        }
+
+        public void ExitFullScreenToWindow()
+        {
+            Execute.OnUIThread(() =>
+            {
+                try
+                {
+                    if (_rdpClient != null)
+                        _rdpClient.FullScreen = false;
+                }
+                catch { }
+                OnConnectionBarRestoreWindowCall();
+            });
+        }
     }
 }
