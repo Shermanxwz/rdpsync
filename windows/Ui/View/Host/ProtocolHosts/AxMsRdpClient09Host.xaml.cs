@@ -443,7 +443,7 @@ namespace _1RM.View.Host.ProtocolHosts
             var settings = _rdpClient.AdvancedSettings9;
             return !devices.RedirectDynamicDrives && !devices.RedirectDynamicDevices &&
                 !native.CameraRedirConfigCollection.RedirectByDefault && !settings.RedirectDrives &&
-                !settings.RedirectClipboard && !settings.RedirectPrinters && !settings.RedirectPorts &&
+                settings.RedirectClipboard == (_rdpSettings.EnableClipboard == true) && !settings.RedirectPrinters && !settings.RedirectPorts &&
                 !settings.RedirectPOSDevices && !settings.RedirectSmartCards &&
                 !_rdpClient.AdvancedSettings8.AudioCaptureRedirectionMode;
         }
@@ -786,7 +786,8 @@ namespace _1RM.View.Host.ProtocolHosts
 
         protected override void GoFullScreen()
         {
-            if (ParentWindow is not FullScreenWindowView
+            if (_rdpSettings.RdpFullScreenFlag == ERdpFullScreenFlag.Disable
+                || ParentWindow is not FullScreenWindowView
                 || _rdpClient?.FullScreen == true)
             {
                 return;

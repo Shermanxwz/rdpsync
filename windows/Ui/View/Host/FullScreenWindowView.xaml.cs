@@ -121,7 +121,7 @@ namespace _1RM.View.Host
             DetachOrb();
             Action onExit = host is AxMsRdpClient09Host rdpHost
                 ? () => rdpHost.ExitFullScreenToWindow()
-                : () => IoC.Get<SessionControlService>().MoveProtocolHostToTab(host.ConnectionId);
+                : () => IoC.Get<SessionControlService>().MoveSessionToTabWindow(host.ConnectionId);
             Action? onCtrlAltDel = host is AxMsRdpClient09Host rdpHost2
                 ? () => rdpHost2.SendCtrlAltDel()
                 : null;

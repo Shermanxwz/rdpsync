@@ -29,9 +29,9 @@ internal sealed class StreamTerminalTabHost : HostBase
         _renderer.OnToggleFullscreen = () =>
         {
             if (ParentWindow is FullScreenWindowView)
-                _1RM.Service.IoC.Get<_1RM.Service.SessionControlService>().MoveProtocolHostToTab(ConnectionId);
+                IoC.Get<_1RM.Service.SessionControlService>().MoveSessionToTabWindow(ConnectionId);
             else
-                _1RM.Service.IoC.Get<_1RM.Service.SessionControlService>().MoveSessionToFullScreen(ConnectionId);
+                IoC.Get<_1RM.Service.SessionControlService>().MoveSessionToFullScreen(ConnectionId);
         };
         Content = _renderer.View;
         _renderer.Input += OnUserInput;

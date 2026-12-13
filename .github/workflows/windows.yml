@@ -179,7 +179,11 @@ jobs:
             "14-dynamic-protocol-tab-dark.png",
             "15-sftp-explorer-dark.png",
             "16-sftp-explorer-light.png",
-            "17-settings-page-dark.png"
+            "17-settings-page-dark.png",
+            "18-rdp-modal-options-dark.png",
+            "19-rdp-modal-options-light.png",
+            "20-fullscreen-orb-menu-dark.png",
+            "21-ssh-terminal-toolbar-dark.png"
           )) {
             $p = Join-Path $reportDir $png
             if (-not (Test-Path $p)) { throw "Missing screenshot: $png" }
@@ -212,6 +216,10 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/15-sftp-explorer-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/16-sftp-explorer-light.png
             ${{ runner.temp }}/rdpsync-e2e-report/17-settings-page-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/18-rdp-modal-options-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/19-rdp-modal-options-light.png
+            ${{ runner.temp }}/rdpsync-e2e-report/20-fullscreen-orb-menu-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/21-ssh-terminal-toolbar-dark.png
           if-no-files-found: warn
       - name: Upload Windows portable release zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

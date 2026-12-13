@@ -6,6 +6,7 @@ using System.Windows.Data;
 using System.Windows.Interop;
 using _1RM.Model;
 using _1RM.Model.Protocol.Base;
+using _1RM.Service;
 using _1RM.View.Settings;
 
 namespace _1RM.View.Host.ProtocolHosts

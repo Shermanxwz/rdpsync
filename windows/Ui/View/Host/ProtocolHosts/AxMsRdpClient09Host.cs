@@ -8,6 +8,7 @@ using MSTSCLib;
 using _1RM.Model.Protocol;
 using _1RM.Service.Locality;
 using _1RM.Utils;
+using _1RM.Utils.RdpFile;
 using Stylet;
 using _1RM.Service;
 using _1RM.Utils.Tracing;
@@ -128,7 +129,7 @@ namespace _1RM.View.Host.ProtocolHosts
                 // https://learn.microsoft.com/windows/win32/termserv/imstscaxevents-ondisconnected
                 const int disconnectReasonLocalNotError = 1;  // Local disconnection. This is not an error code. Note that this will also be returned if the user cancels the RdpClient's attempt to reconnect.
                 const int disconnectReasonRemoteByUser = 2;   // Remote disconnection by user (via 'Disconnect', 'Signout', 'Shutdown' and 'Reboot'). This is not an error code.
-                const int disconnectReasonByServer = 3;       // Remote disconnection by server. This is not an error code.
+                const int disconnectReasonByServer = 3;       // Remote disconnection by server. This will be returned when switching to another connection. This is not an error code.
 
                 string reason = _rdpClient.GetErrorDescription((uint)e.discReason, (uint)_rdpClient.ExtendedDisconnectReason) ?? "";
                 ExtendedDisconnectReasonCode excode = _rdpClient.ExtendedDisconnectReason;
