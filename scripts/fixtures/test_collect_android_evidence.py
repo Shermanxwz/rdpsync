@@ -214,53 +214,53 @@ class Reader:
 class Tests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
-        self.remote='/sdcard/Download/rdpsync-xrdp-transfer-evidence/measurements.json'
-        self.files={self.remote:json.dumps(transfer()).encode()}
+        self.remote='/sdcard/Download/rdpsync-xrdp-transport-diagnostic/measurements.json'
+        self.files={self.remote:json.dumps(diagnostic()).encode()}
 
     def collector(self, reader, best=False):return m.Collector(Path(self.tmp.name),100,best,reader)
 
     def test_fresh_json(self):
-        reader=Reader(self.files);self.collector(reader).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
-        self.assertTrue((Path(self.tmp.name)/'rdpsync-xrdp-transfer-evidence/measurements.json').exists())
+        reader=Reader(self.files);self.collector(reader).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
+        self.assertTrue((Path(self.tmp.name)/'rdpsync-xrdp-transport-diagnostic/measurements.json').exists())
 
     def test_stale_rejected(self):
         reader=Reader(self.files);reader.mtime=99
-        with self.assertRaises(AssertionError):self.collector(reader).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
+        with self.assertRaises(AssertionError):self.collector(reader).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
 
     def test_missing_not_retried(self):
         reader=Reader({})
-        with self.assertRaises(RuntimeError):self.collector(reader).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
+        with self.assertRaises(RuntimeError):self.collector(reader).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
         self.assertEqual(len(reader.calls),1)
 
     def test_offline_read_retry_only(self):
         reader=Reader(self.files,[b'error: device offline'])
-        self.collector(reader).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
+        self.collector(reader).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
         self.assertTrue(all(c[1] in ('shell','pull') for c in reader.calls));self.assertEqual(len(reader.calls),3)
 
     def test_timeout_bounded_three(self):
         reader=Reader(self.files,[subprocess.TimeoutExpired(['adb'],10)]*3)
-        with self.assertRaises(subprocess.TimeoutExpired):self.collector(reader).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
+        with self.assertRaises(subprocess.TimeoutExpired):self.collector(reader).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
         self.assertEqual(len(reader.calls),3)
 
     def test_partial_read_rejected(self):
         reader=Reader(self.files);reader.truncate=True
-        with self.assertRaises(AssertionError):self.collector(reader).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
-        self.assertFalse((Path(self.tmp.name)/'rdpsync-xrdp-transfer-evidence/measurements.json').exists())
+        with self.assertRaises(AssertionError):self.collector(reader).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
+        self.assertFalse((Path(self.tmp.name)/'rdpsync-xrdp-transport-diagnostic/measurements.json').exists())
 
     def test_false_success_rejected(self):
-        self.files[self.remote]=json.dumps(dict(transfer(),success=False)).encode()
-        with self.assertRaises(AssertionError):self.collector(Reader(self.files)).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
+        self.files[self.remote]=json.dumps(dict(diagnostic(),success=False)).encode()
+        with self.assertRaises(AssertionError):self.collector(Reader(self.files)).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
 
     def test_invalid_json_rejected(self):
         self.files[self.remote]=b'not JSON'
-        with self.assertRaises(json.JSONDecodeError):self.collector(Reader(self.files)).pull('rdpsync-xrdp-transfer-evidence','measurements.json')
+        with self.assertRaises(json.JSONDecodeError):self.collector(Reader(self.files)).pull('rdpsync-xrdp-transport-diagnostic','measurements.json')
 
     def test_ledgers_before_images_and_missing_image_fails(self):
         self.files['/sdcard/Download/rdpsync-xrdp-transport-diagnostic/measurements.json']=json.dumps(diagnostic()).encode()
         self.files['/sdcard/Download/rdpsync-shared-drive-evidence/measurements.json']=json.dumps(drive()).encode()
         reader=Reader(self.files)
         with self.assertRaises(RuntimeError):self.collector(reader).collect('xrdp')
-        pulls=[c[2] for c in reader.calls if c[1]=='pull'];self.assertEqual(len(pulls),3)
+        pulls=[c[2] for c in reader.calls if c[1]=='pull'];self.assertEqual(len(pulls),2)
         self.assertTrue(all(p.endswith('/measurements.json') for p in pulls))
         report=json.loads((Path(self.tmp.name)/'evidence-collection.json').read_text());self.assertFalse(report['complete'])
 
