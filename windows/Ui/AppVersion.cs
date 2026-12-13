@@ -7,9 +7,9 @@ namespace _1RM
     {
         public const uint Major = 1;
         public const uint Minor = 5;
-        public const uint Patch = 0;
+        public const uint Patch = 4;
         public const uint Build = 0;
-        public const string BuildDate = "2026-12-11";
+        public const string BuildDate = "2026-12-13";
         public const string PreRelease = "";
 
         public static readonly System.Version VersionData = new((int)Major, (int)Minor, (int)Patch, (int)Build);
