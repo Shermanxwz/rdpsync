@@ -355,7 +355,7 @@ internal fun MagneticEdgeHud(
                             }
                         }
 
-                        // Tier 2: Symmetrical Bento Grid (1 full-width primary + 2x2 balanced tiles, zero mid-word wrap at 320dp 1.5x)
+                        // Tier 2: Symmetrical Bento Grid (1 full-width primary + 2x2 equal-height balanced tiles)
                         HudBentoTile(
                             icon = Icons.Default.Keyboard,
                             label = context.getString(R.string.toggle_keyboard),
@@ -364,13 +364,16 @@ internal fun MagneticEdgeHud(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { expanded = false; onKeyboard() }
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                        ) {
                             HudBentoTile(
                                 icon = if (pointerMode) Icons.Default.Mouse else Icons.Default.TouchApp,
                                 label = if (pointerMode) context.getString(R.string.direct_touch) else context.getString(R.string.trackpad),
                                 active = pointerMode,
                                 enabled = connected,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onClick = { expanded = false; onPointerMode() }
                             )
                             HudBentoTile(
@@ -378,17 +381,20 @@ internal fun MagneticEdgeHud(
                                 label = context.getString(R.string.send_text),
                                 active = false,
                                 enabled = connected,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onClick = { expanded = false; onPaste() }
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                        ) {
                             HudBentoTile(
                                 icon = Icons.Default.ScreenRotation,
                                 label = context.getString(R.string.rotate_screen),
                                 active = false,
                                 enabled = true,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onClick = { expanded = false; onRotateScreen() }
                             )
                             HudBentoTile(
@@ -396,7 +402,7 @@ internal fun MagneticEdgeHud(
                                 label = context.getString(R.string.reset_view),
                                 active = false,
                                 enabled = connected,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                 onClick = { expanded = false; onResetZoom() }
                             )
                         }

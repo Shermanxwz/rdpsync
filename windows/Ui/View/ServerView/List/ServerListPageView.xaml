@@ -68,7 +68,7 @@
 
             <DataTemplate x:Key="DataTemplateForServerCards" DataType="view:ProtocolBaseViewModel">
                 <Grid Visibility="{Binding IsVisible, Converter={StaticResource ConverterBool2Visible}}"
-                      Height="156" Width="316">
+                      Height="188" Width="334">
                     <Grid.InputBindings>
                         <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding CmdConnServer}"></MouseBinding>
                         <MouseBinding MouseAction="RightClick" Command="{Binding CmdEditServer}"></MouseBinding>
@@ -151,6 +151,7 @@
     <Grid Background="{DynamicResource RsBackgroundBrush}" Grid.IsSharedSizeScope="True">
         <Grid Margin="0" Background="{DynamicResource RsBackgroundBrush}">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"></RowDefinition>
                 <RowDefinition Height="Auto"></RowDefinition>
                 <RowDefinition Height="*" MinHeight="300"></RowDefinition>
                 <RowDefinition Height="Auto"></RowDefinition>
@@ -260,9 +261,51 @@
                 </ItemsControl>
             </Grid>
 
+            <!-- Reorder Mode Banner (in normal vertical layout flow above the card grid so it never overlaps row 1 cards) -->
+            <Border Grid.Row="1"
+                    HorizontalAlignment="Stretch"
+                    Margin="26,8,26,4"
+                    Padding="14,10"
+                    CornerRadius="12"
+                    Background="{DynamicResource RsSurfaceHighBrush}"
+                    BorderBrush="{DynamicResource RsReorderBorderBrush}"
+                    BorderThickness="1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsReorderMode}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               VerticalAlignment="Center"
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource RsTextPrimaryBrush}"
+                               Text="排序模式已开启：直接拖动卡片，或点击卡片右下角的「置顶 / 前移 / 后移」调整顺序（WebDAV 同步时自动与 Android 端互通）。" />
+                    <Button Grid.Column="1"
+                            Margin="12,0,0,0"
+                            Padding="12,5"
+                            Cursor="Hand"
+                            Command="{Binding CmdToggleReorderMode}"
+                            Background="{DynamicResource RsPrimaryBrush}"
+                            Foreground="{DynamicResource RsOnPrimaryBrush}"
+                            BorderThickness="0"
+                            FontWeight="SemiBold"
+                            Content="✓ 完成排序" />
+                </Grid>
+            </Border>
 
             <!-- server list-->
-            <Grid Grid.Row="1">
+            <Grid Grid.Row="2">
 
                 <Grid Name="GridHeader" Height="{StaticResource ServerItemHeight}" VerticalAlignment="Top" ZIndex="999">
                     <Grid.Style>
@@ -698,53 +741,8 @@
                 </Grid>
             </Grid>
 
-
-                        <!-- Reorder Mode Banner (matching rdpsync-android reorder_hint) -->
-            <Border Grid.Row="1"
-                    VerticalAlignment="Top"
-                    HorizontalAlignment="Stretch"
-                    Margin="26,8,26,0"
-                    Padding="14,10"
-                    CornerRadius="12"
-                    Background="{DynamicResource RsSurfaceHighBrush}"
-                    BorderBrush="{DynamicResource RsReorderBorderBrush}"
-                    BorderThickness="1"
-                    Panel.ZIndex="20">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsReorderMode}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0"
-                               VerticalAlignment="Center"
-                               FontSize="12.5"
-                               Foreground="{DynamicResource RsTextPrimaryBrush}"
-                               Text="排序模式已开启：直接拖动卡片，或点击卡片右上角的「置顶 / 前移 / 后移」调整顺序（WebDAV 同步时自动与 Android 端互通）。" />
-                    <Button Grid.Column="1"
-                            Margin="12,0,0,0"
-                            Padding="12,5"
-                            Cursor="Hand"
-                            Command="{Binding CmdToggleReorderMode}"
-                            Background="{DynamicResource RsPrimaryBrush}"
-                            Foreground="{DynamicResource RsOnPrimaryBrush}"
-                            BorderThickness="0"
-                            FontWeight="SemiBold"
-                            Content="✓ 完成排序" />
-                </Grid>
-            </Border>
-
             <!-- Android-Aligned Clean Empty State Card -->
-            <Grid Grid.Row="1"
+            <Grid Grid.Row="2"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"
                   Visibility="{Binding IsEmptyState, Converter={StaticResource ConverterBool2Visible}}">

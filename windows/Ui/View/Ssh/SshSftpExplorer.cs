@@ -24,6 +24,18 @@ internal static class SshSftpExplorer
 {
     private sealed record RowItem(string Name, string FullName, bool IsDirectory, bool IsLink, long Length, string Type, string SizeText, string PermText, string OctalPerm, string ModifiedText);
 
+    internal static string FormatReadableSize(long bytes)
+    {
+        if (bytes < 0) return "—";
+        if (bytes < 1024) return $"{bytes} B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) return $"{kb.ToString("0.0", CultureInfo.InvariantCulture)} KB";
+        double mb = kb / 1024.0;
+        if (mb < 1024.0) return $"{mb.ToString("0.0", CultureInfo.InvariantCulture)} MB";
+        double gb = mb / 1024.0;
+        return $"{gb.ToString("0.0", CultureInfo.InvariantCulture)} GB";
+    }
+
     private static ControlTemplate BuildRoundedButtonTemplate() => (ControlTemplate)XamlReader.Parse(
         @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
             <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
@@ -181,8 +193,8 @@ internal static class SshSftpExplorer
         {
             new RowItem("configs", "/srv/rdpsync/configs", true, false, 0, "目录", "—", "rwxr-xr-x (755)", "755", "2026-12-13 08:20"),
             new RowItem("logs", "/srv/rdpsync/logs", true, false, 0, "目录", "—", "rwxr-xr-x (755)", "755", "2026-12-13 09:05"),
-            new RowItem("docker-compose.yml", "/srv/rdpsync/docker-compose.yml", false, false, 2480, "文件", "2,480", "rw-r--r-- (644)", "644", "2026-12-12 22:14"),
-            new RowItem("deploy.sh", "/srv/rdpsync/deploy.sh", false, false, 1024, "文件", "1,024", "rwxr-xr-x (755)", "755", "2026-12-12 19:40")
+            new RowItem("docker-compose.yml", "/srv/rdpsync/docker-compose.yml", false, false, 2480, "文件", FormatReadableSize(2480), "rw-r--r-- (644)", "644", "2026-12-12 22:14"),
+            new RowItem("deploy.sh", "/srv/rdpsync/deploy.sh", false, false, 1024, "文件", FormatReadableSize(1024), "rwxr-xr-x (755)", "755", "2026-12-12 19:40")
         };
         var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var leftNav = new StackPanel { Orientation = Orientation.Horizontal };
@@ -261,7 +273,7 @@ internal static class SshSftpExplorer
                                 if (f.Name is "." or "..") continue;
                                 var (sym, oct) = FormatPerms(f);
                                 var type = f.IsSymbolicLink ? "链接" : f.IsDirectory ? "目录" : "文件";
-                                var size = f.IsRegularFile && !f.IsSymbolicLink ? f.Length.ToString("N0", CultureInfo.InvariantCulture) : "—";
+                                var size = f.IsRegularFile && !f.IsSymbolicLink ? FormatReadableSize(f.Length) : "—";
                                 items.Add(new RowItem(f.Name, f.FullName, f.IsDirectory, f.IsSymbolicLink, f.Length, type, size, sym, oct, f.LastWriteTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
                             }
                             return items.OrderByDescending(i => i.IsDirectory).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();

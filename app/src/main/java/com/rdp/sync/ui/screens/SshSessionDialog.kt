@@ -6,9 +6,6 @@ import android.view.WindowManager.LayoutParams
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,14 +60,7 @@ internal fun SshSessionDialog(
         }
         val bg = if (forceDarkCanvas) TermiusCanvasBg else androidx.compose.material3.MaterialTheme.colorScheme.background
         Surface(Modifier.fillMaxSize(), color = bg) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(bg)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding(),
-            ) {
+            Box(Modifier.fillMaxSize().background(bg)) {
                 content()
             }
         }

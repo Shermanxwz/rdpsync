@@ -7,10 +7,12 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -137,6 +139,14 @@ class ProductUiInstrumentedTest {
                     limited = false,
                 )
             },
+            readText = { _, name -> "# Preview of $name\n" },
+            writeText = { _, _, _ -> },
+            download = { _, _, _ -> },
+            upload = { _, _, _ -> },
+            createFolder = { _, _ -> },
+            rename = { _, _, _ -> },
+            chmod = { _, _, _ -> },
+            delete = { _, _ -> },
         )
         var driveStops = 0
         var approved = 0
@@ -201,9 +211,13 @@ class ProductUiInstrumentedTest {
                         LocalDensity provides Density(actualDensity, fontScale),
                         LocalActivityResultRegistryOwner provides base) {
                         RdpSyncTheme(darkTheme = dark) {
-                            Surface(Modifier.fillMaxSize()) {
+                            val isTerminalScreen = screen.value == "ssh_terminal"
+                            Surface(
+                                Modifier.fillMaxSize(),
+                                color = if (isTerminalScreen) Color(0xFF0E1320) else MaterialTheme.colorScheme.background,
+                            ) {
                                 Box(Modifier.fillMaxSize().testTag("product-ui-${screen.value}"), contentAlignment = Alignment.TopCenter) {
-                                    Box(if (constrainedWidth == null) Modifier.fillMaxSize() else Modifier.width(constrainedWidth.dp).fillMaxHeight()) {
+                                    Box(if (constrainedWidth == null || isTerminalScreen) Modifier.fillMaxSize() else Modifier.width(constrainedWidth.dp).fillMaxHeight()) {
                                         when (screen.value) {
                                             "profiles", "empty", "loading" -> DeviceListScreen(
                                                 UiState(devices = if (screen.value == "profiles") listOf(profile, Device(id = 900082, name = "Lab / 实验室", host = "lab.example.test", username = "example", password = "").also { it.credentialUnavailable = true }) else emptyList(),
@@ -441,7 +455,7 @@ class ProductUiInstrumentedTest {
             if ("sftp-browser" in capturePlan) {
                 show("sftp_browser", capture = false)
                 compose.onNodeWithText("docker-compose.yml").assertIsDisplayed()
-                compose.onAllNodesWithText("rwxr-xr-x", substring = true).onFirst().assertExists()
+                compose.onAllNodesWithText("0755", substring = true).onFirst().assertExists()
                 screenshot("$prefix-sftp-browser")
             }
             assertEquals("Every planned image must be captured exactly once", capturePlan.map { "$prefix-$it.png" }.toSet(), capturedFiles.map { it.getString("filename") }.toSet())

@@ -23,10 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +96,7 @@ internal fun SftpDirectoryBrowser(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     var listing by remember(host.id) { mutableStateOf<SftpListing?>(null) }
     var busy by remember(host.id) { mutableStateOf(false) }
@@ -174,9 +177,23 @@ internal fun SftpDirectoryBrowser(
     LaunchedEffect(host.id, initialPath) { load(initialPath) }
 
     val colors = MaterialTheme.colorScheme
+    val isDark = colors.background.luminance() < 0.5f
+    val compactWidth = configuration.screenWidthDp < 420
+    val folderBadgeBg = if (isDark) Color(0xFF14352A) else Color(0xFFD1FAE5)
+    val folderBadgeTint = if (isDark) Color(0xFF34D399) else Color(0xFF047857)
+    val fileBadgeBg = if (isDark) Color(0xFF1A2842) else Color(0xFFDBEAFE)
+    val fileBadgeTint = if (isDark) Color(0xFF38BDF8) else Color(0xFF1D4ED8)
+
     Box(Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("sftp_directory_preview").padding(14.dp),
+            Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag("sftp_directory_preview")
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Modern Header Card
@@ -216,16 +233,6 @@ internal fun SftpDirectoryBrowser(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (actions.upload != null) {
-                        IconButton(onClick = { uploadLauncher.launch(arrayOf("*/*")) }, enabled = !busy && listing != null) {
-                            Icon(Icons.Default.UploadFile, contentDescription = stringResource(R.string.sftp_upload))
-                        }
-                    }
-                    if (actions.createFolder != null) {
-                        IconButton(onClick = { showNewFolder = true }, enabled = !busy && listing != null) {
-                            Icon(Icons.Default.CreateNewFolder, contentDescription = stringResource(R.string.sftp_new_folder))
-                        }
-                    }
                     listing?.path?.let { path ->
                         IconButton(onClick = { load(path) }, enabled = !busy) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.sftp_refresh))
@@ -263,7 +270,7 @@ internal fun SftpDirectoryBrowser(
                     Button(onClick = { load(initialPath) }) { Text(stringResource(R.string.sftp_refresh)) }
                 }
             } else {
-                // Breadcrumb + Up Bar
+                // Breadcrumb Bar
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = colors.surfaceContainerHigh,
@@ -283,14 +290,42 @@ internal fun SftpDirectoryBrowser(
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
                         )
-                        current.path.parent?.let { parent ->
+                        current.path.parent?.let {
                             FilledTonalIconButton(
                                 onClick = { load(SftpPath.Root) }, enabled = !busy, modifier = Modifier.size(30.dp),
                             ) { Icon(Icons.Default.Home, contentDescription = "~", modifier = Modifier.size(16.dp)) }
-                            FilledTonalIconButton(
-                                onClick = { load(parent) }, enabled = !busy, modifier = Modifier.size(30.dp),
-                            ) { Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.sftp_up), modifier = Modifier.size(16.dp)) }
                         }
+                    }
+                }
+
+                // Compact Quick-Action Bar (↑ Up, Upload, New Folder)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SftpQuickActionChip(
+                        icon = Icons.Default.ArrowUpward,
+                        label = stringResource(R.string.sftp_up),
+                        enabled = !busy && current.path.parent != null,
+                        onClick = { current.path.parent?.let { load(it) } },
+                    )
+                    if (actions.upload != null) {
+                        SftpQuickActionChip(
+                            icon = Icons.Default.UploadFile,
+                            label = stringResource(R.string.sftp_upload),
+                            enabled = !busy,
+                            highlighted = true,
+                            onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                        )
+                    }
+                    if (actions.createFolder != null) {
+                        SftpQuickActionChip(
+                            icon = Icons.Default.CreateNewFolder,
+                            label = stringResource(R.string.sftp_new_folder),
+                            enabled = !busy,
+                            onClick = { showNewFolder = true },
+                        )
                     }
                 }
 
@@ -308,7 +343,11 @@ internal fun SftpDirectoryBrowser(
 
                         val metaParts = buildList {
                             entry.permissions?.let { mode ->
-                                add("${formatUnixPermissions(mode, entry.folder)} (${formatOctalPermissions(mode)})")
+                                if (compactWidth) {
+                                    add(formatOctalPermissions(mode))
+                                } else {
+                                    add("${formatUnixPermissions(mode, entry.folder)} (${formatOctalPermissions(mode)})")
+                                }
                             }
                             when {
                                 entry.link -> add(stringResource(R.string.sftp_link_unavailable))
@@ -344,9 +383,9 @@ internal fun SftpDirectoryBrowser(
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = when {
-                                        entry.folder -> Color(0xFF14352A)
+                                        entry.folder -> folderBadgeBg
                                         entry.link -> colors.surfaceContainerHighest
-                                        else -> Color(0xFF1A2842)
+                                        else -> fileBadgeBg
                                     },
                                     modifier = Modifier.size(36.dp),
                                 ) {
@@ -359,9 +398,9 @@ internal fun SftpDirectoryBrowser(
                                             },
                                             contentDescription = null,
                                             tint = when {
-                                                entry.folder -> Color(0xFF34D399)
+                                                entry.folder -> folderBadgeTint
                                                 entry.link -> colors.onSurfaceVariant
-                                                else -> Color(0xFF38BDF8)
+                                                else -> fileBadgeTint
                                             },
                                             modifier = Modifier.size(19.dp),
                                         )
@@ -456,7 +495,7 @@ internal fun SftpDirectoryBrowser(
         }
     }
 
-    // Inline Dark Monospace File Editor Dialog
+    // Inline Monospace File Editor Dialog
     editingItem?.let { (fileName, initialContent) ->
         val path = listing?.path ?: initialPath
         var draft by remember(fileName, initialContent) { mutableStateOf(initialContent) }
@@ -624,6 +663,52 @@ internal fun SftpDirectoryBrowser(
             },
             dismissButton = { TextButton(onClick = { deleteItem = null }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun SftpQuickActionChip(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val container = when {
+        !enabled -> colors.surfaceContainerLow
+        highlighted -> colors.primaryContainer
+        else -> colors.surfaceContainerHigh
+    }
+    val content = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.45f)
+        highlighted -> colors.onPrimaryContainer
+        else -> colors.onSurface
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = container,
+        border = BorderStroke(0.8.dp, if (highlighted && enabled) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(15.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                color = content,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.ui.screens
 
+import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Paint
@@ -22,8 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.*\nimport androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -37,9 +37,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -53,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -131,6 +135,15 @@ internal fun Context.findSshLifecycleOwner(): LifecycleOwner? = when (this) {
     else -> null
 }
 
+private tailrec fun Context.findSshActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findSshActivity()
+    else -> null
+}
+
+private fun formatFontSp(value: Float): String =
+    if (value % 1f == 0f) "${value.toInt()}sp" else "${value}sp"
+
 @Composable
 internal fun SshTerminalPreview(
     session: SshTerminalSession,
@@ -146,19 +159,38 @@ internal fun SshTerminalPreview(
     initialSelectionMode: Boolean = false,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val configuration = LocalConfiguration.current
     val clipboard = LocalClipboardManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val imeFocusRequester = remember { FocusRequester() }
+
+    // Always render light system status/nav bar icons over the dark Termius canvas and restore on exit.
+    DisposableEffect(view) {
+        val hostWindow = (view.parent as? DialogWindowProvider)?.window ?: context.findSshActivity()?.window
+        val controller = hostWindow?.let { WindowInsetsControllerCompat(it, it.decorView) }
+        val prevLightStatus = controller?.isAppearanceLightStatusBars
+        val prevLightNav = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (controller != null && prevLightStatus != null && prevLightNav != null) {
+                controller.isAppearanceLightStatusBars = prevLightStatus
+                controller.isAppearanceLightNavigationBars = prevLightNav
+            }
+        }
+    }
 
     val status by session.status.collectAsState()
     val frame by session.frame.collectAsState()
     val prompt by session.prompt.collectAsState()
 
+    val defaultFontSizeSp = if (configuration.screenWidthDp < 480) 11.5f else 12.5f
     var control by remember { mutableStateOf(false) }
     var alt by remember { mutableStateOf(false) }
     var showSymbols by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var fontSizeSp by remember { mutableIntStateOf(13) }
+    var fontSizeSp by remember(defaultFontSizeSp) { mutableFloatStateOf(defaultFontSizeSp) }
     var scrollOffsetLines by remember { mutableIntStateOf(0) }
     var scrollDragRemainder by remember { mutableFloatStateOf(0f) }
     var selectionMode by remember { mutableStateOf(initialSelectionMode) }
@@ -230,9 +262,9 @@ internal fun SshTerminalPreview(
     val siblingHosts = remember(savedHosts, activeHostId) { savedHosts.filter { it.id != activeHostId } }
 
     Column(Modifier.fillMaxSize().background(TermBg).testTag("ssh_termius_root")) {
-        // 1:1 Termius Top Tab Bar
+        // 1:1 Termius Top Tab Bar (sits cleanly below system status bar)
         Row(
-            Modifier.fillMaxWidth().background(TermBg).padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().background(TermBg).statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -284,16 +316,16 @@ internal fun SshTerminalPreview(
                             onClick = { showMenu = false; session.clearScreen(); scrollOffsetLines = 0 },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ssh_term_font_smaller) + " (${(fontSizeSp - 1).coerceAtLeast(10)}sp)", color = TermTextPrimary) },
+                            text = { Text(stringResource(R.string.ssh_term_font_smaller) + " (${formatFontSp((fontSizeSp - 1f).coerceAtLeast(9.5f))})", color = TermTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.TextDecrease, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
-                            enabled = fontSizeSp > 10,
-                            onClick = { fontSizeSp = (fontSizeSp - 1).coerceAtLeast(10) },
+                            enabled = fontSizeSp > 9.5f,
+                            onClick = { fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(9.5f) },
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.ssh_term_font_larger) + " (${(fontSizeSp + 1).coerceAtMost(18)}sp)", color = TermTextPrimary) },
+                            text = { Text(stringResource(R.string.ssh_term_font_larger) + " (${formatFontSp((fontSizeSp + 1f).coerceAtMost(18.5f))})", color = TermTextPrimary) },
                             leadingIcon = { Icon(Icons.Default.TextIncrease, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
-                            enabled = fontSizeSp < 18,
-                            onClick = { fontSizeSp = (fontSizeSp + 1).coerceAtMost(18) },
+                            enabled = fontSizeSp < 18.5f,
+                            onClick = { fontSizeSp = (fontSizeSp + 1f).coerceAtMost(18.5f) },
                         )
                         if (onReconnect != null) {
                             DropdownMenuItem(
@@ -529,16 +561,16 @@ internal fun SshTerminalPreview(
                 }
             }
 
-            // Floating Selection Action Bar (Copy / Copy All / Paste / Done)
+            // Opaque High-Contrast Floating Selection Action Bar docked at BottomCenter so it never obscures selected lines
             androidx.compose.animation.AnimatedVisibility(
                 visible = selectionMode,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xF51C2438),
-                    border = BorderStroke(1.dp, Color(0xFF2D3A54)),
-                    shadowElevation = 8.dp,
+                    color = Color(0xFF1B2335),
+                    border = BorderStroke(1.dp, Color(0xFF334155)),
+                    shadowElevation = 10.dp,
                     modifier = Modifier.testTag("ssh_selection_bar"),
                 ) {
                     Row(
@@ -624,8 +656,15 @@ internal fun SshTerminalPreview(
             }
         }
 
-        // 2-Row Compact Termius Accessory Bar (sits flush above native mobile IME)
-        Column(Modifier.fillMaxWidth().background(TermSurface).testTag("ssh_termius_toolbar")) {
+        // 2-Row Compact Termius Accessory Bar (sits cleanly above system navigation bar & native mobile IME)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(TermSurface)
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag("ssh_termius_toolbar"),
+        ) {
             HorizontalDivider(thickness = 1.dp, color = TermDivider)
 
             // Row 1: Functional Tool Bar

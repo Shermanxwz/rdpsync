@@ -5,6 +5,9 @@ import android.graphics.Rect
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -31,14 +34,21 @@ class SshSessionDialogTest {
             SshSessionDialog(onClose = {}) {
                 val view = LocalView.current
                 windowFlags = (view.parent as? DialogWindowProvider)?.window?.attributes?.flags
-                Box(Modifier.fillMaxSize().onGloballyPositioned { layout ->
-                    val origin = IntArray(2).also(view::getLocationOnScreen)
-                    val offset = layout.positionInRoot()
-                    val x = origin[0] + offset.x.roundToInt()
-                    val y = origin[1] + offset.y.roundToInt()
-                    val content = Rect(x, y, x + layout.size.width, y + layout.size.height)
-                    frame = Rect().also(view::getWindowVisibleDisplayFrame) to content
-                })
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .onGloballyPositioned { layout ->
+                            val origin = IntArray(2).also(view::getLocationOnScreen)
+                            val offset = layout.positionInRoot()
+                            val x = origin[0] + offset.x.roundToInt()
+                            val y = origin[1] + offset.y.roundToInt()
+                            val content = Rect(x, y, x + layout.size.width, y + layout.size.height)
+                            frame = Rect().also(view::getWindowVisibleDisplayFrame) to content
+                        },
+                )
             }
         }
         compose.runOnIdle {
