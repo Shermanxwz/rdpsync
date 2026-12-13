@@ -385,16 +385,6 @@ internal fun MagneticEdgeHud(
                                 onClick = { expanded = false; onPaste() }
                             )
                             HudBentoTile(
-                                icon = if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                label = if (fullscreen) context.getString(R.string.show_toolbar) else context.getString(R.string.fullscreen),
-                                active = !fullscreen,
-                                enabled = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = { expanded = false; onChromeMode() }
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            HudBentoTile(
                                 icon = Icons.Default.ScreenRotation,
                                 label = context.getString(R.string.rotate_screen),
                                 active = false,

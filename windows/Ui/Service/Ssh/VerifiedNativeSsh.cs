@@ -54,4 +54,17 @@ internal sealed class VerifiedNativeSsh(SshTrustCoordinator trust, Window owner,
                 : new PrivateKeyAuthenticationMethod(row.Username, key);
             return await ReadOnlySftp.HomeAsync(_endpoint, row.Username, pin, method, token).ConfigureAwait(false);
         }, ct);
+
+    internal Task<SftpClient> OpenSftpClientAsync(CancellationToken ct) =>
+        AfterReview<SftpClient>(async (login, pin, token) =>
+        {
+            using var stream = login.Key == null ? null : new MemoryStream(login.Key, writable: false);
+            using var key = stream == null ? null : new PrivateKeyFile(stream, login.Passphrase);
+            using AuthenticationMethod method = key == null
+                ? new PasswordAuthenticationMethod(row.Username, login.Password)
+                : new PrivateKeyAuthenticationMethod(row.Username, key);
+            return await NativeSshSession.ConnectVerifiedAsync(_endpoint.Host, _endpoint.Port, row.Username,
+                method, pin, info => new SftpClient(info) { OperationTimeout = TimeSpan.FromSeconds(20) },
+                token).ConfigureAwait(false);
+        }, ct);
 }

@@ -68,7 +68,7 @@
 
             <DataTemplate x:Key="DataTemplateForServerCards" DataType="view:ProtocolBaseViewModel">
                 <Grid Visibility="{Binding IsVisible, Converter={StaticResource ConverterBool2Visible}}"
-                      Height="150" Width="312">
+                      Height="156" Width="344">
                     <Grid.InputBindings>
                         <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding CmdConnServer}"></MouseBinding>
                         <MouseBinding MouseAction="RightClick" Command="{Binding CmdEditServer}"></MouseBinding>

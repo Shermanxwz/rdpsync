@@ -43,7 +43,12 @@ namespace _1RM.View.ServerView
             if (e.Item is ProtocolBaseViewModel server
                 && DataContext is ServerPageViewModelBase vm)
             {
-                if (vm.IsServerVisible.TryGetValue(server, out var flag) == false || flag)
+                var activeProto = IoC.TryGet<MainWindowViewModel>()?.SelectedProtocolTab;
+                var protoMatch = string.IsNullOrEmpty(activeProto)
+                    || string.Equals(activeProto, "ALL", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(activeProto, "SSH", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(server.Server.Protocol, activeProto, StringComparison.OrdinalIgnoreCase);
+                if (protoMatch && (vm.IsServerVisible.TryGetValue(server, out var flag) == false || flag))
                 {
                     e.Accepted = true;
                 }

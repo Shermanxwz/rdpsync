@@ -194,11 +194,14 @@
                 <!-- Device Name & Protocol Spec -->
                 <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Server.DisplayName, Mode=OneWay}"
-                               FontSize="15"
+                               ToolTip="{Binding Server.DisplayName, Mode=OneWay}"
+                               FontSize="14.5"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource RsTextPrimaryBrush}"
+                               TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis"
-                               MaxHeight="22" />
+                               LineHeight="19"
+                               MaxHeight="40" />
                     <TextBlock Text="{Binding ProtocolSpecText, Mode=OneWay}"
                                FontSize="11.5"
                                FontWeight="Medium"
@@ -219,27 +222,6 @@
                             </Style.Triggers>
                         </Style>
                     </StackPanel.Style>
-
-                    <CheckBox Width="18" Height="18"
-                              Margin="0,0,4,0"
-                              VerticalAlignment="Center"
-                              Click="ItemsCheckBox_OnClick"
-                              IsChecked="{Binding IsSelected}"
-                              ToolTip="多选批量操作">
-                        <CheckBox.Style>
-                            <Style TargetType="CheckBox" BasedOn="{StaticResource CheckBoxAccentStyle}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ElementName=CardRealBorder, Path=IsMouseOver}" Value="True">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </CheckBox.Style>
-                    </CheckBox>
 
                     <Button x:Name="BtnSettingMenu"
                             Style="{StaticResource CardIconActionButtonStyle}"

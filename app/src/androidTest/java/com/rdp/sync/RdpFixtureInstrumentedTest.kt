@@ -284,8 +284,11 @@ class RdpFixtureInstrumentedTest {
             assertColor(136, 40, Color.GREEN)
             assertColor(232, 40, Color.BLUE)
             screenshot("01-direct-touch-fullscreen-profile")
-            useBorderedToolbar()
-            compose.onNodeWithContentDescription("切换到触控板").assertExists()
+            tapAccessibleControl("会话菜单")
+            compose.onNodeWithText("切换到触控板").assertExists()
+            compose.onNodeWithText("显示工具栏").assertDoesNotExist()
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            waitFor("menu dismissed before tap test") { compose.onAllNodesWithText("切换到触控板").fetchSemanticsNodes().isEmpty() }
 
             repeat(5) { tapAndObserve() }
             measurements.put("normal_touch_to_observed_remote_frame_ms", latencySamples.joinToString(","))
@@ -337,17 +340,7 @@ class RdpFixtureInstrumentedTest {
             val beforeRotateState = fixtureState()
             val beforeRotateSessionId = beforeRotateState.getString("session_id")
             val beforeRotateDesktopPid = beforeRotateState.getInt("desktop_pid")
-            tapAccessibleControl("进入全屏")
             rotateThroughSessionMenu(landscape = true, fullscreen = true, requireIme = false)
-            val fullscreenRotationFrame = RdpConnector.nativeGetFrameId()
-            val fullscreenRotationHeight = RdpConnector.getHeight()
-            useBorderedToolbar()
-            waitFor("live landscape resize without disconnect", 25_000) {
-                RdpConnector.isConnected() && RdpConnector.getWidth() > RdpConnector.getHeight() &&
-                    RdpConnector.getHeight() < fullscreenRotationHeight &&
-                    RdpConnector.nativeGetFrameId() > fullscreenRotationFrame &&
-                    fixtureSize(RdpConnector.getWidth(), RdpConnector.getHeight())
-            }
             assertTrue("rotation produces new remote frame", RdpConnector.nativeGetFrameId() > beforeRotateFrame)
             assertEquals("rotation must keep the same native RDP connection", beforeRotateGeneration, RdpConnector.nativeGetTelemetry()[11])
             measurements.put("rotation_preserved_native_generation", beforeRotateGeneration)
@@ -355,64 +348,9 @@ class RdpFixtureInstrumentedTest {
             measurements.put("rotation_preserved_desktop_session_id", beforeRotateSessionId)
             assertColor(232, 40, Color.BLUE)
             screenshot("04-landscape-live-resize")
-            val compactWidth = RdpConnector.getWidth()
-            val compactHeight = RdpConnector.getHeight()
-            val compactBounds = desktopBounds()
-            measurements.put("landscape_compact_viewport", compactBounds)
-            assertTrue("compact landscape desktop must occupy at least 72% of the full window: $compactBounds",
-                compactBounds.getDouble("height_fraction_of_window") >= 0.72)
-            assertTrue("remote pixels must stay below visible status/cutout overlays: $compactBounds",
-                compactBounds.getInt("top") >= compactBounds.getInt("window_top") + compactBounds.getInt("safe_top"))
-            assertTrue("remote pixels must avoid visible side system/cutout overlays: $compactBounds",
-                compactBounds.getInt("left") >= compactBounds.getInt("window_left") + compactBounds.getInt("safe_left") &&
-                    compactBounds.getInt("left") + compactBounds.getInt("width") <=
-                    compactBounds.getInt("window_left") + compactBounds.getInt("window_width") - compactBounds.getInt("safe_right"))
-            assertTrue("remote pixels must stay above visible bottom system/cutout overlays: $compactBounds",
-                compactBounds.getInt("top") + compactBounds.getInt("height") <=
-                    compactBounds.getInt("window_top") + compactBounds.getInt("window_height") - compactBounds.getInt("safe_bottom"))
-            listOf("切换到触控板", "显示或隐藏键盘", "显示与网络设置", "断开", "展开会话工具").forEach { label ->
-                val control = hasContentDescription(label) and hasClickAction()
-                compose.onAllNodes(control).assertCountEquals(1)
-                compose.onNode(control).assertIsDisplayed()
-            }
-            val compactFrame = RdpConnector.nativeGetFrameId()
-            compose.onNodeWithContentDescription("展开会话工具").performClick()
-            waitFor("expanded landscape controls cause a real smaller framebuffer", 20_000) {
-                RdpConnector.isConnected() && RdpConnector.getHeight() < compactHeight &&
-                    RdpConnector.nativeGetFrameId() > compactFrame && fixtureSize(RdpConnector.getWidth(), RdpConnector.getHeight())
-            }
-            assertEquals(beforeRotateGeneration, RdpConnector.nativeGetTelemetry()[11])
-            assertDesktopIdentity(beforeRotateSessionId, beforeRotateDesktopPid)
-            assertColor(40, 40, Color.RED)
-            measurements.put("landscape_expanded_viewport", desktopBounds())
-            screenshot("04b-landscape-expanded-controls")
-            val expandedFrame = RdpConnector.nativeGetFrameId()
-            compose.onNodeWithContentDescription("收起会话工具").performClick()
-            waitFor("compact landscape framebuffer restored without reconnect", 20_000) {
-                RdpConnector.isConnected() && actualSize(compactWidth, compactHeight) && fixtureSize(compactWidth, compactHeight) &&
-                    RdpConnector.nativeGetFrameId() > expandedFrame
-            }
-            assertEquals(beforeRotateGeneration, RdpConnector.nativeGetTelemetry()[11])
-            assertDesktopIdentity(beforeRotateSessionId, beforeRotateDesktopPid)
-            assertColor(compactWidth - 80, compactHeight - 80, Color.rgb(17, 34, 51))
-            measurements.put("landscape_controls_preserved_session", true)
-            screenshot("04c-landscape-compact-restored")
-            tapAccessibleControl("进入全屏")
-            waitFor("fullscreen increases actual remote viewport without reconnect", 20_000) {
-                RdpConnector.getHeight() > compactHeight && fixtureSize(RdpConnector.getWidth(), RdpConnector.getHeight())
-            }
             assertFullscreenDefault("landscape_fullscreen")
-            assertEquals(beforeRotateGeneration, RdpConnector.nativeGetTelemetry()[11])
-            assertDesktopIdentity(beforeRotateSessionId, beforeRotateDesktopPid)
             val fullscreenWidth = RdpConnector.getWidth()
             val fullscreenHeight = RdpConnector.getHeight()
-            // The bottom-right now intentionally contains the floating handle.
-            // Prove pixels in the newly exposed bottom strip, not the overlay.
-            val newRegionX = fullscreenWidth / 2
-            val newRegionY = fullscreenHeight - 80
-            assertTrue("Sample must be below the prior compact remote framebuffer", newRegionY >= compactHeight)
-            measurements.put("fullscreen_new_region_exact_rgb", assertFullscreenBackgroundOutsideHandle(newRegionX, newRegionY)
-                .put("prior_remote_height", compactHeight))
             assertTrue("Reference landscape must be immersive", systemTransientPolicy().showing.isEmpty())
             val firstLandscape = screenshot("04f-landscape-true-fullscreen")
             repeat(2) {
@@ -424,22 +362,17 @@ class RdpFixtureInstrumentedTest {
                 beforeRotateSessionId, beforeRotateDesktopPid, firstLandscape)
             exerciseImePreservingRemoteSession(fullscreenWidth, fullscreenHeight, beforeRotateGeneration,
                 beforeRotateSessionId, beforeRotateDesktopPid, desktopBounds().getInt("height"))
-            useBorderedToolbar()
-            waitFor("opt-in toolbar restores actual compact resolution", 20_000) {
-                actualSize(compactWidth, compactHeight) && fixtureSize(compactWidth, compactHeight)
-            }
-            assertEquals(beforeRotateGeneration, RdpConnector.nativeGetTelemetry()[11])
-            assertDesktopIdentity(beforeRotateSessionId, beforeRotateDesktopPid)
-            measurements.put("fullscreen_toolbar_roundtrip_preserved_session", true)
             tapAndObserve()
             measurements.put("native_telemetry_normal", RdpConnector.nativeGetTelemetry().joinToString(","))
             measurements.put("display_control_state", RdpConnector.nativeGetDisplayControlState())
             measurements.put("rdpei_status", RdpConnector.getDiag())
 
             // A changed session must return to touch-first even after trackpad use.
-            compose.onNodeWithContentDescription("切换到触控板").performClick()
-            compose.onNodeWithContentDescription("切换到直接触摸").assertExists()
-            tapAccessibleControl("断开")
+            tapAccessibleControl("会话菜单")
+            compose.onNodeWithText("切换到触控板").performClick()
+            tapAccessibleControl("会话菜单")
+            compose.onNodeWithText("切换到直接触摸").assertExists()
+            compose.onNodeWithText("断开").performClick()
             waitFor("disconnect restores previous orientation policy") {
                 !showing.value && compose.activity.requestedOrientation == originalOrientation
             }
@@ -453,8 +386,8 @@ class RdpFixtureInstrumentedTest {
             compose.onNodeWithText("确认服务器证书").assertDoesNotExist()
             compose.onNodeWithText("服务器证书已改变").assertDoesNotExist()
             assertFullscreenDefault("same_pin_reentry_fullscreen")
-            useBorderedToolbar()
-            compose.onNodeWithContentDescription("切换到触控板").assertExists()
+            tapAccessibleControl("会话菜单")
+            compose.onNodeWithText("切换到触控板").assertExists()
             measurements.put("same_pin_reconnect_without_prompt", true)
             compose.runOnUiThread { showing.value = false }
             waitFor("same-pin teardown") { !RdpConnector.isConnected() }
@@ -464,10 +397,10 @@ class RdpFixtureInstrumentedTest {
             approveCertificate(expectedFingerprint, changed = false, authRequestsBefore = beforeWeakTrust)
             waitFor("weak-link session frame", 90_000) { RdpConnector.isConnected() && RdpConnector.nativeGetFrameId() > 0 && fixtureReady() }
             assertFullscreenDefault("weak_reentry_fullscreen")
-            useBorderedToolbar()
-            compose.onNodeWithContentDescription("切换到触控板").assertExists()
+            tapAccessibleControl("会话菜单")
+            compose.onNodeWithText("切换到触控板").assertExists()
             assertNotEquals("explicit new session gets a new native generation", beforeRotateGeneration, RdpConnector.nativeGetTelemetry()[11])
-            compose.onNodeWithContentDescription("显示与网络设置").performClick()
+            boundedScroll.to(compose.onNodeWithText("显示与网络设置")).performClick()
             val adaptive = hasText("自适应网络与渲染负载") and hasClickAction()
             compose.onAllNodes(adaptive).assertCountEquals(1)
             boundedScroll.to(compose.onNode(adaptive)).assertIsOff().performClick().assertIsOn()
@@ -690,7 +623,7 @@ class RdpFixtureInstrumentedTest {
         assertTrue("Real system Back must be accepted", instrumentation.uiAutomation.performGlobalAction(
             android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
         waitFor("Back dismisses only the fullscreen popup") {
-            compose.onAllNodesWithText("显示工具栏").fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodesWithText("发送文字").fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodesWithContentDescription("会话菜单").fetchSemanticsNodes().size == 1 && desktopHasWindowFocus()
         }
         val previous = RdpConnector.pollDisplayStatus()

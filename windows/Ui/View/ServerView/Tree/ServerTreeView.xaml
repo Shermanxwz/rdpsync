@@ -307,17 +307,7 @@
                                                       Stretch="Uniform"/>
                                             </MenuItem.Icon>
                                         </MenuItem>
-                                        <!-- todo: Duplicate 有错误 -->
-                                        <MenuItem Header="{DynamicResource Duplicate}" 
-                                                  Visibility="{Binding IsFolder, Converter={StaticResource ConverterBool2VisibleInv}}"
-                                                  Command="{Binding RelativeSource={RelativeSource AncestorType=ContextMenu}, Path=PlacementTarget.Tag.CmdDuplicateNode}"
-                                                  CommandParameter="{Binding}">
-                                            <MenuItem.Icon>
-                                                <Path Data="{StaticResource GeometryCross}" 
-                                                      Width="12" Height="12" 
-                                                      Fill="{DynamicResource PrimaryTextBrush}" 
-                                                      Stretch="Uniform"/>
-                                            </MenuItem.Icon>
+</MenuItem.Icon>
                                         </MenuItem>
 
                                         <!--<Separator Visibility="{Binding IsFolder, Converter={StaticResource ConverterBool2VisibleInv}}"/>-->

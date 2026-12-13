@@ -417,6 +417,29 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
+                                <ItemsControl ItemsSource="{Binding ExtraProtocolTabs}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" VerticalAlignment="Center" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.CmdSelectProtocolTab, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding Protocol}" Content="{Binding Label, Mode=OneWay}" Margin="2,0,0,0">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource TopPillButtonStyle}">
+                                                        <Setter Property="Height" Value="30" /><Setter Property="MinWidth" Value="84" /><Setter Property="Padding" Value="14,0" />
+                                                        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+                                                        <Style.Triggers><DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger></Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -459,84 +482,42 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type view:SshHostCardItem}">
-                                            <Border Width="298" Height="136" Margin="7" Padding="16,14"
-                                                    CornerRadius="16" BorderThickness="1.2" SnapsToDevicePixels="True">
+                                            <Border Width="344" Height="156" Margin="7" Padding="16,14" CornerRadius="16" BorderThickness="1.2" SnapsToDevicePixels="True">
                                                 <Border.InputBindings>
-                                                    <MouseBinding MouseAction="LeftDoubleClick"
-                                                                  Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                  CommandParameter="{Binding}" />
+                                                    <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
                                                 </Border.InputBindings>
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Background" Value="{DynamicResource RsCardBrush}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}" />
-                                                        <Style.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource RsCardHoverBrush}" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource RsReorderBorderBrush}" />
-                                                            </Trigger>
-                                                        </Style.Triggers>
+                                                        <Style.Triggers><Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource RsCardHoverBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource RsReorderBorderBrush}" />
+                                                        </Trigger></Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
                                                 <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="*" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
+                                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                                     <Grid Grid.Row="0">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <Border Grid.Column="0" Width="42" Height="42" CornerRadius="12"
-                                                                Background="{DynamicResource RsPrimaryContainerBrush}">
-                                                            <TextBlock Text="&gt;_" FontFamily="Cascadia Mono, Consolas" FontSize="15" FontWeight="Bold"
-                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                       Foreground="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" Width="40" Height="40" CornerRadius="11" VerticalAlignment="Top" Background="{DynamicResource RsPrimaryContainerBrush}">
+                                                            <TextBlock Text="&gt;_" FontFamily="Cascadia Mono, Consolas" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource RsOnPrimaryContainerBrush}" />
                                                         </Border>
-                                                        <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding DisplayName, Mode=OneWay}" FontSize="15" FontWeight="SemiBold"
-                                                                       Foreground="{DynamicResource RsTextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Text="{Binding ProtocolSpecText, Mode=OneWay}" FontSize="11.5" FontWeight="Medium" Margin="0,2,0,0"
-                                                                       Foreground="{DynamicResource RsPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                        </StackPanel>
-                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                            <Button Width="26" Height="26" Margin="0,0,4,0" Padding="0" Style="{StaticResource TopPillButtonStyle}"
-                                                                    Command="{Binding DataContext.CmdEditSshHost, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                    CommandParameter="{Binding}" ToolTip="编辑 SSH 主机" Content="✎" />
-                                                            <Button Width="26" Height="26" Margin="0,0,4,0" Padding="0" Style="{StaticResource TopPillButtonStyle}"
-                                                                    Command="{Binding DataContext.CmdDeleteSshHost, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                    CommandParameter="{Binding}" ToolTip="删除 SSH 主机" Content="🗑" />
-                                                            <Button Width="28" Height="28" Margin="0,0,4,0" Padding="0"
-                                                                    Style="{StaticResource TopPillButtonStyle}"
-                                                                    Command="{Binding DataContext.CmdOpenSshSftp, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                    CommandParameter="{Binding}" ToolTip="打开只读 SFTP 文件浏览" Content="📁" />
-                                                            <Button Width="32" Height="32" Margin="0" Padding="0"
-                                                                    Style="{StaticResource TopPrimaryPillButtonStyle}"
-                                                                    Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                    CommandParameter="{Binding}" ToolTip="打开 SSH 终端" Content="→" />
+                                                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding DisplayName, Mode=OneWay}" ToolTip="{Binding DisplayName, Mode=OneWay}" FontSize="14.5" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="19" MaxHeight="40" Foreground="{DynamicResource RsTextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding ProtocolSpecText, Mode=OneWay}" FontSize="11.5" FontWeight="Medium" Margin="0,2,0,0" Foreground="{DynamicResource RsPrimaryBrush}" TextTrimming="CharacterEllipsis" />
                                                         </StackPanel>
                                                     </Grid>
-                                                    <TextBlock Grid.Row="1" Margin="0,12,0,0" VerticalAlignment="Center" FontSize="12.5"
-                                                               FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
-                                                               Foreground="{DynamicResource RsTextSecondaryBrush}" TextTrimming="CharacterEllipsis"
-                                                               Text="{Binding EndpointText, Mode=OneWay}" />
-                                                    <ItemsControl Grid.Row="2" Margin="0,8,0,0" MinHeight="18" ItemsSource="{Binding Tags}">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Margin="0,0,5,0" Padding="6,2" CornerRadius="6"
-                                                                        Background="{DynamicResource RsSurfaceHighBrush}">
-                                                                    <TextBlock Text="{Binding StringFormat='#{0}'}" FontSize="11"
-                                                                               Foreground="{DynamicResource RsTextSecondaryBrush}" />
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
+                                                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0" Text="{Binding EndpointText, Mode=OneWay}" ToolTip="{Binding EndpointText, Mode=OneWay}" FontSize="12" FontFamily="Cascadia Mono, Consolas" Foreground="{DynamicResource RsTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Button Width="26" Height="26" Margin="0,0,4,0" Padding="0" Style="{StaticResource TopPillButtonStyle}" Command="{Binding DataContext.CmdEditSshHost, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="编辑 SSH 主机" Content="✎" />
+                                                            <Button Width="26" Height="26" Margin="0,0,4,0" Padding="0" Style="{StaticResource TopPillButtonStyle}" Command="{Binding DataContext.CmdDeleteSshHost, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="删除 SSH 主机" Content="🗑" />
+                                                            <Button Width="28" Height="28" Margin="0,0,4,0" Padding="0" Style="{StaticResource TopPillButtonStyle}" Command="{Binding DataContext.CmdOpenSshSftp, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="打开 SFTP 文件管理器（浏览/编辑/下载/权限）" Content="📁" />
+                                                            <Button Width="32" Height="32" Margin="0" Padding="0" Style="{StaticResource TopPrimaryPillButtonStyle}" Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" ToolTip="打开 SSH 终端" Content="→" />
+                                                        </StackPanel>
+                                                    </Grid>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
@@ -744,22 +725,30 @@
         </Grid>
 
         <Grid Background="{DynamicResource RsOverlayScrimBrush}" Visibility="{Binding IsSshDialogOpen, Converter={StaticResource ConverterBool2Visible}}">
-            <Border Width="440" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28,24" CornerRadius="20"
+            <Border Width="460" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="28,24" CornerRadius="20"
                     Background="{DynamicResource RsCardBrush}" BorderBrush="{DynamicResource RsBorderBrush}" BorderThickness="1.2">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Width="40" Height="40" CornerRadius="11" Background="{DynamicResource RsPrimaryContainerBrush}">
-                            <TextBlock Text="&gt;_" FontFamily="Cascadia Mono, Consolas" FontSize="15" FontWeight="Bold"
+                            <TextBlock Text="{Binding NewDeviceIconText, Mode=OneWay}" FontFamily="Cascadia Mono, Segoe UI Emoji, Consolas" FontSize="15" FontWeight="Bold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource RsOnPrimaryContainerBrush}" />
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding SshDialogTitle, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource RsTextPrimaryBrush}" />
-                            <TextBlock Text="保存后可直接通过顶部 WebDAV 菜单跨端同步" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource RsTextSecondaryBrush}" />
+                            <TextBlock Text="{Binding NewDeviceSubtitle, Mode=OneWay}" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource RsTextSecondaryBrush}" />
                         </StackPanel>
                     </StackPanel>
-                    <TextBlock Margin="0,16,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="主机名称" />
+
+                    <StackPanel Visibility="{Binding IsSshEditExisting, Converter={StaticResource ConverterBool2VisibleInv}}">
+                        <TextBlock Margin="0,16,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="连接协议类型" />
+                        <ComboBox Height="38" FontSize="13.5" ItemsSource="{Binding AvailableProtocols}" SelectedItem="{Binding NewDeviceProtocol, Mode=TwoWay}"
+                                  Background="{DynamicResource RsBackgroundBrush}" Foreground="{DynamicResource RsTextPrimaryBrush}" BorderBrush="{DynamicResource RsBorderBrush}" />
+                    </StackPanel>
+
+                    <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="设备名称" />
                     <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding SshEditName, UpdateSourceTrigger=PropertyChanged}" />
-                    <Grid Margin="0,12,0,0">
+
+                    <Grid Margin="0,12,0,0" Visibility="{Binding ShowNetworkFields, Converter={StaticResource ConverterBool2Visible}}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="96" /></Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Margin="0,0,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="主机地址 / IP" />
@@ -770,13 +759,39 @@
                             <TextBox Style="{StaticResource RsInputTextBoxStyle}" IsReadOnly="{Binding IsSshEditExisting}" Text="{Binding SshEditPort, UpdateSourceTrigger=PropertyChanged}" />
                         </StackPanel>
                     </Grid>
-                    <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="用户名" />
-                    <TextBox Style="{StaticResource RsInputTextBoxStyle}" IsReadOnly="{Binding IsSshEditExisting}" Text="{Binding SshEditUsername, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="{Binding SshPasswordHint, Mode=OneWay}" />
-                    <Border Height="38" CornerRadius="10" Background="{DynamicResource RsBackgroundBrush}" BorderBrush="{DynamicResource RsBorderBrush}" BorderThickness="1.2">
-                        <PasswordBox x:Name="SshPasswordBox" Margin="10,0" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" FontSize="13"
-                                     Foreground="{DynamicResource RsTextPrimaryBrush}" CaretBrush="{DynamicResource RsPrimaryBrush}" PasswordChanged="SshPasswordBox_OnPasswordChanged" />
-                    </Border>
+
+                    <StackPanel Visibility="{Binding ShowAuthFields, Converter={StaticResource ConverterBool2Visible}}">
+                        <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="用户名" />
+                        <TextBox Style="{StaticResource RsInputTextBoxStyle}" IsReadOnly="{Binding IsSshEditExisting}" Text="{Binding SshEditUsername, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="{Binding SshPasswordHint, Mode=OneWay}" />
+                        <Border Height="38" CornerRadius="10" Background="{DynamicResource RsBackgroundBrush}" BorderBrush="{DynamicResource RsBorderBrush}" BorderThickness="1.2">
+                            <PasswordBox x:Name="SshPasswordBox" Margin="10,0" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" FontSize="13"
+                                         Foreground="{DynamicResource RsTextPrimaryBrush}" CaretBrush="{DynamicResource RsPrimaryBrush}" PasswordChanged="SshPasswordBox_OnPasswordChanged" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding ShowRemoteAppField, Converter={StaticResource ConverterBool2Visible}}">
+                        <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="远程应用名称（RemoteApp）" />
+                        <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding NewDeviceExtra1, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <Grid Margin="0,12,0,0" Visibility="{Binding ShowSerialFields, Converter={StaticResource ConverterBool2Visible}}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="120" /></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Margin="0,0,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="串口名称（如 COM3）" />
+                            <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding NewDeviceExtra1, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Margin="0,0,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="波特率" />
+                            <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding SshEditPort, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Visibility="{Binding ShowLocalAppFields, Converter={StaticResource ConverterBool2Visible}}">
+                        <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="本地程序路径（.exe）" />
+                        <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding NewDeviceExtra1, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
                     <Border Margin="0,12,0,0" Padding="12,8" CornerRadius="10" Background="{DynamicResource RsErrorContainerBrush}"
                             Visibility="{Binding HasSshDialogError, Converter={StaticResource ConverterBool2Visible}}">
                         <TextBlock FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource RsOnErrorContainerBrush}" Text="{Binding SshDialogError, Mode=OneWay}" />

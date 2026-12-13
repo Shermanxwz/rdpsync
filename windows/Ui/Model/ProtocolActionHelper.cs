@@ -65,10 +65,6 @@ public static class ProtocolActionHelper
                 {
                     GlobalEventHelper.OnRequestGoToServerEditPage?.Invoke(server: server, showAnimation: false);
                 }));
-                actions.Add(new ProtocolAction(IoC.Translate("Duplicate"), () =>
-                {
-                    GlobalEventHelper.OnRequestGoToServerDuplicatePage?.Invoke(server: server, showAnimation: false);
-                }));
                 if (!forTabHeader)
                 {
                     actions.Add(new ProtocolAction(IoC.Get<IRdpSyncLanguageService>().Translate("Delete"), () =>

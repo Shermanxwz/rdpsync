@@ -70,14 +70,14 @@ internal static class SshSessionWindows
             var window = new Window
             {
                 Title = (listing ? "SFTP   ·   " : "SSH   ·   ") + title,
-                Width = listing ? 640 : 940, Height = 600, MinWidth = 440, MinHeight = 250,
+                Width = listing ? 880 : 940, Height = 600, MinWidth = 440, MinHeight = 250,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
                 Background = new SolidColorBrush(Color.FromRgb(10, 18, 21))
             };
             var native = new VerifiedNativeSsh(new SshTrustCoordinator(new SshLocalHostPins()), window, row,
                 (pin, ct) => window.Dispatcher.InvokeAsync(() =>
                     ResolveLogin(window, title, pin, credentials, legacy, row, ct, selectLogin), DispatcherPriority.Normal, ct).Task);
-            if (listing) ShowDirectory(window, native);
+            if (listing) SshSftpExplorer.Show(window, native);
             else ShowTerminal(window, row, native);
         }
         catch (Exception)

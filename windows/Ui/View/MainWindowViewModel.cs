@@ -1,3 +1,5 @@
+using _1RM.Model.Protocol.Base;
+using _1RM.Model.Protocol;
 ﻿using _1RM.Model;
 using _1RM.Service;
 using _1RM.Service.DataSource;
@@ -66,6 +68,16 @@ namespace _1RM.View
         {
             Profile = profile;
         }
+    }
+
+    public sealed class ProtocolTabItem : NotifyPropertyChangedBase
+    {
+        public string Protocol { get; }
+        public int Count { get; }
+        public string Label => Count > 0 ? $"{Protocol} ({Count})" : Protocol;
+        private bool _isSelected;
+        public bool IsSelected { get => _isSelected; set => SetAndNotifyIfChanged(ref _isSelected, value); }
+        public ProtocolTabItem(string protocol, int count, bool isSelected) { Protocol = protocol; Count = count; _isSelected = isSelected; }
     }
 
     public class MainWindowViewModel : MaskLayerContainerScreenBase
@@ -160,35 +172,66 @@ namespace _1RM.View
         private IReadOnlyList<SshProfileWire> _allSshHosts = Array.Empty<SshProfileWire>();
         public ObservableCollection<SshHostCardItem> FilteredSshHosts { get; } = new();
 
-        private EnumProtocolFilter _protocolFilter = EnumProtocolFilter.Rdp;
-        public EnumProtocolFilter ProtocolFilter
+        public ObservableCollection<ProtocolTabItem> ExtraProtocolTabs { get; } = new();
+        private string _selectedProtocolTab = "RDP";
+        public string SelectedProtocolTab
         {
-            get => _protocolFilter;
+            get => _selectedProtocolTab;
             set
             {
-                if (SetAndNotifyIfChanged(ref _protocolFilter, value))
+                var next = string.IsNullOrWhiteSpace(value) ? "RDP" : value.Trim();
+                if (SetAndNotifyIfChanged(ref _selectedProtocolTab, next))
                 {
+                    _protocolFilter = string.Equals(next, "SSH", StringComparison.OrdinalIgnoreCase) ? EnumProtocolFilter.Ssh : EnumProtocolFilter.Rdp;
+                    foreach (var tab in ExtraProtocolTabs) tab.IsSelected = string.Equals(tab.Protocol, next, StringComparison.OrdinalIgnoreCase);
+                    RaisePropertyChanged(nameof(ProtocolFilter));
                     RaisePropertyChanged(nameof(IsFilterAll));
                     RaisePropertyChanged(nameof(IsFilterRdp));
                     RaisePropertyChanged(nameof(IsFilterSsh));
                     RaisePropertyChanged(nameof(ShowRdpSection));
                     RaisePropertyChanged(nameof(ShowSshSection));
                     RaisePropertyChanged(nameof(ShowSshEmptyState));
+                    ActiveServerViewModel?.CalcServerVisibleAndRefresh(true);
                 }
             }
         }
-
-        public bool IsFilterAll => ProtocolFilter == EnumProtocolFilter.All;
-        public bool IsFilterRdp => ProtocolFilter == EnumProtocolFilter.Rdp;
-        public bool IsFilterSsh => ProtocolFilter == EnumProtocolFilter.Ssh;
-        public int RdpHostCount => IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count;
+        private EnumProtocolFilter _protocolFilter = EnumProtocolFilter.Rdp;
+        public EnumProtocolFilter ProtocolFilter { get => _protocolFilter; set => SelectedProtocolTab = value == EnumProtocolFilter.Ssh ? "SSH" : "RDP"; }
+        public bool IsFilterAll => false;
+        public bool IsFilterRdp => string.Equals(SelectedProtocolTab, "RDP", StringComparison.OrdinalIgnoreCase);
+        public bool IsFilterSsh => string.Equals(SelectedProtocolTab, "SSH", StringComparison.OrdinalIgnoreCase);
+        public int RdpHostCount => _appData.VmItemList.Count(x => string.Equals(x.Server.Protocol, "RDP", StringComparison.OrdinalIgnoreCase));
         public string RdpFilterLabel => RdpHostCount > 0 ? $"RDP ({RdpHostCount})" : "RDP";
         public int SshHostCount => _allSshHosts.Count;
         public string SshFilterLabel => SshHostCount > 0 ? $"SSH ({SshHostCount})" : "SSH";
         public bool HasSshHosts => FilteredSshHosts.Count > 0;
-        public bool ShowRdpSection => ProtocolFilter != EnumProtocolFilter.Ssh;
-        public bool ShowSshSection => ProtocolFilter == EnumProtocolFilter.Ssh;
-        public bool ShowSshEmptyState => ProtocolFilter == EnumProtocolFilter.Ssh && !HasSshHosts;
+        public bool ShowRdpSection => !IsFilterSsh;
+        public bool ShowSshSection => IsFilterSsh;
+        public bool ShowSshEmptyState => IsFilterSsh && !HasSshHosts;
+        public void RebuildExtraProtocolTabs()
+        {
+            var groups = _appData.VmItemList
+                .Where(x => !string.IsNullOrWhiteSpace(x.Server.Protocol) && !string.Equals(x.Server.Protocol, "RDP", StringComparison.OrdinalIgnoreCase) && !string.Equals(x.Server.Protocol, "SSH", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(x => x.Server.Protocol, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new ProtocolTabItem(g.Key, g.Count(), string.Equals(g.Key, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
+            Execute.OnUIThread(() =>
+            {
+                ExtraProtocolTabs.Clear();
+                foreach (var tab in groups) ExtraProtocolTabs.Add(tab);
+                if (!IsFilterRdp && !IsFilterSsh && !groups.Any(t => string.Equals(t.Protocol, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase))) SelectedProtocolTab = "RDP";
+                RaisePropertyChanged(nameof(RdpHostCount));
+                RaisePropertyChanged(nameof(RdpFilterLabel));
+                RaisePropertyChanged(nameof(ServerCountBadgeText));
+            });
+        }
+        private RelayCommand? _cmdSelectProtocolTab;
+        public RelayCommand CmdSelectProtocolTab => _cmdSelectProtocolTab ??= new RelayCommand(o =>
+        {
+            if (o is string proto && !string.IsNullOrWhiteSpace(proto)) SelectedProtocolTab = proto;
+            else if (o is ProtocolTabItem tab) SelectedProtocolTab = tab.Protocol;
+        });
 
         public void RefreshSshHosts()
         {
@@ -234,6 +277,7 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(ReorderButtonText));
             RaisePropertyChanged(nameof(ServerCountBadgeText));
             RaisePropertyChanged(nameof(RdpFilterLabel));
+            RebuildExtraProtocolTabs();
         }
 
         #region WebDAV State
@@ -758,11 +802,79 @@ namespace _1RM.View
         private RelayCommand? _cmdAddNewServer;
         public RelayCommand CmdAddNewServer => _cmdAddNewServer ??= new RelayCommand(_ =>
         {
-            if (IsFilterSsh) { OpenSshEditorDialog(null); return; }
             ShowList(false);
-            var tags = ActiveServerViewModel?.TagFilters?.Where(x => x.IsIncluded).Select(x => x.TagName).ToList() ?? new List<string>();
-            GlobalEventHelper.OnGoToServerAddPage?.Invoke(tags, SourceService.LocalDataSource);
+            OpenUnifiedDeviceDialog(null, SelectedProtocolTab);
         });
+
+        public IReadOnlyList<string> AvailableProtocols { get; } = new[]
+        {
+            "RDP", "SSH", "SFTP", "FTP", "RemoteApp", "APP", "VNC", "Telnet", "Serial"
+        };
+
+        private string _newDeviceProtocol = "RDP";
+        public string NewDeviceProtocol
+        {
+            get => _newDeviceProtocol;
+            set
+            {
+                var next = string.IsNullOrWhiteSpace(value) ? "RDP" : value.Trim();
+                if (SetAndNotifyIfChanged(ref _newDeviceProtocol, next))
+                {
+                    if (!IsSshEditExisting)
+                    {
+                        SshEditPort = next switch
+                        {
+                            "RDP" or "RemoteApp" => "3389",
+                            "SSH" or "SFTP" => "22",
+                            "FTP" => "21",
+                            "VNC" => "5900",
+                            "Telnet" => "23",
+                            "Serial" => "9600",
+                            _ => string.Empty,
+                        };
+                        if (next is "RDP" or "RemoteApp" && string.IsNullOrWhiteSpace(SshEditUsername)) SshEditUsername = "Administrator";
+                        else if (next is "SSH" or "SFTP" && string.Equals(SshEditUsername, "Administrator", StringComparison.Ordinal)) SshEditUsername = "root";
+                    }
+                    RaisePropertyChanged(nameof(SshDialogTitle));
+                    RaisePropertyChanged(nameof(NewDeviceSubtitle));
+                    RaisePropertyChanged(nameof(NewDeviceIconText));
+                    RaisePropertyChanged(nameof(ShowNetworkFields));
+                    RaisePropertyChanged(nameof(ShowAuthFields));
+                    RaisePropertyChanged(nameof(ShowRemoteAppField));
+                    RaisePropertyChanged(nameof(ShowSerialFields));
+                    RaisePropertyChanged(nameof(ShowLocalAppFields));
+                }
+            }
+        }
+
+        public string NewDeviceIconText => NewDeviceProtocol switch
+        {
+            "SSH" => ">_", "SFTP" or "FTP" => "📁", "RDP" or "RemoteApp" => "🖥",
+            "VNC" => "📺", "Serial" => "🔌", "APP" => "⚙", _ => "⚡"
+        };
+        public string NewDeviceSubtitle => NewDeviceProtocol switch
+        {
+            "RDP" => "内置 RDP 引擎 · 保存后归入 RDP 分栏",
+            "SSH" => "内置 SSH 终端 + SFTP · 支持 WebDAV 跨端同步",
+            "SFTP" => "内置 SFTP 文件管理器 · 自动生成 SFTP 分栏",
+            "FTP" => "内置 FTP 文件管理器 · 自动生成 FTP 分栏",
+            "RemoteApp" => "内置 RDP RemoteApp · 自动生成 RemoteApp 分栏",
+            "APP" => "内置本地程序集成 · 自动生成 APP 分栏",
+            "VNC" => "备用协议（需在设置→协议运行器指定外部 VNC 客户端）",
+            "Telnet" => "备用协议（需在设置→协议运行器指定外部终端程序）",
+            "Serial" => "备用协议（需在设置→协议运行器指定外部串口程序）",
+            _ => "保存后自动按协议类型归类展示"
+        };
+        public bool ShowNetworkFields => NewDeviceProtocol is not ("Serial" or "APP");
+        public bool ShowAuthFields => NewDeviceProtocol is not ("Serial" or "APP");
+        public bool ShowRemoteAppField => string.Equals(NewDeviceProtocol, "RemoteApp", StringComparison.OrdinalIgnoreCase);
+        public bool ShowSerialFields => string.Equals(NewDeviceProtocol, "Serial", StringComparison.OrdinalIgnoreCase);
+        public bool ShowLocalAppFields => string.Equals(NewDeviceProtocol, "APP", StringComparison.OrdinalIgnoreCase);
+
+        private string _newDeviceExtra1 = string.Empty;
+        public string NewDeviceExtra1 { get => _newDeviceExtra1; set => SetAndNotifyIfChanged(ref _newDeviceExtra1, value); }
+        private string _newDeviceExtra2 = string.Empty;
+        public string NewDeviceExtra2 { get => _newDeviceExtra2; set => SetAndNotifyIfChanged(ref _newDeviceExtra2, value); }
 
         private bool _isSshDialogOpen;
         public bool IsSshDialogOpen
@@ -772,13 +884,13 @@ namespace _1RM.View
         }
         private string? _sshEditId;
         public bool IsSshEditExisting => !string.IsNullOrEmpty(_sshEditId);
-        public string SshDialogTitle => IsSshEditExisting ? "编辑 SSH 主机" : "新建 SSH 主机";
+        public string SshDialogTitle => IsSshEditExisting ? "编辑 SSH 主机" : $"新建 {NewDeviceProtocol} 设备";
         public string SshPasswordHint => IsSshEditExisting ? "登录密码（留空沿用已保存凭据）" : "登录密码（选填，本机加密保存）";
         private string _sshEditName = string.Empty;
         public string SshEditName { get => _sshEditName; set => SetAndNotifyIfChanged(ref _sshEditName, value); }
         private string _sshEditHost = string.Empty;
         public string SshEditHost { get => _sshEditHost; set => SetAndNotifyIfChanged(ref _sshEditHost, value); }
-        private string _sshEditPort = "22";
+        private string _sshEditPort = "3389";
         public string SshEditPort { get => _sshEditPort; set => SetAndNotifyIfChanged(ref _sshEditPort, value); }
         private string _sshEditUsername = string.Empty;
         public string SshEditUsername { get => _sshEditUsername; set => SetAndNotifyIfChanged(ref _sshEditUsername, value); }
@@ -788,19 +900,34 @@ namespace _1RM.View
         public string SshDialogError { get => _sshDialogError; set { if (SetAndNotifyIfChanged(ref _sshDialogError, value)) RaisePropertyChanged(nameof(HasSshDialogError)); } }
         public bool HasSshDialogError => !string.IsNullOrWhiteSpace(_sshDialogError);
 
-        public void OpenSshEditorDialog(SshHostCardItem? item)
+        public void OpenSshEditorDialog(SshHostCardItem? item) => OpenUnifiedDeviceDialog(item, "SSH");
+
+        public void OpenUnifiedDeviceDialog(SshHostCardItem? sshItem, string? defaultProtocol)
         {
-            var row = item?.Profile;
+            var row = sshItem?.Profile;
             _sshEditId = row?.Id;
+            var proto = row != null ? "SSH" : (AvailableProtocols.Contains(defaultProtocol ?? "RDP") ? defaultProtocol! : "RDP");
+            _newDeviceProtocol = proto;
             SshEditName = row?.Name ?? string.Empty;
             SshEditHost = row?.Host ?? string.Empty;
-            SshEditPort = (row?.Port ?? 22).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            SshEditUsername = row?.Username ?? string.Empty;
+            SshEditPort = row != null ? row.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : proto switch { "RDP" or "RemoteApp" => "3389", "SSH" or "SFTP" => "22", "FTP" => "21", "VNC" => "5900", "Telnet" => "23", "Serial" => "9600", _ => string.Empty };
+            SshEditUsername = row?.Username ?? (proto is "RDP" or "RemoteApp" ? "Administrator" : proto is "SSH" or "SFTP" ? "root" : string.Empty);
             SshEditPassword = string.Empty;
+            NewDeviceExtra1 = proto == "Serial" ? "COM1" : string.Empty;
+            NewDeviceExtra2 = string.Empty;
             SshDialogError = string.Empty;
+            RaisePropertyChanged(nameof(NewDeviceProtocol));
             RaisePropertyChanged(nameof(IsSshEditExisting));
             RaisePropertyChanged(nameof(SshDialogTitle));
+            RaisePropertyChanged(nameof(NewDeviceSubtitle));
+            RaisePropertyChanged(nameof(NewDeviceIconText));
             RaisePropertyChanged(nameof(SshPasswordHint));
+            RaisePropertyChanged(nameof(ShowNetworkFields));
+            RaisePropertyChanged(nameof(ShowAuthFields));
+            RaisePropertyChanged(nameof(ShowRemoteAppField));
+            RaisePropertyChanged(nameof(ShowSerialFields));
+            RaisePropertyChanged(nameof(ShowLocalAppFields));
             IsSshDialogOpen = true;
         }
 
@@ -809,25 +936,72 @@ namespace _1RM.View
             try
             {
                 var name = (SshEditName ?? string.Empty).Trim();
-                var host = (SshEditHost ?? string.Empty).Trim();
-                var user = (SshEditUsername ?? string.Empty).Trim();
-                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user)) { SshDialogError = "请填写主机名称、地址和用户名。"; return; }
-                if (!int.TryParse((SshEditPort ?? "22").Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535) { SshDialogError = "端口必须为 1–65535 之间的整数。"; return; }
-                var endpoint = SshEndpoint.Parse(host, port);
-                var pw = SshEditPassword ?? string.Empty;
-                if (System.Text.Encoding.UTF8.GetByteCount(pw) > 4096) { SshDialogError = "登录密码不能超过 4096 字节。"; return; }
-                var store = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
-                var existing = store.ReadLocalMetadata();
-                var prev = string.IsNullOrEmpty(_sshEditId) ? null : existing.FirstOrDefault(x => x.Id == _sshEditId);
-                var id = prev?.Id ?? Guid.NewGuid().ToString("D");
-                var row = new SshProfileWire(id, name, prev?.Host ?? endpoint.Host, prev?.Port ?? port, prev?.Username ?? user,
-                    prev?.Group ?? string.Empty, prev?.Tags ?? Array.Empty<string>(), prev?.Icon ?? "terminal", prev?.Color ?? "teal",
-                    prev?.SortOrder ?? (existing.Count == 0 ? 0 : Math.Min(existing.Max(x => x.SortOrder) + 1, 1000000)));
-                var next = prev == null ? existing.Append(row).ToArray() : existing.Select(x => x.Id == row.Id ? row : x).ToArray();
-                store.ReplaceLocalMetadata(next, existing, id, string.IsNullOrEmpty(pw) ? null : pw);
+                var proto = IsSshEditExisting ? "SSH" : NewDeviceProtocol;
+                if (string.IsNullOrWhiteSpace(name)) { SshDialogError = "请填写设备名称。"; return; }
+                if (string.Equals(proto, "SSH", StringComparison.OrdinalIgnoreCase))
+                {
+                    var host = (SshEditHost ?? string.Empty).Trim();
+                    var user = (SshEditUsername ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user)) { SshDialogError = "请填写主机地址和用户名。"; return; }
+                    if (!int.TryParse((SshEditPort ?? "22").Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535) { SshDialogError = "端口必须为 1–65535 之间的整数。"; return; }
+                    var endpoint = SshEndpoint.Parse(host, port);
+                    var pw = SshEditPassword ?? string.Empty;
+                    if (System.Text.Encoding.UTF8.GetByteCount(pw) > 4096) { SshDialogError = "登录密码不能超过 4096 字节。"; return; }
+                    var store = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
+                    var existing = store.ReadLocalMetadata();
+                    var prev = string.IsNullOrEmpty(_sshEditId) ? null : existing.FirstOrDefault(x => x.Id == _sshEditId);
+                    var id = prev?.Id ?? Guid.NewGuid().ToString("D");
+                    var row = new SshProfileWire(id, name, prev?.Host ?? endpoint.Host, prev?.Port ?? port, prev?.Username ?? user,
+                        prev?.Group ?? string.Empty, prev?.Tags ?? Array.Empty<string>(), prev?.Icon ?? "terminal", prev?.Color ?? "teal",
+                        prev?.SortOrder ?? (existing.Count == 0 ? 0 : Math.Min(existing.Max(x => x.SortOrder) + 1, 1000000)));
+                    var next = prev == null ? existing.Append(row).ToArray() : existing.Select(x => x.Id == row.Id ? row : x).ToArray();
+                    store.ReplaceLocalMetadata(next, existing, id, string.IsNullOrEmpty(pw) ? null : pw);
+                    IsSshDialogOpen = false;
+                    RefreshSshHosts();
+                    SelectedProtocolTab = "SSH";
+                    ShowSyncBanner($"已保存 SSH 主机：{name}", isError: false);
+                    return;
+                }
+                ProtocolBase created = proto switch
+                {
+                    "RDP" => new RDP(), "SFTP" => new SFTP(), "FTP" => new FTP(), "RemoteApp" => new RdpApp(),
+                    "VNC" => new VNC(), "Telnet" => new Telnet(), "Serial" => new Serial(), "APP" => new LocalApp(), _ => new RDP(),
+                };
+                created.DisplayName = name;
+                if (created is Serial serial)
+                {
+                    var com = (NewDeviceExtra1 ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(com)) { SshDialogError = "请填写串口名称（例如 COM3）。"; return; }
+                    serial.SerialPort = com;
+                    serial.BitRate = string.IsNullOrWhiteSpace(SshEditPort) ? "9600" : SshEditPort.Trim();
+                }
+                else if (created is LocalApp app)
+                {
+                    var exe = (NewDeviceExtra1 ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(exe)) { SshDialogError = "请填写本地程序路径。"; return; }
+                    app.ExePath = exe;
+                }
+                else
+                {
+                    var host = (SshEditHost ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(host)) { SshDialogError = "请填写主机地址 / IP。"; return; }
+                    if (!int.TryParse((SshEditPort ?? string.Empty).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+                    { SshDialogError = "端口必须为 1–65535 之间的整数。"; return; }
+                    if (created is ProtocolBaseWithAddressPort ap) { ap.Address = host; ap.Port = port.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                    if (created is ProtocolBaseWithAddressPortUserPwd up) { up.UserName = (SshEditUsername ?? string.Empty).Trim(); up.Password = SshEditPassword ?? string.Empty; }
+                    if (created is RdpApp rdpApp)
+                    {
+                        var appName = (NewDeviceExtra1 ?? string.Empty).Trim();
+                        rdpApp.RemoteApplicationName = appName;
+                        rdpApp.RemoteApplicationProgram = string.IsNullOrWhiteSpace(NewDeviceExtra2) ? appName : NewDeviceExtra2.Trim();
+                    }
+                }
+                if (!_appData.AddServer(created, SourceService.LocalDataSource)) { SshDialogError = "写入本地资料库失败，请检查数据目录权限。"; return; }
                 IsSshDialogOpen = false;
-                RefreshSshHosts();
-                ShowSyncBanner($"已保存 SSH 主机：{name}", isError: false);
+                RebuildExtraProtocolTabs();
+                SelectedProtocolTab = created.Protocol;
+                ActiveServerViewModel?.CalcServerVisibleAndRefresh(true);
+                ShowSyncBanner($"已新增 {created.Protocol} 设备：{name}", isError: false);
             }
             catch (SshKeyAlreadySaved) { SshDialogError = "此主机已保存私钥，暂无法直接覆盖为密码。"; }
             catch (Exception ex) { SshDialogError = $"保存失败：{ex.Message}"; }
