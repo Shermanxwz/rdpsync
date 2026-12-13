@@ -63,6 +63,7 @@ class XrdpSharedDriveInstrumentedTest {
     private val nativeStates = JSONArray()
     private var coachmarkAcknowledged = false
     private var paused = false
+    private val showingSpace = mutableStateOf(false)
     private var browserView: RdpDesktopView? = null
     private var browserServer: JSONObject? = null
     private lateinit var documents: SharedSpaceDocumentsUi
