@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.6 - 2026-12-14
+
+### Brand & Unified Icon (Desktop + Mobile 1:1)
+- Replaced the legacy icon across both Windows (`LOGO.ico`, `LOGO_D.ico`, `logo32~400.png`), Android (`ic_launcher_{background,foreground,monochrome}.xml` + all `mipmap-*` densities), and `assets/rdpsync_icon.svg` with a unified "Less is More" satin emerald-teal + obsidian display + luminous mint `>_` icon, sharp from `16×16` taskbar to `512×512` launcher and Android 13+ monochrome themed icons.
+
+### Android
+- Redesigned `DeviceDetailScreen` to remove the redundant Connection Info card and replace it with a single Material You **Remote Sharing & Experience** card right below the primary connect CTA, automatically persisting every choice across sessions and syncing with in-session display/network settings:
+  - Phone storage redirection (`RDPDR`), bidirectional clipboard text sync (`CLIPRDR`, default ON with loopback guard & 512 KB cap), 3-mode remote audio selector (`Play on phone` / `Keep on remote PC` / `Mute`), on-demand microphone redirection (`AUDIN` via AAudio/OpenSLES, runtime `RECORD_AUDIO` only when enabled), on-demand camera redirection (`RDPECAM` via FreeRDP 3.32.2 Android NDK Camera2 HAL + MediaCodec H.264, runtime `CAMERA` only when enabled), and persisted hardware decode (`H.264 / AVC444`).
+- Added per-device `/admin` console session toggle (`FreeRDP_ConsoleSession`) in `DeviceEditScreen`.
+- Added full external Bluetooth/USB mouse (`TOOL_TYPE_MOUSE` hover, left/right/middle buttons, scroll wheel) and physical hardware keyboard scancode passthrough, `FLAG_KEEP_SCREEN_ON` during active RDP/SSH sessions, and frosted 1-tap reconnect banners on weak-network disconnects (preserving SSH 1,200-line scrollback).
+- Polished Android SSH terminal with persisted two-finger pinch-to-zoom (`10sp..20sp`), 20s SSH KeepAlive heartbeat, bracketed paste with newline normalization, and smart long-press word/path/URL selection.
+
+### Windows
+- Added true borderless fullscreen for RDP, SSH, Telnet, and Serial sessions (with legacy RDP blue connection bar disabled) paired with a dedicated transparent draggable magnetic `FullscreenFloatingOrbWindow` (auto-dims when idle, hides/restores with focus on `Alt+Tab`, and expands a compact 4-item frosted dark menu: `Exit Fullscreen`, `Reconnect`, `Send Ctrl+Alt+Del` for RDP, and `Disconnect & Close`).
+- Removed the titlebar Always-on-Top pin button, legacy `Show 'Icon' button`, and redundant `Customize` tab submenu.
+- Restored full copy/paste and usability in Windows SSH/Telnet/Serial terminals (`Ctrl+Shift+C`/`Ctrl+Insert` copy, `Ctrl+Shift+V`/`Shift+Insert` bracketed paste, dark right-click context menu, rounded compact micro-toolbar with `SFTP`/`Copy`/`Paste`/`Clear`/`A-`/`A+`/`Fullscreen`, persisted `Ctrl+Wheel` zoom, 5,000-line scrollback) while keeping untrusted remote `OSC 52`/`OSC 8` blocked.
+- Restored full protocol configuration options in the rounded New/Edit Device modal (expandable **Connection, Display & Sharing** panel with slim rounded scrollbar): RDP/RemoteApp clipboard (default ON), local drives, PnP USB, 3-mode audio, microphone, printer, camera, smartcard, ports, fullscreen/multi-monitor, domain, SSH private key picker, Serial COM port auto-scan & baud/8N1 framing, LocalApp arguments, and unified dark/light FTP host theming — automatically remembering user defaults across new devices.
+
 ## 1.5.5 - 2026-12-14
 
 ### Android
