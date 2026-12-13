@@ -38,9 +38,9 @@ class SftpDirectoryBoundaryTest {
     }
 
     @Test fun permissionsAndReadableSizeFormatAndParseCleanly() {
-        assertEquals("drwxr-xr-x", formatUnixPermissions(0x1ed, folder = true))
-        assertEquals("-rw-r--r--", formatUnixPermissions(0x1a4, folder = false))
-        assertEquals("lrwxrwxrwx", formatUnixPermissions(0x1ff, folder = false, link = true))
+        assertEquals("drwxr-xr-x", formatUnixPermissions(0x1ed, isDir = true))
+        assertEquals("-rw-r--r--", formatUnixPermissions(0x1a4, isDir = false))
+        assertEquals("-rwxrwxrwx", formatUnixPermissions(0x1ff, isDir = false))
         assertEquals("0755", formatOctalPermissions(0x1ed))
         assertEquals("0644", formatOctalPermissions(0x1a4))
         assertEquals(0x1ed, parseOctalPermissions("755"))

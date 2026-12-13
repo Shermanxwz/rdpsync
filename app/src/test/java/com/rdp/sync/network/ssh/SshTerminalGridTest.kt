@@ -63,7 +63,7 @@ class SshTerminalGridTest {
         val frame = grid.frame()
         assertEquals(1200, frame.scrollback.size)
         assertEquals(1204, frame.totalLines)
-        val firstScrollback = frame.lineAt(0).joinToString("") { it.text }.trim()
+        val firstScrollback = checkNotNull(frame.lineAt(0)).joinToString("") { it.text }.trim()
         assertEquals("line-98", firstScrollback)
         val extracted = frame.extractText(startRow = 0, startCol = 0, endRow = 1, endCol = 6)
         assertEquals("line-98\nline-99", extracted)
