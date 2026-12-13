@@ -510,7 +510,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type view:SshHostCardItem}">
-                                            <Border Width="320" Height="156" Margin="7" Padding="16,14" CornerRadius="16" BorderThickness="1.2" SnapsToDevicePixels="True">
+                                            <Border Width="302" Height="156" Margin="7" Padding="16,14" CornerRadius="16" BorderThickness="1.2" SnapsToDevicePixels="True">
                                                 <Border.InputBindings>
                                                     <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding DataContext.CmdOpenSshTerminal, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
                                                 </Border.InputBindings>

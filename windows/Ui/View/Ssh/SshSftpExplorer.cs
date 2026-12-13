@@ -25,7 +25,7 @@ internal static class SshSftpExplorer
     private sealed record RowItem(string Name, string FullName, bool IsDirectory, bool IsLink, long Length, string Type, string SizeText, string PermText, string OctalPerm, string ModifiedText);
 
     private static ControlTemplate BuildRoundedButtonTemplate() => (ControlTemplate)XamlReader.Parse(
-        @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>
+        @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
             <Border x:Name='Bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
                     BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
                 <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' />
