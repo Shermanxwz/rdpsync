@@ -861,17 +861,6 @@ class RdpFixtureInstrumentedTest {
         measurements.put(key, desktopBounds())
     }
 
-    private fun useBorderedToolbar() {
-        tapAccessibleControl("会话菜单")
-        // New sessions still use direct touch; its toggle is in the hidden menu.
-        compose.onNodeWithText("切换到触控板").assertExists()
-        boundedScroll.to(compose.onNodeWithText("显示工具栏")).performClick()
-        waitFor("explicit toolbar opt-in restores bordered controls") {
-            compose.onAllNodesWithContentDescription("进入全屏").fetchSemanticsNodes().size == 1 &&
-                desktopBounds().getBoolean("status_bar_visible")
-        }
-    }
-
     /** Actual product menu tap, physical display geometry and live RDP evidence. */
     private fun rotateThroughSessionMenu(landscape: Boolean, fullscreen: Boolean, requireIme: Boolean) {
         val activity = compose.activity
@@ -968,8 +957,13 @@ class RdpFixtureInstrumentedTest {
         tapObservedAppPopupItem("显示或隐藏键盘")
     }
 
+    private fun openDisplayAndNetworkSettings() {
+        tapAccessibleControl("会话菜单")
+        boundedScroll.to(compose.onNodeWithText("显示与网络设置")).performClick()
+    }
+
     private fun selectResolution(label: String) {
-        compose.onNodeWithContentDescription("显示与网络设置").performClick()
+        openDisplayAndNetworkSettings()
         val control = hasText(label) and hasClickAction()
         compose.onAllNodes(control).assertCountEquals(1)
         boundedScroll.to(compose.onNode(control)).performClick().assertIsSelected()
@@ -977,7 +971,7 @@ class RdpFixtureInstrumentedTest {
     }
 
     private fun selectQuality(label: String) {
-        compose.onNodeWithContentDescription("显示与网络设置").performClick()
+        openDisplayAndNetworkSettings()
         val control = hasText(label) and hasClickAction()
         compose.onAllNodes(control).assertCountEquals(1)
         boundedScroll.to(compose.onNode(control)).performClick().assertIsSelected()
