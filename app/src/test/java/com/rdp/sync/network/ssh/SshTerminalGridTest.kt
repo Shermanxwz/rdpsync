@@ -69,7 +69,7 @@ class SshTerminalGridTest {
         assertEquals("line-98\nline-99", extracted)
         assertTrue(frame.allText().contains("line-1300"))
 
-        grid.clearScreen()
+        grid.clearScreen(clearScrollback = true)
         val cleared = grid.frame()
         assertTrue(cleared.scrollback.isEmpty())
         assertTrue(cleared.lines.all { row -> row.all { it.text == " " } })
