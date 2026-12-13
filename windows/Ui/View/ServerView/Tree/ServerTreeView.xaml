@@ -307,8 +307,6 @@
                                                       Stretch="Uniform"/>
                                             </MenuItem.Icon>
                                         </MenuItem>
-</MenuItem.Icon>
-                                        </MenuItem>
 
                                         <!--<Separator Visibility="{Binding IsFolder, Converter={StaticResource ConverterBool2VisibleInv}}"/>-->
 
