@@ -97,6 +97,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
     private var logicalViewportWidth = 0
     private var logicalViewportHeight = 0
     private var lastInputTarget: ViewportTransform.Point? = null
+    private val imePanRunnables = mutableListOf<Runnable>()
     private val framePacer = FramePacer()
     private var panelMaxFps = 60
     private var pendingCopyNanos = 0L
@@ -169,13 +170,49 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
 
     fun viewportSnapshot(): ViewportTransform.Snapshot = viewport.snapshot()
 
+    private fun isViewportOccluded(): Boolean {
+        val fitWidth = logicalViewportWidth.takeIf { it > 0 } ?: width
+        val fitHeight = logicalViewportHeight.takeIf { it > 0 } ?: height
+        return height < fitHeight || width < fitWidth
+    }
+
+    private fun cancelImePanTimers() {
+        imePanRunnables.forEach { removeCallbacks(it) }
+        imePanRunnables.clear()
+    }
+
+    private fun ensureInputTargetVisibleIfOccluded() {
+        if (!isViewportOccluded()) return
+        val target = lastInputTarget ?: ViewportTransform.Point(cursorX, cursorY)
+        viewport.ensureVisible(target, 16f * density, 56f * density)
+        invalidate()
+    }
+
+    private fun scheduleImeViewportPan() {
+        cancelImePanTimers()
+        ensureInputTargetVisibleIfOccluded()
+        for (delayMs in longArrayOf(160L, 360L)) {
+            val task = Runnable {
+                updateViewport(keepInputTargetVisible = true)
+                invalidate()
+            }
+            imePanRunnables += task
+            postDelayed(task, delayMs)
+        }
+    }
+
     fun showKeyboard() {
+        if (lastInputTarget == null) {
+            lastInputTarget = ViewportTransform.Point(cursorX, cursorY)
+        }
         requestFocus()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        scheduleImeViewportPan()
     }
 
     fun hideKeyboard() {
+        cancelImePanTimers()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(windowToken, 0)
     }
@@ -189,6 +226,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
 
     override fun onDetachedFromWindow() {
         running = false
+        cancelImePanTimers()
         Choreographer.getInstance().removeFrameCallback(this)
         cancelGesture()
         super.onDetachedFromWindow()
@@ -211,7 +249,8 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         val fitHeight = logicalViewportHeight.takeIf { it > 0 } ?: height
         viewport.update(width, height, frame.width, frame.height, fitWidth, fitHeight)
         if (keepInputTargetVisible && (height < fitHeight || width < fitWidth)) {
-            lastInputTarget?.let { viewport.ensureVisible(it, 16f * density) }
+            (lastInputTarget ?: ViewportTransform.Point(cursorX, cursorY))
+                .let { viewport.ensureVisible(it, 16f * density, 56f * density) }
         }
         cursorX = cursorX.coerceIn(0f, (frame.width - 1).toFloat())
         cursorY = cursorY.coerceIn(0f, (frame.height - 1).toFloat())
@@ -481,7 +520,10 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
                         if (!moved) triggerTapRipple(event.x, event.y)
                         viewport.toRemote(event.x, event.y, clamp = true)?.let { direct(event, 2, it, 0) }
                     }
-                    if (!moved) performClick()
+                    if (!moved) {
+                        performClick()
+                        ensureInputTargetVisibleIfOccluded()
+                    }
                 }
                 activeTouch = false; primaryId = -1; multiGesture = false; mouseDragging = false
                 pointerDoubleTapDragCandidate = false

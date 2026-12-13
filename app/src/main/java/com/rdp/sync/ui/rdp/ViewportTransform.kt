@@ -59,13 +59,14 @@ class ViewportTransform {
         panY = panY.coerceIn(-maxY, maxY)
     }
     /** Pan only enough to reveal a real recent input target; never infer a remote caret. */
-    fun ensureVisible(target: Point, margin: Float) {
+    fun ensureVisible(target: Point, margin: Float, bottomMargin: Float = margin) {
         if (!target.x.isFinite() || !target.y.isFinite()) return
         val xMargin = margin.coerceIn(0f, viewWidth / 4f)
-        val yMargin = margin.coerceIn(0f, viewHeight / 4f)
+        val topMargin = margin.coerceIn(0f, viewHeight / 4f)
+        val botMargin = bottomMargin.coerceIn(topMargin, (viewHeight / 2.5f).coerceAtLeast(topMargin))
         val point = toScreen(target.x.coerceIn(0f, (remoteWidth - 1).toFloat()), target.y.coerceIn(0f, (remoteHeight - 1).toFloat()))
-        panX += point.x.coerceIn(xMargin, viewWidth - xMargin) - point.x
-        panY += point.y.coerceIn(yMargin, viewHeight - yMargin) - point.y
+        panX += point.x.coerceIn(xMargin, (viewWidth - xMargin).coerceAtLeast(xMargin)) - point.x
+        panY += point.y.coerceIn(topMargin, (viewHeight - botMargin).coerceAtLeast(topMargin)) - point.y
         constrain()
     }
     fun snapshot() = Snapshot(viewWidth, viewHeight, remoteWidth, remoteHeight, fitWidth, fitHeight,

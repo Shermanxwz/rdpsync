@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -26,8 +27,9 @@ internal fun SessionSystemBars(fullscreen: Boolean) {
         val visibility = SessionInsetPolicy.barVisibility(Build.VERSION.SDK_INT, decor.windowSystemUiVisibility,
             insets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true,
             insets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true)
+        val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window.attributes.layoutInDisplayCutoutMode else 0
         OriginalBars(visibility.first, visibility.second,
-            insets?.isVisible(WindowInsetsCompat.Type.captionBar()) ?: false, controller.systemBarsBehavior)
+            insets?.isVisible(WindowInsetsCompat.Type.captionBar()) ?: false, controller.systemBarsBehavior, cutoutMode)
     }
     DisposableEffect(window) {
         onDispose {
@@ -38,14 +40,30 @@ internal fun SessionSystemBars(fullscreen: Boolean) {
             else controller.hide(WindowInsetsCompat.Type.navigationBars())
             if (original.caption) controller.show(WindowInsetsCompat.Type.captionBar())
             else controller.hide(WindowInsetsCompat.Type.captionBar())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && window.attributes.layoutInDisplayCutoutMode != original.cutoutMode) {
+                window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = original.cutoutMode }
+            }
         }
     }
     DisposableEffect(window, fullscreen) {
         fun applyMode() {
             if (fullscreen) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val targetCutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                    if (window.attributes.layoutInDisplayCutoutMode != targetCutout) {
+                        window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = targetCutout }
+                    }
+                }
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && window.attributes.layoutInDisplayCutoutMode != original.cutoutMode) {
+                    window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = original.cutoutMode }
+                }
                 controller.systemBarsBehavior = original.behavior
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
@@ -59,7 +77,7 @@ internal fun SessionSystemBars(fullscreen: Boolean) {
     }
 }
 
-private data class OriginalBars(val status: Boolean, val navigation: Boolean, val caption: Boolean, val behavior: Int)
+private data class OriginalBars(val status: Boolean, val navigation: Boolean, val caption: Boolean, val behavior: Int, val cutoutMode: Int)
 
 private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this

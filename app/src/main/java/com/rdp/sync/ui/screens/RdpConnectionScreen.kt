@@ -554,10 +554,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onSettings = { showSettings = true },
                 onPaste = { showPaste = true },
                 onResetZoom = { desktopView?.resetZoom() },
-                onSendFiles = { openFiles(FileTransferDirection.SEND) },
-                onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
                 onExit = ::exitSession,
-                onSharedSpace = ::openSharedSpace,
                 onSharedDrive = ::openSharedDrive,
                 onRotateScreen = rotateScreen
             )
@@ -656,11 +653,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     if (showSettings) DisplaySettingsDialog(settings, device,
         sessionInfo = UiMessages.text(context, displaySummary.ifBlank { status }), adaptiveInfo = UiMessages.text(context, adaptiveReason),
         inputWarning = UiMessages.text(context, inputWarning), reconnectRequired = reconnectRequired,
-        fileTransferConnected = isConnected,
-        onSendFiles = { showSettings = false; openFiles(FileTransferDirection.SEND) },
-        onReceiveFiles = { showSettings = false; openFiles(FileTransferDirection.RECEIVE) },
         onReconnect = { showSettings = false; showReconnect = true },
-        onSharedSpace = { showSettings = false; openSharedSpace() },
         onSharedDrive = { showSettings = false; openSharedDrive() },
         onChange = ::saveSettings, onDismiss = { showSettings = false }, onDiagnostics = {
         diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true
@@ -714,8 +707,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
 internal fun SessionFloatingControls(input: RdpInputDispatcher, fullscreen: Boolean, imeVisible: Boolean,
     pointerMode: Boolean, connected: Boolean, onKeyboard: () -> Unit, onPointerMode: () -> Unit,
     onChromeMode: () -> Unit, onSettings: () -> Unit, onPaste: () -> Unit, onResetZoom: () -> Unit,
-    onSendFiles: () -> Unit, onReceiveFiles: () -> Unit, onExit: () -> Unit,
-    onSharedSpace: () -> Unit = {}, onSharedDrive: () -> Unit = {}, onRotateScreen: () -> Unit = {}) {
+    onExit: () -> Unit,
+    onSharedDrive: () -> Unit = {}, onRotateScreen: () -> Unit = {}) {
     val context = LocalContext.current
     val dockState = remember { HudDockState() }
     MagneticEdgeHud(
@@ -735,10 +728,7 @@ internal fun SessionFloatingControls(input: RdpInputDispatcher, fullscreen: Bool
         onSettings = onSettings,
         onPaste = onPaste,
         onResetZoom = onResetZoom,
-        onSendFiles = onSendFiles,
-        onReceiveFiles = onReceiveFiles,
         onExit = onExit,
-        onSharedSpace = onSharedSpace,
         onSharedDrive = onSharedDrive,
         onRotateScreen = onRotateScreen
     )
@@ -747,9 +737,9 @@ internal fun SessionFloatingControls(input: RdpInputDispatcher, fullscreen: Bool
 
 @Composable
 internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Device, sessionInfo: String, adaptiveInfo: String, inputWarning: String,
-    reconnectRequired: Boolean, fileTransferConnected: Boolean, onSendFiles: () -> Unit, onReceiveFiles: () -> Unit,
+    reconnectRequired: Boolean,
     onReconnect: () -> Unit, onChange: (SessionDisplaySettings) -> Unit, onDismiss: () -> Unit, onDiagnostics: () -> Unit,
-    onSharedSpace: () -> Unit = {}, onSharedDrive: () -> Unit = {}) {
+    onSharedDrive: () -> Unit = {}) {
     val context = LocalContext.current
     AlertDialog(onDismissRequest = onDismiss, title = { Text(context.getString(R.string.display_network)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -762,11 +752,6 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
             Text(context.getString(R.string.drive_status_title), style = MaterialTheme.typography.titleSmall)
             TextButton(onClick = onSharedDrive, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(context.getString(R.string.drive_status_title))
-            }
-            TextButton(onClick = onSharedSpace, enabled = fileTransferConnected) { Text(context.getString(R.string.space_title)) }
-            Row {
-                TextButton(onClick = onSendFiles, enabled = fileTransferConnected) { Text(context.getString(R.string.send_files)) }
-                TextButton(onClick = onReceiveFiles, enabled = fileTransferConnected) { Text(context.getString(R.string.receive_files)) }
             }
             Spacer(Modifier.height(8.dp))
             Text(context.getString(R.string.remote_resolution), style = MaterialTheme.typography.titleSmall)

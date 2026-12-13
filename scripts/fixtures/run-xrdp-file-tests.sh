@@ -37,7 +37,7 @@ touch "$OUT/instrumentation-start.marker"
   -Pandroid.testInstrumentationRunnerArguments.sourceCommit="$(git rev-parse HEAD)" \
   -Pandroid.testInstrumentationRunnerArguments.xrdpFileFixture=true \
   -Pandroid.testInstrumentationRunnerArguments.fixtureFingerprint="$RDP_FIXTURE_FINGERPRINT" \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.rdp.sync.NativeRuntimeInstrumentedTest,com.rdp.sync.transfer.TransferStorageInstrumentedTest,com.rdp.sync.transfer.XrdpNativeClipboardDiagnosticTest,com.rdp.sync.XrdpTransferInstrumentedTest,com.rdp.sync.sharedspace.SharedSpaceStorageInstrumentedTest,com.rdp.sync.XrdpSharedDriveInstrumentedTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.rdp.sync.NativeRuntimeInstrumentedTest,com.rdp.sync.transfer.TransferStorageInstrumentedTest,com.rdp.sync.transfer.XrdpNativeClipboardDiagnosticTest,com.rdp.sync.sharedspace.SharedSpaceStorageInstrumentedTest,com.rdp.sync.XrdpSharedDriveInstrumentedTest \
   :app:connectedDebugAndroidTest
 evidence_collection_attempted=true
 python3 scripts/fixtures/collect_android_evidence.py xrdp "$OUT"
@@ -56,7 +56,7 @@ for p in reports:
         identity=(c.get('classname'),c.get('name')); assert identity not in identities
         identities.add(identity);classes[identity[0]]+=1
 assert classes=={'com.rdp.sync.NativeRuntimeInstrumentedTest':1,
-                'com.rdp.sync.XrdpTransferInstrumentedTest':1,'com.rdp.sync.transfer.XrdpNativeClipboardDiagnosticTest':1,'com.rdp.sync.transfer.TransferStorageInstrumentedTest':3,
+                'com.rdp.sync.transfer.XrdpNativeClipboardDiagnosticTest':1,'com.rdp.sync.transfer.TransferStorageInstrumentedTest':3,
                 'com.rdp.sync.sharedspace.SharedSpaceStorageInstrumentedTest':8,'com.rdp.sync.XrdpSharedDriveInstrumentedTest':1},classes
 collection=json.loads((out/'evidence-collection.json').read_text())
 assert collection['complete'] is True and collection['best_effort'] is False, 'Missing fresh mandatory evidence'
@@ -66,5 +66,5 @@ assert diagnostic['success'] is True and diagnostic['no_retained_native_offer'] 
 assert diagnostic['private_snapshot_removed_after_close'] is True and diagnostic['disconnected'] is True
 drive=json.loads((out/'rdpsync-shared-drive-evidence/measurements.json').read_text())
 assert drive['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-(out/'verified-android-tests.json').write_text(json.dumps(dict(tests=15,failures=0,errors=0,skipped=0,classes=classes),indent=2))
+(out/'verified-android-tests.json').write_text(json.dumps(dict(tests=14,failures=0,errors=0,skipped=0,classes=classes),indent=2))
 PY

@@ -115,7 +115,7 @@ def directories(kind):
         return ['rdpsync-evidence']
     prefix = 'gnome' if kind == 'gnome' else 'xrdp'
     return ([f'rdpsync-{prefix}-evidence'] if kind == 'gnome' else []) + [
-        f'rdpsync-{prefix}-transfer-evidence', f'rdpsync-{prefix}-transport-diagnostic'] + (['rdpsync-shared-drive-evidence'] if kind == 'xrdp' else [])
+        f'rdpsync-{prefix}-transport-diagnostic'] + (['rdpsync-shared-drive-evidence'] if kind == 'xrdp' else [])
 
 
 def validate_certificate_rotation(value):

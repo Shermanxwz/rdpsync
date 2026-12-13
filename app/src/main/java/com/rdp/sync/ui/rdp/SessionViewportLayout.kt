@@ -3,6 +3,7 @@ package com.rdp.sync.ui.rdp
 import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -94,6 +96,7 @@ internal fun SessionViewportLayout(
     Layout(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color(0xFF020617))
             .onGloballyPositioned {
                 val position = it.positionInWindow()
                 root.getLocationInWindow(rootLocation)
@@ -128,8 +131,11 @@ internal fun SessionViewportLayout(
         val insets = ViewCompat.getRootWindowInsets(host)
         val logicalTypes = WindowInsetsCompat.Type.displayCutout() or
             if (fullscreen) WindowInsetsCompat.Type.captionBar() else WindowInsetsCompat.Type.systemBars()
+        val captionTop = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.captionBar())?.top ?: 0
         val platformSafe = insets?.getInsetsIgnoringVisibility(logicalTypes)
-        val safe = platformSafe?.let { SessionSafeInsets(it.left, it.top, it.right, it.bottom) } ?: fallbackSafe
+        val rawSafe = platformSafe?.let { SessionSafeInsets(it.left, it.top, it.right, it.bottom) } ?: fallbackSafe
+        // True top-edge fullscreen: extend remote desktop into the top cutout while keeping side cutouts and HUD safe zones.
+        val safe = if (fullscreen) rawSafe.copy(top = captionTop) else rawSafe
         val visibleSafe = if (Build.VERSION.SDK_INT < 30) {
             val status = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.let {
                 SessionSafeInsets(it.left, it.top, it.right, it.bottom)
@@ -147,7 +153,7 @@ internal fun SessionViewportLayout(
                 composeNavigation.getRight(this, layoutDirection),
                 composeNavigation.getBottom(this)
             )
-            val permanent = insets?.getInsetsIgnoringVisibility(
+            val rawPermanent = insets?.getInsetsIgnoringVisibility(
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.captionBar()
             )?.let {
                 SessionSafeInsets(it.left, it.top, it.right, it.bottom)
@@ -157,11 +163,18 @@ internal fun SessionViewportLayout(
                 composeFullscreenSafe.getRight(this, layoutDirection),
                 composeFullscreenSafe.getBottom(this)
             )
+            val permanent = if (fullscreen) rawPermanent.copy(top = captionTop) else rawPermanent
             SessionInsetPolicy.visibleInsets(Build.VERSION.SDK_INT, legacyUiVisibility, status, navigation, permanent)
         } else {
             insets?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                ?.let { SessionSafeInsets(it.left, it.top, it.right, it.bottom) }
-                ?: fallbackVisibleSafe
+                ?.let { raw ->
+                    if (fullscreen) {
+                        val sysBarsTop = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top
+                        SessionSafeInsets(raw.left, maxOf(sysBarsTop, captionTop), raw.right, raw.bottom)
+                    } else {
+                        SessionSafeInsets(raw.left, raw.top, raw.right, raw.bottom)
+                    }
+                } ?: if (fullscreen) fallbackVisibleSafe.copy(top = captionTop) else fallbackVisibleSafe
         }
         val localSafe = if (fullscreen) visibleSafe else safe
         val stableControlSafe = insets?.getInsetsIgnoringVisibility(

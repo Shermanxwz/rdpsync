@@ -120,4 +120,14 @@ class ViewportTransformTest {
         assertEquals(1f, t.zoom, 0f)
     }
 
+
+    @Test fun ensureVisibleRespectsLargerBottomClearance() {
+        val vt = ViewportTransform()
+        vt.update(viewWidth = 1080, viewHeight = 1000, remoteWidth = 1080, remoteHeight = 2000,
+            fitWidth = 1080, fitHeight = 2000)
+        val target = ViewportTransform.Point(540f, 1800f)
+        vt.ensureVisible(target, margin = 32f, bottomMargin = 168f)
+        val screen = vt.toScreen(target.x, target.y)
+        assertTrue("Target should stay at least bottomMargin above IME edge", screen.y <= 1000f - 168f + 0.5f)
+    }
 }

@@ -55,7 +55,7 @@ CALIBRATION=$(base64 -w0 "$OUT/gfx-reference/pixel-calibration.json")
   -Pandroid.testInstrumentationRunnerArguments.gnomeFixtureMode="$GNOME_FIXTURE_MODE" \
   -Pandroid.testInstrumentationRunnerArguments.gnomePixelCalibration="$CALIBRATION" \
   -Pandroid.testInstrumentationRunnerArguments.gnomeFixtureFingerprint="$GNOME_FIXTURE_FINGERPRINT" \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.rdp.sync.NativeRuntimeInstrumentedTest,com.rdp.sync.transfer.TransferStorageInstrumentedTest,com.rdp.sync.GnomeFixtureInstrumentedTest,com.rdp.sync.transfer.GnomeNativeClipboardDiagnosticTest,com.rdp.sync.GnomeTransferInstrumentedTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.rdp.sync.NativeRuntimeInstrumentedTest,com.rdp.sync.transfer.TransferStorageInstrumentedTest,com.rdp.sync.GnomeFixtureInstrumentedTest,com.rdp.sync.transfer.GnomeNativeClipboardDiagnosticTest \
   :app:connectedDebugAndroidTest
 evidence_collection_attempted=true
 python3 scripts/fixtures/collect_android_evidence.py gnome "$OUT"
@@ -74,12 +74,12 @@ for p in reports:
         identity=(c.get('classname'),c.get('name')); assert identity not in identities
         identities.add(identity);classes[identity[0]]+=1
 assert classes=={'com.rdp.sync.NativeRuntimeInstrumentedTest':1,'com.rdp.sync.GnomeFixtureInstrumentedTest':1,
-                'com.rdp.sync.GnomeTransferInstrumentedTest':1,'com.rdp.sync.transfer.GnomeNativeClipboardDiagnosticTest':1,'com.rdp.sync.transfer.TransferStorageInstrumentedTest':3},classes
+                'com.rdp.sync.transfer.GnomeNativeClipboardDiagnosticTest':1,'com.rdp.sync.transfer.TransferStorageInstrumentedTest':3},classes
 collection=json.loads((out/'evidence-collection.json').read_text())
 assert collection['complete'] is True and collection['best_effort'] is False, 'Missing fresh mandatory evidence'
 diagnostic=json.loads((out/'rdpsync-gnome-transport-diagnostic/measurements.json').read_text())
 assert diagnostic['diagnostic_only'] is True and diagnostic['saf_ui_covered'] is False
 assert diagnostic['success'] is True and diagnostic['no_retained_native_offer'] is True
 assert diagnostic['private_snapshot_removed_after_close'] is True and diagnostic['disconnected'] is True
-(out/'verified-android-tests.json').write_text(json.dumps(dict(tests=7,failures=0,errors=0,skipped=0,classes=classes),indent=2))
+(out/'verified-android-tests.json').write_text(json.dumps(dict(tests=6,failures=0,errors=0,skipped=0,classes=classes),indent=2))
 PY

@@ -145,10 +145,7 @@ internal fun MagneticEdgeHud(
     onSettings: () -> Unit,
     onPaste: () -> Unit,
     onResetZoom: () -> Unit,
-    onSendFiles: () -> Unit,
-    onReceiveFiles: () -> Unit,
     onExit: () -> Unit,
-    onSharedSpace: () -> Unit = {},
     onSharedDrive: () -> Unit = {},
     onRotateScreen: () -> Unit = {}
 ) {
@@ -435,15 +432,6 @@ internal fun MagneticEdgeHud(
                         // Tier 4: Streamlined Display & Phone Storage Drive
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
                             expanded = false; onSettings()
-                        }
-                        HudActionRow(Icons.Default.UploadFile, context.getString(R.string.send_files), connected) {
-                            expanded = false; onSendFiles()
-                        }
-                        HudActionRow(Icons.Default.Download, context.getString(R.string.receive_files), connected) {
-                            expanded = false; onReceiveFiles()
-                        }
-                        HudActionRow(Icons.Default.Folder, context.getString(R.string.space_title), connected) {
-                            expanded = false; onSharedSpace()
                         }
                         HudActionRow(Icons.Default.FolderShared, context.getString(R.string.drive_status_title), true) {
                             expanded = false; onSharedDrive()

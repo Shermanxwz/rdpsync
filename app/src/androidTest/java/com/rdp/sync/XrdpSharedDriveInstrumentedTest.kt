@@ -11,7 +11,12 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,6 +28,7 @@ import com.rdp.sync.network.SharedDriveStatus
 import com.rdp.sync.ui.MainActivity
 import com.rdp.sync.ui.rdp.RdpDesktopView
 import com.rdp.sync.ui.screens.RdpConnectionScreen
+import com.rdp.sync.ui.sharedspace.SharedSpaceRoute
 import com.rdp.sync.ui.theme.RdpSyncTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -87,7 +93,7 @@ class XrdpSharedDriveInstrumentedTest {
                 .putString("resolution_mode", "PROFILE").putString("display_quality", "SHARP").commit()
             val device = Device(id = 940001L, name = "Owned RDPDR synthetic drive", host = "10.0.2.2", port = 3391,
                 username = "rdpfixture", password = "rdpsync-fixture-only", width = 1024, height = 768)
-            compose.runOnUiThread { compose.activity.setContent { boundedScroll.Bind(); RdpSyncTheme { if (showing.value) RdpConnectionScreen(device) { showing.value = false } } } }
+            compose.runOnUiThread { compose.activity.setContent { boundedScroll.Bind(); RdpSyncTheme { Box(Modifier.fillMaxSize()) { if (showing.value) RdpConnectionScreen(device) { showing.value = false }; if (showingSpace.value) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SharedSpaceRoute(onBack = { showingSpace.value = false }) } } } } }
             trustFirstCertificate(fingerprint)
             awaitFrame()
             val offGeneration = RdpConnector.sessionGeneration()
@@ -287,7 +293,11 @@ class XrdpSharedDriveInstrumentedTest {
     }
     private fun openMenu(id: Int) {
         waitFor("focused live desktop") { var ready=false; compose.runOnUiThread { ready=desktopOrNull()?.hasWindowFocus() == true }; ready }
-        if(id==R.string.space_title) { compose.runOnUiThread { browserView=desktopOrNull() }; browserServer=desktopState() }
+        if(id==R.string.space_title) {
+            compose.runOnUiThread { browserView=desktopOrNull() }; browserServer=desktopState()
+            compose.runOnUiThread { showingSpace.value = true }
+            return
+        }
         compose.onNodeWithContentDescription(label(R.string.session_menu)).assertIsDisplayed().performTouchInput { click() }
         waitFor("unique enabled menu item") { val n=compose.onAllNodesWithText(label(id)).fetchSemanticsNodes(); n.size==1 && isEnabled().matches(n.single()) }
         boundedScroll.to(compose.onNodeWithText(label(id))).assertIsDisplayed().assertIsEnabled().performClick()

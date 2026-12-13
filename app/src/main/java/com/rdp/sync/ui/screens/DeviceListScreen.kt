@@ -46,7 +46,6 @@ fun DeviceListScreen(
     onSaveWebDavSettings: (String, String, String) -> Unit,
     onTestWebDavSettings: (String, String, String) -> Unit,
     onMessageShown: () -> Unit,
-    onSharedSpace: () -> Unit = {},
     onMoveDevice: (Long, Int) -> Unit = { _, _ -> },
     onPinDeviceTop: (Long) -> Unit = {},
     onSshHosts: (() -> Unit)? = null

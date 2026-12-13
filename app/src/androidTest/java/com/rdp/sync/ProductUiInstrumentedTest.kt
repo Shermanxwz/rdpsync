@@ -161,10 +161,10 @@ class ProductUiInstrumentedTest {
                                             "editor" -> DeviceEditScreen(null, { saved++ }, {})
                                             "saving" -> DeviceEditScreen(profile, { saved++ }, {}, isSaving = true)
                                             "error" -> DeviceEditScreen(profile, { saved++ }, {}, errorMessage = label(R.string.credential_locked_help))
-                                            "settings" -> DisplaySettingsDialog(SessionDisplaySettings(), profile, "1280 × 720 · 60 fps", label(R.string.waiting_measurement), "", false, false,
-                                                {}, {}, {}, {}, {}, {})
+                                            "settings" -> DisplaySettingsDialog(SessionDisplaySettings(), profile, "1280 × 720 · 60 fps", label(R.string.waiting_measurement), "", false,
+                                                {}, {}, {}, {})
                                             "menu" -> Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomEnd) {
-                                                SessionFloatingControls(syntheticInput, true, false, false, true, {}, {}, {}, {}, {}, {}, {}, {}, {})
+                                                SessionFloatingControls(syntheticInput, true, false, false, true, {}, {}, {}, {}, {}, {}, {})
                                             }
                                             "locked" -> DeviceEditScreen(profile.copy(credentialUnavailable = true), { saved++ }, {})
                                             "drive_off", "drive_requested", "drive_capable", "drive_accepted", "drive_accepted_rw", "drive_used", "drive_unsupported", "drive_rejected", "drive_revoked", "drive_transport_unavailable", "drive_protocol_failed", "drive_unknown" -> {
