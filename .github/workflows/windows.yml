@@ -171,7 +171,15 @@ jobs:
             "05-rdp-tabwindow-live.png",
             "07-ssh-profile-editor.png",
             "08-ssh-first-use.png",
-            "09-ssh-key-change.png"
+            "09-ssh-key-change.png",
+            "10-home-ssh-cards-dark.png",
+            "11-home-ssh-cards-light.png",
+            "12-device-modal-dark.png",
+            "13-device-modal-light.png",
+            "14-dynamic-protocol-tab-dark.png",
+            "15-sftp-explorer-dark.png",
+            "16-sftp-explorer-light.png",
+            "17-settings-page-dark.png"
           )) {
             $p = Join-Path $reportDir $png
             if (-not (Test-Path $p)) { throw "Missing screenshot: $png" }
@@ -196,6 +204,14 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/07-ssh-profile-editor.png
             ${{ runner.temp }}/rdpsync-e2e-report/08-ssh-first-use.png
             ${{ runner.temp }}/rdpsync-e2e-report/09-ssh-key-change.png
+            ${{ runner.temp }}/rdpsync-e2e-report/10-home-ssh-cards-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/11-home-ssh-cards-light.png
+            ${{ runner.temp }}/rdpsync-e2e-report/12-device-modal-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/13-device-modal-light.png
+            ${{ runner.temp }}/rdpsync-e2e-report/14-dynamic-protocol-tab-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/15-sftp-explorer-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/16-sftp-explorer-light.png
+            ${{ runner.temp }}/rdpsync-e2e-report/17-settings-page-dark.png
           if-no-files-found: warn
       - name: Upload Windows portable release zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

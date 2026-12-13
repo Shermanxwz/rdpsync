@@ -22,6 +22,36 @@ namespace _1RM.Model.Protocol
 
         private EVncWindowResizeMode? _vncWindowResizeMode = EVncWindowResizeMode.Stretch;
 
+        private string _viewerPath = string.Empty;
+        public string ViewerPath
+        {
+            get => _viewerPath;
+            set => SetAndNotifyIfChanged(ref _viewerPath, value ?? string.Empty);
+        }
+
+        public static string? ResolveViewerExecutable(string? configuredPath)
+        {
+            var custom = (configuredPath ?? string.Empty).Trim().Trim('"');
+            if (!string.IsNullOrWhiteSpace(custom) && System.IO.File.Exists(custom))
+                return custom;
+
+            var candidates = new[]
+            {
+                @"C:\Program Files\TightVNC\tvnviewer.exe",
+                @"C:\Program Files (x86)\TightVNC\tvnviewer.exe",
+                @"C:\Program Files\RealVNC\VNC Viewer\vncviewer.exe",
+                @"C:\Program Files (x86)\RealVNC\VNC Viewer\vncviewer.exe",
+                @"C:\Program Files\TigerVNC\vncviewer.exe",
+                @"C:\Program Files (x86)\TigerVNC\vncviewer.exe",
+                @"C:\Program Files\uvnc bvba\UltraVNC\vncviewer.exe",
+            };
+            foreach (var c in candidates)
+            {
+                if (System.IO.File.Exists(c)) return c;
+            }
+            return null;
+        }
+
         public EVncWindowResizeMode? VncWindowResizeMode
         {
             get => _vncWindowResizeMode;

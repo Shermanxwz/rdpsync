@@ -379,6 +379,105 @@ namespace _1RM.Service.SelfTest
                     }
                     finally { terminal.Close(); }
                 }
+                // Wave 2B: SSH cards (Dark/Light), Unified Device Modal (Dark/Light), Dynamic Protocol Tab Add/Delete, Dual-Theme SFTP Explorer, Settings Page
+                report["stage"] = "wave2b-ui-acceptance";
+                mainWin.Activate();
+                if (!mvm.IsDarkTheme) { mvm.CmdToggleTheme.Execute(); await WaitUiSettledAsync(300); }
+
+                // Seed 3 SSH hosts for 3-column card layout verification
+                var sshStore = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
+                var prevSsh = sshStore.ReadLocalMetadata();
+                var seededSsh = new[]
+                {
+                    new SshProfileWire(Guid.NewGuid().ToString("D"), "SG Production Gateway", "10.20.1.10", 22, "root", "prod", new[] { "sg" }, "terminal", "teal", 0),
+                    new SshProfileWire(Guid.NewGuid().ToString("D"), "JP Backup Relay Node", "10.20.2.20", 2222, "ops", "backup", new[] { "jp" }, "terminal", "teal", 1),
+                    new SshProfileWire(Guid.NewGuid().ToString("D"), "HK Edge Ingress", "hk-edge.internal", 22, "admin", "edge", new[] { "hk" }, "terminal", "teal", 2)
+                };
+                sshStore.ReplaceLocalMetadata(seededSsh, prevSsh);
+                mvm.RefreshSshHosts();
+                mvm.SelectedProtocolTab = "SSH";
+                await WaitUiSettledAsync(400);
+                Ensure(mvm.FilteredSshHosts.Count == 3, $"Expected 3 SSH cards, got {mvm.FilteredSshHosts.Count}");
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "10-home-ssh-cards-dark.png"));
+
+                mvm.CmdToggleTheme.Execute();
+                await WaitUiSettledAsync(400);
+                Ensure(!mvm.IsDarkTheme, "Expected Light theme for 11-home-ssh-cards-light.");
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "11-home-ssh-cards-light.png"));
+
+                // Unified Device Modal Dark & Light
+                mvm.CmdToggleTheme.Execute();
+                await WaitUiSettledAsync(350);
+                mvm.OpenUnifiedDeviceDialog(null, "RDP");
+                await WaitUiSettledAsync(350);
+                Ensure(mvm.IsSshDialogOpen && mvm.EditorViewModel == null, "Unified modal must open without legacy ServerEditorPageView.");
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "12-device-modal-dark.png"));
+
+                mvm.CmdToggleTheme.Execute();
+                await WaitUiSettledAsync(350);
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "13-device-modal-light.png"));
+                mvm.IsSshDialogOpen = false;
+                mvm.CmdToggleTheme.Execute();
+                await WaitUiSettledAsync(300);
+
+                // Verify editing existing RDP routes to Unified Modal (never ServerEditorPageView)
+                GlobalEventHelper.OnRequestGoToServerEditPage?.Invoke(localRdp, false);
+                await WaitUiSettledAsync(250);
+                Ensure(mvm.IsSshDialogOpen && mvm.IsEditExisting && mvm.EditorViewModel == null, "Editing RDP must open unified modal.");
+                mvm.IsSshDialogOpen = false;
+                await WaitUiSettledAsync(200);
+
+                // Dynamic Protocol Tab Add -> Verify -> Capture -> Delete Last -> Verify Auto-Removal & Fallback to RDP
+                var sftpCard = new SFTP
+                {
+                    DisplayName = "SG Asset Vault (SFTP)",
+                    Address = "10.20.1.30",
+                    Port = "22",
+                    UserName = "deploy",
+                    DataSource = localSource
+                };
+                var addSftp = IoC.Get<GlobalData>().AddServer(sftpCard, localSource);
+                Ensure(addSftp.IsSuccess, "Failed to add SFTP card.");
+                mvm.RebuildExtraProtocolTabs();
+                mvm.SelectedProtocolTab = "SFTP";
+                await WaitUiSettledAsync(400);
+                Ensure(mvm.ExtraProtocolTabs.Any(t => string.Equals(t.Protocol, "SFTP", StringComparison.OrdinalIgnoreCase) && t.Count == 1),
+                    "Dynamic SFTP tab did not appear after adding SFTP device.");
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "14-dynamic-protocol-tab-dark.png"));
+
+                var delSftp = IoC.Get<GlobalData>().DeleteServer(new[] { sftpCard });
+                Ensure(delSftp.IsSuccess, "Failed to delete SFTP card.");
+                await WaitUiSettledAsync(400);
+                Ensure(!mvm.ExtraProtocolTabs.Any(t => string.Equals(t.Protocol, "SFTP", StringComparison.OrdinalIgnoreCase)),
+                    "Dynamic SFTP tab must disappear immediately after deleting its last device.");
+                Ensure(string.Equals(mvm.SelectedProtocolTab, "RDP", StringComparison.OrdinalIgnoreCase),
+                    $"Expected auto-fallback to RDP tab, got {mvm.SelectedProtocolTab}");
+
+                // Dual-Theme SFTP Explorer (Dark & Light)
+                var sftpWin = SshSftpExplorer.CreatePreviewWindow("SFTP  ·  root @ sg-prod.internal:22", "/srv/rdpsync");
+                try
+                {
+                    sftpWin.Show();
+                    await WaitUiSettledAsync(400);
+                    CaptureWindowPng(sftpWin, Path.Combine(fullReportDir, "15-sftp-explorer-dark.png"));
+                    mvm.CmdToggleTheme.Execute();
+                    await WaitUiSettledAsync(400);
+                    CaptureWindowPng(sftpWin, Path.Combine(fullReportDir, "16-sftp-explorer-light.png"));
+                }
+                finally
+                {
+                    sftpWin.Close();
+                    if (!mvm.IsDarkTheme) { mvm.CmdToggleTheme.Execute(); await WaitUiSettledAsync(300); }
+                }
+
+                // Settings Page Dark
+                mvm.ShowSetting = true;
+                await WaitUiSettledAsync(400);
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "17-settings-page-dark.png"));
+                mvm.ShowSetting = false;
+                await WaitUiSettledAsync(200);
+                steps.Add(new JObject { ["step"] = "10-17-wave2b-ui-acceptance", ["ok"] = true, ["dynamicTabCleanup"] = true, ["unifiedEditModal"] = true });
+
                 report.Remove("stage");
                 report["ok"] = true;
                 report["completedAtUtc"] = DateTime.UtcNow.ToString("O");

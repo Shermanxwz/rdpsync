@@ -59,6 +59,48 @@ internal static class SshSessionWindows
         Open(owner, row, credentials, false, source, chooseLogin);
     }
 
+    internal static void OpenLegacySftp(Window owner, SFTP source, bool localCard)
+    {
+        if (!int.TryParse(source.Port, NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+            string.IsNullOrWhiteSpace(source.UserName))
+        {
+            MessageBox.Show(owner, "请先填写 SFTP 端口和用户名。", "SFTP");
+            return;
+        }
+        var row = new SshProfileWire(Guid.NewGuid().ToString("D"), source.DisplayName, source.Address, port,
+            source.UserName, "", Array.Empty<string>(), "", "", 0);
+        var sshAdapter = new SSH
+        {
+            Id = source.Id,
+            DisplayName = source.DisplayName,
+            Address = source.Address,
+            Port = source.Port,
+            UserName = source.UserName,
+            Password = source.Password,
+            PrivateKey = source.PrivateKey,
+            DataSource = source.DataSource
+        };
+        SshDeviceCredentials? credentials = null;
+        if (localCard)
+        {
+            try
+            {
+                var endpoint = SshEndpoint.Parse(row.Host, port);
+                var stable = row with
+                {
+                    Id = SshProfileSyncCoordinator.CardProfileId(source.Id, endpoint, row.Username),
+                    Host = endpoint.Host
+                };
+                _ = SshProfileCodec.Encode(new[] { stable });
+                credentials = new SshDeviceCredentials(Root, SshProfileSyncCoordinator.LocalOnly(Root).Scope, stable);
+                row = stable;
+            }
+            catch (Exception e) when (e is FormatException or ArgumentException) { }
+        }
+        var chooseLogin = System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift);
+        Open(owner, row, credentials, true, sshAdapter, chooseLogin);
+    }
+
     internal static void Open(Window parent, SshProfileWire row, SshDeviceCredentials? credentials,
         bool listing, SSH? legacy = null, bool selectLogin = false)
     {
@@ -71,9 +113,10 @@ internal static class SshSessionWindows
             {
                 Title = (listing ? "SFTP   ·   " : "SSH   ·   ") + title,
                 Width = listing ? 880 : 940, Height = 600, MinWidth = 440, MinHeight = 250,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                Background = new SolidColorBrush(Color.FromRgb(10, 18, 21))
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
+            window.SetResourceReference(Control.BackgroundProperty, "RsBackgroundBrush");
+            window.SetResourceReference(Control.ForegroundProperty, "RsTextPrimaryBrush");
             var native = new VerifiedNativeSsh(new SshTrustCoordinator(new SshLocalHostPins()), window, row,
                 (pin, ct) => window.Dispatcher.InvokeAsync(() =>
                     ResolveLogin(window, title, pin, credentials, legacy, row, ct, selectLogin), DispatcherPriority.Normal, ct).Task);
@@ -125,11 +168,12 @@ internal static class SshSessionWindows
         }
     }
 
-    private static TextBlock Notice(string text) => new()
+    private static TextBlock Notice(string text)
     {
-        Text = text, Margin = new Thickness(20), TextWrapping = TextWrapping.Wrap,
-        Foreground = Brushes.White, FontSize = 15
-    };
+        var tb = new TextBlock { Text = text, Margin = new Thickness(20), TextWrapping = TextWrapping.Wrap, FontSize = 15 };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "RsTextPrimaryBrush");
+        return tb;
+    }
 
     private static void ShowDirectory(Window window, VerifiedNativeSsh native)
     {

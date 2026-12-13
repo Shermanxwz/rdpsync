@@ -202,6 +202,50 @@ namespace _1RM.Service
                 return string.Empty;
             }
 
+            // Route standalone SFTP cards directly to upgraded dual-theme SshSftpExplorer.
+            if (protocol is SFTP standaloneSftp && string.IsNullOrEmpty(assignRunnerName) &&
+                string.IsNullOrEmpty(assignCredentialName))
+            {
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                    _1RM.View.Ssh.SshSessionWindows.OpenLegacySftp(Application.Current.MainWindow, standaloneSftp,
+                        !standaloneSftp.IsTmpSession() && _sourceService.LocalDataSource is { } local &&
+                        ReferenceEquals(standaloneSftp.DataSource, local)));
+                return string.Empty;
+            }
+
+            // Launch VNC via configured ViewerPath or auto-detected local VNC client.
+            if (protocol is VNC vncProfile && string.IsNullOrEmpty(assignRunnerName))
+            {
+                var viewerExe = VNC.ResolveViewerExecutable(vncProfile.ViewerPath);
+                if (string.IsNullOrEmpty(viewerExe))
+                {
+                    MessageBoxHelper.ErrorAlert("未检测到本机 VNC 客户端（TightVNC / RealVNC / TigerVNC）。请点击卡片编辑按钮填写 VNC 客户端路径后重试。");
+                    return string.Empty;
+                }
+                try
+                {
+                    var host = (vncProfile.Address ?? string.Empty).Trim();
+                    var port = string.IsNullOrWhiteSpace(vncProfile.Port) ? "5900" : vncProfile.Port.Trim();
+                    var proc = new Process
+                    {
+                        StartInfo = new ProcessStartInfo
+                        {
+                            FileName = viewerExe,
+                            Arguments = $"{host}::{port}",
+                            UseShellExecute = true
+                        }
+                    };
+                    AddUnHostingWatch(proc, vncProfile);
+                    proc.EnableRaisingEvents = true;
+                    proc.Start();
+                }
+                catch (Exception ex)
+                {
+                    MessageBoxHelper.ErrorAlert($"启动 VNC 客户端失败：{ex.Message}");
+                }
+                return string.Empty;
+            }
+
             #region prepare
 
             //// trace source view

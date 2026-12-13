@@ -117,7 +117,7 @@ namespace _1RM.Model.ProtocolRunner
                 exePath = ir.GetExeInstallPath();
                 if (!File.Exists(exePath))
                 {
-                    MessageBoxHelper.ErrorAlert("This terminal runner is not bundled. Select an installed executable in Protocol Runner settings.");
+                    MessageBoxHelper.ErrorAlert("未找到该外部运行器可执行文件，请检查设备配置。");
                     return new Tuple<bool, string, string, Dictionary<string, string>>(false, "", "", new Dictionary<string, string>());
                 }
                 exeArguments = ir.GetExeArguments(protocol);
@@ -178,8 +178,12 @@ namespace _1RM.Model.ProtocolRunner
                         return AxMsRdpClient09Host.Create(rdp, (int)(size?.Width ?? 0), (int)(size?.Height ?? 0));
                     }
                 case VNC:
-                    MessageBoxHelper.ErrorAlert("VNC requires a separately installed viewer. Assign it in Protocol Runner settings.");
+                    MessageBoxHelper.ErrorAlert("未检测到本地 VNC 客户端，请在编辑该设备时填写 VNC 客户端路径（或安装 TightVNC / RealVNC / TigerVNC）。");
                     return null;
+                case Telnet telnet:
+                    return new StreamTerminalTabHost(telnet);
+                case Serial serial:
+                    return new StreamTerminalTabHost(serial);
                 case SFTP sftp:
                     {
                         return FileTransmitHost.Create(sftp);
