@@ -92,7 +92,7 @@ namespace _1RM.View.Editor
 
 
             // reflect remote protocols
-            ProtocolList = ProtocolBase.GetAllSubInstance();
+            ProtocolList = ProtocolBase.GetAllSubInstance().Where(x => x is RDP or SSH).ToList();
             // set selected protocol
             try
             {

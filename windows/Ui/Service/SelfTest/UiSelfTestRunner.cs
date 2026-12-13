@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -285,7 +285,7 @@ namespace _1RM.Service.SelfTest
                 });
 
                 report["stage"] = "ssh-profiles";
-                Ensure(mainWin.OpenSshProfilesButton.IsVisible && mainWin.OpenSshProfilesButton.IsEnabled,
+                Ensure(mainWin.BtnFilterSsh.IsVisible && mainWin.BtnFilterSsh.IsEnabled,
                     "SSH profiles must be reachable from the home toolbar.");
                 var catalog = Path.Combine(Path.GetTempPath(), "rdpsync-acceptance-" + Guid.NewGuid().ToString("N"));
                 var profiles = new SshProfilesWindow(() => new WebDavConfig(), catalog);

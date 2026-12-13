@@ -31,16 +31,5 @@ namespace _1RM.View.Editor
         {
             Console.WriteLine($"Release {this.GetType().Name}({this.GetHashCode()})");
         }
-
-        private void TextBoxMarkdown_OnMouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            e.Handled = true;
-        }
-
-        private void ButtonShowNote_OnMouseEnter(object sender, MouseEventArgs e)
-        {
-            PopupNote.IsOpen = false;
-            PopupNote.IsOpen = true;
-        }
     }
 }

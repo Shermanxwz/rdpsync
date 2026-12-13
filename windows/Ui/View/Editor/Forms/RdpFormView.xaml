@@ -18,14 +18,7 @@
             <TextBlock Style="{StaticResource EditorGroupTextBlockTitle}" Text="{DynamicResource 'Connection'}"></TextBlock>
             <ContentControl s:View.Model="{Binding HostViewModel}"></ContentControl>
 
-            <Grid Style="{StaticResource EditorRowGrid}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource EditorRowGridTitle}" Text="Domain"></TextBlock>
-                    <Grid Style="{StaticResource EditorRowGridInput}">
-                        <TextBox Text="{Binding New.Domain, UpdateSourceTrigger=PropertyChanged}"></TextBox>
-                    </Grid>
-                </StackPanel>
-            </Grid>
+
 
 
             <!--<Grid Style="{StaticResource EditorRowGrid}">
@@ -51,14 +44,7 @@
             </Grid>-->
 
 
-            <Grid Style="{StaticResource EditorRowGrid}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource EditorRowGridTitle}" Text="LoadBalanceInfo"></TextBlock>
-                    <Grid Style="{StaticResource EditorRowGridInput}">
-                        <TextBox Text="{Binding New.LoadBalanceInfo, UpdateSourceTrigger=PropertyChanged}" Tag="tsv://MS Terminal Services Plugin.1.Wortell_sLab_Ses"></TextBox>
-                    </Grid>
-                </StackPanel>
-            </Grid>
+
 
             <ContentControl s:View.Model="{Binding CredentialViewModel}"></ContentControl>
             <ContentControl s:View.Model="{Binding AlternativeCredentialListViewModel}"></ContentControl>

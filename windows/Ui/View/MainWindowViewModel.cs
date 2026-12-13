@@ -1,4 +1,4 @@
-using _1RM.Model;
+﻿using _1RM.Model;
 using _1RM.Service;
 using _1RM.Service.DataSource;
 using _1RM.Service.DataSource.DAO;
@@ -160,7 +160,7 @@ namespace _1RM.View
         private IReadOnlyList<SshProfileWire> _allSshHosts = Array.Empty<SshProfileWire>();
         public ObservableCollection<SshHostCardItem> FilteredSshHosts { get; } = new();
 
-        private EnumProtocolFilter _protocolFilter = EnumProtocolFilter.All;
+        private EnumProtocolFilter _protocolFilter = EnumProtocolFilter.Rdp;
         public EnumProtocolFilter ProtocolFilter
         {
             get => _protocolFilter;
@@ -181,11 +181,13 @@ namespace _1RM.View
         public bool IsFilterAll => ProtocolFilter == EnumProtocolFilter.All;
         public bool IsFilterRdp => ProtocolFilter == EnumProtocolFilter.Rdp;
         public bool IsFilterSsh => ProtocolFilter == EnumProtocolFilter.Ssh;
+        public int RdpHostCount => IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count;
+        public string RdpFilterLabel => RdpHostCount > 0 ? $"RDP ({RdpHostCount})" : "RDP";
         public int SshHostCount => _allSshHosts.Count;
         public string SshFilterLabel => SshHostCount > 0 ? $"SSH ({SshHostCount})" : "SSH";
         public bool HasSshHosts => FilteredSshHosts.Count > 0;
-        public bool ShowRdpSection => ProtocolFilter is EnumProtocolFilter.All or EnumProtocolFilter.Rdp;
-        public bool ShowSshSection => ProtocolFilter == EnumProtocolFilter.Ssh || (ProtocolFilter == EnumProtocolFilter.All && HasSshHosts);
+        public bool ShowRdpSection => ProtocolFilter != EnumProtocolFilter.Ssh;
+        public bool ShowSshSection => ProtocolFilter == EnumProtocolFilter.Ssh;
         public bool ShowSshEmptyState => ProtocolFilter == EnumProtocolFilter.Ssh && !HasSshHosts;
 
         public void RefreshSshHosts()
@@ -221,6 +223,7 @@ namespace _1RM.View
                 RaisePropertyChanged(nameof(ShowSshSection));
                 RaisePropertyChanged(nameof(ShowSshEmptyState));
                 RaisePropertyChanged(nameof(ServerCountBadgeText));
+            RaisePropertyChanged(nameof(RdpFilterLabel));
             });
         }
 
@@ -230,6 +233,7 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(CanReorder));
             RaisePropertyChanged(nameof(ReorderButtonText));
             RaisePropertyChanged(nameof(ServerCountBadgeText));
+            RaisePropertyChanged(nameof(RdpFilterLabel));
         }
 
         #region WebDAV State
@@ -502,22 +506,49 @@ namespace _1RM.View
                 if (includePw && direction != SyncDirection.Download)
                 {
                     var consent = System.Windows.MessageBox.Show(
-                        $"将以 {user} 把 RDP 登录密码以明文写入以下文件。\n\n{url}rdpsync_devices.json\n\n有权读取文件或备份的人均可看到这些密码。继续上传吗？",
+                        $"将以 {user} 把 RDP 与 SSH 登录密码以明文写入 WebDAV 同步文件。\n\n{url}rdpsync_devices.json\n{url}rdpsync_ssh_devices.json\n\n有权读取文件或备份的人均可看到这些密码。继续上传吗？",
                         "确认上传明文密码", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                     if (consent != MessageBoxResult.Yes || target.UserName != user ||
                         WebDavSyncService.NormalizeCollectionUrl(target.Url) != url || !target.IncludePasswords)
                         return null;
                 }
                 var result = await _webDavManager.ExecuteSyncAsync(
-                    direction,
-                    includePw,
-                    target,
-                    _appData,
-                    SourceService);
+                    direction, includePw, target, _appData, SourceService);
 
+                string sshNote = string.Empty;
+                try
+                {
+                    var davPw = target.GetPlainPassword(out var pwUnavailable);
+                    if (!pwUnavailable)
+                    {
+                        var sshDav = new SshProfileDav(target.Url, target.UserName, davPw);
+                        var sshCoord = SshProfileSyncCoordinator.ForLocalSync(sshDav, SshSessionWindows.Root);
+                        var expectedSsh = sshCoord.ReadLocalMetadata();
+                        var sshMode = direction switch
+                        {
+                            SyncDirection.Upload => SshSyncMode.Upload,
+                            SyncDirection.Download => SshSyncMode.Download,
+                            _ => SshSyncMode.Merge
+                        };
+                        if (includePw)
+                        {
+                            var sshRes = await Task.Run(() => sshCoord.SyncPasswordsAsync(sshMode, expectedSsh));
+                            sshNote = $" · SSH {sshRes.Hosts} 台（含 {sshRes.Passwords} 个密码）";
+                        }
+                        else
+                        {
+                            var mergedSsh = await Task.Run(() => sshCoord.ReconcileAsync(default, expectedSsh, sshMode));
+                            sshNote = $" · SSH {mergedSsh.Count} 台";
+                        }
+                    }
+                }
+                catch (SshProfileMergeConflict) when (direction == SyncDirection.Download) { sshNote = " · 云端尚无 SSH 列表"; }
+                catch (Exception sshEx) { sshNote = $" · SSH 同步提示：{sshEx.Message}"; }
+
+                RefreshSshHosts();
                 RaisePropertyChanged(nameof(WebDavStatusSummary));
                 NotifyReorderStateChanged();
-                ShowSyncBanner(result.Message, isError: false);
+                ShowSyncBanner(result.Message + sshNote, isError: false);
                 return result;
             }
             catch (Exception ex)
@@ -727,10 +758,105 @@ namespace _1RM.View
         private RelayCommand? _cmdAddNewServer;
         public RelayCommand CmdAddNewServer => _cmdAddNewServer ??= new RelayCommand(_ =>
         {
+            if (IsFilterSsh) { OpenSshEditorDialog(null); return; }
             ShowList(false);
             var tags = ActiveServerViewModel?.TagFilters?.Where(x => x.IsIncluded).Select(x => x.TagName).ToList() ?? new List<string>();
             GlobalEventHelper.OnGoToServerAddPage?.Invoke(tags, SourceService.LocalDataSource);
         });
+
+        private bool _isSshDialogOpen;
+        public bool IsSshDialogOpen
+        {
+            get => _isSshDialogOpen;
+            set { if (SetAndNotifyIfChanged(ref _isSshDialogOpen, value) && !value) { SshEditPassword = string.Empty; SshDialogError = string.Empty; } }
+        }
+        private string? _sshEditId;
+        public bool IsSshEditExisting => !string.IsNullOrEmpty(_sshEditId);
+        public string SshDialogTitle => IsSshEditExisting ? "编辑 SSH 主机" : "新建 SSH 主机";
+        public string SshPasswordHint => IsSshEditExisting ? "登录密码（留空沿用已保存凭据）" : "登录密码（选填，本机加密保存）";
+        private string _sshEditName = string.Empty;
+        public string SshEditName { get => _sshEditName; set => SetAndNotifyIfChanged(ref _sshEditName, value); }
+        private string _sshEditHost = string.Empty;
+        public string SshEditHost { get => _sshEditHost; set => SetAndNotifyIfChanged(ref _sshEditHost, value); }
+        private string _sshEditPort = "22";
+        public string SshEditPort { get => _sshEditPort; set => SetAndNotifyIfChanged(ref _sshEditPort, value); }
+        private string _sshEditUsername = string.Empty;
+        public string SshEditUsername { get => _sshEditUsername; set => SetAndNotifyIfChanged(ref _sshEditUsername, value); }
+        private string _sshEditPassword = string.Empty;
+        public string SshEditPassword { get => _sshEditPassword; set => SetAndNotifyIfChanged(ref _sshEditPassword, value); }
+        private string _sshDialogError = string.Empty;
+        public string SshDialogError { get => _sshDialogError; set { if (SetAndNotifyIfChanged(ref _sshDialogError, value)) RaisePropertyChanged(nameof(HasSshDialogError)); } }
+        public bool HasSshDialogError => !string.IsNullOrWhiteSpace(_sshDialogError);
+
+        public void OpenSshEditorDialog(SshHostCardItem? item)
+        {
+            var row = item?.Profile;
+            _sshEditId = row?.Id;
+            SshEditName = row?.Name ?? string.Empty;
+            SshEditHost = row?.Host ?? string.Empty;
+            SshEditPort = (row?.Port ?? 22).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            SshEditUsername = row?.Username ?? string.Empty;
+            SshEditPassword = string.Empty;
+            SshDialogError = string.Empty;
+            RaisePropertyChanged(nameof(IsSshEditExisting));
+            RaisePropertyChanged(nameof(SshDialogTitle));
+            RaisePropertyChanged(nameof(SshPasswordHint));
+            IsSshDialogOpen = true;
+        }
+
+        private void SaveSshHostDialog()
+        {
+            try
+            {
+                var name = (SshEditName ?? string.Empty).Trim();
+                var host = (SshEditHost ?? string.Empty).Trim();
+                var user = (SshEditUsername ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user)) { SshDialogError = "请填写主机名称、地址和用户名。"; return; }
+                if (!int.TryParse((SshEditPort ?? "22").Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535) { SshDialogError = "端口必须为 1–65535 之间的整数。"; return; }
+                var endpoint = SshEndpoint.Parse(host, port);
+                var pw = SshEditPassword ?? string.Empty;
+                if (System.Text.Encoding.UTF8.GetByteCount(pw) > 4096) { SshDialogError = "登录密码不能超过 4096 字节。"; return; }
+                var store = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
+                var existing = store.ReadLocalMetadata();
+                var prev = string.IsNullOrEmpty(_sshEditId) ? null : existing.FirstOrDefault(x => x.Id == _sshEditId);
+                var id = prev?.Id ?? Guid.NewGuid().ToString("D");
+                var row = new SshProfileWire(id, name, prev?.Host ?? endpoint.Host, prev?.Port ?? port, prev?.Username ?? user,
+                    prev?.Group ?? string.Empty, prev?.Tags ?? Array.Empty<string>(), prev?.Icon ?? "terminal", prev?.Color ?? "teal",
+                    prev?.SortOrder ?? (existing.Count == 0 ? 0 : Math.Min(existing.Max(x => x.SortOrder) + 1, 1000000)));
+                var next = prev == null ? existing.Append(row).ToArray() : existing.Select(x => x.Id == row.Id ? row : x).ToArray();
+                store.ReplaceLocalMetadata(next, existing, id, string.IsNullOrEmpty(pw) ? null : pw);
+                IsSshDialogOpen = false;
+                RefreshSshHosts();
+                ShowSyncBanner($"已保存 SSH 主机：{name}", isError: false);
+            }
+            catch (SshKeyAlreadySaved) { SshDialogError = "此主机已保存私钥，暂无法直接覆盖为密码。"; }
+            catch (Exception ex) { SshDialogError = $"保存失败：{ex.Message}"; }
+        }
+
+        private RelayCommand? _cmdAddSshHost;
+        public RelayCommand CmdAddSshHost => _cmdAddSshHost ??= new RelayCommand(_ => OpenSshEditorDialog(null));
+        private RelayCommand? _cmdEditSshHost;
+        public RelayCommand CmdEditSshHost => _cmdEditSshHost ??= new RelayCommand(o => { if (o is SshHostCardItem item) OpenSshEditorDialog(item); });
+        private RelayCommand? _cmdDeleteSshHost;
+        public RelayCommand CmdDeleteSshHost => _cmdDeleteSshHost ??= new RelayCommand(o =>
+        {
+            if (o is not SshHostCardItem item) return;
+            if (System.Windows.MessageBox.Show($"确定要删除 SSH 主机“{item.DisplayName}”及其本机保存的凭据吗？", "删除 SSH 主机", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            try
+            {
+                var store = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
+                var existing = store.ReadLocalMetadata();
+                store.ReplaceLocalMetadata(existing.Where(x => x.Id != item.Profile.Id).ToArray(), existing);
+                try { new SshDeviceCredentials(SshSessionWindows.Root, store.Scope, item.Profile).Forget(); } catch { }
+                RefreshSshHosts();
+                ShowSyncBanner($"已删除 SSH 主机：{item.DisplayName}", isError: false);
+            }
+            catch (Exception ex) { ShowSyncBanner($"删除 SSH 主机失败：{ex.Message}", isError: true); }
+        });
+        private RelayCommand? _cmdSaveSshHost;
+        public RelayCommand CmdSaveSshHost => _cmdSaveSshHost ??= new RelayCommand(_ => SaveSshHostDialog());
+        private RelayCommand? _cmdCloseSshDialog;
+        public RelayCommand CmdCloseSshDialog => _cmdCloseSshDialog ??= new RelayCommand(_ => IsSshDialogOpen = false);
 
         private RelayCommand? _cmdToggleReorderMode;
         public RelayCommand CmdToggleReorderMode => _cmdToggleReorderMode ??= new RelayCommand(_ =>
