@@ -33,7 +33,16 @@ import com.rdp.sync.network.RdpInputDispatcher
 import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.network.SharedDriveState
 import com.rdp.sync.network.SharedDriveStatus
+import com.rdp.sync.network.ssh.PtyHandle
+import com.rdp.sync.network.ssh.SftpItem
+import com.rdp.sync.network.ssh.SftpListing
+import com.rdp.sync.network.ssh.SftpPath
+import com.rdp.sync.network.ssh.SshProfileWire
+import com.rdp.sync.network.ssh.SshTerminalSession
 import com.rdp.sync.security.*
+import java.io.ByteArrayOutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import com.rdp.sync.ui.MainActivity
 import com.rdp.sync.ui.screens.*
 import com.rdp.sync.ui.sharedspace.SharedDriveStatusDialog
@@ -87,6 +96,48 @@ class ProductUiInstrumentedTest {
         val detailProfile = mutableStateOf(profile)
         val webDavCompletion = mutableLongStateOf(0)
         val syntheticInput = RdpInputDispatcher({ _, _, _, _ -> true }, { _, _, _ -> 1 }, { _, _, _ -> 1 }, { _, _, _ -> 1 })
+        val syntheticSshHosts = listOf(
+            SshProfileWire(id = "00000000-0000-0000-0000-000000000001", name = "greencloud-sg", host = "sg.example.test", port = 22, username = "root", group = "Prod"),
+            SshProfileWire(id = "00000000-0000-0000-0000-000000000002", name = "tokyo-edge", host = "jp.example.test", port = 22, username = "ops", group = "Edge"),
+            SshProfileWire(id = "00000000-0000-0000-0000-000000000003", name = "ubuntu-lab", host = "lab.example.test", port = 2222, username = "dev", group = "Lab"),
+        )
+        val syntheticTerminalPipe = PipedOutputStream()
+        val syntheticTerminalSession = SshTerminalSession { _, _ ->
+            val input = PipedInputStream(syntheticTerminalPipe, 16384)
+            val motd = buildString {
+                append("\u001b[1;32mWelcome to Ubuntu 24.04.2 LTS\u001b[0m (GNU/Linux 6.8.0-55-generic x86_64)\r\n")
+                append("\u001b[36mSystem load:\u001b[0m 0.14   \u001b[36mMemory:\u001b[0m 28%   \u001b[36mDisk /:\u001b[0m 41.2% of 78.4GB\r\n\r\n")
+                append("\u001b[1;32mroot@greencloud-sg\u001b[0m:\u001b[1;34m~/deployments\u001b[0m# ls -la\r\n")
+                append("drwxr-xr-x  4 root root  4096 Dec 13 14:02 \u001b[1;34mnginx\u001b[0m\r\n")
+                append("-rw-r--r--  1 root root  2480 Dec 13 13:55 \u001b[33mdocker-compose.yml\u001b[0m\r\n")
+                append("-rwxr-xr-x  1 root root  1024 Dec 12 22:10 \u001b[1;32mdeploy.sh\u001b[0m\r\n\r\n")
+                append("\u001b[1;32mroot@greencloud-sg\u001b[0m:\u001b[1;34m~/deployments\u001b[0m# ")
+            }
+            syntheticTerminalPipe.write(motd.toByteArray(Charsets.UTF_8))
+            syntheticTerminalPipe.flush()
+            PtyHandle(
+                input = input,
+                output = ByteArrayOutputStream(),
+                resize = { _, _ -> },
+                shutdown = { runCatching { syntheticTerminalPipe.close() } },
+            )
+        }
+        val syntheticSftpActions = SftpActions(
+            list = { path ->
+                SftpListing(
+                    path = path,
+                    items = listOf(
+                        SftpItem(".ssh", folder = true, link = false, byteSize = null, permissions = 0x1c0),
+                        SftpItem("deployments", folder = true, link = false, byteSize = null, permissions = 0x1ed),
+                        SftpItem("nginx", folder = true, link = false, byteSize = null, permissions = 0x1ed),
+                        SftpItem("docker-compose.yml", folder = false, link = false, byteSize = 2480L, permissions = 0x1a4),
+                        SftpItem("deploy.sh", folder = false, link = false, byteSize = 1024L, permissions = 0x1ed),
+                        SftpItem("backup-2026.tar.gz", folder = false, link = false, byteSize = 14_680_064L, permissions = 0x1a0),
+                    ),
+                    limited = false,
+                )
+            },
+        )
         var driveStops = 0
         var approved = 0
         var deleted = 0
@@ -101,11 +152,11 @@ class ProductUiInstrumentedTest {
         activePrefix = prefix
         capturePlan = when {
             constrainedWidth == 320 -> setOf("profiles", "editor-validation", "error", "save-busy-action", "settings-options", "session-menu-open", "session-menu-shortcuts", "locked", "drive-stop-confirmation", "plaintext-warning", "previous-fingerprint")
-            constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open")
-            language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation")
-            language == "en" -> setOf("profiles", "editor", "detail", "webdav", "changed", "settings", "session-menu-open")
-            !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted")
-            else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open")
+            constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open", "ssh-terminal", "sftp-browser")
+            language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation", "ssh-terminal", "sftp-browser")
+            language == "en" -> setOf("profiles", "editor", "detail", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser")
+            !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted", "ssh-terminal", "sftp-browser")
+            else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser")
         }
         val methodName = when {
             constrainedWidth == 320 -> "narrowLargeText"
@@ -164,7 +215,7 @@ class ProductUiInstrumentedTest {
                                             "settings" -> DisplaySettingsDialog(SessionDisplaySettings(), profile, "1280 × 720 · 60 fps", label(R.string.waiting_measurement), "", false,
                                                 {}, {}, {}, {})
                                             "menu" -> Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomEnd) {
-                                                SessionFloatingControls(syntheticInput, true, false, false, true, {}, {}, {}, {}, {}, {}, {})
+                                                SessionFloatingControls(syntheticInput, true, false, false, true, {}, {}, {}, {}, {}, {})
                                             }
                                             "locked" -> DeviceEditScreen(profile.copy(credentialUnavailable = true), { saved++ }, {})
                                             "drive_off", "drive_requested", "drive_capable", "drive_accepted", "drive_accepted_rw", "drive_used", "drive_unsupported", "drive_rejected", "drive_revoked", "drive_transport_unavailable", "drive_protocol_failed", "drive_unknown" -> {
@@ -177,6 +228,26 @@ class ProductUiInstrumentedTest {
                                             "sync" -> SyncModeDialog(SyncDirection.UPLOAD, {}, {})
                                             "ssh_sync" -> ProfileSyncDialog(SyncDirection.MERGE, true, {}, {})
                                             "trust", "changed" -> CertificateTrustDialog(if (screen.value == "trust") firstTrust else changedTrust, false, "", {}, { approved++ })
+                                            "ssh_terminal" -> SshTerminalPreview(
+                                                session = syntheticTerminalSession,
+                                                hostLabel = syntheticSshHosts[0].name,
+                                                endpoint = "root@sg.example.test:22",
+                                                activeHostId = syntheticSshHosts[0].id,
+                                                savedHosts = syntheticSshHosts,
+                                                onSwitchHost = {},
+                                                onOpenSftp = {},
+                                                onReconnect = {},
+                                                onAddHost = {},
+                                                onClose = {},
+                                            )
+                                            "sftp_browser" -> SftpDirectoryBrowser(
+                                                host = syntheticSshHosts[0],
+                                                actions = syntheticSftpActions,
+                                                initialPath = SftpPath.Root,
+                                                onPinRequired = { _, _ -> },
+                                                onCredentialRequired = {},
+                                                onClose = {},
+                                            )
                                         }
                                     }
                                 }
@@ -215,6 +286,8 @@ class ProductUiInstrumentedTest {
                 return when (name) {
                     "profiles" -> hasText(profile.name)
                     "menu" -> hasContentDescription(label(R.string.session_menu))
+                    "ssh_terminal" -> hasTestTag("ssh_select_toggle")
+                    "sftp_browser" -> hasText("docker-compose.yml")
                     else -> hasText(label(requireNotNull(resource) { name }))
                 }
             }
@@ -348,6 +421,29 @@ class ProductUiInstrumentedTest {
             compose.onNodeWithText(label(R.string.fingerprint_replace)).assertIsNotEnabled()
             compose.onNodeWithText(label(R.string.fingerprint_previous)).performScrollTo().assertIsDisplayed()
             screenshot("$prefix-previous-fingerprint")
+            if ("ssh-terminal" in capturePlan || "ssh-terminal-selection" in capturePlan) {
+                show("ssh_terminal", capture = false)
+                compose.waitUntil(5_000) {
+                    syntheticTerminalSession.status.value == SshTerminalSession.Status.CONNECTED &&
+                        syntheticTerminalSession.frame.value.allText().contains("root@greencloud-sg")
+                }
+                compose.waitForIdle()
+                screenshot("$prefix-ssh-terminal")
+                if ("ssh-terminal-selection" in capturePlan) {
+                    compose.onNodeWithTag("ssh_select_toggle").performClick()
+                    compose.waitUntil(3_000) {
+                        compose.onAllNodesWithTag("ssh_selection_bar", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.waitForIdle()
+                    screenshot("$prefix-ssh-terminal-selection")
+                }
+            }
+            if ("sftp-browser" in capturePlan) {
+                show("sftp_browser", capture = false)
+                compose.onNodeWithText("docker-compose.yml").assertIsDisplayed()
+                compose.onNodeWithText("rwxr-xr-x", substring = true).assertExists()
+                screenshot("$prefix-sftp-browser")
+            }
             assertEquals("Every planned image must be captured exactly once", capturePlan.map { "$prefix-$it.png" }.toSet(), capturedFiles.map { it.getString("filename") }.toSet())
             assertEquals("No duplicate evidence files", capturePlan.size, capturedFiles.size)
             report.put("success", true)
@@ -364,6 +460,7 @@ class ProductUiInstrumentedTest {
             var cleanupFailure: Throwable? = null
             try {
                 syntheticInput.shutdown()
+                syntheticTerminalSession.close()
                 if (primaryFailure != null) runCatching { screenshot("$prefix-failure", force = true) }
                 report.put("captured_files", JSONArray(capturedFiles))
                 File(evidence, "$prefix.json").writeText(report.toString(2))

@@ -54,4 +54,35 @@ class SshTerminalGridTest {
         assertEquals(4, grid.frame().lines.size)
         assertTrue(grid.frame().lines.all { it.size == 10 })
     }
+
+    @Test fun scrollbackRetainsUpToCapAndExtractsMultilineSelection() {
+        val grid = SshTerminalGrid(24, 4)
+        for (i in 1..1300) {
+            grid.put("line-$i\r\n")
+        }
+        val frame = grid.frame()
+        assertEquals(1200, frame.scrollback.size)
+        assertEquals(1204, frame.totalLines)
+        val firstScrollback = frame.lineAt(0).joinToString("") { it.text }.trim()
+        assertEquals("line-98", firstScrollback)
+        val extracted = frame.extractText(startRow = 0, startCol = 0, endRow = 1, endCol = 6)
+        assertEquals("line-98\nline-99", extracted)
+        assertTrue(frame.allText().contains("line-1300"))
+
+        grid.clearScreen()
+        val cleared = grid.frame()
+        assertTrue(cleared.scrollback.isEmpty())
+        assertTrue(cleared.lines.all { row -> row.all { it.text == " " } })
+    }
+
+    @Test fun mapTerminalKeyInputHandlesStickyCtrlAndAlt() {
+        assertEquals("\u0003", mapTerminalKeyInput("c", ctrl = true, alt = false))
+        assertEquals("\u0003", mapTerminalKeyInput("C", ctrl = true, alt = false))
+        assertEquals("\u0004", mapTerminalKeyInput("d", ctrl = true, alt = false))
+        assertEquals("\u000c", mapTerminalKeyInput("l", ctrl = true, alt = false))
+        assertEquals("\u001a", mapTerminalKeyInput("z", ctrl = true, alt = false))
+        assertEquals("\u001bx", mapTerminalKeyInput("x", ctrl = false, alt = true))
+        assertEquals("\u001b\u0001", mapTerminalKeyInput("a", ctrl = true, alt = true))
+        assertEquals("hello", mapTerminalKeyInput("hello", ctrl = false, alt = false))
+    }
 }

@@ -18,10 +18,63 @@ internal class SshTerminalGrid(columns: Int, rows: Int) {
     private var alternate = false
     private var normal = Page(this.columns, this.rows)
     private var alt = Page(this.columns, this.rows)
+    private val scrollback = ArrayDeque<List<Cell>>(1024)
     private val page get() = if (alternate) alt else normal
 
+    companion object {
+        const val MAX_SCROLLBACK = 1200
+    }
+
     internal data class Cell(val text: String = " ", val fg: Int = 7, val bg: Int = 0, val wideTail: Boolean = false)
-    internal data class Frame(val lines: List<List<Cell>>, val cursorColumn: Int, val cursorRow: Int, val cursorVisible: Boolean)
+    internal data class Frame(
+        val lines: List<List<Cell>>,
+        val cursorColumn: Int,
+        val cursorRow: Int,
+        val cursorVisible: Boolean,
+        val scrollback: List<List<Cell>> = emptyList(),
+    ) {
+        val totalLines: Int get() = scrollback.size + lines.size
+
+        fun lineAt(globalRow: Int): List<Cell>? = when {
+            globalRow < 0 -> null
+            globalRow < scrollback.size -> scrollback[globalRow]
+            globalRow - scrollback.size < lines.size -> lines[globalRow - scrollback.size]
+            else -> null
+        }
+
+        fun extractText(startRow: Int, startCol: Int, endRow: Int, endCol: Int): String {
+            if (totalLines == 0) return ""
+            val maxRow = totalLines - 1
+            val aRow = startRow.coerceIn(0, maxRow)
+            val bRow = endRow.coerceIn(0, maxRow)
+            val r1: Int; val c1: Int; val r2: Int; val c2: Int
+            if (aRow < bRow || (aRow == bRow && startCol <= endCol)) {
+                r1 = aRow; c1 = startCol; r2 = bRow; c2 = endCol
+            } else {
+                r1 = bRow; c1 = endCol; r2 = aRow; c2 = startCol
+            }
+            val out = StringBuilder()
+            for (r in r1..r2) {
+                val rowCells = lineAt(r) ?: continue
+                if (rowCells.isEmpty()) { if (r > r1) out.append('\n'); continue }
+                val from = if (r == r1) c1.coerceIn(0, rowCells.lastIndex) else 0
+                val to = if (r == r2) c2.coerceIn(0, rowCells.lastIndex) else rowCells.lastIndex
+                val startIdx = if (from > 0 && rowCells[from].wideTail) from - 1 else from
+                val lineBuf = StringBuilder()
+                for (c in startIdx..to) if (!rowCells[c].wideTail) lineBuf.append(rowCells[c].text)
+                if (r > r1) out.append('\n')
+                out.append(lineBuf.toString().trimEnd(' '))
+            }
+            return out.toString()
+        }
+
+        fun allText(): String {
+            if (totalLines == 0) return ""
+            return (0 until totalLines).mapNotNull { lineAt(it) }
+                .map { row -> buildString { row.forEach { if (!it.wideTail) append(it.text) } }.trimEnd(' ') }
+                .dropLastWhile { it.isEmpty() }.joinToString("\n")
+        }
+    }
     private class Page(columns: Int, rows: Int) {
         var cells = Array(rows) { Array(columns) { Cell() } }
         var x = 0
@@ -34,7 +87,14 @@ internal class SshTerminalGrid(columns: Int, rows: Int) {
     }
 
     @Synchronized
-    fun frame() = Frame(page.cells.map { it.toList() }, page.x, page.y, cursorVisible)
+    fun frame() = Frame(page.cells.map { it.toList() }, page.x, page.y, cursorVisible, if (alternate) emptyList() else scrollback.toList())
+
+    @Synchronized
+    fun clearScreen(clearScrollback: Boolean = false) {
+        for (y in 0 until rows) erase(y, 0, columns - 1)
+        move(0, 0)
+        if (clearScrollback && !alternate) scrollback.clear()
+    }
 
     @Synchronized
     fun resize(newColumns: Int, newRows: Int) {
@@ -266,6 +326,10 @@ internal class SshTerminalGrid(columns: Int, rows: Int) {
         p.wrapPending = false
         if (carriageReturn) p.x = 0
         if (p.y == p.scrollBottom) {
+            if (!alternate && p.scrollTop == 0 && p.scrollBottom == rows - 1) {
+                if (scrollback.size >= MAX_SCROLLBACK) scrollback.removeFirst()
+                scrollback.addLast(p.cells[0].toList())
+            }
             for (y in p.scrollTop until p.scrollBottom) p.cells[y] = p.cells[y + 1]
             p.cells[p.scrollBottom] = Array(columns) { blank() }
         } else p.y = (p.y + 1).coerceAtMost(rows - 1)
@@ -285,6 +349,7 @@ internal class SshTerminalGrid(columns: Int, rows: Int) {
     private fun reset() {
         normal = Page(columns, rows)
         alt = Page(columns, rows)
+        scrollback.clear()
         alternate = false
         cursorVisible = true
         autoWrap = true
@@ -295,4 +360,20 @@ internal class SshTerminalGrid(columns: Int, rows: Int) {
     private fun isWide(c: Int) = c in 0x1100..0x115f || c in 0x2e80..0xa4cf ||
         c in 0xac00..0xd7a3 || c in 0xf900..0xfaff || c in 0xfe10..0xfe19 ||
         c in 0xff01..0xff60 || c in 0xffe0..0xffe6 || c in 0x20000..0x3fffd
+}
+
+internal fun mapTerminalKeyInput(text: String, ctrl: Boolean, alt: Boolean): String? {
+    if (text.isEmpty()) return null
+    val prefix = if (alt) "\u001b" else ""
+    if (!ctrl) return prefix + text
+    val ch = text.first()
+    val mapped = when {
+        ch == ' ' || ch == '@' -> '\u0000'
+        ch == '/' || ch == '_' -> '\u001f'
+        ch.uppercaseChar() in 'A'..'Z' -> (ch.uppercaseChar().code and 31).toChar()
+        ch in '['..'^' -> (ch.code and 31).toChar()
+        else -> return null
+    }
+    val tail = if (text.length > 1) text.substring(1) else ""
+    return prefix + mapped.toString() + tail
 }

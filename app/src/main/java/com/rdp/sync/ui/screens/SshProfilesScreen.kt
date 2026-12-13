@@ -429,8 +429,9 @@ internal fun SshProfilesScreen(
         }
     }
 
+    var terminalReconnectNonce by remember { mutableStateOf(0) }
     terminalProfile?.let { profile ->
-        val session = remember(profile, transport, secrets) {
+        val session = remember(profile, transport, secrets, terminalReconnectNonce) {
             SshTerminalSession { columns, rows ->
                 // open() is called on Dispatchers.IO. No secret is carried across coroutine dispatch.
                 val auth = secrets.load(UUID.fromString(profile.id)) ?: throw SshSavedCredentialRequired()
@@ -458,22 +459,82 @@ internal fun SshProfilesScreen(
             }
         }
         SecureSshTerminalDialog(
-            session,
+            session = session,
             hostLabel = profile.name,
             endpoint = stringResource(R.string.ssh_terminal_endpoint, profile.username, profile.host, profile.port),
+            activeHostId = profile.id,
+            savedHosts = listings,
+            onSwitchHost = { next ->
+                if (next.id != profile.id) {
+                    session.close()
+                    terminalProfile = next
+                }
+            },
+            onOpenSftp = {
+                sftpStart = SftpPath.Root
+                sftpProfile = profile
+            },
+            onReconnect = {
+                session.close()
+                terminalReconnectNonce++
+            },
+            onAddHost = {
+                session.close()
+                terminalProfile = null
+                edit = EditHost()
+            },
             onClose = { session.close(); terminalProfile = null },
         )
     }
 
     sftpProfile?.let { profile ->
         val reader = remember(secrets, transport) { SavedSftpDirectoryReader(secrets, transport) }
+        suspend fun verifyProfile() {
+            if (profile !in withContext(Dispatchers.IO) { repo.list() }) throw SftpBrowseFailed()
+        }
+        val actions = remember(profile, reader) {
+            SftpActions(
+                list = { path ->
+                    verifyProfile()
+                    reader.list(profile, path)
+                },
+                readTextFile = { dir, name ->
+                    verifyProfile()
+                    reader.readTextFile(profile, dir, name)
+                },
+                writeTextFile = { dir, name, content ->
+                    verifyProfile()
+                    reader.writeTextFile(profile, dir, name, content)
+                },
+                downloadFile = { dir, name, out ->
+                    verifyProfile()
+                    reader.downloadFile(profile, dir, name, out)
+                },
+                uploadFile = { dir, name, input ->
+                    verifyProfile()
+                    reader.uploadFile(profile, dir, name, input)
+                },
+                createDirectory = { dir, name ->
+                    verifyProfile()
+                    reader.createDirectory(profile, dir, name)
+                },
+                renameItem = { dir, oldName, newName ->
+                    verifyProfile()
+                    reader.renameItem(profile, dir, oldName, newName)
+                },
+                chmodItem = { dir, name, mode ->
+                    verifyProfile()
+                    reader.chmodItem(profile, dir, name, mode)
+                },
+                deleteItem = { dir, name, isFolder ->
+                    verifyProfile()
+                    reader.deleteItem(profile, dir, name, isFolder)
+                },
+            )
+        }
         SecureSftpDirectoryDialog(
             host = profile,
-            list = { path ->
-                // Recheck the exact local target before accessing a stored credential.
-                if (profile !in withContext(Dispatchers.IO) { repo.list() }) throw SftpBrowseFailed()
-                reader.list(profile, path)
-            },
+            actions = actions,
             initialPath = sftpStart,
             onPinRequired = { challenge, path ->
                 sftpProfile = null
@@ -627,7 +688,7 @@ private fun HostEditor(source: SshProfileWire?, onDismiss: () -> Unit, onSave: (
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding(),
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, decorFitsSystemWindows = false),
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.Inherit, decorFitsSystemWindows = false),
         title = { Text(stringResource(if (source == null) R.string.ssh_hosts_add else R.string.ssh_hosts_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -745,7 +806,7 @@ private fun CredentialEditor(
             onDismissRequest = { dismiss() },
             title = { Text(stringResource(R.string.ssh_hosts_credentials)) },
             modifier = Modifier.imePadding(),
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, decorFitsSystemWindows = false),
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.Inherit, decorFitsSystemWindows = false),
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(target.name)

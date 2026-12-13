@@ -128,6 +128,8 @@ internal class SshTerminalSession(
 
     fun resize(size: Size) { if (!closing.get()) sizes.trySend(size) }
 
+    fun clearScreen() { grid.clearScreen(); _frame.value = grid.frame() }
+
     override fun close() {
         if (!closing.compareAndSet(false, true)) return
         _status.value = Status.CLOSED

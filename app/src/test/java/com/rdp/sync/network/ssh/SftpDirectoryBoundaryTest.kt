@@ -36,4 +36,20 @@ class SftpDirectoryBoundaryTest {
         repeat(24) { path = requireNotNull(path.child("folder")) }
         assertNull(path.child("extra"))
     }
+
+    @Test fun permissionsAndReadableSizeFormatAndParseCleanly() {
+        assertEquals("drwxr-xr-x", formatUnixPermissions(0x1ed, folder = true))
+        assertEquals("-rw-r--r--", formatUnixPermissions(0x1a4, folder = false))
+        assertEquals("lrwxrwxrwx", formatUnixPermissions(0x1ff, folder = false, link = true))
+        assertEquals("0755", formatOctalPermissions(0x1ed))
+        assertEquals("0644", formatOctalPermissions(0x1a4))
+        assertEquals(0x1ed, parseOctalPermissions("755"))
+        assertEquals(0x1a4, parseOctalPermissions("0644"))
+        assertNull(parseOctalPermissions("999"))
+        assertNull(parseOctalPermissions("rwx"))
+        assertEquals("0 B", formatReadableSize(0))
+        assertEquals("512 B", formatReadableSize(512))
+        assertEquals("2.0 KB", formatReadableSize(2048))
+        assertEquals("3.0 MB", formatReadableSize(3L * 1024 * 1024))
+    }
 }

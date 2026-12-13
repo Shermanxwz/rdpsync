@@ -550,7 +550,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 connected = isConnected,
                 onKeyboard = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() },
                 onPointerMode = { pointerMode = !pointerMode },
-                onChromeMode = { fullscreen = !fullscreen },
                 onSettings = { showSettings = true },
                 onPaste = { showPaste = true },
                 onResetZoom = { desktopView?.resetZoom() },
@@ -706,7 +705,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
 @Composable
 internal fun SessionFloatingControls(input: RdpInputDispatcher, fullscreen: Boolean, imeVisible: Boolean,
     pointerMode: Boolean, connected: Boolean, onKeyboard: () -> Unit, onPointerMode: () -> Unit,
-    onChromeMode: () -> Unit, onSettings: () -> Unit, onPaste: () -> Unit, onResetZoom: () -> Unit,
+    onSettings: () -> Unit, onPaste: () -> Unit, onResetZoom: () -> Unit,
     onExit: () -> Unit,
     onSharedDrive: () -> Unit = {}, onRotateScreen: () -> Unit = {}) {
     val context = LocalContext.current
@@ -724,7 +723,6 @@ internal fun SessionFloatingControls(input: RdpInputDispatcher, fullscreen: Bool
         connected = connected,
         onKeyboard = onKeyboard,
         onPointerMode = onPointerMode,
-        onChromeMode = onChromeMode,
         onSettings = onSettings,
         onPaste = onPaste,
         onResetZoom = onResetZoom,

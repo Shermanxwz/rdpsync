@@ -5,57 +5,50 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -64,21 +57,42 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.rdp.sync.R
+import com.rdp.sync.network.ssh.SshProfileWire
 import com.rdp.sync.network.ssh.SshTerminalSession
+import com.rdp.sync.network.ssh.mapTerminalKeyInput
+import kotlinx.coroutines.delay
 
-/** An explicitly requested, one-attempt basic VT100 preview. */
+private val TermBg = Color(0xFF0E1320)
+private val TermSurface = Color(0xFF161B28)
+private val TermKeyBg = Color(0xFF1A1F2E)
+private val TermChipBg = Color(0xFF1C2233)
+private val TermChipBorder = Color(0xFF283148)
+private val TermActiveTabBg = Color(0xFF14352A)
+private val TermActiveTabBorder = Color(0xFF1E4D3C)
+private val TermEmerald = Color(0xFF34D399)
+private val TermCursor = Color(0xFF22C55E)
+private val TermDivider = Color(0xFF262E42)
+private val TermTextPrimary = Color(0xFFE2E8F0)
+private val TermTextMuted = Color(0xFF94A3B8)
+private const val IME_SENTINEL = " "
+
 @Composable
 internal fun SecureSshTerminalDialog(
     session: SshTerminalSession,
     hostLabel: String = "",
     endpoint: String = "",
+    activeHostId: String = "",
+    savedHosts: List<SshProfileWire> = emptyList(),
+    onSwitchHost: (SshProfileWire) -> Unit = {},
+    onOpenSftp: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
+    onAddHost: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val latestClose by rememberUpdatedState(onClose)
     val owner = remember(context) { context.findSshLifecycleOwner() }
     if (owner == null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-        // A foreground lifecycle is required before the preview may start a session.
         LaunchedEffect(session) { session.close(); latestClose() }
         return
     }
@@ -95,10 +109,19 @@ internal fun SecureSshTerminalDialog(
             session.close()
         }
     }
-    SshSessionDialog(onClose) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            SshTerminalPreview(session, onClose, hostLabel, endpoint, compact = maxHeight < 260.dp)
-        }
+    SshSessionDialog(onClose = onClose, forceDarkCanvas = true) {
+        SshTerminalPreview(
+            session = session,
+            onBack = onClose,
+            hostLabel = hostLabel,
+            endpoint = endpoint,
+            activeHostId = activeHostId,
+            savedHosts = savedHosts,
+            onSwitchHost = onSwitchHost,
+            onOpenSftp = onOpenSftp,
+            onReconnect = onReconnect,
+            onAddHost = onAddHost,
+        )
     }
 }
 
@@ -114,205 +137,639 @@ internal fun SshTerminalPreview(
     onBack: () -> Unit,
     hostLabel: String = "",
     endpoint: String = "",
-    compact: Boolean = false,
+    activeHostId: String = "",
+    savedHosts: List<SshProfileWire> = emptyList(),
+    onSwitchHost: (SshProfileWire) -> Unit = {},
+    onOpenSftp: (() -> Unit)? = null,
+    onReconnect: (() -> Unit)? = null,
+    onAddHost: (() -> Unit)? = null,
+    initialSelectionMode: Boolean = false,
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val imeFocusRequester = remember { FocusRequester() }
+
     val status by session.status.collectAsState()
     val frame by session.frame.collectAsState()
     val prompt by session.prompt.collectAsState()
+
     var control by remember { mutableStateOf(false) }
     var alt by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") } // Never saved/restored or copied automatically.
-    var saturated by remember { mutableStateOf(false) }
+    var showSymbols by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var fontSizeSp by remember { mutableIntStateOf(13) }
+    var scrollOffsetLines by remember { mutableIntStateOf(0) }
+    var scrollDragRemainder by remember { mutableFloatStateOf(0f) }
+    var selectionMode by remember { mutableStateOf(initialSelectionMode) }
+    var selStart by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var selEnd by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    val px = with(LocalDensity.current) { 14.sp.toPx() }
-    val paint = remember(px) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textSize = px }
+    var imeValue by remember { mutableStateOf(TextFieldValue(IME_SENTINEL, TextRange(1))) }
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) { delay(2000); toastMessage = null }
     }
+
+    val density = LocalDensity.current
+    val px = with(density) { fontSizeSp.sp.toPx() }
+    val paint = remember(px) { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textSize = px } }
     val cellWidth = paint.measureText("M").coerceAtLeast(1f)
-    val height = paint.fontSpacing.coerceAtLeast(1f)
-    val size = remember(viewport, cellWidth, height) {
+    val cellHeight = paint.fontSpacing.coerceAtLeast(1f)
+    val gridSize = remember(viewport, cellWidth, cellHeight) {
         if (viewport.width == 0 || viewport.height == 0) null else
-            SshTerminalSession.Size((viewport.width / cellWidth).toInt().coerceIn(1, 160),
-                (viewport.height / height).toInt().coerceIn(1, 80))
+            SshTerminalSession.Size(
+                (viewport.width / cellWidth).toInt().coerceIn(20, 160),
+                (viewport.height / cellHeight).toInt().coerceIn(6, 80),
+            )
     }
 
     DisposableEffect(session) { onDispose { session.close() } }
-    LaunchedEffect(session, size) { size?.let { session.start(it); session.resize(it) } }
+    LaunchedEffect(session, gridSize) { gridSize?.let { session.start(it); session.resize(it) } }
 
-    val connected = status == SshTerminalSession.Status.CONNECTED
-    fun send(value: String) { saturated = !session.send(value) }
-    fun sendInput(useEnter: Boolean) {
-        val prefix = if (alt) "\u001b" else ""
-        val text = if (control) {
-            val ch = input.singleOrNull()?.uppercaseChar()
-            if (ch != null && ch in '@'..'_') (ch.code and 31).toChar().toString()
-            else { saturated = true; return }
-        } else input
-        if (text.isNotEmpty() || useEnter) {
-            if (session.send(prefix + text + if (useEnter) "\r" else "")) {
-                input = ""; control = false; alt = false; saturated = false
-            } else saturated = true
+    if (scrollOffsetLines > frame.scrollback.size) scrollOffsetLines = frame.scrollback.size
+
+    LaunchedEffect(initialSelectionMode, frame.totalLines) {
+        if (initialSelectionMode && selStart == null && frame.lines.isNotEmpty()) {
+            val baseRow = frame.scrollback.size
+            val endRow = (baseRow + minOf(3, frame.lines.lastIndex)).coerceAtMost(frame.totalLines - 1)
+            selStart = baseRow to 0
+            selEnd = endRow to (frame.lines.first().size.coerceAtMost(32) - 1).coerceAtLeast(0)
         }
     }
 
-    val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-    ) {
-        if (!compact) Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        hostLabel.ifBlank { stringResource(R.string.ssh_terminal_label) },
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (endpoint.isNotBlank()) {
-                        Text(endpoint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (connected) {
-                    Icon(Icons.Filled.VerifiedUser, stringResource(R.string.ssh_terminal_status_connected),
-                        tint = colors.primary)
-                }
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.ssh_terminal_close))
-                }
-            }
+    val connected = status == SshTerminalSession.Status.CONNECTED
+    fun sendRaw(value: String) {
+        if (value.isNotEmpty()) { scrollOffsetLines = 0; session.send(value) }
+    }
+    fun sendWithModifiers(text: String) {
+        mapTerminalKeyInput(text, ctrl = control, alt = alt)?.let { mapped ->
+            sendRaw(mapped); control = false; alt = false
         }
-        if (!compact || !connected) Text(
-            when (status) {
-                SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> stringResource(R.string.ssh_terminal_status_connecting)
-                SshTerminalSession.Status.CONNECTED -> stringResource(R.string.ssh_terminal_status_connected)
-                SshTerminalSession.Status.CLOSED -> stringResource(R.string.ssh_terminal_status_closed)
-                SshTerminalSession.Status.FAILED -> stringResource(R.string.ssh_terminal_status_failed)
-                SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
-                SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = if (connected) colors.primary else colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        if (prompt != null) Text(stringResource(R.string.ssh_terminal_pin_pending), color = colors.onSurfaceVariant)
-        Canvas(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp))
-                .background(Color(0xff10191d)).padding(8.dp)
-                .onSizeChanged { viewport = it }.testTag("ssh_terminal_preview"),
+    }
+    fun copyTextToClipboard(text: String) {
+        if (text.isBlank()) return
+        clipboard.setText(AnnotatedString(text))
+        toastMessage = context.getString(R.string.ssh_term_copied_chars, text.length)
+    }
+    fun pasteFromClipboard() {
+        val clip = clipboard.getText()?.text ?: return
+        if (clip.isNotEmpty() && connected) sendRaw(clip.replace("\r\n", "\r").replace("\n", "\r"))
+    }
+    fun enterSelectionAt(row: Int? = null, col: Int? = null) {
+        selectionMode = true
+        keyboardController?.hide()
+        val topGlobalRow = (frame.scrollback.size - scrollOffsetLines).coerceAtLeast(0)
+        val r = row ?: topGlobalRow
+        val c = col ?: 0
+        selStart = r to c
+        selEnd = r to (c + 12).coerceAtMost((frame.lines.firstOrNull()?.lastIndex ?: 0).coerceAtLeast(0))
+    }
+
+    val siblingHosts = remember(savedHosts, activeHostId) { savedHosts.filter { it.id != activeHostId } }
+
+    Column(Modifier.fillMaxSize().background(TermBg).testTag("ssh_termius_root")) {
+        // 1:1 Termius Top Tab Bar
+        Row(
+            Modifier.fillMaxWidth().background(TermBg).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            drawRect(palette[0])
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.save()
-                native.clipRect(0f, 0f, this.size.width, this.size.height)
-                for ((r, line) in frame.lines.withIndex()) for ((c, cell) in line.withIndex()) {
-                    val x = c * cellWidth
-                    val y = r * height
-                    if (cell.bg != 0) {
-                        paint.color = paletteArgb[cell.bg]
-                        native.drawRect(x, y, x + cellWidth, y + height, paint)
-                    }
+            Surface(
+                shape = RoundedCornerShape(11.dp), color = TermChipBg, border = BorderStroke(1.dp, TermChipBorder),
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).clickable(onClick = onBack).testTag("ssh_term_back"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.ssh_term_back), tint = TermTextPrimary, modifier = Modifier.size(22.dp))
                 }
-                for ((r, line) in frame.lines.withIndex()) for ((c, cell) in line.withIndex()) {
-                    if (!cell.wideTail && cell.text != " ") {
-                        val x = c * cellWidth
-                        val y = r * height
-                        val span = if (line.getOrNull(c + 1)?.wideTail == true) 2 else 1
-                        paint.color = paletteArgb[cell.fg]
-                        native.save()
-                        native.clipRect(x, y, x + cellWidth * span, y + height)
-                        native.drawText(cell.text, x, y - paint.ascent(), paint)
-                        native.restore()
-                    }
-                }
-                native.restore()
             }
-            if (frame.cursorVisible && connected) {
-                drawRect(palette[14], Offset(frame.cursorColumn * cellWidth, (frame.cursorRow + 1) * height - 2f), Size(cellWidth, 2f))
+
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    Surface(
+                        shape = RoundedCornerShape(11.dp), color = TermActiveTabBg,
+                        border = BorderStroke(1.dp, TermActiveTabBorder), modifier = Modifier.height(38.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Default.Terminal, null, tint = TermEmerald, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = hostLabel.ifBlank { endpoint.ifBlank { stringResource(R.string.ssh_terminal_label) } },
+                                color = TermEmerald, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 148.dp),
+                            )
+                            IconButton(onClick = { showMenu = true }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.MoreVert, stringResource(R.string.ssh_term_settings), tint = TermEmerald, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    }
+
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }, containerColor = TermSurface) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ssh_term_copy_all), color = TermTextPrimary) },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, null, tint = TermEmerald, modifier = Modifier.size(18.dp)) },
+                            onClick = { showMenu = false; copyTextToClipboard(frame.allText()) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ssh_term_clear), color = TermTextPrimary) },
+                            leadingIcon = { Icon(Icons.Default.CleaningServices, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
+                            onClick = { showMenu = false; session.clearScreen(); scrollOffsetLines = 0 },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ssh_term_font_smaller) + " (${(fontSizeSp - 1).coerceAtLeast(10)}sp)", color = TermTextPrimary) },
+                            leadingIcon = { Icon(Icons.Default.TextDecrease, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
+                            enabled = fontSizeSp > 10,
+                            onClick = { fontSizeSp = (fontSizeSp - 1).coerceAtLeast(10) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ssh_term_font_larger) + " (${(fontSizeSp + 1).coerceAtMost(18)}sp)", color = TermTextPrimary) },
+                            leadingIcon = { Icon(Icons.Default.TextIncrease, null, tint = TermTextMuted, modifier = Modifier.size(18.dp)) },
+                            enabled = fontSizeSp < 18,
+                            onClick = { fontSizeSp = (fontSizeSp + 1).coerceAtMost(18) },
+                        )
+                        if (onReconnect != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.ssh_term_reconnect), color = TermTextPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Refresh, null, tint = TermEmerald, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMenu = false; onReconnect() },
+                            )
+                        }
+                        HorizontalDivider(color = TermDivider)
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.disconnect), color = Color(0xFFF87171)) },
+                            leadingIcon = { Icon(Icons.Default.PowerSettingsNew, null, tint = Color(0xFFF87171), modifier = Modifier.size(18.dp)) },
+                            onClick = { showMenu = false; onBack() },
+                        )
+                    }
+                }
+
+                siblingHosts.forEach { sibling ->
+                    Surface(
+                        shape = RoundedCornerShape(11.dp), color = Color(0xFF181E2E), border = BorderStroke(1.dp, Color(0xFF252D42)),
+                        modifier = Modifier.height(38.dp).clip(RoundedCornerShape(11.dp)).clickable { onSwitchHost(sibling) },
+                    ) {
+                        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Default.Dns, null, tint = TermTextMuted, modifier = Modifier.size(14.dp))
+                            Text(sibling.name, color = TermTextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
+                        }
+                    }
+                }
+            }
+
+            if (onAddHost != null) {
+                Surface(
+                    shape = RoundedCornerShape(11.dp), color = TermChipBg, border = BorderStroke(1.dp, TermChipBorder),
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).clickable(onClick = onAddHost),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Add, stringResource(R.string.ssh_term_add_host), tint = TermTextMuted, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
         }
-        @Composable
-        fun Shortcuts() {
+
+        // Subtle status pill ONLY when not connected
+        if (!connected) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = colors.surfaceContainerHigh,
-                border = BorderStroke(1.dp, colors.outlineVariant),
+                color = Color(0xFF1A2236),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                shape = RoundedCornerShape(8.dp),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TerminalKey("CTRL", control, connected) { control = !control }
-                    TerminalKey("ALT", alt, connected) { alt = !alt }
-                    val keys = listOf("ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↑" to "\u001b[A",
-                        "↓" to "\u001b[B", "→" to "\u001b[C", "/" to "/", "-" to "-", "|" to "|",
-                        "~" to "~", "HOME" to "\u001b[H", "END" to "\u001b[F", "⌫" to "\u007f", "↵" to "\r")
-                    keys.forEach { (label, code) ->
-                        TerminalKey(label, selected = false, enabled = connected) { send(code) }
+                    val statusText = when (status) {
+                        SshTerminalSession.Status.READY, SshTerminalSession.Status.CONNECTING -> stringResource(R.string.ssh_terminal_status_connecting)
+                        SshTerminalSession.Status.CLOSED -> stringResource(R.string.ssh_terminal_status_closed)
+                        SshTerminalSession.Status.FAILED -> stringResource(R.string.ssh_terminal_status_failed)
+                        SshTerminalSession.Status.KEY_CONFIRMATION -> stringResource(R.string.ssh_terminal_need_pin)
+                        SshTerminalSession.Status.CREDENTIAL_REQUIRED -> stringResource(R.string.ssh_terminal_need_saved_credential)
+                        else -> ""
+                    }
+                    Text(statusText, color = Color(0xFFFBBF24), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (prompt != null) {
+                        Text(stringResource(R.string.ssh_terminal_pin_pending), color = TermTextMuted, fontSize = 11.sp)
+                    }
+                    if (onReconnect != null && (status == SshTerminalSession.Status.CLOSED || status == SshTerminalSession.Status.FAILED)) {
+                        TextButton(onClick = onReconnect, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text(stringResource(R.string.ssh_term_reconnect), color = TermEmerald, fontSize = 12.sp)
+                        }
                     }
                 }
             }
         }
-        // In landscape the keyboard can leave less than 160 dp. Keep the same input
-        // composed as the IME opens so it does not lose focus or discard pending text.
-        if (!compact) Shortcuts()
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (compact) Box(Modifier.weight(0.8f)) { Shortcuts() }
-            OutlinedTextField(
-                input, { input = it.take(1024) },
-                label = {
-                    val label = stringResource(R.string.ssh_terminal_input_label)
-                    Text(if (compact && hostLabel.isNotBlank()) "$label · $hostLabel" else label,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                enabled = connected, singleLine = true, modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { sendInput(true) }),
-                trailingIcon = {
-                    IconButton(onClick = { sendInput(false) }, enabled = connected && input.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.ssh_terminal_send_input))
+
+        // Main Terminal Canvas + Hidden Native IME Proxy + Floating Selection Bar
+        Box(Modifier.fillMaxWidth().weight(1f).background(TermBg)) {
+            BasicTextField(
+                value = imeValue,
+                onValueChange = { next ->
+                    if (next.composition != null) {
+                        imeValue = next
+                        return@BasicTextField
+                    }
+                    val text = next.text
+                    when {
+                        text.isEmpty() -> {
+                            sendRaw("\u007f")
+                            imeValue = TextFieldValue(IME_SENTINEL, TextRange(1))
+                        }
+                        text == IME_SENTINEL -> {
+                            imeValue = TextFieldValue(IME_SENTINEL, TextRange(1))
+                        }
+                        else -> {
+                            val delta = if (text.startsWith(IME_SENTINEL)) text.removePrefix(IME_SENTINEL) else text
+                            if (delta.isNotEmpty()) {
+                                sendWithModifiers(delta.replace("\r\n", "\r").replace("\n", "\r"))
+                            }
+                            imeValue = TextFieldValue(IME_SENTINEL, TextRange(1))
+                        }
                     }
                 },
+                enabled = connected && !selectionMode,
+                cursorBrush = SolidColor(Color.Transparent),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.None,
+                ),
+                modifier = Modifier.size(1.dp).alpha(0f).focusRequester(imeFocusRequester).testTag("ssh_ime_proxy"),
             )
-            if (compact) IconButton(onClick = onBack) {
-                Icon(Icons.Filled.Close, stringResource(R.string.ssh_terminal_close))
+
+            val padPx = with(density) { 8.dp.toPx() }
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .background(TermBg)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .onSizeChanged { viewport = it }
+                    .pointerInput(selectionMode, cellWidth, cellHeight, frame.scrollback.size, scrollOffsetLines) {
+                        detectTapGestures(
+                            onTap = {
+                                if (selectionMode) {
+                                    selectionMode = false; selStart = null; selEnd = null
+                                } else {
+                                    runCatching { imeFocusRequester.requestFocus() }
+                                    keyboardController?.show()
+                                }
+                            },
+                            onLongPress = { pos ->
+                                val topGlobal = (frame.scrollback.size - scrollOffsetLines).coerceAtLeast(0)
+                                val r = (topGlobal + ((pos.y - padPx) / cellHeight).toInt()).coerceIn(0, (frame.totalLines - 1).coerceAtLeast(0))
+                                val c = ((pos.x - padPx) / cellWidth).toInt().coerceAtLeast(0)
+                                enterSelectionAt(r, c)
+                            },
+                        )
+                    }
+                    .pointerInput(selectionMode, cellWidth, cellHeight, frame.scrollback.size, frame.totalLines) {
+                        detectDragGestures(
+                            onDragStart = { pos ->
+                                if (selectionMode) {
+                                    val topGlobal = (frame.scrollback.size - scrollOffsetLines).coerceAtLeast(0)
+                                    val r = (topGlobal + (pos.y / cellHeight).toInt()).coerceIn(0, (frame.totalLines - 1).coerceAtLeast(0))
+                                    val c = (pos.x / cellWidth).toInt().coerceAtLeast(0)
+                                    selStart = r to c; selEnd = r to c
+                                } else {
+                                    scrollDragRemainder = 0f
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                if (selectionMode) {
+                                    val topGlobal = (frame.scrollback.size - scrollOffsetLines).coerceAtLeast(0)
+                                    val r = (topGlobal + (change.position.y / cellHeight).toInt()).coerceIn(0, (frame.totalLines - 1).coerceAtLeast(0))
+                                    val c = (change.position.x / cellWidth).toInt().coerceAtLeast(0)
+                                    selEnd = r to c
+                                } else {
+                                    scrollDragRemainder += dragAmount.y
+                                    val deltaLines = (scrollDragRemainder / cellHeight).toInt()
+                                    if (deltaLines != 0) {
+                                        scrollDragRemainder -= deltaLines * cellHeight
+                                        scrollOffsetLines = (scrollOffsetLines + deltaLines).coerceIn(0, frame.scrollback.size)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    .testTag("ssh_terminal_preview"),
+            ) {
+                drawRect(TermBg)
+                val visibleRows = frame.lines.size
+                val topGlobal = (frame.scrollback.size - scrollOffsetLines).coerceAtLeast(0)
+
+                val normSel = if (selectionMode && selStart != null && selEnd != null) {
+                    val (aR, aC) = selStart!!
+                    val (bR, bC) = selEnd!!
+                    if (aR < bR || (aR == bR && aC <= bC)) intArrayOf(aR, aC, bR, bC) else intArrayOf(bR, bC, aR, aC)
+                } else null
+
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    native.save()
+                    native.clipRect(0f, 0f, size.width, size.height)
+
+                    for (screenRow in 0 until visibleRows) {
+                        val globalRow = topGlobal + screenRow
+                        val line = frame.lineAt(globalRow) ?: continue
+                        val y = screenRow * cellHeight
+                        for ((c, cell) in line.withIndex()) {
+                            val x = c * cellWidth
+                            val isSelected = normSel != null && globalRow in normSel[0]..normSel[2] && when {
+                                normSel[0] == normSel[2] -> c in normSel[1]..normSel[3]
+                                globalRow == normSel[0] -> c >= normSel[1]
+                                globalRow == normSel[2] -> c <= normSel[3]
+                                else -> true
+                            }
+                            if (isSelected) {
+                                paint.color = 0xFF264F78.toInt()
+                                native.drawRect(x, y, x + cellWidth, y + cellHeight, paint)
+                            } else if (cell.bg != 0) {
+                                paint.color = termiusPaletteArgb[cell.bg.coerceIn(0, 15)]
+                                native.drawRect(x, y, x + cellWidth, y + cellHeight, paint)
+                            }
+                        }
+                    }
+
+                    val showCursor = frame.cursorVisible && connected && scrollOffsetLines == 0 && !selectionMode
+                    if (showCursor) {
+                        val cx = frame.cursorColumn * cellWidth
+                        val cy = frame.cursorRow * cellHeight
+                        paint.color = 0xFF22C55E.toInt()
+                        native.drawRect(cx, cy + 1f, cx + cellWidth, cy + cellHeight - 1f, paint)
+                    }
+
+                    for (screenRow in 0 until visibleRows) {
+                        val globalRow = topGlobal + screenRow
+                        val line = frame.lineAt(globalRow) ?: continue
+                        val y = screenRow * cellHeight
+                        for ((c, cell) in line.withIndex()) {
+                            if (!cell.wideTail && cell.text != " ") {
+                                val x = c * cellWidth
+                                val span = if (line.getOrNull(c + 1)?.wideTail == true) 2 else 1
+                                val onCursor = showCursor && screenRow == frame.cursorRow && c == frame.cursorColumn
+                                paint.color = if (onCursor) 0xFF0E1320.toInt() else termiusPaletteArgb[cell.fg.coerceIn(0, 15)]
+                                native.save()
+                                native.clipRect(x, y, x + cellWidth * span, y + cellHeight)
+                                native.drawText(cell.text, x, y - paint.ascent(), paint)
+                                native.restore()
+                            }
+                        }
+                    }
+                    native.restore()
+                }
+            }
+
+            // Floating Selection Action Bar (Copy / Copy All / Paste / Done)
+            AnimatedVisibility(
+                visible = selectionMode,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xF51C2438),
+                    border = BorderStroke(1.dp, Color(0xFF2D3A54)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.testTag("ssh_selection_bar"),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                val s = selStart; val e = selEnd
+                                if (s != null && e != null) copyTextToClipboard(frame.extractText(s.first, s.second, e.first, e.second))
+                                selectionMode = false; selStart = null; selEnd = null
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text(stringResource(R.string.ssh_term_copy), color = TermEmerald, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+
+                        TextButton(
+                            onClick = { copyTextToClipboard(frame.allText()); selectionMode = false; selStart = null; selEnd = null },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text(stringResource(R.string.ssh_term_copy_all), color = TermTextPrimary, fontSize = 12.sp) }
+
+                        TextButton(
+                            onClick = { pasteFromClipboard(); selectionMode = false; selStart = null; selEnd = null },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text(stringResource(R.string.ssh_term_paste), color = TermTextPrimary, fontSize = 12.sp) }
+
+                        TextButton(
+                            onClick = { selectionMode = false; selStart = null; selEnd = null },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text(stringResource(R.string.ssh_term_done), color = TermTextMuted, fontSize = 12.sp) }
+                    }
+                }
+            }
+
+            if (scrollOffsetLines > 0) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp), color = TermActiveTabBg, border = BorderStroke(1.dp, TermActiveTabBorder),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(20.dp)).clickable { scrollOffsetLines = 0 },
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.ArrowDownward, null, tint = TermEmerald, modifier = Modifier.size(14.dp))
+                        Text(stringResource(R.string.ssh_term_scroll_bottom), color = TermEmerald, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            toastMessage?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp), color = TermActiveTabBg, border = BorderStroke(1.dp, TermEmerald.copy(alpha = 0.45f)),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                ) {
+                    Text(msg, color = TermEmerald, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                }
             }
         }
-        if (saturated) Text(stringResource(R.string.ssh_terminal_input_unsent), color = colors.error,
-            style = MaterialTheme.typography.bodySmall)
+
+        // Expandable Programming Symbol Drawer
+        AnimatedVisibility(visible = showSymbols) {
+            Surface(color = Color(0xFF131826), border = BorderStroke(0.5.dp, TermDivider), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val symbols = listOf(
+                        "|" to "|", "/" to "/", "-" to "-", "_" to "_", "~" to "~", "." to ".",
+                        ":" to ":", ";" to ";", "\"" to "\"", "'" to "'", "(" to "(", ")" to ")",
+                        "[" to "[", "]" to "]", "{" to "{", "}" to "}", "<" to "<", ">" to ">",
+                        "&" to "&", "$" to "$", "*" to "*", "?" to "?", "=" to "=",
+                        "Home" to "\u001b[H", "End" to "\u001b[F", "PgUp" to "\u001b[5~", "PgDn" to "\u001b[6~",
+                    )
+                    symbols.forEach { (label, seq) ->
+                        Surface(
+                            shape = RoundedCornerShape(7.dp), color = TermKeyBg, border = BorderStroke(0.5.dp, TermChipBorder),
+                            modifier = Modifier.height(30.dp).clip(RoundedCornerShape(7.dp)).clickable(enabled = connected) { sendRaw(seq) },
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                Text(label, color = TermTextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2-Row Compact Termius Accessory Bar (sits flush above native mobile IME)
+        Column(Modifier.fillMaxWidth().background(TermSurface).testTag("ssh_termius_toolbar")) {
+            HorizontalDivider(thickness = 1.dp, color = TermDivider)
+
+            // Row 1: Functional Tool Bar
+            Row(
+                Modifier.fillMaxWidth().height(41.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TermiusIconKey(
+                    icon = Icons.Default.SelectAll,
+                    description = stringResource(R.string.ssh_term_select_text),
+                    active = selectionMode,
+                    modifier = Modifier.weight(1f).testTag("ssh_select_toggle"),
+                    onClick = { if (selectionMode) { selectionMode = false; selStart = null; selEnd = null } else enterSelectionAt() },
+                )
+                TermiusIconKey(
+                    icon = Icons.Default.ContentPaste,
+                    description = stringResource(R.string.ssh_term_paste),
+                    active = false,
+                    enabled = connected,
+                    modifier = Modifier.weight(1f),
+                    onClick = { pasteFromClipboard() },
+                )
+                TermiusTextKey("{}", showSymbols, connected, Modifier.weight(1f)) { showSymbols = !showSymbols }
+                TermiusIconKey(
+                    icon = Icons.Default.FolderOpen,
+                    description = stringResource(R.string.ssh_term_sftp),
+                    active = false,
+                    enabled = onOpenSftp != null,
+                    modifier = Modifier.weight(1f).testTag("ssh_open_sftp"),
+                    onClick = { onOpenSftp?.invoke() },
+                )
+                TermiusModifierKey("Ctrl", control, connected, Modifier.weight(1f).testTag("ssh_key_ctrl")) { control = !control }
+                TermiusIconKey(
+                    icon = Icons.Default.Tune,
+                    description = stringResource(R.string.ssh_term_settings),
+                    active = showMenu,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showMenu = true },
+                )
+            }
+
+            // Row 2: 8 Equal-Width Navigation & Control Keys
+            Row(
+                Modifier.fillMaxWidth().height(41.dp).padding(start = 6.dp, end = 6.dp, bottom = 5.dp, top = 1.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TermiusTextKey("←", false, connected, Modifier.weight(1f)) { sendRaw("\u001b[D") }
+                TermiusTextKey("↑", false, connected, Modifier.weight(1f)) { sendRaw("\u001b[A") }
+                TermiusTextKey("↓", false, connected, Modifier.weight(1f)) { sendRaw("\u001b[B") }
+                TermiusTextKey("→", false, connected, Modifier.weight(1f)) { sendRaw("\u001b[C") }
+                TermiusModifierKey("Alt", alt, connected, Modifier.weight(1f).testTag("ssh_key_alt")) { alt = !alt }
+                TermiusTextKey("Tab", false, connected, Modifier.weight(1f)) { sendRaw("\t") }
+                TermiusTextKey("Esc", false, connected, Modifier.weight(1f)) { sendRaw("\u001b") }
+                TermiusTextKey("Del", false, connected, Modifier.weight(1f)) { sendRaw("\u007f") }
+            }
+        }
     }
 }
 
 @Composable
-private fun TerminalKey(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected, onClick = onClick, enabled = enabled,
-        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-        shape = RoundedCornerShape(50),
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = colors.surfaceContainer,
-            labelColor = colors.onSurface,
-            selectedContainerColor = colors.primaryContainer,
-            selectedLabelColor = colors.onPrimaryContainer,
-        ),
-    )
+private fun TermiusIconKey(
+    icon: ImageVector,
+    description: String,
+    active: Boolean,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) TermActiveTabBg else TermKeyBg,
+        border = BorderStroke(0.5.dp, if (active) TermActiveTabBorder else TermChipBorder),
+        modifier = modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                icon, contentDescription = description,
+                tint = when { !enabled -> TermTextMuted.copy(alpha = 0.4f); active -> TermEmerald; else -> TermTextPrimary },
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }
 
-private val paletteArgb = intArrayOf(
-    0xff10191d.toInt(), 0xffdf626d.toInt(), 0xff67bf95.toInt(), 0xffd6b469.toInt(),
-    0xff77a8de.toInt(), 0xffae8cce.toInt(), 0xff6fc3c0.toInt(), 0xffd7e6e9.toInt(),
-    0xff6b878c.toInt(), 0xfffe8f99.toInt(), 0xff92e9b9.toInt(), 0xfff7d991.toInt(),
-    0xff97c9fb.toInt(), 0xffcfacf4.toInt(), 0xff9aeee7.toInt(), 0xffeff9fb.toInt(),
+@Composable
+private fun TermiusTextKey(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) TermActiveTabBg else TermKeyBg,
+        border = BorderStroke(0.5.dp, if (active) TermActiveTabBorder else TermChipBorder),
+        modifier = modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = when { !enabled -> TermTextMuted.copy(alpha = 0.4f); active -> TermEmerald; else -> TermTextPrimary },
+                fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TermiusModifierKey(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (active) TermActiveTabBg else TermKeyBg,
+        border = BorderStroke(0.5.dp, if (active) TermActiveTabBorder else TermChipBorder),
+        modifier = modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Text(
+                text = label,
+                color = when { !enabled -> TermTextMuted.copy(alpha = 0.4f); active -> TermEmerald; else -> TermTextPrimary },
+                fontSize = 12.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.Center),
+            )
+            if (active) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 2.dp)
+                        .fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(TermCursor),
+                )
+            }
+        }
+    }
+}
+
+private val termiusPaletteArgb = intArrayOf(
+    0xFF0E1320.toInt(), 0xFFF87171.toInt(), 0xFF34D399.toInt(), 0xFFF59E0B.toInt(),
+    0xFF4EA1F3.toInt(), 0xFFC084FC.toInt(), 0xFF38BDF8.toInt(), 0xFFE2E8F0.toInt(),
+    0xFF64748B.toInt(), 0xFFFCA5A5.toInt(), 0xFF6EE7B7.toInt(), 0xFFFCD34D.toInt(),
+    0xFF93C5FD.toInt(), 0xFFD8B4FE.toInt(), 0xFF7DD3FC.toInt(), 0xFFF8FAFC.toInt(),
 )
-private val palette = paletteArgb.map { Color(it) }
