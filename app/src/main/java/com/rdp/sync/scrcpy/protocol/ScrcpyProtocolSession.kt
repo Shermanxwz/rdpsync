@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.scrcpy.protocol
 
+import com.rdp.sync.network.scrcpy.ScrcpyAudioCodec
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.scrcpy.adb.AdbClient
 import com.rdp.sync.scrcpy.adb.AdbStream
@@ -172,6 +173,8 @@ class ScrcpyProtocolSession private constructor(
     companion object {
         const val DEVICE_NAME_BYTES = 64
 
+        private class AudioEncoderFatalException : IOException("scrcpy audio encoder reported fatal error (codecId=1)")
+
         fun start(
             adbClient: AdbClient,
             profile: ScrcpyProfile,
@@ -179,6 +182,56 @@ class ScrcpyProtocolSession private constructor(
             controlEnabled: Boolean = true,
             connectTimeoutMs: Long = 4_000L,
             serverPath: String = ScrcpyServerOptions.REMOTE_SERVER_PATH,
+        ): ScrcpyProtocolSession {
+            return try {
+                startOnce(
+                    adbClient = adbClient,
+                    profile = profile,
+                    scid = scid,
+                    controlEnabled = controlEnabled,
+                    connectTimeoutMs = connectTimeoutMs,
+                    serverPath = serverPath,
+                    forceAudioDegraded = false,
+                )
+            } catch (ex: AudioEncoderFatalException) {
+                if (!profile.audioEnabled) throw ex
+                // Devices without an Opus/AAC encoder (e.g., Redroid containers) emit audio codecId=1.
+                // Retry once with universal RAW PCM, then degrade cleanly to video-only if audio HAL fails.
+                if (profile.audioCodec != ScrcpyAudioCodec.RAW) {
+                    try {
+                        return startOnce(
+                            adbClient = adbClient,
+                            profile = profile.copy(audioCodec = ScrcpyAudioCodec.RAW),
+                            scid = ScrcpyServerOptions.generateScid(),
+                            controlEnabled = controlEnabled,
+                            connectTimeoutMs = connectTimeoutMs,
+                            serverPath = serverPath,
+                            forceAudioDegraded = false,
+                        )
+                    } catch (_: AudioEncoderFatalException) {
+                        // Fall through to video-only mode
+                    }
+                }
+                startOnce(
+                    adbClient = adbClient,
+                    profile = profile.copy(audioEnabled = false),
+                    scid = ScrcpyServerOptions.generateScid(),
+                    controlEnabled = controlEnabled,
+                    connectTimeoutMs = connectTimeoutMs,
+                    serverPath = serverPath,
+                    forceAudioDegraded = true,
+                )
+            }
+        }
+
+        private fun startOnce(
+            adbClient: AdbClient,
+            profile: ScrcpyProfile,
+            scid: String,
+            controlEnabled: Boolean,
+            connectTimeoutMs: Long,
+            serverPath: String,
+            forceAudioDegraded: Boolean,
         ): ScrcpyProtocolSession {
             val launchCmd = ScrcpyServerOptions.buildLaunchCommand(
                 profile = profile,
@@ -216,9 +269,9 @@ class ScrcpyProtocolSession private constructor(
                     throw IOException("scrcpy video stream failed to initialize (codecId=$videoCodecId)")
                 }
 
-                // 5. Read Audio codec header (4B BE); codecId == 0 degrades cleanly to video-only!
+                // 5. Read Audio codec header (4B BE); codecId == 0 degrades cleanly, codecId == 1 triggers RAW/video-only retry.
                 var audioCodecId = ScrcpyCodecIds.DISABLED
-                var audioDegraded = false
+                var audioDegraded = forceAudioDegraded
                 if (audioStream != null) {
                     audioCodecId = readIntBE(audioStream.inputStream)
                     if (audioCodecId == ScrcpyCodecIds.DISABLED) {
@@ -228,7 +281,7 @@ class ScrcpyProtocolSession private constructor(
                     } else if (audioCodecId == ScrcpyCodecIds.ERROR) {
                         runCatching { audioStream.close() }
                         audioStream = null
-                        throw IOException("scrcpy audio encoder reported fatal error (codecId=1)")
+                        throw AudioEncoderFatalException()
                     }
                 }
 

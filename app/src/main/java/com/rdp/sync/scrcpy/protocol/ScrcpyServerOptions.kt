@@ -51,9 +51,9 @@ object ScrcpyServerOptions {
             "scid=$scid",
             "log_level=info",
             "tunnel_forward=true",
+            "cleanup=false",
             "send_dummy_byte=true",
             "send_device_meta=true",
-            "send_codec_meta=true",
             "send_frame_meta=true",
             "video=true",
             "video_source=${profile.videoSource.wire}",
@@ -105,7 +105,7 @@ object ScrcpyServerOptions {
         require(queryFlag in setOf("list_cameras", "list_displays", "list_apps", "list_encoders")) {
             "Unsupported scrcpy query flag: $queryFlag"
         }
-        return "CLASSPATH=$serverPath app_process / com.genymobile.scrcpy.Server $SERVER_VERSION $queryFlag=true"
+        return "CLASSPATH=$serverPath app_process / com.genymobile.scrcpy.Server $SERVER_VERSION cleanup=false $queryFlag=true"
     }
 
     /**

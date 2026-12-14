@@ -166,8 +166,14 @@ class ScrcpyProtocolV51Test {
         val displayProfile = cameraProfile.copy(videoSource = ScrcpyVideoSource.DISPLAY)
         val displayCmd = ScrcpyServerOptions.buildLaunchCommand(displayProfile, scid = "abcdef01", controlEnabled = true)
         assertTrue(displayCmd.contains("control=true"))
+        assertTrue(displayCmd.contains("cleanup=false"))
+        assertFalse(displayCmd.contains("send_codec_meta="))
         assertTrue(displayCmd.contains("clipboard_autosync=true"))
         assertTrue(displayCmd.contains("stay_awake=true"))
+
+        val queryCmd = ScrcpyServerOptions.buildQueryCommand("list_apps")
+        assertTrue(queryCmd.contains("cleanup=false"))
+        assertTrue(queryCmd.contains("list_apps=true"))
     }
 
     @Test

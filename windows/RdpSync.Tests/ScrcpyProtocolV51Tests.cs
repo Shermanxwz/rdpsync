@@ -31,10 +31,16 @@ public sealed class ScrcpyProtocolV51Tests
         };
         var cmd = ScrcpyServerOptions.BuildLaunchCommand(profile, "1a2b3c4d", controlEnabled: true);
         Assert.IsTrue(cmd.Contains("com.genymobile.scrcpy.Server 5.1", StringComparison.Ordinal));
+        Assert.IsTrue(cmd.Contains("cleanup=false", StringComparison.Ordinal));
+        Assert.IsFalse(cmd.Contains("send_codec_meta=", StringComparison.Ordinal));
         Assert.IsTrue(cmd.Contains("video_source=camera", StringComparison.Ordinal));
         Assert.IsTrue(cmd.Contains("control=true", StringComparison.Ordinal));
         Assert.IsTrue(cmd.Contains("camera_facing=back", StringComparison.Ordinal));
         Assert.IsTrue(cmd.Contains("camera_size=1920x1080", StringComparison.Ordinal));
+
+        var queryCmd = ScrcpyServerOptions.BuildQueryCommand("list_apps");
+        Assert.IsTrue(queryCmd.Contains("cleanup=false", StringComparison.Ordinal));
+        Assert.IsTrue(queryCmd.Contains("list_apps=true", StringComparison.Ordinal));
     }
 
     [TestMethod]

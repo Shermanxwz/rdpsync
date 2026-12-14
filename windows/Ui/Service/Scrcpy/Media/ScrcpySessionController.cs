@@ -100,7 +100,11 @@ public sealed class ScrcpySessionController : IDisposable
             await Task.Run(() => ScrcpyServerOptions.EnsureServerDeployed(_adbClient, _syncClient, _loadServerBytes), ct)
                 .ConfigureAwait(false);
 
-            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, profile, controlEnabled: true), ct)
+            var launchProfile = (enableAudioPlayer && profile.AudioEnabled && profile.AudioCodec != ScrcpyAudioCodec.Raw)
+                ? profile with { AudioCodec = ScrcpyAudioCodec.Raw }
+                : profile;
+
+            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true), ct)
                 .ConfigureAwait(false);
 
             StartMediaAndLoops(profile, enableVideoDecoder, enableAudioPlayer);
@@ -158,8 +162,12 @@ public sealed class ScrcpySessionController : IDisposable
             SetState(ScrcpySessionState.DeployingServer, "正在通过 USB 部署 scrcpy-server v5.1...");
             await EnsureUsbServerDeployedAsync(hostBridge, serial, ct).ConfigureAwait(false);
 
+            var launchProfile = (enableAudioPlayer && profile.AudioEnabled && profile.AudioCodec != ScrcpyAudioCodec.Raw)
+                ? profile with { AudioCodec = ScrcpyAudioCodec.Raw }
+                : profile;
+
             _protocol = await Task.Run(
-                () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, profile, controlEnabled: true, ct: ct),
+                () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, launchProfile, controlEnabled: true, ct: ct),
                 ct).ConfigureAwait(false);
 
             StartMediaAndLoops(profile, enableVideoDecoder, enableAudioPlayer);

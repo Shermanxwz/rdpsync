@@ -199,6 +199,11 @@ public sealed class ScrcpyProtocolSession : IDisposable
         DeviceMessageReader = controlInput is null ? null : new ScrcpyDeviceMessageReader(controlInput);
     }
 
+    private sealed class AudioEncoderFatalException : IOException
+    {
+        public AudioEncoderFatalException() : base("scrcpy audio encoder reported fatal error (codecId=1).") { }
+    }
+
     public static ScrcpyProtocolSession Start(
         AdbClient adbClient,
         ScrcpyProfile profile,
@@ -206,6 +211,51 @@ public sealed class ScrcpyProtocolSession : IDisposable
         bool controlEnabled = true,
         int connectTimeoutMs = 4_000,
         string serverPath = ScrcpyServerOptions.RemoteServerPath)
+    {
+        try
+        {
+            return StartOnce(adbClient, profile, scid, controlEnabled, connectTimeoutMs, serverPath, forceAudioDegraded: false);
+        }
+        catch (AudioEncoderFatalException) when (profile.AudioEnabled)
+        {
+            if (profile.AudioCodec != ScrcpyAudioCodec.Raw)
+            {
+                try
+                {
+                    return StartOnce(
+                        adbClient,
+                        profile with { AudioCodec = ScrcpyAudioCodec.Raw },
+                        scid: null,
+                        controlEnabled,
+                        connectTimeoutMs,
+                        serverPath,
+                        forceAudioDegraded: false);
+                }
+                catch (AudioEncoderFatalException)
+                {
+                    // Fall through to video-only mode
+                }
+            }
+
+            return StartOnce(
+                adbClient,
+                profile with { AudioEnabled = false },
+                scid: null,
+                controlEnabled,
+                connectTimeoutMs,
+                serverPath,
+                forceAudioDegraded: true);
+        }
+    }
+
+    private static ScrcpyProtocolSession StartOnce(
+        AdbClient adbClient,
+        ScrcpyProfile profile,
+        string? scid,
+        bool controlEnabled,
+        int connectTimeoutMs,
+        string serverPath,
+        bool forceAudioDegraded)
     {
         var effectiveScid = scid ?? ScrcpyServerOptions.GenerateScid();
         var launchCmd = ScrcpyServerOptions.BuildLaunchCommand(profile, effectiveScid, controlEnabled, serverPath);
@@ -244,9 +294,9 @@ public sealed class ScrcpyProtocolSession : IDisposable
             if (videoCodecId == ScrcpyCodecIds.Disabled || videoCodecId == ScrcpyCodecIds.Error)
                 throw new IOException($"scrcpy video stream failed to initialize (codecId={videoCodecId}).");
 
-            // 5. Read 4-byte Audio codec header; codecId == 0 degrades cleanly to video-only!
+            // 5. Read 4-byte Audio codec header; codecId == 0 degrades cleanly, codecId == 1 triggers RAW/video-only retry.
             var audioCodecId = ScrcpyCodecIds.Disabled;
-            var audioDegraded = false;
+            var audioDegraded = forceAudioDegraded;
             if (audioStream is not null)
             {
                 audioCodecId = ReadInt32BE(audioStream.InputStream);
@@ -260,7 +310,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 {
                     try { audioStream.Dispose(); } catch { }
                     audioStream = null;
-                    throw new IOException("scrcpy audio encoder reported fatal error (codecId=1).");
+                    throw new AudioEncoderFatalException();
                 }
             }
 
@@ -302,6 +352,57 @@ public sealed class ScrcpyProtocolSession : IDisposable
         int connectTimeoutMs = 4_000,
         string serverPath = ScrcpyServerOptions.RemoteServerPath,
         CancellationToken ct = default)
+    {
+        try
+        {
+            return StartUsbOnce(bridge, serial, profile, scid, controlEnabled, connectTimeoutMs, serverPath, forceAudioDegraded: false, ct);
+        }
+        catch (AudioEncoderFatalException) when (profile.AudioEnabled)
+        {
+            if (profile.AudioCodec != ScrcpyAudioCodec.Raw)
+            {
+                try
+                {
+                    return StartUsbOnce(
+                        bridge,
+                        serial,
+                        profile with { AudioCodec = ScrcpyAudioCodec.Raw },
+                        scid: null,
+                        controlEnabled,
+                        connectTimeoutMs,
+                        serverPath,
+                        forceAudioDegraded: false,
+                        ct);
+                }
+                catch (AudioEncoderFatalException)
+                {
+                    // Fall through to video-only mode
+                }
+            }
+
+            return StartUsbOnce(
+                bridge,
+                serial,
+                profile with { AudioEnabled = false },
+                scid: null,
+                controlEnabled,
+                connectTimeoutMs,
+                serverPath,
+                forceAudioDegraded: true,
+                ct);
+        }
+    }
+
+    private static ScrcpyProtocolSession StartUsbOnce(
+        AdbHostBridgeClient bridge,
+        string serial,
+        ScrcpyProfile profile,
+        string? scid,
+        bool controlEnabled,
+        int connectTimeoutMs,
+        string serverPath,
+        bool forceAudioDegraded,
+        CancellationToken ct)
     {
         if (bridge is null) throw new ArgumentNullException(nameof(bridge));
         if (string.IsNullOrWhiteSpace(serial)) throw new ArgumentException("USB serial is required.", nameof(serial));
@@ -346,7 +447,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 throw new IOException($"scrcpy video stream failed to initialize (codecId={videoCodecId}).");
 
             var audioCodecId = ScrcpyCodecIds.Disabled;
-            var audioDegraded = false;
+            var audioDegraded = forceAudioDegraded;
             if (audioStream is not null)
             {
                 audioCodecId = ReadInt32BE(audioStream);
@@ -361,7 +462,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 {
                     try { audioTcp?.Dispose(); } catch { }
                     audioTcp = null;
-                    throw new IOException("scrcpy audio encoder reported fatal error (codecId=1).");
+                    throw new AudioEncoderFatalException();
                 }
             }
 

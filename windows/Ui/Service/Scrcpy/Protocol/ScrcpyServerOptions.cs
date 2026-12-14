@@ -69,9 +69,9 @@ public static class ScrcpyServerOptions
             $"scid={scid}",
             "log_level=info",
             "tunnel_forward=true",
+            "cleanup=false",
             "send_dummy_byte=true",
             "send_device_meta=true",
-            "send_codec_meta=true",
             "send_frame_meta=true",
             "video=true",
             $"video_source={profile.VideoSource.ToWire()}",
@@ -135,7 +135,7 @@ public static class ScrcpyServerOptions
     {
         if (!ValidQueryFlags.Contains(queryFlag))
             throw new ArgumentException($"Unsupported scrcpy query flag: {queryFlag}", nameof(queryFlag));
-        return $"CLASSPATH={serverPath} app_process / com.genymobile.scrcpy.Server {ServerVersion} {queryFlag}=true";
+        return $"CLASSPATH={serverPath} app_process / com.genymobile.scrcpy.Server {ServerVersion} cleanup=false {queryFlag}=true";
     }
 
     /// <summary>
