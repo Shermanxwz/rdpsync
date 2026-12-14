@@ -277,28 +277,28 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
                 // Apply RDP-like adaptive client resolution via native `new_display + flex_display`
                 // without ever mutating Display 0 via `wm size`/`wm density`.
-                if (profile.adaptiveResolution &&
-                    profile.videoSource == ScrcpyVideoSource.DISPLAY &&
-                    clientViewportWidthPx > 0 &&
-                    clientViewportHeightPx > 0
-                ) {
-                    val tierMaxSize = ScrcpyServerOptions.effectiveMaxSize(launchProfile)
-                    val planned = ScrcpyResolutionPlanner.plan(
-                        clientWidthPx = clientViewportWidthPx,
-                        clientHeightPx = clientViewportHeightPx,
-                        isSoftwareOnly = probe?.isSoftwareOnly ?: false,
-                        cpuCores = probe?.cpuCount ?: 0,
-                        tierMaxSize = tierMaxSize,
-                        physMetrics = probe?.displayMetrics,
-                    )
-                    if (planned != null) {
-                        lastPlannedResolution = planned
-                        lastAppliedViewportW = clientViewportWidthPx
-                        lastAppliedViewportH = clientViewportHeightPx
-                        launchProfile = launchProfile.copy(
-                            newDisplayEnabled = true,
-                            newDisplaySpec = planned.toNewDisplaySpec(),
+                if (profile.adaptiveResolution && profile.videoSource == ScrcpyVideoSource.DISPLAY) {
+                    val vpW = clientViewportWidthPx.takeIf { it > 0 } ?: appContext.resources.displayMetrics.widthPixels
+                    val vpH = clientViewportHeightPx.takeIf { it > 0 } ?: appContext.resources.displayMetrics.heightPixels
+                    if (vpW > 0 && vpH > 0) {
+                        val tierMaxSize = ScrcpyServerOptions.effectiveMaxSize(launchProfile)
+                        val planned = ScrcpyResolutionPlanner.plan(
+                            clientWidthPx = vpW,
+                            clientHeightPx = vpH,
+                            isSoftwareOnly = probe?.isSoftwareOnly ?: false,
+                            cpuCores = probe?.cpuCount ?: 0,
+                            tierMaxSize = tierMaxSize,
+                            physMetrics = probe?.displayMetrics,
                         )
+                        if (planned != null) {
+                            lastPlannedResolution = planned
+                            lastAppliedViewportW = vpW
+                            lastAppliedViewportH = vpH
+                            launchProfile = launchProfile.copy(
+                                newDisplayEnabled = true,
+                                newDisplaySpec = planned.toNewDisplaySpec(),
+                            )
+                        }
                     }
                 }
 

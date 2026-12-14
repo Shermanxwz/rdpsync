@@ -619,7 +619,7 @@
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource RsTextPrimaryBrush}"
                                                TextWrapping="Wrap"/>
-                                    <TextBlock Text="通过原生 flex_display 虚拟屏实时适配本机窗口比例，不改动实体屏分辨率"
+                                    <TextBlock Text="自动创建适配本机窗口比例的虚拟屏，不改动远端实体屏"
                                                FontSize="11.5"
                                                Margin="0,2,0,0"
                                                Foreground="{DynamicResource RsTextSecondaryBrush}"

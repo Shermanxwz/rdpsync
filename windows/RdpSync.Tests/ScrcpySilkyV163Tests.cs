@@ -28,6 +28,7 @@ public sealed class ScrcpySilkyV163Tests
         private int _closed;
 
         public ConcurrentQueue<AdbMessage> Outbound { get; } = new();
+        public void EnqueueInbound(AdbMessage msg) => _inbound.Add(msg);
 
         public InMemoryAdbTransport(string peerBanner, int? initialAckWindowBytes, int ackDelayMs = 0)
         {
@@ -346,5 +347,109 @@ public sealed class ScrcpySilkyV163Tests
             Assert.AreEqual((byte)255, bgra[o + 2], $"R mismatch at pixel {pxIdx}");
             Assert.AreEqual((byte)255, bgra[o + 3], $"A mismatch at pixel {pxIdx}");
         }
+    }
+
+    [TestMethod]
+    public void AdbClient_DelayedAckPartialCoalescedAndPerStreamLegacyFallback()
+    {
+        using var kp = AdbKeyPair.Generate("v163-partial@rdpsync");
+
+        // (a) Partial split ACKs (two 50B A_OKAYs for one 100B A_WRTE) and coalesced ACKs (one 128B A_OKAY for two 64B A_WRTEs)
+        using (var transport = new ManualDelayedAckTransport())
+        using (var client = new AdbClient(transport, kp))
+        {
+            client.Connect();
+            Assert.IsTrue(client.PeerSupportsDelayedAck);
+            using var stream = client.OpenLocalAbstract("scrcpy_partial", pipelinedWrites: true);
+            Assert.IsTrue(stream.UseDelayedAck);
+
+            // 1. One 100B write acknowledged by two 50B partial A_OKAYs
+            stream.OutputStream.Write(new byte[100], 0, 100);
+            var ack50 = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(ack50, 50);
+            transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_OKAY, stream.RemoteId, stream.LocalId, ack50));
+            Thread.Sleep(50);
+            Assert.AreEqual(-1L, stream.EwmaWriteRttMs, "Partial 50/100 ACK must not complete pending write yet.");
+
+            transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_OKAY, stream.RemoteId, stream.LocalId, ack50));
+            var sw = Stopwatch.StartNew();
+            while (stream.EwmaWriteRttMs < 0 && sw.ElapsedMilliseconds < 2000)
+                Thread.Sleep(10);
+            Assert.IsTrue(stream.EwmaWriteRttMs >= 1L, "Second 50B ACK must complete 100B write and update EWMA RTT.");
+
+            // 2. Two 64B writes acknowledged by one coalesced 128B A_OKAY
+            stream.OutputStream.Write(new byte[64], 0, 64);
+            stream.OutputStream.Write(new byte[64], 0, 64);
+            var ack128 = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(ack128, 128);
+            transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_OKAY, stream.RemoteId, stream.LocalId, ack128));
+            Thread.Sleep(50);
+            Assert.IsTrue(stream.EwmaWriteRttMs >= 1L, "Coalesced 128B ACK must keep EWMA RTT valid.");
+        }
+
+        // (b) Per-stream legacy fallback: peer banner advertises delayed_ack,
+        //     but A_OPEN's A_OKAY has empty payload -> inbound A_WRTE must get empty 0-byte A_OKAY
+        using (var transport = new InMemoryAdbTransport(
+                   "device::ro.product.name=mixed;features=shell_v2,delayed_ack",
+                   initialAckWindowBytes: null))
+        using (var client = new AdbClient(transport, kp))
+        {
+            client.Connect();
+            Assert.IsTrue(client.PeerSupportsDelayedAck);
+            using var stream = client.OpenLocalAbstract("scrcpy_fallback", pipelinedWrites: false);
+            Assert.IsFalse(stream.UseDelayedAck, "Empty A_OKAY payload on A_OPEN must disable UseDelayedAck.");
+
+            transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_WRTE, stream.RemoteId, stream.LocalId, new byte[] { 1, 2, 3, 4 }));
+            var sw = Stopwatch.StartNew();
+            AdbMessage? replyOkay = null;
+            while (replyOkay is null && sw.ElapsedMilliseconds < 2000)
+            {
+                replyOkay = transport.Outbound.FirstOrDefault(m => m.Command == AdbProtocol.A_OKAY && m.Arg0 == stream.LocalId);
+                if (replyOkay is null) Thread.Sleep(10);
+            }
+            Assert.IsNotNull(replyOkay, "Client must reply with A_OKAY for inbound A_WRTE.");
+            Assert.AreEqual(0, replyOkay.Data.Length, "Fallback stream must send empty 0-byte A_OKAY, not 4-byte delayed_ack.");
+        }
+    }
+
+    private sealed class ManualDelayedAckTransport : IAdbTransport
+    {
+        private readonly BlockingCollection<AdbMessage> _inbound = new();
+        private int _nextRemoteId = 200;
+        private int _closed;
+
+        public void EnqueueInbound(AdbMessage msg) => _inbound.Add(msg);
+
+        public AdbMessage ReadMessage()
+        {
+            while (Volatile.Read(ref _closed) == 0)
+            {
+                if (_inbound.TryTake(out var msg, 100))
+                    return msg;
+            }
+            throw new IOException("Closed");
+        }
+
+        public void WriteMessage(AdbMessage message)
+        {
+            if (Volatile.Read(ref _closed) != 0) throw new IOException("Closed");
+            if (message.Command == AdbProtocol.A_CNXN)
+            {
+                _inbound.Add(new AdbMessage(
+                    AdbProtocol.A_CNXN,
+                    AdbProtocol.A_VERSION,
+                    AdbProtocol.DefaultMaxData,
+                    Encoding.UTF8.GetBytes("device::ro.product.name=test;features=shell_v2,delayed_ack\0")));
+            }
+            else if (message.Command == AdbProtocol.A_OPEN)
+            {
+                var rid = Interlocked.Increment(ref _nextRemoteId);
+                var win = new byte[4];
+                BinaryPrimitives.WriteInt32LittleEndian(win, 4 * 1024 * 1024);
+                _inbound.Add(new AdbMessage(AdbProtocol.A_OKAY, rid, message.Arg0, win));
+            }
+        }
+
+        public void Dispose() => Interlocked.Exchange(ref _closed, 1);
     }
 }

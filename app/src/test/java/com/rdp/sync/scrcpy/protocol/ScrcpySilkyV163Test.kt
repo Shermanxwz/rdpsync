@@ -329,4 +329,108 @@ class ScrcpySilkyV163Test {
         assertEquals(0, tinyPlan.width % 16)
         assertEquals(0, tinyPlan.height % 16)
     }
+
+    @Test(timeout = 15_000)
+    fun adbDelayedAckPartialCoalescedAndPerStreamLegacyFallback() {
+        val keyPair = AdbKeyPair.generate("v163-partial@rdpsync")
+
+        // (a) Partial split ACKs (two 50B A_OKAYs for one 100B A_WRTE) and coalesced ACKs (one 128B A_OKAY for two 64B A_WRTEs)
+        val manualTransport = object : AdbTransport {
+            val inbound = LinkedBlockingQueue<AdbMessage>()
+            val outbound = CopyOnWriteArrayList<AdbMessage>()
+            private val closed = AtomicBoolean(false)
+            private val nextRemoteId = AtomicInteger(200)
+
+            override fun readMessage(): AdbMessage {
+                while (!closed.get()) {
+                    val msg = inbound.poll(100, TimeUnit.MILLISECONDS)
+                    if (msg != null) return msg
+                }
+                throw IOException("Closed")
+            }
+
+            override fun writeMessage(message: AdbMessage) {
+                if (closed.get()) throw IOException("Closed")
+                outbound.add(message)
+                when (message.command) {
+                    AdbProtocol.A_CNXN -> inbound.put(
+                        AdbMessage(
+                            AdbProtocol.A_CNXN,
+                            AdbProtocol.A_VERSION,
+                            AdbProtocol.DEFAULT_MAX_DATA,
+                            "device::ro.product.name=test;features=shell_v2,delayed_ack\u0000".toByteArray(Charsets.UTF_8),
+                        )
+                    )
+                    AdbProtocol.A_OPEN -> {
+                        val rid = nextRemoteId.incrementAndGet()
+                        inbound.put(
+                            AdbMessage(
+                                AdbProtocol.A_OKAY,
+                                rid,
+                                message.arg0,
+                                AdbProtocol.encodeInt32LE(4 * 1024 * 1024),
+                            )
+                        )
+                    }
+                }
+            }
+
+            override fun close() {
+                closed.set(true)
+            }
+        }
+
+        manualTransport.use { transport ->
+            AdbClient(transport, keyPair).use { client ->
+                client.connect()
+                assertTrue(client.peerSupportsDelayedAck)
+                client.openLocalAbstract("scrcpy_partial", pipelinedWrites = true).use { stream ->
+                    assertTrue(stream.delayedAckActive)
+                    // 1. Send one 100B write, acknowledge with two 50B partial A_OKAY packets
+                    stream.outputStream.write(ByteArray(100) { 0x1A })
+                    transport.inbound.put(AdbMessage(AdbProtocol.A_OKAY, stream.remoteId, stream.localId, AdbProtocol.encodeInt32LE(50)))
+                    Thread.sleep(50)
+                    assertEquals("Partial 50/100 ACK must not complete pending write yet", -1L, stream.ewmaWriteRttMs)
+
+                    transport.inbound.put(AdbMessage(AdbProtocol.A_OKAY, stream.remoteId, stream.localId, AdbProtocol.encodeInt32LE(50)))
+                    var deadline = System.currentTimeMillis() + 2_000L
+                    while (stream.ewmaWriteRttMs < 0L && System.currentTimeMillis() < deadline) {
+                        Thread.sleep(10)
+                    }
+                    assertTrue("Second 50B ACK must complete 100B write and update EWMA RTT", stream.ewmaWriteRttMs >= 1L)
+
+                    // 2. Send two 64B writes, acknowledge with one coalesced 128B A_OKAY packet
+                    stream.outputStream.write(ByteArray(64) { 0x2B })
+                    stream.outputStream.write(ByteArray(64) { 0x3C })
+                    transport.inbound.put(AdbMessage(AdbProtocol.A_OKAY, stream.remoteId, stream.localId, AdbProtocol.encodeInt32LE(128)))
+                    Thread.sleep(50)
+                    assertTrue("Coalesced 128B ACK must keep EWMA RTT valid", stream.ewmaWriteRttMs >= 1L)
+                }
+            }
+        }
+
+        // (b) Per-stream legacy fallback: peer banner advertises delayed_ack,
+        //     but A_OPEN's A_OKAY has empty payload -> inbound A_WRTE must get empty 0-byte A_OKAY
+        InMemoryAdbTransport(
+            peerBanner = "device::ro.product.name=mixed;features=shell_v2,delayed_ack",
+            initialAckWindowBytes = null,
+        ).use { transport ->
+            AdbClient(transport, keyPair).use { client ->
+                client.connect()
+                assertTrue(client.peerSupportsDelayedAck)
+                client.openLocalAbstract("scrcpy_fallback", pipelinedWrites = false).use { stream ->
+                    assertFalse("Empty A_OKAY payload on A_OPEN must disable delayedAckActive", stream.delayedAckActive)
+                    transport.inbound.put(AdbMessage(AdbProtocol.A_WRTE, stream.remoteId, stream.localId, byteArrayOf(1, 2, 3, 4)))
+                    val deadline = System.currentTimeMillis() + 2_000L
+                    var replyOkay: AdbMessage? = null
+                    while (replyOkay == null && System.currentTimeMillis() < deadline) {
+                        replyOkay = transport.outbound.firstOrNull { it.command == AdbProtocol.A_OKAY && it.arg0 == stream.localId }
+                        if (replyOkay == null) Thread.sleep(10)
+                    }
+                    assertNotNull("Client must reply with A_OKAY for inbound A_WRTE", replyOkay)
+                    assertEquals("Fallback stream must send empty 0-byte A_OKAY, not 4-byte delayed_ack", 0, replyOkay!!.data.size)
+                }
+            }
+        }
+    }
 }

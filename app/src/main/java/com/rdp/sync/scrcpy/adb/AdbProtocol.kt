@@ -288,7 +288,7 @@ class AdbClient(
                 val stream = streams[localId]
                 if (stream != null) {
                     stream.onWrite(msg.data)
-                    val ackPayload = if (peerSupportsDelayedAck) {
+                    val ackPayload = if (stream.delayedAckActive) {
                         AdbProtocol.encodeInt32LE(msg.data.size)
                     } else {
                         ByteArray(0)
@@ -342,7 +342,7 @@ class AdbStream internal constructor(
     var ewmaWriteRttMs: Long = -1L
         private set
 
-    private data class PendingWrite(val sentNs: Long, val bytes: Int)
+    private class PendingWrite(val sentNs: Long, var remainingBytes: Int)
 
     private val openFuture = CompletableFuture<Int>()
     private val writeLock = Object()
@@ -486,28 +486,41 @@ class AdbStream internal constructor(
                 return
             }
 
-            // Record true A_WRTE -> A_OKAY RTT from the oldest in-flight write
-            val pending = pendingWrites.pollFirst()
-            if (pending != null) {
-                val rttMs = ((System.nanoTime() - pending.sentNs) / 1_000_000L).coerceAtLeast(0L)
-                lastWriteRttMs = rttMs
-                val prev = ewmaWriteRttMs
-                ewmaWriteRttMs = if (prev < 0L) rttMs else ((prev * 3L + rttMs) / 4L)
-            }
-
+            val nowNs = System.nanoTime()
             if (delayedAckActive) {
-                if (data.size == 4) {
-                    val acked = AdbProtocol.decodeInt32LE(data)
-                    if (acked > 0) {
-                        availableSendBytes += acked.toLong()
+                val acked = if (data.size >= 4) AdbProtocol.decodeInt32LE(data) else 0
+                if (acked > 0) {
+                    availableSendBytes += acked.toLong()
+                    var remaining = acked
+                    var latestRtt: Long? = null
+                    while (pendingWrites.isNotEmpty() && remaining > 0) {
+                        val head = pendingWrites.peekFirst()
+                        if (head.remainingBytes <= remaining) {
+                            pendingWrites.pollFirst()
+                            remaining -= head.remainingBytes
+                            latestRtt = ((nowNs - head.sentNs) / 1_000_000L).coerceAtLeast(1L)
+                        } else {
+                            head.remainingBytes -= remaining
+                            remaining = 0
+                        }
+                    }
+                    if (latestRtt != null) {
+                        lastWriteRttMs = latestRtt
+                        val prev = ewmaWriteRttMs
+                        ewmaWriteRttMs = if (prev < 0L) latestRtt else ((prev * 3L + latestRtt) / 4L)
                     }
                 }
             } else {
+                val pending = pendingWrites.pollFirst()
+                if (pending != null) {
+                    val rttMs = ((nowNs - pending.sentNs) / 1_000_000L).coerceAtLeast(1L)
+                    lastWriteRttMs = rttMs
+                    val prev = ewmaWriteRttMs
+                    ewmaWriteRttMs = if (prev < 0L) rttMs else ((prev * 3L + rttMs) / 4L)
+                    inFlightBytes = (inFlightBytes - pending.remainingBytes).coerceAtLeast(0)
+                }
                 if (inFlightPackets > 0) {
                     inFlightPackets--
-                }
-                if (pending != null) {
-                    inFlightBytes = (inFlightBytes - pending.bytes).coerceAtLeast(0)
                 }
             }
             writeLock.notifyAll()

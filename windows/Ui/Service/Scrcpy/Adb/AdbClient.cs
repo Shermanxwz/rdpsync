@@ -369,7 +369,19 @@ public sealed class AdbStream : IDisposable
     private static readonly byte[] EofSentinel = Array.Empty<byte>();
 
     private readonly object _writeLock = new();
-    private readonly Queue<(long SentTicks, int ByteCount)> _pendingWrites = new();
+    private sealed class PendingWrite
+    {
+        public long SentTicks { get; }
+        public int RemainingBytes { get; set; }
+
+        public PendingWrite(long sentTicks, int remainingBytes)
+        {
+            SentTicks = sentTicks;
+            RemainingBytes = remainingBytes;
+        }
+    }
+
+    private readonly Queue<PendingWrite> _pendingWrites = new();
     private bool _useDelayedAck;
     private readonly bool _pipelinedWrites;
     private long _delayedAckWindowBytes;
@@ -492,15 +504,16 @@ public sealed class AdbStream : IDisposable
             while (_pendingWrites.Count > 0 && remaining > 0)
             {
                 var head = _pendingWrites.Peek();
-                if (head.ByteCount <= remaining)
+                if (head.RemainingBytes <= remaining)
                 {
                     _pendingWrites.Dequeue();
-                    remaining -= head.ByteCount;
+                    remaining -= head.RemainingBytes;
                     latestRtt = Math.Max(1L, (long)Math.Round((nowTicks - head.SentTicks) * 1000.0 / Stopwatch.Frequency));
                 }
                 else
                 {
-                    break;
+                    head.RemainingBytes -= remaining;
+                    remaining = 0;
                 }
             }
             if (latestRtt.HasValue)
@@ -512,7 +525,7 @@ public sealed class AdbStream : IDisposable
             var oldest = _pendingWrites.Dequeue();
             var rttMs = Math.Max(1L, (long)Math.Round((nowTicks - oldest.SentTicks) * 1000.0 / Stopwatch.Frequency));
             UpdateWriteRttSample(rttMs);
-            return oldest.ByteCount;
+            return oldest.RemainingBytes;
         }
     }
 
@@ -539,7 +552,7 @@ public sealed class AdbStream : IDisposable
                     if (_delayedAckWindowBytes >= chunk.Length)
                     {
                         _delayedAckWindowBytes -= chunk.Length;
-                        _pendingWrites.Enqueue((Stopwatch.GetTimestamp(), chunk.Length));
+                        _pendingWrites.Enqueue(new PendingWrite(Stopwatch.GetTimestamp(), chunk.Length));
                         break;
                     }
                 }
@@ -553,7 +566,7 @@ public sealed class AdbStream : IDisposable
                     {
                         _legacyInFlightCount++;
                         _legacyInFlightBytes += chunk.Length;
-                        _pendingWrites.Enqueue((Stopwatch.GetTimestamp(), chunk.Length));
+                        _pendingWrites.Enqueue(new PendingWrite(Stopwatch.GetTimestamp(), chunk.Length));
                         break;
                     }
                 }

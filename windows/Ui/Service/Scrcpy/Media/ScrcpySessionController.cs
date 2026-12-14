@@ -26,7 +26,7 @@ public enum ScrcpySessionState
 /// Full-lifecycle Windows Scrcpy session orchestrator:
 /// manages transport (TCP / SSH.NET tunnel / USB host-bridge), ADB authentication, <c>scrcpy-server v5.1</c>
 /// deployment, single-thread FIFO coalescing control dispatch, UHID pre-probe gating, two-stage adaptive quality
-/// with seamless hot-restart, RDP-like adaptive client resolution with lossless <c>wm</c> restore, Video/Audio/Control
+/// with seamless hot-restart, RDP-like adaptive client resolution via native <c>flex_display</c> virtual display, Video/Audio/Control
 /// stream loops, clipboard sync, MP4 recording, remote file manager, APK install, and app launcher.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -476,7 +476,32 @@ public sealed class ScrcpySessionController : IDisposable
         try
         {
             var effectiveProfile = nextAdaptive.EffectiveProfile;
-            if ((effectiveProfile.NewDisplayEnabled || effectiveProfile.AdaptiveResolution) && _lastAppliedResW > 0 && _lastAppliedResH > 0)
+            if (effectiveProfile.AdaptiveResolution &&
+                effectiveProfile.VideoSource == ScrcpyVideoSource.Display &&
+                _clientViewportWidthPx > 0 &&
+                _clientViewportHeightPx > 0 &&
+                _deviceProbe is not null)
+            {
+                var tierMax = ScrcpyServerOptions.EffectiveMaxSize(effectiveProfile);
+                var plan = ScrcpyResolutionPlanner.Plan(
+                    _clientViewportWidthPx,
+                    _clientViewportHeightPx,
+                    _deviceProbe,
+                    tierMax,
+                    _deviceProbe.DisplayMetrics,
+                    useVirtualDisplay: true);
+                if (plan is not null)
+                {
+                    _lastAppliedResW = plan.Width;
+                    _lastAppliedResH = plan.Height;
+                    effectiveProfile = effectiveProfile with
+                    {
+                        NewDisplayEnabled = true,
+                        NewDisplaySpec = plan.Spec,
+                    };
+                }
+            }
+            else if (effectiveProfile.NewDisplayEnabled && _lastAppliedResW > 0 && _lastAppliedResH > 0)
             {
                 var dpi = _deviceProbe?.DisplayMetrics?.EffectiveDpi ?? 320;
                 effectiveProfile = effectiveProfile with
@@ -857,7 +882,7 @@ public sealed class ScrcpySessionController : IDisposable
 
         if (!hasResources) return;
 
-        // Offload blocking network wm restore (1.5s bounded) and transport teardown so WPF UI never stalls
+        // Offload blocking transport and decoder teardown so WPF UI never stalls
         _ = Task.Run(() =>
         {
             try { controlDispatcher?.Dispose(); } catch { }

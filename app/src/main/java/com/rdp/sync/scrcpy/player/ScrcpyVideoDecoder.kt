@@ -222,7 +222,7 @@ class ScrcpyVideoDecoder(
             mc.configure(format, targetSurface, null, 0)
             mc.start()
             codec = mc
-            awaitingKeyFrame = config == null
+            awaitingKeyFrame = true
         } catch (_: Exception) {
             releaseCodecLocked()
         }

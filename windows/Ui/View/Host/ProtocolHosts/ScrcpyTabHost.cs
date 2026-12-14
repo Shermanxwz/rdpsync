@@ -370,6 +370,14 @@ public sealed class ScrcpyTabHost : HostBase
         };
         _rootGrid.SizeChanged += (_, _) =>
         {
+            if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
+                _controller.SetClientViewportHint(pxW, pxH);
+            }
+
             if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && Status == ProtocolHostStatus.Connected)
             {
                 _virtualResizeTimer.Stop();
@@ -450,15 +458,26 @@ public sealed class ScrcpyTabHost : HostBase
             _retryButton.Visibility = Visibility.Collapsed;
             _statusTitle.Text = $"正在连接 {_profile.Name}…";
             _statusDetail.Text = _profile.EndpointSummary();
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int pxW, pxH;
             if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
             {
-                var dpi = VisualTreeHelper.GetDpi(this);
-                var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
-                var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
-                _lastViewportPxW = pxW;
-                _lastViewportPxH = pxH;
-                _controller.SetClientViewportHint(pxW, pxH);
+                pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
             }
+            else if (ParentWindow is { ActualWidth: > 0, ActualHeight: > 0 } pw)
+            {
+                pxW = (int)Math.Round(pw.ActualWidth * dpi.DpiScaleX);
+                pxH = (int)Math.Round(pw.ActualHeight * dpi.DpiScaleY);
+            }
+            else
+            {
+                pxW = 1280;
+                pxH = 800;
+            }
+            _lastViewportPxW = pxW;
+            _lastViewportPxH = pxH;
+            _controller.SetClientViewportHint(pxW, pxH);
         });
 
         try
@@ -521,10 +540,16 @@ public sealed class ScrcpyTabHost : HostBase
                     Status = ProtocolHostStatus.Connected;
                     _statusOverlay.Visibility = Visibility.Collapsed;
                     FocusOnMe();
-                    if (_profile.NewDisplayEnabled || _profile.AdaptiveResolution)
+                    if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && _rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
                     {
-                        _virtualResizeTimer.Stop();
-                        _virtualResizeTimer.Start();
+                        var dpi = VisualTreeHelper.GetDpi(this);
+                        var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                        var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
+                        if (pxW != _lastViewportPxW || pxH != _lastViewportPxH)
+                        {
+                            _virtualResizeTimer.Stop();
+                            _virtualResizeTimer.Start();
+                        }
                     }
                     break;
                 case ScrcpySessionState.Error:
