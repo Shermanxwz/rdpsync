@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -270,10 +272,13 @@ fun ScrcpySessionRoute(
             .background(CanvasBackdrop)
             .imePadding(),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    controller.onClientViewportChanged(size.width, size.height)
+                },
         ) {
             // Invisible 1dp native direct-stream IME bridge (zero popup dialog, native phone typing speed)
             AndroidView(
@@ -297,13 +302,17 @@ fun ScrcpySessionRoute(
             } else {
                 9f / 19.5f
             }
+            val containerAspect = if (maxHeight.value > 0f) {
+                maxWidth.value / maxHeight.value
+            } else {
+                9f / 19.5f
+            }
             val surfaceModifier = if (scaleMode == ScrcpyDisplayScaleMode.FILL) {
                 Modifier.fillMaxSize()
             } else {
                 Modifier
                     .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .aspectRatio(videoAspect)
+                    .aspectRatio(videoAspect, matchHeightConstraintsFirst = containerAspect > videoAspect)
             }
 
             AndroidView(
@@ -324,7 +333,6 @@ fun ScrcpySessionRoute(
 
                             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                                 controller.attachSurface(holder.surface)
-                                controller.resizeVirtualDisplay(width, height)
                             }
 
                             override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -332,8 +340,11 @@ fun ScrcpySessionRoute(
                             }
                         })
                         setOnTouchListener { v, event ->
-                            val vw = state.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
-                            val vh = state.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
+                            val cur = controller.uiState.value
+                            val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
+                            val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
+                            val maxX = (vw - 1).coerceAtLeast(0)
+                            val maxY = (vh - 1).coerceAtLeast(0)
                             val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
                             val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
                             val actionMasked = event.actionMasked
@@ -353,14 +364,12 @@ fun ScrcpySessionRoute(
                                         tapMoved = true
                                     }
                                     val pid = event.getPointerId(pointerIndex).toLong()
-                                    val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, vw)
-                                    val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, vh)
-                                    val mappedAction = if (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                                        MotionEvent.ACTION_DOWN
-                                    } else {
-                                        MotionEvent.ACTION_UP
-                                    }
-                                    controller.sendTouch(mappedAction, pid, x, y, vw, vh, event.getPressure(pointerIndex))
+                                    val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, maxX)
+                                    val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, maxY)
+                                    val isDown = actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN
+                                    val mappedAction = if (isDown) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
+                                    val pressure = if (isDown) event.getPressure(pointerIndex).coerceIn(0.01f, 1f) else 0f
+                                    controller.sendTouch(mappedAction, pid, x, y, vw, vh, pressure)
                                     if (actionMasked == MotionEvent.ACTION_UP &&
                                         !tapMoved &&
                                         event.eventTime - tapDownTime <= 380L
@@ -376,17 +385,17 @@ fun ScrcpySessionRoute(
                                     }
                                     for (i in 0 until event.pointerCount) {
                                         val pid = event.getPointerId(i).toLong()
-                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, vw)
-                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, vh)
-                                        controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i))
+                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
+                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
+                                        controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i).coerceIn(0.01f, 1f))
                                     }
                                 }
                                 MotionEvent.ACTION_CANCEL -> {
                                     tapMoved = true
                                     for (i in 0 until event.pointerCount) {
                                         val pid = event.getPointerId(i).toLong()
-                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, vw)
-                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, vh)
+                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
+                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
                                         controller.sendTouch(MotionEvent.ACTION_UP, pid, x, y, vw, vh, 0f)
                                     }
                                 }
@@ -395,12 +404,15 @@ fun ScrcpySessionRoute(
                         }
                         setOnGenericMotionListener { v, event ->
                             if (event.action == MotionEvent.ACTION_SCROLL) {
-                                val vw = state.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
-                                val vh = state.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
+                                val cur = controller.uiState.value
+                                val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
+                                val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
+                                val maxX = (vw - 1).coerceAtLeast(0)
+                                val maxY = (vh - 1).coerceAtLeast(0)
                                 val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
                                 val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                                val x = (event.x * sx).toInt().coerceIn(0, vw)
-                                val y = (event.y * sy).toInt().coerceIn(0, vh)
+                                val x = (event.x * sx).toInt().coerceIn(0, maxX)
+                                val y = (event.y * sy).toInt().coerceIn(0, maxY)
                                 val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
                                 val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
                                 controller.sendScroll(x, y, vw, vh, hScroll, vScroll)

@@ -96,10 +96,12 @@ public sealed class ScrcpyTabHost : HostBase
     private readonly DispatcherTimer _virtualResizeTimer;
 
     private WriteableBitmap? _bitmap;
+    private DecodedVideoFrame? _pendingFrame;
+    private int _renderScheduled;
     private int _videoWidth;
     private int _videoHeight;
-    private int _lastRequestedVirtualW;
-    private int _lastRequestedVirtualH;
+    private int _lastViewportPxW;
+    private int _lastViewportPxH;
     private bool _pointerDown;
     private bool _screenPowerOn = true;
     private bool _toolbarPinned;
@@ -358,15 +360,15 @@ public sealed class ScrcpyTabHost : HostBase
             _recordingLabel.Text = $"● {(int)elapsed.TotalMinutes:D2}:{elapsed.Seconds:D2}";
         };
 
-        _virtualResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
+        _virtualResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _virtualResizeTimer.Tick += (_, _) =>
         {
             _virtualResizeTimer.Stop();
-            TrySendAdaptiveVirtualDisplayResize();
+            TrySendAdaptiveViewportResize();
         };
         _rootGrid.SizeChanged += (_, _) =>
         {
-            if (_profile.NewDisplayEnabled && !_previewMode && Status == ProtocolHostStatus.Connected)
+            if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && Status == ProtocolHostStatus.Connected)
             {
                 _virtualResizeTimer.Stop();
                 _virtualResizeTimer.Start();
@@ -446,6 +448,15 @@ public sealed class ScrcpyTabHost : HostBase
             _retryButton.Visibility = Visibility.Collapsed;
             _statusTitle.Text = $"正在连接 {_profile.Name}…";
             _statusDetail.Text = _profile.EndpointSummary();
+            if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
+                _lastViewportPxW = pxW;
+                _lastViewportPxH = pxH;
+                _controller.SetClientViewportHint(pxW, pxH);
+            }
         });
 
         try
@@ -508,7 +519,7 @@ public sealed class ScrcpyTabHost : HostBase
                     Status = ProtocolHostStatus.Connected;
                     _statusOverlay.Visibility = Visibility.Collapsed;
                     FocusOnMe();
-                    if (_profile.NewDisplayEnabled)
+                    if (_profile.NewDisplayEnabled || _profile.AdaptiveResolution)
                     {
                         _virtualResizeTimer.Stop();
                         _virtualResizeTimer.Start();
@@ -531,40 +542,56 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnVideoFrameReady(DecodedVideoFrame frame)
     {
         if (_disposed) return;
-        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        Interlocked.Exchange(ref _pendingFrame, frame);
+        if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) == 0)
         {
-            if (_disposed) return;
-            EnsureBitmap(frame.Width, frame.Height);
-            if (_bitmap is null) return;
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, RenderLatestPendingFrame);
+        }
+    }
 
-            _bitmap.Lock();
-            try
-            {
-                var rowBytes = frame.Width * 4;
-                if (frame.Stride == rowBytes && frame.Stride == _bitmap.BackBufferStride)
-                {
-                    Marshal.Copy(frame.Bgra32Buffer, 0, _bitmap.BackBuffer, rowBytes * frame.Height);
-                }
-                else
-                {
-                    var copyWidth = Math.Min(rowBytes, Math.Min(frame.Stride, _bitmap.BackBufferStride));
-                    for (var y = 0; y < frame.Height; y++)
-                    {
-                        var srcOffset = y * frame.Stride;
-                        var dstPtr = IntPtr.Add(_bitmap.BackBuffer, y * _bitmap.BackBufferStride);
-                        Marshal.Copy(frame.Bgra32Buffer, srcOffset, dstPtr, copyWidth);
-                    }
-                }
-                _bitmap.AddDirtyRect(new Int32Rect(0, 0, frame.Width, frame.Height));
-            }
-            finally
-            {
-                _bitmap.Unlock();
-            }
+    private void RenderLatestPendingFrame()
+    {
+        Interlocked.Exchange(ref _renderScheduled, 0);
+        if (_disposed) return;
+        var frame = Interlocked.Exchange(ref _pendingFrame, null);
+        if (frame is null) return;
 
-            if (_statusOverlay.Visibility == Visibility.Visible)
-                _statusOverlay.Visibility = Visibility.Collapsed;
-        });
+        EnsureBitmap(frame.Width, frame.Height);
+        if (_bitmap is null) return;
+
+        _bitmap.Lock();
+        try
+        {
+            var rowBytes = frame.Width * 4;
+            if (frame.Stride == rowBytes && frame.Stride == _bitmap.BackBufferStride)
+            {
+                Marshal.Copy(frame.Bgra32Buffer, 0, _bitmap.BackBuffer, rowBytes * frame.Height);
+            }
+            else
+            {
+                var copyWidth = Math.Min(rowBytes, Math.Min(frame.Stride, _bitmap.BackBufferStride));
+                for (var y = 0; y < frame.Height; y++)
+                {
+                    var srcOffset = y * frame.Stride;
+                    var dstPtr = IntPtr.Add(_bitmap.BackBuffer, y * _bitmap.BackBufferStride);
+                    Marshal.Copy(frame.Bgra32Buffer, srcOffset, dstPtr, copyWidth);
+                }
+            }
+            _bitmap.AddDirtyRect(new Int32Rect(0, 0, frame.Width, frame.Height));
+        }
+        finally
+        {
+            _bitmap.Unlock();
+        }
+
+        if (_statusOverlay.Visibility == Visibility.Visible)
+            _statusOverlay.Visibility = Visibility.Collapsed;
+
+        // If another frame arrived while blitting, schedule one follow-up pass immediately
+        if (Volatile.Read(ref _pendingFrame) is not null && Interlocked.CompareExchange(ref _renderScheduled, 1, 0) == 0)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, RenderLatestPendingFrame);
+        }
     }
 
     private void EnsureBitmap(int width, int height)
@@ -709,18 +736,19 @@ public sealed class ScrcpyTabHost : HostBase
         e.Handled = true;
     }
 
-    private void TrySendAdaptiveVirtualDisplayResize()
+    private void TrySendAdaptiveViewportResize()
     {
-        if (!_profile.NewDisplayEnabled || _previewMode || Status != ProtocolHostStatus.Connected) return;
+        if ((!_profile.NewDisplayEnabled && !_profile.AdaptiveResolution) || _previewMode || Status != ProtocolHostStatus.Connected)
+            return;
+        if (_rootGrid.ActualWidth <= 0 || _rootGrid.ActualHeight <= 0) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
         var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
-        var alignedW = Math.Clamp(pxW & ~7, 480, 2560);
-        var alignedH = Math.Clamp(pxH & ~7, 480, 2560);
-        if (alignedW == _lastRequestedVirtualW && alignedH == _lastRequestedVirtualH) return;
-        _lastRequestedVirtualW = alignedW;
-        _lastRequestedVirtualH = alignedH;
-        try { _controller.ResizeDisplay(alignedW, alignedH); } catch { }
+        if (Math.Abs(pxW - _lastViewportPxW) < 32 && Math.Abs(pxH - _lastViewportPxH) < 32)
+            return;
+        _lastViewportPxW = pxW;
+        _lastViewportPxH = pxH;
+        _ = _controller.OnClientViewportChangedAsync(pxW, pxH);
     }
 
     private void OnVideoRightButtonDown(object sender, MouseButtonEventArgs e)

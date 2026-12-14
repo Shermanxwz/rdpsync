@@ -284,6 +284,7 @@ public sealed record ScrcpyProfile
     public int DisplayId { get; init; } = 0;
     public bool NewDisplayEnabled { get; init; } = false;
     public string? NewDisplaySpec { get; init; } = null;
+    public bool AdaptiveResolution { get; init; } = false;
 
     // Camera (active when VideoSource == Camera)
     public ScrcpyCameraFacing CameraFacing { get; init; } = ScrcpyCameraFacing.Back;

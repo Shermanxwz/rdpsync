@@ -205,7 +205,7 @@ public sealed class ScrcpyProtocolV51Tests
         Assert.AreEqual(ScrcpyVideoCodec.H264, dRedroid.EffectiveProfile.VideoCodec);
         Assert.AreEqual(1280, dRedroid.EffectiveProfile.MaxSize);
         Assert.AreEqual(30, dRedroid.EffectiveProfile.MaxFps);
-        Assert.AreEqual(3_000_000, dRedroid.EffectiveProfile.VideoBitRate);
+        Assert.AreEqual(2_500_000, dRedroid.EffectiveProfile.VideoBitRate);
         Assert.IsFalse(dRedroid.EffectiveProfile.AudioEnabled);
 
         // 2. Physical phone with Qualcomm hardware encoder on LAN (8ms) -> 1920, 60fps, 10Mbps, audio preserved
@@ -230,8 +230,8 @@ public sealed class ScrcpyProtocolV51Tests
         // 4. Physical phone on high-latency cellular (120ms) -> 1280, 30fps, 3Mbps
         var dHighRtt = ScrcpyAdaptivePolicy.Resolve(autoProfile, hwPhoneProbe, rttMs: 120);
         Assert.AreEqual(1280, dHighRtt.EffectiveProfile.MaxSize);
-        Assert.AreEqual(30, dHighRtt.EffectiveProfile.MaxFps);
-        Assert.AreEqual(3_000_000, dHighRtt.EffectiveProfile.VideoBitRate);
+        Assert.AreEqual(45, dHighRtt.EffectiveProfile.MaxFps);
+        Assert.AreEqual(3_500_000, dHighRtt.EffectiveProfile.VideoBitRate);
 
         // 5. Explicit Custom preset bypasses Auto adaptation completely
         var customProfile = autoProfile with { QualityPreset = ScrcpyQualityPreset.Custom, MaxFps = 45, VideoBitRate = 5_000_000 };

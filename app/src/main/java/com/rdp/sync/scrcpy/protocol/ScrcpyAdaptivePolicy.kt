@@ -5,6 +5,14 @@ import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.scrcpy.ScrcpyVideoCodec
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
+import java.util.Locale
+
+data class AdaptiveTier(
+    val maxSize: Int,
+    val maxFps: Int,
+    val videoBitRate: Int,
+    val maxControlRttMs: Long,
+)
 
 data class ScrcpyDeviceProbe(
     val hardware: String,
@@ -12,6 +20,8 @@ data class ScrcpyDeviceProbe(
     val cpuCount: Int,
     val videoEncoders: List<String>,
     val rttMs: Long,
+    val uhidAvailable: Boolean = false,
+    val displayMetrics: DisplayMetricsProbe? = null,
 ) {
     val isRedroid: Boolean
         get() = hardware.contains("redroid", ignoreCase = true)
@@ -34,22 +44,47 @@ data class ScrcpyAdaptiveDecision(
     val isSoftwareOnly: Boolean,
     val rttMs: Long,
     val summaryLabel: String,
+    val tierIndex: Int = 0,
+    val ladder: List<AdaptiveTier> = emptyList(),
+    val probe: ScrcpyDeviceProbe? = null,
 )
 
 /**
- * Probes remote Android encoder capabilities and live ADB tunnel RTT in one lightweight shell call,
- * then resolves optimal `scrcpy-server v5.1` parameters for [ScrcpyQualityPreset.AUTO] without
- * mutating the saved user profile.
+ * Probes remote Android encoder capabilities, `/dev/uhid` read/write availability,
+ * `wm size`/`wm density` state, and live ADB RTT, then resolves multi-tier optimal
+ * `scrcpy-server v5.1` parameters for [ScrcpyQualityPreset.AUTO] without mutating the saved profile.
  */
 object ScrcpyAdaptivePolicy {
     const val PROBE_SEPARATOR = "__SEP__"
+    const val WM_SEPARATOR = "__WM__"
 
     const val PROBE_COMMAND =
         "getprop ro.hardware; echo \"__SEP__\"; " +
             "getprop ro.kernel.qemu; echo \"__SEP__\"; " +
             "nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 0; echo \"__SEP__\"; " +
             "grep -hoE '(c2|OMX)\\.[A-Za-z0-9._-]+' /vendor/etc/media_codecs*.xml /etc/media_codecs*.xml 2>/dev/null " +
-            "| grep -iE 'avc|h264|hevc|h265|enc' | sort -u | head -n 40"
+            "| grep -iE 'avc|h264|hevc|h265|enc' | sort -u | head -n 40; echo \"__SEP__\"; " +
+            "test -r /dev/uhid -a -w /dev/uhid && echo 1 || echo 0; echo \"__SEP__\"; " +
+            "wm size 2>/dev/null; echo \"__WM__\"; wm density 2>/dev/null"
+
+    val SW_CONSTRAINED_LADDER: List<AdaptiveTier> = listOf(
+        AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 90L),
+        AdaptiveTier(maxSize = 960, maxFps = 25, videoBitRate = 1_600_000, maxControlRttMs = 180L),
+        AdaptiveTier(maxSize = 720, maxFps = 20, videoBitRate = 900_000, maxControlRttMs = Long.MAX_VALUE),
+    )
+
+    val SW_MULTICORE_LADDER: List<AdaptiveTier> = listOf(
+        AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 4_000_000, maxControlRttMs = 60L),
+        AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 140L),
+        AdaptiveTier(maxSize = 960, maxFps = 24, videoBitRate = 1_400_000, maxControlRttMs = Long.MAX_VALUE),
+    )
+
+    val HW_LADDER: List<AdaptiveTier> = listOf(
+        AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 10_000_000, maxControlRttMs = 25L),
+        AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 6_000_000, maxControlRttMs = 75L),
+        AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 3_500_000, maxControlRttMs = 150L),
+        AdaptiveTier(maxSize = 960, maxFps = 30, videoBitRate = 1_800_000, maxControlRttMs = Long.MAX_VALUE),
+    )
 
     private val softwareEncoderPrefixes = listOf(
         "omx.google.",
@@ -90,16 +125,20 @@ object ScrcpyAdaptivePolicy {
     fun parseProbeOutput(stdout: String?, rttMs: Long): ScrcpyDeviceProbe {
         val safeRtt = rttMs.coerceAtLeast(0L)
         if (stdout.isNullOrBlank()) {
-            return ScrcpyDeviceProbe("", false, 0, emptyList(), safeRtt)
+            return ScrcpyDeviceProbe("", false, 0, emptyList(), safeRtt, uhidAvailable = false, displayMetrics = null)
         }
         val sections = stdout.split(PROBE_SEPARATOR)
         val hardware = sections.getOrNull(0)?.let(::firstNonEmptyLine).orEmpty()
         val qemuText = sections.getOrNull(1)?.let(::firstNonEmptyLine).orEmpty()
         val cpuText = sections.getOrNull(2)?.let(::firstNonEmptyLine).orEmpty()
         val encodersSection = sections.getOrNull(3).orEmpty()
+        val uhidText = sections.getOrNull(4)?.let(::firstNonEmptyLine).orEmpty()
+        val wmSection = sections.getOrNull(5).orEmpty()
 
         val isQemu = qemuText.equals("1", ignoreCase = true) || qemuText.equals("true", ignoreCase = true)
         val cpuCount = cpuText.toIntOrNull()?.takeIf { it > 0 } ?: 0
+        val uhidAvailable = uhidText == "1"
+        val displayMetrics = ScrcpyResolutionPlanner.parseWmOutput(wmSection)
 
         val seen = linkedSetOf<String>()
         encodersSection.lineSequence().forEach { line ->
@@ -114,7 +153,23 @@ object ScrcpyAdaptivePolicy {
             cpuCount = cpuCount,
             videoEncoders = seen.toList(),
             rttMs = safeRtt,
+            uhidAvailable = uhidAvailable,
+            displayMetrics = displayMetrics,
         )
+    }
+
+    fun selectLadder(probe: ScrcpyDeviceProbe): List<AdaptiveTier> = when {
+        !probe.isSoftwareOnly -> HW_LADDER
+        probe.cpuCount >= 4 -> SW_MULTICORE_LADDER
+        else -> SW_CONSTRAINED_LADDER
+    }
+
+    fun selectInitialTierIndex(ladder: List<AdaptiveTier>, rttMs: Long): Int {
+        if (ladder.isEmpty()) return 0
+        for (i in ladder.indices) {
+            if (rttMs < ladder[i].maxControlRttMs) return i
+        }
+        return ladder.lastIndex
     }
 
     fun resolve(profile: ScrcpyProfile, probeOutput: String?, rttMs: Long): ScrcpyAdaptiveDecision =
@@ -125,56 +180,72 @@ object ScrcpyAdaptivePolicy {
             return ScrcpyAdaptiveDecision(
                 effectiveProfile = profile,
                 isAdaptiveApplied = false,
-                isSoftwareOnly = false,
+                isSoftwareOnly = probe.isSoftwareOnly,
                 rttMs = probe.rttMs,
                 summaryLabel = "",
+                tierIndex = 0,
+                ladder = emptyList(),
+                probe = probe,
             )
         }
 
-        if (probe.isSoftwareOnly) {
-            val constrained = (probe.cpuCount in 1..2) || probe.rttMs >= 70L
-            val maxSize = 1280
-            val maxFps = if (constrained) 30 else 45
-            val bitRate = if (constrained) 3_000_000 else 4_000_000
-            val audioEnabled = if (probe.isRedroid) false else profile.audioEnabled
+        val ladder = selectLadder(probe)
+        val initialTier = selectInitialTierIndex(ladder, probe.rttMs)
+        return resolveTier(profile, probe, initialTier, ladder)
+    }
 
-            val effective = profile.copy(
+    fun resolveTier(
+        baseProfile: ScrcpyProfile,
+        probe: ScrcpyDeviceProbe,
+        tierIndex: Int,
+        ladder: List<AdaptiveTier> = selectLadder(probe),
+        rttOverrideMs: Long? = null,
+    ): ScrcpyAdaptiveDecision {
+        val safeIdx = tierIndex.coerceIn(0, (ladder.size - 1).coerceAtLeast(0))
+        val tier = ladder[safeIdx]
+        val displayRtt = rttOverrideMs ?: probe.rttMs
+
+        val effective = if (probe.isSoftwareOnly) {
+            val audioEnabled = if (probe.isRedroid) false else baseProfile.audioEnabled
+            baseProfile.copy(
                 qualityPreset = ScrcpyQualityPreset.CUSTOM,
                 videoCodec = ScrcpyVideoCodec.H264,
-                maxSize = maxSize,
-                maxFps = maxFps,
-                videoBitRate = bitRate,
+                maxSize = tier.maxSize,
+                maxFps = tier.maxFps,
+                videoBitRate = tier.videoBitRate,
                 audioEnabled = audioEnabled,
             )
-            val suffix = if (probe.rttMs > 0L) " (${probe.rttMs}ms)" else ""
-            return ScrcpyAdaptiveDecision(
-                effectiveProfile = effective,
-                isAdaptiveApplied = true,
-                isSoftwareOnly = true,
-                rttMs = probe.rttMs,
-                summaryLabel = "Auto · SW ${maxFps}fps · ${bitRate / 1_000_000}M$suffix",
+        } else {
+            baseProfile.copy(
+                qualityPreset = ScrcpyQualityPreset.CUSTOM,
+                maxSize = tier.maxSize,
+                maxFps = tier.maxFps,
+                videoBitRate = tier.videoBitRate,
             )
         }
 
-        val (hwMaxSize, hwMaxFps, hwBitRate) = when {
-            probe.rttMs < 25L -> Triple(1920, 60, 10_000_000)
-            probe.rttMs < 80L -> Triple(1920, 60, 6_000_000)
-            else -> Triple(1280, 30, 3_000_000)
-        }
-        val effective = profile.copy(
-            qualityPreset = ScrcpyQualityPreset.CUSTOM,
-            maxSize = hwMaxSize,
-            maxFps = hwMaxFps,
-            videoBitRate = hwBitRate,
-        )
-        val suffix = if (probe.rttMs > 0L) " (${probe.rttMs}ms)" else ""
+        val tag = if (probe.isSoftwareOnly) "SW" else "HW"
+        val mbpsText = formatBitRateMbps(tier.videoBitRate)
+        val suffix = if (displayRtt > 0L) " (${displayRtt}ms)" else ""
         return ScrcpyAdaptiveDecision(
             effectiveProfile = effective,
             isAdaptiveApplied = true,
-            isSoftwareOnly = false,
-            rttMs = probe.rttMs,
-            summaryLabel = "Auto · HW ${hwMaxFps}fps · ${hwBitRate / 1_000_000}M$suffix",
+            isSoftwareOnly = probe.isSoftwareOnly,
+            rttMs = displayRtt,
+            summaryLabel = "Auto · $tag ${tier.maxFps}fps · ${mbpsText}M$suffix",
+            tierIndex = safeIdx,
+            ladder = ladder,
+            probe = probe,
         )
+    }
+
+    internal fun formatBitRateMbps(bitRate: Int): String {
+        val mbps = bitRate / 1_000_000.0
+        return if (bitRate % 1_000_000 == 0) {
+            (bitRate / 1_000_000).toString()
+        } else {
+            String.format(Locale.US, "%.1f", mbps)
+        }
     }
 
     private fun stripFilePrefix(text: String): String {

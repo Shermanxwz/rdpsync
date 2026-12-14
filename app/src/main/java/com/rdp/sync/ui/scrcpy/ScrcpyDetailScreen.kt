@@ -401,6 +401,11 @@ fun ScrcpyDetailScreen(
                                     onCheckedChange = { onUpdateProfile(profile.copy(turnScreenOff = it)) },
                                 )
                                 DetailSwitchRow(
+                                    label = stringResource(R.string.scrcpy_toggle_adaptive_resolution),
+                                    checked = profile.adaptiveResolution,
+                                    onCheckedChange = { onUpdateProfile(profile.copy(adaptiveResolution = it)) },
+                                )
+                                DetailSwitchRow(
                                     label = stringResource(R.string.scrcpy_toggle_virtual_display),
                                     checked = profile.newDisplayEnabled,
                                     onCheckedChange = { onUpdateProfile(profile.copy(newDisplayEnabled = it)) },

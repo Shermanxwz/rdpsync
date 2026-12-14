@@ -120,6 +120,7 @@ public static class ScrcpyProfileCodec
         WriteInt(writer, "displayId", p.DisplayId);
         WriteBool(writer, "newDisplayEnabled", p.NewDisplayEnabled);
         WriteOptionalString(writer, "newDisplaySpec", p.NewDisplaySpec);
+        WriteBool(writer, "adaptiveResolution", p.AdaptiveResolution);
 
         WriteString(writer, "cameraFacing", p.CameraFacing.ToWire());
         WriteOptionalString(writer, "cameraId", p.CameraId);
@@ -202,6 +203,7 @@ public static class ScrcpyProfileCodec
             DisplayId = ReadOptionalInt(obj, "displayId") ?? 0,
             NewDisplayEnabled = ReadOptionalBool(obj, "newDisplayEnabled") ?? false,
             NewDisplaySpec = ReadNullableString(obj, "newDisplaySpec"),
+            AdaptiveResolution = ReadOptionalBool(obj, "adaptiveResolution") ?? false,
 
             CameraFacing = ScrcpyWireEnums.ParseCameraFacing(ReadOptionalString(obj, "cameraFacing") ?? "back"),
             CameraId = ReadNullableString(obj, "cameraId"),

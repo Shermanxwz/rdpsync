@@ -24,12 +24,13 @@ data class ScrcpyTelemetry(
 
 /**
  * Hardware-accelerated Android `MediaCodec` video decoder rendering directly to a `Surface`.
- * Handles seamless reconfiguration on `ScrcpyPacket.Session(width, height)` rotation/resize events
- * and exposes live FPS/resolution/codec/latency telemetry.
+ * Uses real-time priority (`KEY_PRIORITY = 0`), low-latency mode (`KEY_LOW_LATENCY = 1` on API 30+),
+ * and drops stale queued output buffers so only the latest decoded frame is rendered.
  */
 class ScrcpyVideoDecoder(
     private val codecId: Int,
     private val recorderProvider: () -> ScrcpyMp4Recorder? = { null },
+    private val onFrameRendered: ((nowMs: Long) -> Unit)? = null,
 ) : Closeable {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
@@ -122,6 +123,7 @@ class ScrcpyVideoDecoder(
         releaseCodecLocked()
         try {
             val format = MediaFormat.createVideoFormat(mimeType(), width, height)
+            format.setInteger(MediaFormat.KEY_PRIORITY, 0)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
@@ -154,25 +156,48 @@ class ScrcpyVideoDecoder(
         }
     }
 
+    /**
+     * Drains all ready decoded output buffers, dropping older frames (`render = false`) and
+     * presenting only the newest frame (`render = true`) to prevent render backlog.
+     */
     private fun drainOutputLocked(mc: MediaCodec) {
         val info = MediaCodec.BufferInfo()
+        val readyIndices = ArrayList<Int>(4)
         try {
             while (true) {
                 val outIndex = mc.dequeueOutputBuffer(info, 0L)
                 when {
                     outIndex >= 0 -> {
-                        mc.releaseOutputBuffer(outIndex, true)
+                        readyIndices.add(outIndex)
                     }
                     outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val fmt = mc.outputFormat
-                        val w = fmt.getInteger(MediaFormat.KEY_WIDTH)
-                        val h = fmt.getInteger(MediaFormat.KEY_HEIGHT)
-                        if (w > 0 && h > 0) {
-                            _telemetry.value = _telemetry.value.copy(width = w, height = h)
+                        if (configuredWidth <= 0 || configuredHeight <= 0) {
+                            val fmt = mc.outputFormat
+                            val w = if (fmt.containsKey("crop-right") && fmt.containsKey("crop-left")) {
+                                fmt.getInteger("crop-right") - fmt.getInteger("crop-left") + 1
+                            } else {
+                                fmt.getInteger(MediaFormat.KEY_WIDTH)
+                            }
+                            val h = if (fmt.containsKey("crop-bottom") && fmt.containsKey("crop-top")) {
+                                fmt.getInteger("crop-bottom") - fmt.getInteger("crop-top") + 1
+                            } else {
+                                fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                            }
+                            if (w > 0 && h > 0) {
+                                _telemetry.value = _telemetry.value.copy(width = w, height = h)
+                            }
                         }
                     }
                     else -> break
                 }
+            }
+            if (readyIndices.isNotEmpty()) {
+                val lastIdx = readyIndices.size - 1
+                for (i in 0 until lastIdx) {
+                    mc.releaseOutputBuffer(readyIndices[i], false)
+                }
+                mc.releaseOutputBuffer(readyIndices[lastIdx], true)
+                onFrameRendered?.invoke(System.currentTimeMillis())
             }
         } catch (_: Exception) {
             releaseCodecLocked()
