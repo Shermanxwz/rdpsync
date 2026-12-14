@@ -286,7 +286,10 @@ public partial class ScrcpyEditWindow : Window
 
     private void UpdateVideoSummary()
     {
-        if (TxtVideoSummary is null || TxtVideoModeBadge is null) return;
+        if (TxtVideoSummary is null || TxtVideoModeBadge is null
+            || CmbVideoSource is null || CmbQuality is null || CmbVideoCodec is null
+            || TxtMaxFps is null || TxtBitRateMbps is null)
+            return;
         var isCamera = SelectedTag(CmbVideoSource) == "camera";
         var isVirtual = ChkNewDisplay?.IsChecked == true;
         var codecLabel = SelectedTag(CmbVideoCodec) switch
@@ -386,7 +389,7 @@ public partial class ScrcpyEditWindow : Window
 
     private void OnCustomVideoParamChanged(object sender, TextChangedEventArgs e)
     {
-        if (_suppressPresetEvent || CmbQuality is null) return;
+        if (_suppressPresetEvent || !IsLoaded || CmbQuality is null) return;
         if (SelectedTag(CmbQuality) != "custom")
         {
             _suppressPresetEvent = true;
@@ -554,8 +557,8 @@ public partial class ScrcpyEditWindow : Window
         if (combo.Items.Count > 0) combo.SelectedIndex = 0;
     }
 
-    private static string? SelectedTag(ComboBox combo) =>
-        (combo.SelectedItem as ComboBoxItem)?.Tag as string;
+    private static string? SelectedTag(ComboBox? combo) =>
+        (combo?.SelectedItem as ComboBoxItem)?.Tag as string;
 
     private static int ParseInt(string text, string label, int min, int max)
     {
