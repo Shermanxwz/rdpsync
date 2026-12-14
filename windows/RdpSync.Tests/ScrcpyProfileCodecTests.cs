@@ -241,4 +241,22 @@ public sealed class ScrcpyProfileCodecTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [TestMethod]
+    public void QualityPresetAuto_RoundTripsCleanlyOnWire()
+    {
+        var autoProfile = new ScrcpyProfile
+        {
+            Id = IdA,
+            Name = "Auto Phone",
+            ConnectionMode = ScrcpyConnectionMode.Tcp,
+            AdbHost = "10.0.0.5",
+            QualityPreset = ScrcpyQualityPreset.Auto,
+        };
+        var json = ScrcpyProfileCodec.Encode(new[] { autoProfile });
+        Assert.IsTrue(json.Contains("\"qualityPreset\":\"auto\"", StringComparison.Ordinal));
+        var decoded = ScrcpyProfileCodec.Decode(json);
+        Assert.AreEqual(1, decoded.Count);
+        Assert.AreEqual(ScrcpyQualityPreset.Auto, decoded[0].QualityPreset);
+    }
 }

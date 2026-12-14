@@ -40,6 +40,7 @@ enum class ScrcpyVideoSource(val wire: String) {
 }
 
 enum class ScrcpyQualityPreset(val wire: String) {
+    AUTO("auto"),
     FAST_720P("fast_720p"),
     BALANCED_1080P("balanced_1080p"),
     ORIGINAL("original"),
@@ -137,7 +138,7 @@ data class ScrcpyProfile(
     val sshAuthMethod: ScrcpySshAuthMethod = ScrcpySshAuthMethod.PASSWORD,
     // Video & camera
     val videoSource: ScrcpyVideoSource = ScrcpyVideoSource.DISPLAY,
-    val qualityPreset: ScrcpyQualityPreset = ScrcpyQualityPreset.BALANCED_1080P,
+    val qualityPreset: ScrcpyQualityPreset = ScrcpyQualityPreset.AUTO,
     val videoCodec: ScrcpyVideoCodec = ScrcpyVideoCodec.H264,
     val maxSize: Int = 1920,
     val videoBitRate: Int = 8_000_000,

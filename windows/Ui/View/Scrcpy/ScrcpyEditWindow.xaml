@@ -582,11 +582,11 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="画面、虚拟屏与摄像头" Style="{StaticResource SectionTitleStyle}" Margin="0"/>
                                     <Border Margin="8,0,0,0" Padding="7,2" CornerRadius="6" Background="{DynamicResource RsPrimaryContainerBrush}">
-                                        <TextBlock x:Name="TxtVideoModeBadge" Text="自适应原屏" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource RsOnPrimaryContainerBrush}"/>
+                                        <TextBlock x:Name="TxtVideoModeBadge" Text="智能自适应" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource RsOnPrimaryContainerBrush}"/>
                                     </Border>
                                 </StackPanel>
                                 <TextBlock x:Name="TxtVideoSummary"
-                                           Text="默认自适应手机原屏（均衡 1080p · H.264 · 60fps），无需手动调参"
+                                           Text="自动识别硬件/软编与链路延迟，自适应画质、帧率与码率，无需手动调参"
                                            FontSize="12"
                                            Margin="0,4,0,0"
                                            Foreground="{DynamicResource RsTextSecondaryBrush}"/>
@@ -621,6 +621,7 @@
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="画质档位" Style="{StaticResource FieldLabelStyle}"/>
                                     <ComboBox x:Name="CmbQuality" Style="{StaticResource EditComboStyle}" SelectionChanged="OnQualityPresetChanged">
+                                        <ComboBoxItem Content="智能自适应（推荐）" Tag="auto"/>
                                         <ComboBoxItem Content="极速 720p (4Mbps)" Tag="fast_720p"/>
                                         <ComboBoxItem Content="均衡 1080p (8Mbps)" Tag="balanced_1080p"/>
                                         <ComboBoxItem Content="原画无缩放 (16Mbps)" Tag="original"/>
@@ -647,15 +648,15 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="最大边长 (0=原画)" Style="{StaticResource FieldLabelStyle}"/>
-                                    <TextBox x:Name="TxtMaxSize" Text="1920" Style="{StaticResource EditTextBoxStyle}"/>
+                                    <TextBox x:Name="TxtMaxSize" Text="1920" Style="{StaticResource EditTextBoxStyle}" TextChanged="OnCustomVideoParamChanged"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="帧率上限 (FPS)" Style="{StaticResource FieldLabelStyle}"/>
-                                    <TextBox x:Name="TxtMaxFps" Text="60" Style="{StaticResource EditTextBoxStyle}"/>
+                                    <TextBox x:Name="TxtMaxFps" Text="60" Style="{StaticResource EditTextBoxStyle}" TextChanged="OnCustomVideoParamChanged"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Text="视频码率 (Mbps)" Style="{StaticResource FieldLabelStyle}"/>
-                                    <TextBox x:Name="TxtBitRateMbps" Text="8" Style="{StaticResource EditTextBoxStyle}"/>
+                                    <TextBox x:Name="TxtBitRateMbps" Text="8" Style="{StaticResource EditTextBoxStyle}" TextChanged="OnCustomVideoParamChanged"/>
                                 </StackPanel>
                             </Grid>
 

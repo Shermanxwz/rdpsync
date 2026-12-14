@@ -228,20 +228,78 @@ fun ScrcpyDetailScreen(
                                 }
                             }
 
-                            // Quality preset: 720p / 1080p / Original
+                            // Quality preset: 2x2 capsule grid (Smart Auto / Fast 720p / Balanced 1080p / Original)
                             SegmentedRowSection(label = stringResource(R.string.scrcpy_label_quality)) {
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    val presets = listOf(
+                                val qualityRows = listOf(
+                                    listOf(
+                                        ScrcpyQualityPreset.AUTO to R.string.scrcpy_quality_auto,
                                         ScrcpyQualityPreset.FAST_720P to R.string.scrcpy_quality_720p,
+                                    ),
+                                    listOf(
                                         ScrcpyQualityPreset.BALANCED_1080P to R.string.scrcpy_quality_1080p,
                                         ScrcpyQualityPreset.ORIGINAL to R.string.scrcpy_quality_original,
-                                    )
-                                    presets.forEachIndexed { idx, (preset, labelRes) ->
-                                        SegmentedButton(
-                                            selected = profile.qualityPreset == preset,
-                                            onClick = { onUpdateProfile(profile.copy(qualityPreset = preset)) },
-                                            shape = SegmentedButtonDefaults.itemShape(idx, presets.size),
-                                        ) { Text(stringResource(labelRes), maxLines = 1) }
+                                    ),
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    qualityRows.forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            rowItems.forEach { (preset, labelRes) ->
+                                                val selected = profile.qualityPreset == preset
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    },
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                                        },
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clickable { onUpdateProfile(profile.copy(qualityPreset = preset)) },
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 10.dp, vertical = 11.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(labelRes),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                            color = if (selected) {
+                                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            },
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (profile.qualityPreset == ScrcpyQualityPreset.CUSTOM) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.scrcpy_quality_custom_summary,
+                                                profile.maxFps,
+                                                (profile.videoBitRate / 1_000_000).coerceAtLeast(1),
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
                                     }
                                 }
                             }

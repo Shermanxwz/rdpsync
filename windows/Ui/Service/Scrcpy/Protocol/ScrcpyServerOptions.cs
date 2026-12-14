@@ -33,6 +33,7 @@ public static class ScrcpyServerOptions
 
     public static int EffectiveMaxSize(ScrcpyProfile profile) => profile.QualityPreset switch
     {
+        ScrcpyQualityPreset.Auto => 1920,
         ScrcpyQualityPreset.Fast720p => 1280,
         ScrcpyQualityPreset.Balanced1080p => 1920,
         ScrcpyQualityPreset.Original => 0,
@@ -42,6 +43,7 @@ public static class ScrcpyServerOptions
 
     public static int EffectiveVideoBitRate(ScrcpyProfile profile) => profile.QualityPreset switch
     {
+        ScrcpyQualityPreset.Auto => 8_000_000,
         ScrcpyQualityPreset.Fast720p => 4_000_000,
         ScrcpyQualityPreset.Balanced1080p => 8_000_000,
         ScrcpyQualityPreset.Original => 16_000_000,

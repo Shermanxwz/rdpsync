@@ -168,7 +168,7 @@ class ProductUiInstrumentedTest {
                 sshHost = "sg.example.test",
                 sshPort = 22,
                 sshUsername = "root",
-                qualityPreset = ScrcpyQualityPreset.BALANCED_1080P,
+                qualityPreset = ScrcpyQualityPreset.AUTO,
             ),
             ScrcpyProfile(
                 id = "10000000-0000-0000-0000-000000000002",

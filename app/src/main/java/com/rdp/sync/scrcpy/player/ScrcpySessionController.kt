@@ -13,6 +13,7 @@ import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
 import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyInputMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import com.rdp.sync.network.ssh.LocalSshCredentialStore
 import com.rdp.sync.network.ssh.LocalSshHostPins
@@ -28,6 +29,7 @@ import com.rdp.sync.scrcpy.adb.ApkInstallResult
 import com.rdp.sync.scrcpy.adb.SshTunneledAdbTransport
 import com.rdp.sync.scrcpy.adb.TcpAdbTransport
 import com.rdp.sync.scrcpy.adb.UsbOtgAdbTransport
+import com.rdp.sync.scrcpy.protocol.ScrcpyAdaptivePolicy
 import com.rdp.sync.scrcpy.protocol.ScrcpyAppInfo
 import com.rdp.sync.scrcpy.protocol.ScrcpyCameraInfo
 import com.rdp.sync.scrcpy.protocol.ScrcpyCodecIds
@@ -80,6 +82,7 @@ data class ScrcpySessionUiState(
     val uhidActive: Boolean = false,
     val localImeTakeover: Boolean = true,
     val remoteInputFocused: Boolean = false,
+    val adaptiveSummary: String? = null,
     val errorMessage: String? = null,
     val telemetry: ScrcpyTelemetry = ScrcpyTelemetry(),
 )
@@ -181,9 +184,20 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 )
 
                 _uiState.value = _uiState.value.copy(phase = ScrcpyConnectionPhase.STARTING_STREAM)
+                val adaptiveDecision = if (profile.qualityPreset == ScrcpyQualityPreset.AUTO &&
+                    profile.videoSource == ScrcpyVideoSource.DISPLAY
+                ) {
+                    val t0 = System.nanoTime()
+                    val probeOut = runCatching { client.execShell(ScrcpyAdaptivePolicy.PROBE_COMMAND) }.getOrNull()
+                    val rttMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                    ScrcpyAdaptivePolicy.resolve(profile, probeOut, rttMs)
+                } else {
+                    null
+                }
+                val launchProfile = adaptiveDecision?.effectiveProfile ?: profile
                 val session = ScrcpyProtocolSession.start(
                     adbClient = client,
-                    profile = profile,
+                    profile = launchProfile,
                     controlEnabled = true,
                 )
                 protocolSession = session
@@ -233,6 +247,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     localImeTakeover = profile.localImeTakeover &&
                         profile.videoSource == ScrcpyVideoSource.DISPLAY,
                     remoteInputFocused = false,
+                    adaptiveSummary = adaptiveDecision?.summaryLabel?.takeIf { it.isNotBlank() },
                     errorMessage = null,
                 )
 

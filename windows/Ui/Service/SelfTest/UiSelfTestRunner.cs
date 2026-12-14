@@ -571,7 +571,7 @@ namespace _1RM.Service.SelfTest
                         AdbPort = 5555,
                         RemoteAdbHost = "127.0.0.1",
                         RemoteAdbPort = 5555,
-                        QualityPreset = ScrcpyQualityPreset.Balanced1080p,
+                        QualityPreset = ScrcpyQualityPreset.Auto,
                         VideoCodec = ScrcpyVideoCodec.H264,
                         MaxSize = 1920,
                         MaxFps = 60,

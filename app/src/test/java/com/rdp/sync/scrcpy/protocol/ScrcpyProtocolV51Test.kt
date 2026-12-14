@@ -3,6 +3,7 @@ package com.rdp.sync.scrcpy.protocol
 
 import com.rdp.sync.network.scrcpy.ScrcpyAudioCodec
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.scrcpy.ScrcpyVideoCodec
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import com.rdp.sync.scrcpy.adb.AdbClient
@@ -298,5 +299,61 @@ class ScrcpyProtocolV51Test {
         assertEquals(2, encoders.size)
         assertEquals("h264", encoders[0].codec)
         assertEquals("c2.android.opus.encoder", encoders[1].encoderName)
+    }
+
+    @Test
+    fun adaptivePolicyResolvesRedroidSoftEncoderAndPhysicalHardwareTiers() {
+        val autoProfile = ScrcpyProfile(
+            name = "OVH Redroid 13",
+            qualityPreset = ScrcpyQualityPreset.AUTO,
+            videoCodec = ScrcpyVideoCodec.H265,
+            audioEnabled = true,
+        )
+
+        val redroidProbe = buildString {
+            appendLine("redroid")
+            appendLine("__SEP__")
+            appendLine("")
+            appendLine("__SEP__")
+            appendLine("2")
+            appendLine("__SEP__")
+            appendLine("/vendor/etc/media_codecs.xml:OMX.redroid.h264.encoder")
+            appendLine("/vendor/etc/media_codecs_google_audio.xml:OMX.google.aac.encoder")
+            appendLine("/vendor/etc/media_codecs_google_video.xml:OMX.google.h264.decoder")
+            appendLine("/vendor/etc/media_codecs_google_video.xml:OMX.google.h264.encoder")
+        }
+        val dRedroid = ScrcpyAdaptivePolicy.resolve(autoProfile, redroidProbe, rttMs = 52L)
+        assertTrue(dRedroid.isAdaptiveApplied)
+        assertTrue(dRedroid.isSoftwareOnly)
+        assertEquals(ScrcpyVideoCodec.H264, dRedroid.effectiveProfile.videoCodec)
+        assertEquals(1280, dRedroid.effectiveProfile.maxSize)
+        assertEquals(30, dRedroid.effectiveProfile.maxFps)
+        assertEquals(3_000_000, dRedroid.effectiveProfile.videoBitRate)
+        assertFalse(dRedroid.effectiveProfile.audioEnabled)
+
+        val hwPhoneProbe = "qcom\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.qti.avc.encoder\nc2.android.avc.encoder\n"
+        val dLan = ScrcpyAdaptivePolicy.resolve(autoProfile, hwPhoneProbe, rttMs = 8L)
+        assertTrue(dLan.isAdaptiveApplied)
+        assertFalse(dLan.isSoftwareOnly)
+        assertEquals(1920, dLan.effectiveProfile.maxSize)
+        assertEquals(60, dLan.effectiveProfile.maxFps)
+        assertEquals(10_000_000, dLan.effectiveProfile.videoBitRate)
+        assertTrue(dLan.effectiveProfile.audioEnabled)
+
+        val dWan = ScrcpyAdaptivePolicy.resolve(autoProfile, hwPhoneProbe, rttMs = 50L)
+        assertEquals(1920, dWan.effectiveProfile.maxSize)
+        assertEquals(60, dWan.effectiveProfile.maxFps)
+        assertEquals(6_000_000, dWan.effectiveProfile.videoBitRate)
+
+        val dHighRtt = ScrcpyAdaptivePolicy.resolve(autoProfile, hwPhoneProbe, rttMs = 120L)
+        assertEquals(1280, dHighRtt.effectiveProfile.maxSize)
+        assertEquals(30, dHighRtt.effectiveProfile.maxFps)
+        assertEquals(3_000_000, dHighRtt.effectiveProfile.videoBitRate)
+
+        val custom = autoProfile.copy(qualityPreset = ScrcpyQualityPreset.CUSTOM, maxFps = 45, videoBitRate = 5_000_000)
+        val dCustom = ScrcpyAdaptivePolicy.resolve(custom, redroidProbe, rttMs = 52L)
+        assertFalse(dCustom.isAdaptiveApplied)
+        assertEquals(45, dCustom.effectiveProfile.maxFps)
+        assertEquals(5_000_000, dCustom.effectiveProfile.videoBitRate)
     }
 }

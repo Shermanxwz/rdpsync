@@ -84,4 +84,17 @@ class ScrcpyProfileCodecTest {
         assertEquals(listOf("B-Local", "C", "LocalNew", "RemoteNew"), merged.map { it.name })
         assertEquals(120, merged.first { it.id == baseC.id }.maxFps)
     }
+
+    @Test
+    fun qualityPresetAutoRoundTripsCleanly() {
+        val autoProfile = ScrcpyProfile(
+            id = "99999999-8888-7777-6666-555555555555",
+            name = "Smart Auto Phone",
+            qualityPreset = ScrcpyQualityPreset.AUTO,
+        )
+        val encoded = ScrcpyProfileCodec.encode(listOf(autoProfile))
+        assert(encoded.contains("\"qualityPreset\":\"auto\""))
+        val decoded = ScrcpyProfileCodec.decode(encoded)
+        assertEquals(ScrcpyQualityPreset.AUTO, decoded.single().qualityPreset)
+    }
 }

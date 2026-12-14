@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
@@ -52,6 +53,7 @@ public sealed class ScrcpySessionController : IDisposable
     public ScrcpySessionState State { get; private set; } = ScrcpySessionState.Disconnected;
     public string DeviceName => _protocol?.DeviceName ?? string.Empty;
     public bool AudioDegraded => _protocol?.AudioDegraded ?? false;
+    public ScrcpyAdaptiveDecision? AdaptiveDecision { get; private set; }
     public bool IsRecording => _recorder?.IsRecording ?? false;
     public bool IsMuted
     {
@@ -100,14 +102,18 @@ public sealed class ScrcpySessionController : IDisposable
             await Task.Run(() => ScrcpyServerOptions.EnsureServerDeployed(_adbClient, _syncClient, _loadServerBytes), ct)
                 .ConfigureAwait(false);
 
-            var launchProfile = (enableAudioPlayer && profile.AudioEnabled && profile.AudioCodec != ScrcpyAudioCodec.Raw)
-                ? profile with { AudioCodec = ScrcpyAudioCodec.Raw }
-                : profile;
+            var adaptiveDecision = await ResolveAdaptiveAsync(profile, ct).ConfigureAwait(false);
+            AdaptiveDecision = adaptiveDecision;
+            var effectiveProfile = adaptiveDecision.EffectiveProfile;
+
+            var launchProfile = (enableAudioPlayer && effectiveProfile.AudioEnabled && effectiveProfile.AudioCodec != ScrcpyAudioCodec.Raw)
+                ? effectiveProfile with { AudioCodec = ScrcpyAudioCodec.Raw }
+                : effectiveProfile;
 
             _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true), ct)
                 .ConfigureAwait(false);
 
-            StartMediaAndLoops(profile, enableVideoDecoder, enableAudioPlayer);
+            StartMediaAndLoops(effectiveProfile, enableVideoDecoder, enableAudioPlayer);
         }
         catch (Exception ex)
         {
@@ -162,15 +168,19 @@ public sealed class ScrcpySessionController : IDisposable
             SetState(ScrcpySessionState.DeployingServer, "正在通过 USB 部署 scrcpy-server v5.1...");
             await EnsureUsbServerDeployedAsync(hostBridge, serial, ct).ConfigureAwait(false);
 
-            var launchProfile = (enableAudioPlayer && profile.AudioEnabled && profile.AudioCodec != ScrcpyAudioCodec.Raw)
-                ? profile with { AudioCodec = ScrcpyAudioCodec.Raw }
-                : profile;
+            var adaptiveDecision = await ResolveAdaptiveAsync(profile, ct).ConfigureAwait(false);
+            AdaptiveDecision = adaptiveDecision;
+            var effectiveProfile = adaptiveDecision.EffectiveProfile;
+
+            var launchProfile = (enableAudioPlayer && effectiveProfile.AudioEnabled && effectiveProfile.AudioCodec != ScrcpyAudioCodec.Raw)
+                ? effectiveProfile with { AudioCodec = ScrcpyAudioCodec.Raw }
+                : effectiveProfile;
 
             _protocol = await Task.Run(
                 () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, launchProfile, controlEnabled: true, ct: ct),
                 ct).ConfigureAwait(false);
 
-            StartMediaAndLoops(profile, enableVideoDecoder, enableAudioPlayer);
+            StartMediaAndLoops(effectiveProfile, enableVideoDecoder, enableAudioPlayer);
         }
         catch (Exception ex)
         {
@@ -183,6 +193,9 @@ public sealed class ScrcpySessionController : IDisposable
     private void StartMediaAndLoops(ScrcpyProfile profile, bool enableVideoDecoder, bool enableAudioPlayer)
     {
         if (_protocol is null) return;
+
+        if (AdaptiveDecision is { IsAdaptiveApplied: true } decision && !string.IsNullOrWhiteSpace(decision.NoticeText))
+            NoticeRaised?.Invoke(decision.NoticeText);
 
         if (_protocol.AudioDegraded)
             NoticeRaised?.Invoke("远端设备不支持音频采集，已自动降级为纯画面模式。");
@@ -275,6 +288,25 @@ public sealed class ScrcpySessionController : IDisposable
         await proc.WaitForExitAsync(ct).ConfigureAwait(false);
         if (proc.ExitCode != 0)
             throw new IOException($"USB adb push failed (exit {proc.ExitCode}): {stderr.Trim()}");
+    }
+
+    private async Task<ScrcpyAdaptiveDecision> ResolveAdaptiveAsync(ScrcpyProfile profile, CancellationToken ct)
+    {
+        if (profile.QualityPreset != ScrcpyQualityPreset.Auto || profile.VideoSource != ScrcpyVideoSource.Display)
+            return new ScrcpyAdaptiveDecision(profile, false, false, 0, string.Empty);
+
+        var sw = Stopwatch.StartNew();
+        string probeOutput = string.Empty;
+        try
+        {
+            probeOutput = await ExecShellViaActiveLinkAsync(ScrcpyAdaptivePolicy.ProbeCommand, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Fall back safely to balanced defaults if shell probe fails
+        }
+        sw.Stop();
+        return ScrcpyAdaptivePolicy.Resolve(profile, probeOutput, sw.ElapsedMilliseconds);
     }
 
     private async Task<string> ExecShellViaActiveLinkAsync(string command, CancellationToken ct)

@@ -176,4 +176,68 @@ public sealed class ScrcpyProtocolV51Tests
         Assert.IsTrue(apps[0].IsSystem);
         Assert.AreEqual("com.termux", apps[1].PackageName);
     }
+
+    [TestMethod]
+    public void AdaptivePolicy_ResolvesRedroidSoftEncoderAndPhysicalHardwareTiers()
+    {
+        var autoProfile = new ScrcpyProfile
+        {
+            Id = "77777777-7777-7777-7777-777777777777",
+            Name = "OVH Redroid 13",
+            ConnectionMode = ScrcpyConnectionMode.SshTunnel,
+            SshHost = "hk.example.test",
+            SshUsername = "root",
+            QualityPreset = ScrcpyQualityPreset.Auto,
+            VideoCodec = ScrcpyVideoCodec.H265,
+            AudioEnabled = true,
+        };
+
+        // 1. Authentic OVH 2-core redroid13 probe output -> H.264, 1280 cap, 30fps, 3Mbps, audio disabled
+        const string redroidProbe =
+            "redroid\n__SEP__\n\n__SEP__\n2\n__SEP__\n"
+            + "/vendor/etc/media_codecs.xml:OMX.redroid.h264.encoder\n"
+            + "/vendor/etc/media_codecs_google_audio.xml:OMX.google.aac.encoder\n"
+            + "/vendor/etc/media_codecs_google_video.xml:OMX.google.h264.decoder\n"
+            + "/vendor/etc/media_codecs_google_video.xml:OMX.google.h264.encoder\n";
+        var dRedroid = ScrcpyAdaptivePolicy.Resolve(autoProfile, redroidProbe, rttMs: 52);
+        Assert.IsTrue(dRedroid.IsAdaptiveApplied);
+        Assert.IsTrue(dRedroid.IsSoftwareOnly);
+        Assert.AreEqual(ScrcpyVideoCodec.H264, dRedroid.EffectiveProfile.VideoCodec);
+        Assert.AreEqual(1280, dRedroid.EffectiveProfile.MaxSize);
+        Assert.AreEqual(30, dRedroid.EffectiveProfile.MaxFps);
+        Assert.AreEqual(3_000_000, dRedroid.EffectiveProfile.VideoBitRate);
+        Assert.IsFalse(dRedroid.EffectiveProfile.AudioEnabled);
+
+        // 2. Physical phone with Qualcomm hardware encoder on LAN (8ms) -> 1920, 60fps, 10Mbps, audio preserved
+        const string hwPhoneProbe =
+            "qcom\n__SEP__\n0\n__SEP__\n8\n__SEP__\n"
+            + "c2.qti.avc.encoder\n"
+            + "c2.android.avc.encoder\n";
+        var dLan = ScrcpyAdaptivePolicy.Resolve(autoProfile, hwPhoneProbe, rttMs: 8);
+        Assert.IsTrue(dLan.IsAdaptiveApplied);
+        Assert.IsFalse(dLan.IsSoftwareOnly);
+        Assert.AreEqual(1920, dLan.EffectiveProfile.MaxSize);
+        Assert.AreEqual(60, dLan.EffectiveProfile.MaxFps);
+        Assert.AreEqual(10_000_000, dLan.EffectiveProfile.VideoBitRate);
+        Assert.IsTrue(dLan.EffectiveProfile.AudioEnabled);
+
+        // 3. Physical phone on HK-SG WAN (50ms) -> 1920, 60fps, 6Mbps
+        var dWan = ScrcpyAdaptivePolicy.Resolve(autoProfile, hwPhoneProbe, rttMs: 50);
+        Assert.AreEqual(1920, dWan.EffectiveProfile.MaxSize);
+        Assert.AreEqual(60, dWan.EffectiveProfile.MaxFps);
+        Assert.AreEqual(6_000_000, dWan.EffectiveProfile.VideoBitRate);
+
+        // 4. Physical phone on high-latency cellular (120ms) -> 1280, 30fps, 3Mbps
+        var dHighRtt = ScrcpyAdaptivePolicy.Resolve(autoProfile, hwPhoneProbe, rttMs: 120);
+        Assert.AreEqual(1280, dHighRtt.EffectiveProfile.MaxSize);
+        Assert.AreEqual(30, dHighRtt.EffectiveProfile.MaxFps);
+        Assert.AreEqual(3_000_000, dHighRtt.EffectiveProfile.VideoBitRate);
+
+        // 5. Explicit Custom preset bypasses Auto adaptation completely
+        var customProfile = autoProfile with { QualityPreset = ScrcpyQualityPreset.Custom, MaxFps = 45, VideoBitRate = 5_000_000 };
+        var dCustom = ScrcpyAdaptivePolicy.Resolve(customProfile, redroidProbe, rttMs: 52);
+        Assert.IsFalse(dCustom.IsAdaptiveApplied);
+        Assert.AreEqual(45, dCustom.EffectiveProfile.MaxFps);
+        Assert.AreEqual(5_000_000, dCustom.EffectiveProfile.VideoBitRate);
+    }
 }

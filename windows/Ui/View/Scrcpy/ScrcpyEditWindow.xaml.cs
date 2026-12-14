@@ -52,7 +52,7 @@ public partial class ScrcpyEditWindow : Window
             AdbHost = "127.0.0.1",
             AdbPort = 5555,
             SshPort = 22,
-            QualityPreset = ScrcpyQualityPreset.Balanced1080p,
+            QualityPreset = ScrcpyQualityPreset.Auto,
             VideoCodec = ScrcpyVideoCodec.H264,
             MaxSize = 1920,
             MaxFps = 60,
@@ -295,8 +295,10 @@ public partial class ScrcpyEditWindow : Window
             "av1" => "AV1",
             _ => "H.264",
         };
-        var qualityLabel = SelectedTag(CmbQuality) switch
+        var qualityTag = SelectedTag(CmbQuality) ?? "auto";
+        var qualityLabel = qualityTag switch
         {
+            "auto" => "智能自适应",
             "fast_720p" => "极速 720p",
             "original" => "原画",
             "custom" => "自定义",
@@ -319,10 +321,15 @@ public partial class ScrcpyEditWindow : Window
             TxtVideoModeBadge.Text = "虚拟屏自适应";
             TxtVideoSummary.Text = $"独立虚拟屏（拉伸窗口自动调整分辨率） · {qualityLabel} · {codecLabel}";
         }
+        else if (qualityTag == "auto")
+        {
+            TxtVideoModeBadge.Text = "智能自适应";
+            TxtVideoSummary.Text = "自动识别硬件/软编与链路延迟，自适应原屏画质、帧率与码率（点右侧可自定义）";
+        }
         else
         {
-            TxtVideoModeBadge.Text = "自适应原屏";
-            TxtVideoSummary.Text = $"默认自适应手机原屏（{qualityLabel} · {codecLabel} · {TxtMaxFps.Text}fps），无需手动调参";
+            TxtVideoModeBadge.Text = qualityLabel;
+            TxtVideoSummary.Text = $"原屏自适应（{qualityLabel} · {codecLabel} · {TxtMaxFps.Text}fps · {TxtBitRateMbps.Text}Mbps）";
         }
     }
 
@@ -343,23 +350,54 @@ public partial class ScrcpyEditWindow : Window
     private void OnQualityPresetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressPresetEvent || TxtMaxSize is null) return;
-        switch (SelectedTag(CmbQuality))
+        _suppressPresetEvent = true;
+        try
         {
-            case "fast_720p":
-                TxtMaxSize.Text = "1280";
-                TxtMaxFps.Text = "60";
-                TxtBitRateMbps.Text = "4";
-                break;
-            case "balanced_1080p":
-                TxtMaxSize.Text = "1920";
-                TxtMaxFps.Text = "60";
-                TxtBitRateMbps.Text = "8";
-                break;
-            case "original":
-                TxtMaxSize.Text = "0";
-                TxtMaxFps.Text = "60";
-                TxtBitRateMbps.Text = "16";
-                break;
+            switch (SelectedTag(CmbQuality))
+            {
+                case "auto":
+                    TxtMaxSize.Text = "1920";
+                    TxtMaxFps.Text = "60";
+                    TxtBitRateMbps.Text = "8";
+                    break;
+                case "fast_720p":
+                    TxtMaxSize.Text = "1280";
+                    TxtMaxFps.Text = "60";
+                    TxtBitRateMbps.Text = "4";
+                    break;
+                case "balanced_1080p":
+                    TxtMaxSize.Text = "1920";
+                    TxtMaxFps.Text = "60";
+                    TxtBitRateMbps.Text = "8";
+                    break;
+                case "original":
+                    TxtMaxSize.Text = "0";
+                    TxtMaxFps.Text = "60";
+                    TxtBitRateMbps.Text = "16";
+                    break;
+            }
+        }
+        finally
+        {
+            _suppressPresetEvent = false;
+        }
+        UpdateVideoSummary();
+    }
+
+    private void OnCustomVideoParamChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressPresetEvent || CmbQuality is null) return;
+        if (SelectedTag(CmbQuality) != "custom")
+        {
+            _suppressPresetEvent = true;
+            try
+            {
+                SelectByTag(CmbQuality, "custom");
+            }
+            finally
+            {
+                _suppressPresetEvent = false;
+            }
         }
         UpdateVideoSummary();
     }
@@ -445,7 +483,7 @@ public partial class ScrcpyEditWindow : Window
                 SshUsername = sshUser,
                 SshAuthMethod = sshAuth,
                 VideoSource = ScrcpyWireEnums.ParseVideoSource(SelectedTag(CmbVideoSource) ?? "display"),
-                QualityPreset = ScrcpyWireEnums.ParseQualityPreset(SelectedTag(CmbQuality) ?? "balanced_1080p"),
+                QualityPreset = ScrcpyWireEnums.ParseQualityPreset(SelectedTag(CmbQuality) ?? "auto"),
                 VideoCodec = ScrcpyWireEnums.ParseVideoCodec(SelectedTag(CmbVideoCodec) ?? "h264"),
                 MaxSize = maxSize,
                 MaxFps = maxFps,

@@ -157,7 +157,9 @@ fun ScrcpyEditScreen(
     var usbSerial by remember(initial) { mutableStateOf(initial?.usbSerial.orEmpty()) }
 
     var advancedExpanded by remember { mutableStateOf(false) }
+    var qualityPreset by remember(initial) { mutableStateOf(initial?.qualityPreset ?: ScrcpyQualityPreset.AUTO) }
     var videoCodec by remember(initial) { mutableStateOf(initial?.videoCodec ?: ScrcpyVideoCodec.H264) }
+    var maxSize by remember(initial) { mutableStateOf((initial?.maxSize ?: 1920).toString()) }
     var maxFps by remember(initial) { mutableStateOf((initial?.maxFps ?: 60).toString()) }
     var bitrateMbps by remember(initial) { mutableStateOf(((initial?.videoBitRate ?: 8_000_000) / 1_000_000).toString()) }
     var displayId by remember(initial) { mutableStateOf((initial?.displayId ?: 0).toString()) }
@@ -453,12 +455,41 @@ fun ScrcpyEditScreen(
                                     .fillMaxWidth()
                                     .clickable { advancedExpanded = !advancedExpanded },
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.scrcpy_advanced_section),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.scrcpy_advanced_section),
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    val summaryText = if (qualityPreset == ScrcpyQualityPreset.AUTO) {
+                                        stringResource(R.string.scrcpy_advanced_auto_summary)
+                                    } else {
+                                        val codecLabel = when (videoCodec) {
+                                            ScrcpyVideoCodec.H264 -> "H.264"
+                                            ScrcpyVideoCodec.H265 -> "H.265"
+                                            ScrcpyVideoCodec.AV1 -> "AV1"
+                                        }
+                                        stringResource(
+                                            R.string.scrcpy_advanced_custom_summary,
+                                            codecLabel,
+                                            maxFps.toIntOrNull() ?: 60,
+                                            bitrateMbps.toIntOrNull() ?: 8,
+                                        )
+                                    }
+                                    Text(
+                                        text = summaryText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (qualityPreset == ScrcpyQualityPreset.AUTO) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
                                 Icon(
                                     if (advancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                     contentDescription = null,
@@ -469,6 +500,84 @@ fun ScrcpyEditScreen(
                                     modifier = Modifier.padding(top = 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
+                                    Text(
+                                        text = stringResource(R.string.scrcpy_label_quality),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    val presetRows = listOf(
+                                        listOf(
+                                            ScrcpyQualityPreset.AUTO to R.string.scrcpy_quality_auto,
+                                            ScrcpyQualityPreset.FAST_720P to R.string.scrcpy_quality_720p,
+                                        ),
+                                        listOf(
+                                            ScrcpyQualityPreset.BALANCED_1080P to R.string.scrcpy_quality_1080p,
+                                            ScrcpyQualityPreset.ORIGINAL to R.string.scrcpy_quality_original,
+                                        ),
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        presetRows.forEach { rowItems ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                rowItems.forEach { (preset, labelRes) ->
+                                                    val selected = qualityPreset == preset
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                                        },
+                                                        border = BorderStroke(
+                                                            1.dp,
+                                                            if (selected) MaterialTheme.colorScheme.primary
+                                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                                        ),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clickable {
+                                                                qualityPreset = preset
+                                                                when (preset) {
+                                                                    ScrcpyQualityPreset.AUTO -> {
+                                                                        maxSize = "1920"; maxFps = "60"; bitrateMbps = "8"
+                                                                    }
+                                                                    ScrcpyQualityPreset.FAST_720P -> {
+                                                                        maxSize = "1280"; maxFps = "60"; bitrateMbps = "4"
+                                                                    }
+                                                                    ScrcpyQualityPreset.BALANCED_1080P -> {
+                                                                        maxSize = "1920"; maxFps = "60"; bitrateMbps = "8"
+                                                                    }
+                                                                    ScrcpyQualityPreset.ORIGINAL -> {
+                                                                        maxSize = "0"; maxFps = "60"; bitrateMbps = "16"
+                                                                    }
+                                                                    ScrcpyQualityPreset.CUSTOM -> Unit
+                                                                }
+                                                            },
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 8.dp, vertical = 9.dp),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(labelRes),
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = if (selected) {
+                                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSurface
+                                                                },
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = stringResource(R.string.scrcpy_field_codec),
                                         style = MaterialTheme.typography.labelMedium,
@@ -488,10 +597,24 @@ fun ScrcpyEditScreen(
                                             ) { Text(label) }
                                         }
                                     }
+                                    OutlinedTextField(
+                                        value = maxSize,
+                                        onValueChange = {
+                                            maxSize = it.filter(Char::isDigit).take(4)
+                                            qualityPreset = ScrcpyQualityPreset.CUSTOM
+                                        },
+                                        label = { Text(stringResource(R.string.scrcpy_field_max_size)) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         OutlinedTextField(
                                             value = maxFps,
-                                            onValueChange = { maxFps = it.filter(Char::isDigit).take(3) },
+                                            onValueChange = {
+                                                maxFps = it.filter(Char::isDigit).take(3)
+                                                qualityPreset = ScrcpyQualityPreset.CUSTOM
+                                            },
                                             label = { Text(stringResource(R.string.scrcpy_field_max_fps)) },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             singleLine = true,
@@ -499,7 +622,10 @@ fun ScrcpyEditScreen(
                                         )
                                         OutlinedTextField(
                                             value = bitrateMbps,
-                                            onValueChange = { bitrateMbps = it.filter(Char::isDigit).take(2) },
+                                            onValueChange = {
+                                                bitrateMbps = it.filter(Char::isDigit).take(2)
+                                                qualityPreset = ScrcpyQualityPreset.CUSTOM
+                                            },
                                             label = { Text(stringResource(R.string.scrcpy_field_bitrate_mbps)) },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             singleLine = true,
@@ -538,6 +664,7 @@ fun ScrcpyEditScreen(
                             .height(50.dp),
                         onClick = {
                             try {
+                                val parsedMaxSize = (maxSize.toIntOrNull() ?: 1920).coerceIn(0, 8192)
                                 val parsedBitrate = ((bitrateMbps.toIntOrNull() ?: 8).coerceIn(1, 100)) * 1_000_000
                                 val parsedFps = (maxFps.toIntOrNull() ?: 60).coerceIn(0, 240)
                                 val parsedDisplay = (displayId.toIntOrNull() ?: 0).coerceIn(0, 64)
@@ -553,13 +680,10 @@ fun ScrcpyEditScreen(
                                     sshPort = (sshPort.toIntOrNull() ?: 22).coerceIn(1, 65535),
                                     sshUsername = if (mode == ScrcpyConnectionMode.SSH_TUNNEL) sshUsername.trim().ifBlank { null } else null,
                                     videoCodec = videoCodec,
+                                    maxSize = parsedMaxSize,
                                     maxFps = parsedFps,
                                     videoBitRate = parsedBitrate,
-                                    qualityPreset = if (parsedBitrate != base.videoBitRate && initial != null) {
-                                        ScrcpyQualityPreset.CUSTOM
-                                    } else {
-                                        base.qualityPreset
-                                    },
+                                    qualityPreset = qualityPreset,
                                     displayId = parsedDisplay,
                                     newDisplaySpec = newDisplaySpec.trim().ifBlank { null },
                                 )

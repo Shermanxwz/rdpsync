@@ -26,6 +26,7 @@ public enum ScrcpyVideoSource
 
 public enum ScrcpyQualityPreset
 {
+    Auto,
     Fast720p,
     Balanced1080p,
     Original,
@@ -123,6 +124,7 @@ public static class ScrcpyWireEnums
 
     public static string ToWire(this ScrcpyQualityPreset value) => value switch
     {
+        ScrcpyQualityPreset.Auto => "auto",
         ScrcpyQualityPreset.Fast720p => "fast_720p",
         ScrcpyQualityPreset.Balanced1080p => "balanced_1080p",
         ScrcpyQualityPreset.Original => "original",
@@ -132,6 +134,7 @@ public static class ScrcpyWireEnums
 
     public static ScrcpyQualityPreset ParseQualityPreset(string wire) => wire switch
     {
+        "auto" => ScrcpyQualityPreset.Auto,
         "fast_720p" => ScrcpyQualityPreset.Fast720p,
         "balanced_1080p" => ScrcpyQualityPreset.Balanced1080p,
         "original" => ScrcpyQualityPreset.Original,
@@ -271,7 +274,7 @@ public sealed record ScrcpyProfile
 
     // Video & Quality
     public ScrcpyVideoSource VideoSource { get; init; } = ScrcpyVideoSource.Display;
-    public ScrcpyQualityPreset QualityPreset { get; init; } = ScrcpyQualityPreset.Balanced1080p;
+    public ScrcpyQualityPreset QualityPreset { get; init; } = ScrcpyQualityPreset.Auto;
     public ScrcpyVideoCodec VideoCodec { get; init; } = ScrcpyVideoCodec.H264;
     public int MaxSize { get; init; } = 1920;
     public int MaxFps { get; init; } = 60;

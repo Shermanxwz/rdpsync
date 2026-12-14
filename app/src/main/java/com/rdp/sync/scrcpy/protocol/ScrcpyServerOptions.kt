@@ -22,6 +22,7 @@ object ScrcpyServerOptions {
     }
 
     fun effectiveMaxSize(profile: ScrcpyProfile): Int = when (profile.qualityPreset) {
+        ScrcpyQualityPreset.AUTO -> 1920
         ScrcpyQualityPreset.FAST_720P -> 1280
         ScrcpyQualityPreset.BALANCED_1080P -> 1920
         ScrcpyQualityPreset.ORIGINAL -> 0
@@ -29,6 +30,7 @@ object ScrcpyServerOptions {
     }
 
     fun effectiveVideoBitRate(profile: ScrcpyProfile): Int = when (profile.qualityPreset) {
+        ScrcpyQualityPreset.AUTO -> 8_000_000
         ScrcpyQualityPreset.FAST_720P -> 4_000_000
         ScrcpyQualityPreset.BALANCED_1080P -> 8_000_000
         ScrcpyQualityPreset.ORIGINAL -> 16_000_000

@@ -1,9 +1,13 @@
 package com.rdp.sync.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +42,7 @@ fun DeviceEditScreen(device: Device?, onSave: (Device) -> Unit, onCancel: () -> 
     var rdpServerName by rememberSaveable(device?.id) { mutableStateOf(device?.rdpServerName.orEmpty()) }
     var adminSession by rememberSaveable(device?.id) { mutableStateOf(device?.adminSession ?: false) }
     var showPassword by remember { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable(device?.id) { mutableStateOf(false) }
     var attemptedSave by remember { mutableStateOf(false) }
     val port = portText.toIntOrNull()
     val validPort = port != null && port in 1..65535
@@ -86,26 +91,78 @@ fun DeviceEditScreen(device: Device?, onSave: (Device) -> Unit, onCancel: () -> 
                             stringResource(if (showPassword) R.string.hide_password else R.string.show_password))
                     } }, modifier = Modifier.fillMaxWidth())
                 Text(stringResource(R.string.credentials_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionHeading(stringResource(R.string.advanced_section), stringResource(R.string.advanced_help))
-                OutlinedTextField(domain, { domain = it }, label = { Text(stringResource(R.string.domain)) }, singleLine = true,
-                    enabled = !isSaving, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(rdpServerName, { rdpServerName = it }, label = { Text(stringResource(R.string.server_name)) },
-                    placeholder = { Text(stringResource(R.string.server_name_hint)) }, supportingText = { Text(stringResource(R.string.server_name_help)) },
-                    singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth())
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .toggleable(value = adminSession, enabled = !isSaving, role = Role.Switch, onValueChange = { adminSession = it }),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                val advancedSummary = remember(domain, rdpServerName, adminSession) {
+                    buildList {
+                        if (domain.isNotBlank()) add(domain.trim())
+                        if (rdpServerName.isNotBlank()) add(rdpServerName.trim())
+                        if (adminSession) add("/admin")
+                    }.joinToString(" · ")
+                }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.admin_session_title), style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(R.string.admin_session_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isSaving) { advancedExpanded = !advancedExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.advanced_section),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = advancedSummary.ifBlank { stringResource(R.string.advanced_help) },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (advancedSummary.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            Icon(
+                                imageVector = if (advancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        AnimatedVisibility(visible = advancedExpanded) {
+                            Column(
+                                modifier = Modifier.padding(top = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                OutlinedTextField(domain, { domain = it }, label = { Text(stringResource(R.string.domain)) }, singleLine = true,
+                                    enabled = !isSaving, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(rdpServerName, { rdpServerName = it }, label = { Text(stringResource(R.string.server_name)) },
+                                    placeholder = { Text(stringResource(R.string.server_name_hint)) }, supportingText = { Text(stringResource(R.string.server_name_help)) },
+                                    singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth())
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .toggleable(value = adminSession, enabled = !isSaving, role = Role.Switch, onValueChange = { adminSession = it }),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(stringResource(R.string.admin_session_title), style = MaterialTheme.typography.titleSmall)
+                                        Text(stringResource(R.string.admin_session_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = adminSession, onCheckedChange = null, enabled = !isSaving)
+                                }
+                            }
+                        }
                     }
-                    Switch(checked = adminSession, onCheckedChange = null, enabled = !isSaving)
                 }
                 Button(onClick = ::save, enabled = canSave, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                     if (isSaving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
