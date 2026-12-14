@@ -544,7 +544,7 @@ fun ScrcpySessionRoute(
             }
         }
 
-        // Bottom Bar: Direct Native Local IME Strip (while typing) OR Persistent Back/Home/Recents/Keys/Tools Dock
+        // Bottom Bar: Direct Native Local IME Strip (while typing) OR Persistent Back · Home · Recents · Keys · Tools Dock
         if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
             if (localKeyboardOpen) {
                 ScrcpyDirectImeStrip(

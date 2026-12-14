@@ -7,6 +7,7 @@ import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Environment
+import android.view.KeyEvent
 import android.view.Surface
 import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
 import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
