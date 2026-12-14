@@ -11,36 +11,43 @@ namespace _1RM.Service.Scrcpy.Protocol;
 
 public static class ScrcpyCodecIds
 {
+    // Video
     public const int H264 = 0x68323634; // "h264"
     public const int H265 = 0x68323635; // "h265"
     public const int Av1 = 0x00617631;  // "\0av1"
+
+    // Audio
     public const int Opus = 0x6f707573; // "opus"
     public const int Aac = 0x00616163;  // "\0aac"
+    public const int Flac = 0x666c6163; // "flac"
     public const int Raw = 0x00726177;  // "\0raw"
+
+    // Special status codes
     public const int Disabled = 0;
     public const int Error = 1;
 
     public static string NameOf(int codecId) => codecId switch
     {
-        H264 => "H.264",
-        H265 => "H.265",
-        Av1 => "AV1",
-        Opus => "Opus",
-        Aac => "AAC",
-        Raw => "RAW",
-        Disabled => "Disabled",
-        Error => "Error",
-        _ => $"0x{(uint)codecId:X8}",
+        H264 => "h264",
+        H265 => "h265",
+        Av1 => "av1",
+        Opus => "opus",
+        Aac => "aac",
+        Flac => "flac",
+        Raw => "raw",
+        Disabled => "disabled",
+        Error => "error",
+        _ => $"0x{(uint)codecId:x8}",
     };
 }
 
 public abstract record ScrcpyPacket
 {
     /// <summary>
-    /// <c>scrcpy-server v5.1</c> session packet: 12B header (<c>pts=-1, size=0xFFFFFFFF</c>)
-    /// followed by 12B metadata (<c>4B codecId + 4B width + 4B height</c>). No payload follows.
+    /// <c>scrcpy-server v5.1</c> Session Change Header (12 bytes total, NO trailing payload):
+    /// <c>int32 flags</c> (bit 31 = PACKET_FLAG_SESSION; bit 0 = isClientResize) + <c>int32 width</c> + <c>int32 height</c>.
     /// </summary>
-    public sealed record Session(int CodecId, int Width, int Height) : ScrcpyPacket;
+    public sealed record Session(int Flags, bool IsClientResize, int Width, int Height) : ScrcpyPacket;
 
     public sealed record Config(byte[] Data) : ScrcpyPacket;
 
@@ -48,19 +55,19 @@ public abstract record ScrcpyPacket
 }
 
 /// <summary>
-/// Byte-exact reader for <c>scrcpy-server v5.1</c> video/audio elementary packet streams.
+/// Parses <c>scrcpy-server v5.1</c> 12-byte big-endian session/config/frame headers and payloads.
 /// </summary>
 public sealed class ScrcpyPacketReader
 {
-    public const long ConfigFlag = unchecked((long)(1UL << 63));
-    public const long KeyFrameFlag = 1L << 62;
-    public const long PtsMask = ~(ConfigFlag | KeyFrameFlag);
-    public const int SessionSizeSentinel = -1; // 0xFFFFFFFF
-    public const int MaxPacketBytes = 32 * 1024 * 1024;
+    public const ulong PacketFlagSession = 1UL << 63;
+    public const ulong PacketFlagConfig = 1UL << 62;
+    public const ulong PacketFlagKeyFrame = 1UL << 61;
+    public const ulong FlagsMask = 7UL << 61;
+    public const int SessionFlagClientResize = 1;
+    public const int MaxPacketBytes = 16 * 1024 * 1024;
 
     private readonly Stream _input;
     private readonly byte[] _headerBuf = new byte[12];
-    private readonly byte[] _sessionBuf = new byte[12];
 
     public ScrcpyPacketReader(Stream input)
     {
@@ -69,67 +76,69 @@ public sealed class ScrcpyPacketReader
 
     public ScrcpyPacket? ReadNext()
     {
-        if (!TryReadExact(_headerBuf, 0, 12))
+        if (!ReadFullyOrEof(_headerBuf))
             return null;
 
-        var ptsAndFlags = BinaryPrimitives.ReadInt64BigEndian(_headerBuf.AsSpan(0, 8));
-        var packetSize = BinaryPrimitives.ReadInt32BigEndian(_headerBuf.AsSpan(8, 4));
+        var ptsAndFlags = BinaryPrimitives.ReadUInt64BigEndian(_headerBuf.AsSpan(0, 8));
+        var sizeOrHeight = BinaryPrimitives.ReadInt32BigEndian(_headerBuf.AsSpan(8, 4));
 
-        // scrcpy v5.1 Session Packet: pts == -1 && packetSize == 0xFFFFFFFF -> 12B (codecId, width, height), NO payload!
-        if (ptsAndFlags == -1L && packetSize == SessionSizeSentinel)
+        if ((ptsAndFlags & PacketFlagSession) != 0UL)
         {
-            ReadExactOrThrow(_sessionBuf, 0, 12);
-            var codecId = BinaryPrimitives.ReadInt32BigEndian(_sessionBuf.AsSpan(0, 4));
-            var width = BinaryPrimitives.ReadInt32BigEndian(_sessionBuf.AsSpan(4, 4));
-            var height = BinaryPrimitives.ReadInt32BigEndian(_sessionBuf.AsSpan(8, 4));
-            return new ScrcpyPacket.Session(codecId, width, height);
+            // v5.1: NO payload! Reinterpret the 12 header bytes as (int32 flags, int32 width, int32 height).
+            var flags = BinaryPrimitives.ReadInt32BigEndian(_headerBuf.AsSpan(0, 4));
+            var width = BinaryPrimitives.ReadInt32BigEndian(_headerBuf.AsSpan(4, 4));
+            var height = sizeOrHeight;
+            var isClientResize = (flags & SessionFlagClientResize) != 0;
+            return new ScrcpyPacket.Session(flags, isClientResize, width, height);
         }
 
-        if (packetSize < 0 || packetSize > MaxPacketBytes)
-            throw new IOException($"Invalid scrcpy packet size: {packetSize}.");
+        if (sizeOrHeight < 0 || sizeOrHeight > MaxPacketBytes)
+            throw new IOException($"Invalid scrcpy packet size: {sizeOrHeight}");
 
-        var payload = packetSize == 0 ? Array.Empty<byte>() : new byte[packetSize];
-        if (packetSize > 0)
-            ReadExactOrThrow(payload, 0, packetSize);
+        var payload = new byte[sizeOrHeight];
+        ReadFullyExact(payload);
 
-        var isConfig = (ptsAndFlags & ConfigFlag) != 0;
-        if (isConfig)
+        if ((ptsAndFlags & PacketFlagConfig) != 0UL)
             return new ScrcpyPacket.Config(payload);
 
-        var isKeyFrame = (ptsAndFlags & KeyFrameFlag) != 0;
-        var ptsUs = ptsAndFlags & PtsMask;
+        var isKeyFrame = (ptsAndFlags & PacketFlagKeyFrame) != 0UL;
+        var ptsUs = (long)(ptsAndFlags & ~FlagsMask);
         return new ScrcpyPacket.Frame(ptsUs, isKeyFrame, payload);
     }
 
-    private bool TryReadExact(byte[] buffer, int offset, int count)
+    private bool ReadFullyOrEof(byte[] buf)
     {
-        var readTotal = 0;
-        while (readTotal < count)
+        var pos = 0;
+        while (pos < buf.Length)
         {
-            var n = _input.Read(buffer, offset + readTotal, count - readTotal);
+            var n = _input.Read(buf, pos, buf.Length - pos);
             if (n <= 0)
             {
-                if (readTotal == 0) return false;
-                throw new EndOfStreamException($"Scrcpy stream truncated after {readTotal}/{count} bytes.");
+                if (pos == 0) return false;
+                throw new EndOfStreamException($"Truncated scrcpy packet header ({pos}/{buf.Length} bytes).");
             }
-            readTotal += n;
+            pos += n;
         }
         return true;
     }
 
-    private void ReadExactOrThrow(byte[] buffer, int offset, int count)
+    private void ReadFullyExact(byte[] buf)
     {
-        var readTotal = 0;
-        while (readTotal < count)
+        var pos = 0;
+        while (pos < buf.Length)
         {
-            var n = _input.Read(buffer, offset + readTotal, count - readTotal);
+            var n = _input.Read(buf, pos, buf.Length - pos);
             if (n <= 0)
-                throw new EndOfStreamException($"Scrcpy stream closed after {readTotal}/{count} bytes.");
-            readTotal += n;
+                throw new EndOfStreamException($"Truncated scrcpy packet payload ({pos}/{buf.Length} bytes).");
+            pos += n;
         }
     }
 }
 
+/// <summary>
+/// Active <c>scrcpy-server v5.1</c> wire session managing the server shell process and
+/// Video / Audio / Control <c>localabstract:scrcpy_&lt;scid&gt;</c> sockets.
+/// </summary>
 /// <summary>
 /// Manages an active <c>scrcpy-server v5.1</c> protocol session over ADB (direct TCP/SSH <see cref="AdbClient"/>
 /// or USB <see cref="AdbHostBridgeClient"/> smart-socket):
