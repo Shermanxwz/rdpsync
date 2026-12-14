@@ -81,7 +81,7 @@
     <string name="scrcpy_label_quality">Quality</string>
     <string name="scrcpy_quality_auto">Smart Auto</string>
     <string name="scrcpy_quality_720p">Fast 720p</string>
-    <string name="scrcpy_quality_1080p">Balanced 1080p</string>
+    <string name="scrcpy_quality_1080p">HD 1080p</string>
     <string name="scrcpy_quality_original">Original</string>
     <string name="scrcpy_quality_custom_summary">Custom · %1$dfps · %2$dMbps</string>
     <string name="scrcpy_label_audio">Audio</string>
