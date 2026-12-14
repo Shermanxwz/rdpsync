@@ -34,6 +34,7 @@ JSch 2.28.9 ([upstream release](https://github.com/mwiede/jsch/releases/tag/jsch
 ## Bundled scrcpy-server v5.1
 
 - [Genymobile/scrcpy](https://github.com/Genymobile/scrcpy/releases/tag/v5.1) `scrcpy-server-v5.1` (`734514` bytes, SHA-256 `7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`) is restored at build time by [`scripts/restore-scrcpy-server.py`](scripts/restore-scrcpy-server.py) into `assets/scrcpy/scrcpy-server.jar` and never committed as a binary blob in Git. Its [Apache 2.0 license](app/src/main/assets/third_party/scrcpy-5.1-LICENSE.txt) is preserved in the APK at `assets/third_party/scrcpy-5.1-LICENSE.txt`, and `scripts/verify-apk.py` verifies both the license text and the exact `scrcpy-server.jar` SHA-256.
+- On Windows, [`windows/restore-scrcpy.py`](windows/restore-scrcpy.py) restores `scrcpy-server-v5.1` (`scrcpy/scrcpy-server.jar`), its upstream Apache-2.0 `LICENSE`, and strictly the three Apache-2.0 Android platform-tools USB ADB host bridge binaries (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`) extracted from `scrcpy-win64-v5.1.zip` (SHA-256 `c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4`) into `windows/Ui/obj/scrcpy/` and copies them to `scrcpy/` at build/publish time. `scrcpy.exe` and any FFmpeg/SDL libraries from the archive are never extracted or redistributed.
 
 ## Windows desktop and SSH components
 

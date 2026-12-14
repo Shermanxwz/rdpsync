@@ -59,6 +59,9 @@ jobs:
       - name: Restore and verify the three pinned offline terminal assets
         run: python windows/restore-terminal.py
 
+      - name: Restore and verify pinned scrcpy v5.1 server and ADB host bridge assets
+        run: python windows/restore-scrcpy.py
+
       - name: Restore NuGet dependencies
         run: dotnet restore windows/RdpSync.sln
 
@@ -80,6 +83,22 @@ jobs:
             -p:DebugType=embedded `
             -o "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
           Get-ChildItem "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
+          $scrcpyDir = Join-Path "$env:RUNNER_TEMP\publish\RdpSync-win-x64" "scrcpy"
+          foreach ($f in @("scrcpy-server.jar", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "LICENSE")) {
+            $fp = Join-Path $scrcpyDir $f
+            if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) {
+              throw "Missing required scrcpy asset in publish directory: $fp"
+            }
+          }
+          $srvHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "scrcpy-server.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($srvHash -ne "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739") {
+            throw "Published scrcpy-server.jar SHA-256 mismatch: $srvHash"
+          }
+          $adbHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "adb.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($adbHash -ne "850de62ff164027a78f23f4ff3e38b1c0b697d84b3271e72f27c345aac02bb5a") {
+            throw "Published adb.exe SHA-256 mismatch: $adbHash"
+          }
+          Write-Host "Verified published scrcpy/ assets (scrcpy-server.jar + adb.exe + DLLs + LICENSE)"
 
       - name: Package self-contained win-x64 portable zip and SHA-256
         shell: pwsh
