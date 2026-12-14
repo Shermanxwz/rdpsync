@@ -9,6 +9,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
+            assets.srcDir(layout.buildDirectory.dir("generated/scrcpy-assets"))
         }
     }
     namespace = "com.rdp.sync"
@@ -144,4 +145,22 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+val restoreScrcpyServer by tasks.registering(Exec::class) {
+    group = "build setup"
+    description = "Download and SHA-256 verify pinned scrcpy-server v5.1 into generated assets"
+    val scriptFile = rootProject.file("scripts/restore-scrcpy-server.py")
+    val outputFile = layout.buildDirectory.file("generated/scrcpy-assets/scrcpy/scrcpy-server.jar")
+    inputs.file(scriptFile)
+    outputs.file(outputFile)
+    workingDir = rootProject.projectDir
+    val pythonCmd = if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3"
+    commandLine(pythonCmd, scriptFile.absolutePath, outputFile.get().asFile.absolutePath)
+}
+
+tasks.configureEach {
+    if (name == "preBuild" || (name.startsWith("merge") && name.endsWith("Assets"))) {
+        dependsOn(restoreScrcpyServer)
+    }
 }

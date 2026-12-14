@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync.scrcpy.protocol
+
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
+import com.rdp.sync.scrcpy.adb.AdbClient
+import com.rdp.sync.scrcpy.adb.AdbSyncClient
+import java.io.ByteArrayInputStream
+import java.security.SecureRandom
+
+object ScrcpyServerOptions {
+    const val SERVER_VERSION = "5.1"
+    const val SERVER_SHA256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
+    const val SERVER_SIZE = 734514L
+    const val REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar"
+    const val ASSET_PATH = "scrcpy/scrcpy-server.jar"
+
+    fun generateScid(random: SecureRandom = SecureRandom()): String {
+        val value = random.nextInt() and 0x7FFFFFFF
+        return "%08x".format(value)
+    }
+
+    fun effectiveMaxSize(profile: ScrcpyProfile): Int = when (profile.qualityPreset) {
+        ScrcpyQualityPreset.FAST_720P -> 1280
+        ScrcpyQualityPreset.BALANCED_1080P -> 1920
+        ScrcpyQualityPreset.ORIGINAL -> 0
+        ScrcpyQualityPreset.CUSTOM -> profile.maxSize
+    }
+
+    fun effectiveVideoBitRate(profile: ScrcpyProfile): Int = when (profile.qualityPreset) {
+        ScrcpyQualityPreset.FAST_720P -> 4_000_000
+        ScrcpyQualityPreset.BALANCED_1080P -> 8_000_000
+        ScrcpyQualityPreset.ORIGINAL -> 16_000_000
+        ScrcpyQualityPreset.CUSTOM -> profile.videoBitRate
+    }
+
+    fun buildLaunchCommand(
+        profile: ScrcpyProfile,
+        scid: String,
+        controlEnabled: Boolean = true,
+        serverPath: String = REMOTE_SERVER_PATH,
+    ): String {
+        require(Regex("[0-9a-f]{8}").matches(scid)) { "scid must be 8 lowercase hex characters" }
+        val args = mutableListOf(
+            "CLASSPATH=$serverPath",
+            "app_process",
+            "/",
+            "com.genymobile.scrcpy.Server",
+            SERVER_VERSION,
+            "scid=$scid",
+            "log_level=info",
+            "tunnel_forward=true",
+            "send_dummy_byte=true",
+            "send_device_meta=true",
+            "send_codec_meta=true",
+            "send_frame_meta=true",
+            "video=true",
+            "video_source=${profile.videoSource.wire}",
+            "video_codec=${profile.videoCodec.wire}",
+            "video_bit_rate=${effectiveVideoBitRate(profile)}",
+        )
+        val maxSize = effectiveMaxSize(profile)
+        if (maxSize > 0) args.add("max_size=$maxSize")
+        if (profile.maxFps > 0) args.add("max_fps=${profile.maxFps}")
+
+        if (profile.videoSource == ScrcpyVideoSource.DISPLAY) {
+            if (profile.newDisplayEnabled) {
+                val spec = profile.newDisplaySpec.orEmpty()
+                args.add("new_display=$spec")
+            } else if (profile.displayId != 0) {
+                args.add("display_id=${profile.displayId}")
+            }
+        } else {
+            if (!profile.cameraId.isNullOrBlank()) {
+                args.add("camera_id=${profile.cameraId}")
+            } else {
+                args.add("camera_facing=${profile.cameraFacing.wire}")
+            }
+            profile.cameraSize?.takeIf { it.isNotBlank() }?.let { args.add("camera_size=$it") }
+            profile.cameraFps?.let { args.add("camera_fps=$it") }
+            if (profile.cameraHighSpeed) args.add("camera_high_speed=true")
+        }
+
+        args.add("audio=${profile.audioEnabled}")
+        if (profile.audioEnabled) {
+            args.add("audio_codec=${profile.audioCodec.wire}")
+            args.add("audio_source=${profile.audioSource.wire}")
+            args.add("audio_bit_rate=${profile.audioBitRate}")
+            if (profile.audioDup) args.add("audio_dup=true")
+        }
+
+        val effectiveControl = controlEnabled && profile.videoSource == ScrcpyVideoSource.DISPLAY
+        args.add("control=$effectiveControl")
+        if (effectiveControl) {
+            args.add("clipboard_autosync=${profile.clipboardAutosync}")
+            args.add("stay_awake=${profile.stayAwake}")
+            args.add("power_off_on_close=${profile.powerOffOnClose}")
+            args.add("show_touches=${profile.showTouches}")
+        }
+        return args.joinToString(" ")
+    }
+
+    fun buildQueryCommand(queryFlag: String, serverPath: String = REMOTE_SERVER_PATH): String {
+        require(queryFlag in setOf("list_cameras", "list_displays", "list_apps", "list_encoders")) {
+            "Unsupported scrcpy query flag: $queryFlag"
+        }
+        return "CLASSPATH=$serverPath app_process / com.genymobile.scrcpy.Server $SERVER_VERSION $queryFlag=true"
+    }
+
+    /**
+     * Verifies whether `/data/local/tmp/scrcpy-server.jar` already exists with matching size and SHA-256;
+     * pushes it with mode `0644` otherwise.
+     */
+    fun ensureServerDeployed(
+        adbClient: AdbClient,
+        syncClient: AdbSyncClient,
+        loadServerBytes: () -> ByteArray,
+        expectedSha256: String = SERVER_SHA256,
+        expectedSize: Long = SERVER_SIZE,
+        remotePath: String = REMOTE_SERVER_PATH,
+    ): Boolean {
+        val stat = runCatching { syncClient.stat(remotePath) }.getOrNull()
+        if (stat != null && stat.exists && stat.size == expectedSize) {
+            val hashOut = runCatching {
+                adbClient.execShell("sha256sum $remotePath 2>/dev/null || toybox sha256sum $remotePath 2>/dev/null")
+            }.getOrDefault("")
+            if (hashOut.trim().lowercase().startsWith(expectedSha256.lowercase())) {
+                return false // Already up to date
+            }
+        }
+        val bytes = loadServerBytes()
+        syncClient.push(
+            remotePath = remotePath,
+            mode = 0b110_100_100, // 0644
+            input = ByteArrayInputStream(bytes),
+            totalBytes = bytes.size.toLong(),
+        )
+        return true
+    }
+}

@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync.scrcpy.protocol
+
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.scrcpy.adb.AdbClient
+import com.rdp.sync.scrcpy.adb.AdbStream
+import java.io.Closeable
+import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+object ScrcpyCodecIds {
+    // Video
+    const val H264 = 0x68323634 // "h264"
+    const val H265 = 0x68323635 // "h265"
+    const val AV1 = 0x00617631  // "\0av1"
+
+    // Audio
+    const val OPUS = 0x6f707573 // "opus"
+    const val AAC = 0x00616163  // "\0aac"
+    const val FLAC = 0x666c6163 // "flac"
+    const val RAW = 0x00726177  // "\0raw"
+
+    // Special status codes
+    const val DISABLED = 0
+    const val ERROR = 1
+
+    fun nameOf(codecId: Int): String = when (codecId) {
+        H264 -> "h264"
+        H265 -> "h265"
+        AV1 -> "av1"
+        OPUS -> "opus"
+        AAC -> "aac"
+        FLAC -> "flac"
+        RAW -> "raw"
+        DISABLED -> "disabled"
+        ERROR -> "error"
+        else -> "0x${codecId.toUInt().toString(16)}"
+    }
+}
+
+/**
+ * Decoded `scrcpy-server v5.1` media stream packet.
+ */
+sealed class ScrcpyPacket {
+    /**
+     * v5.1 Session Change Header (12 bytes total, NO trailing payload):
+     * - int32 flags (bit 31 = PACKET_FLAG_SESSION; bit 0 = isClientResize)
+     * - int32 width
+     * - int32 height
+     */
+    data class Session(
+        val flags: Int,
+        val isClientResize: Boolean,
+        val width: Int,
+        val height: Int,
+    ) : ScrcpyPacket()
+
+    data class Config(val data: ByteArray) : ScrcpyPacket() {
+        override fun equals(other: Any?): Boolean = other is Config && data.contentEquals(other.data)
+        override fun hashCode(): Int = data.contentHashCode()
+    }
+
+    data class Frame(
+        val ptsUs: Long,
+        val isKeyFrame: Boolean,
+        val data: ByteArray,
+    ) : ScrcpyPacket() {
+        override fun equals(other: Any?): Boolean =
+            other is Frame && ptsUs == other.ptsUs && isKeyFrame == other.isKeyFrame && data.contentEquals(other.data)
+        override fun hashCode(): Int = 31 * (31 * ptsUs.hashCode() + isKeyFrame.hashCode()) + data.contentHashCode()
+    }
+}
+
+/**
+ * Parses `scrcpy-server v5.1` 12-byte big-endian frame/session/config headers and payloads.
+ */
+class ScrcpyPacketReader(private val input: InputStream) {
+    private val headerBuf = ByteArray(12)
+
+    fun readNext(): ScrcpyPacket? {
+        if (!readFullyOrEof(headerBuf)) return null
+        val buf = ByteBuffer.wrap(headerBuf).order(ByteOrder.BIG_ENDIAN)
+        val ptsAndFlags = buf.long
+        val sizeOrHeight = buf.int
+
+        if ((ptsAndFlags and PACKET_FLAG_SESSION) != 0L) {
+            // v5.1: NO payload! Reinterpret the 12 header bytes as (int32 flags, int32 width, int32 height).
+            val hBuf = ByteBuffer.wrap(headerBuf).order(ByteOrder.BIG_ENDIAN)
+            val flags = hBuf.int
+            val width = hBuf.int
+            val height = hBuf.int
+            val isClientResize = (flags and SESSION_FLAG_CLIENT_RESIZE) != 0
+            return ScrcpyPacket.Session(flags = flags, isClientResize = isClientResize, width = width, height = height)
+        }
+
+        if (sizeOrHeight < 0 || sizeOrHeight > MAX_PACKET_BYTES) {
+            throw IOException("Invalid scrcpy packet size: $sizeOrHeight")
+        }
+        val payload = ByteArray(sizeOrHeight)
+        readFullyExact(payload)
+
+        if ((ptsAndFlags and PACKET_FLAG_CONFIG) != 0L) {
+            return ScrcpyPacket.Config(payload)
+        }
+        val isKeyFrame = (ptsAndFlags and PACKET_FLAG_KEY_FRAME) != 0L
+        val ptsUs = ptsAndFlags and FLAGS_MASK.inv()
+        return ScrcpyPacket.Frame(ptsUs = ptsUs, isKeyFrame = isKeyFrame, data = payload)
+    }
+
+    private fun readFullyOrEof(buf: ByteArray): Boolean {
+        var pos = 0
+        while (pos < buf.size) {
+            val n = input.read(buf, pos, buf.size - pos)
+            if (n < 0) {
+                if (pos == 0) return false
+                throw EOFException("Truncated scrcpy packet header ($pos/${buf.size} bytes)")
+            }
+            pos += n
+        }
+        return true
+    }
+
+    private fun readFullyExact(buf: ByteArray) {
+        var pos = 0
+        while (pos < buf.size) {
+            val n = input.read(buf, pos, buf.size - pos)
+            if (n < 0) throw EOFException("Truncated scrcpy packet payload ($pos/${buf.size} bytes)")
+            pos += n
+        }
+    }
+
+    companion object {
+        const val PACKET_FLAG_SESSION: Long = 1L shl 63
+        const val PACKET_FLAG_CONFIG: Long = 1L shl 62
+        const val PACKET_FLAG_KEY_FRAME: Long = 1L shl 61
+        const val FLAGS_MASK: Long = 7L shl 61
+        const val SESSION_FLAG_CLIENT_RESIZE: Int = 1
+        const val MAX_PACKET_BYTES: Int = 16 * 1024 * 1024
+    }
+}
+
+/**
+ * Active `scrcpy-server v5.1` wire session managing the server shell process and
+ * Video / Audio / Control `localabstract:scrcpy_<scid>` sockets.
+ */
+class ScrcpyProtocolSession private constructor(
+    val scid: String,
+    val deviceName: String,
+    val videoCodecId: Int,
+    val audioCodecId: Int,
+    val audioDegraded: Boolean,
+    private val serverShellStream: AdbStream,
+    val videoStream: AdbStream,
+    val audioStream: AdbStream?,
+    val controlStream: AdbStream?,
+) : Closeable {
+    val videoReader: ScrcpyPacketReader = ScrcpyPacketReader(videoStream.inputStream)
+    val audioReader: ScrcpyPacketReader? = audioStream?.let { ScrcpyPacketReader(it.inputStream) }
+    val controlWriter: ScrcpyControlWriter? = controlStream?.let { ScrcpyControlWriter(it.outputStream) }
+    val deviceMessageReader: ScrcpyDeviceMessageReader? = controlStream?.let { ScrcpyDeviceMessageReader(it.inputStream) }
+
+    override fun close() {
+        runCatching { controlStream?.close() }
+        runCatching { audioStream?.close() }
+        runCatching { videoStream.close() }
+        runCatching { serverShellStream.close() }
+    }
+
+    companion object {
+        const val DEVICE_NAME_BYTES = 64
+
+        fun start(
+            adbClient: AdbClient,
+            profile: ScrcpyProfile,
+            scid: String = ScrcpyServerOptions.generateScid(),
+            controlEnabled: Boolean = true,
+            connectTimeoutMs: Long = 4_000L,
+            serverPath: String = ScrcpyServerOptions.REMOTE_SERVER_PATH,
+        ): ScrcpyProtocolSession {
+            val launchCmd = ScrcpyServerOptions.buildLaunchCommand(
+                profile = profile,
+                scid = scid,
+                controlEnabled = controlEnabled,
+                serverPath = serverPath,
+            )
+            val shellStream = adbClient.openShell(launchCmd)
+            var videoStream: AdbStream? = null
+            var audioStream: AdbStream? = null
+            var controlStream: AdbStream? = null
+            try {
+                val socketName = "scrcpy_$scid"
+                // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
+                videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                val dummy = videoStream.inputStream.read()
+                if (dummy != 0) throw IOException("Expected scrcpy dummy byte 0x00, got $dummy")
+
+                // 2. Connect Audio socket (if enabled) before reading device/codec metadata
+                if (profile.audioEnabled) {
+                    audioStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                }
+
+                // 3. Connect Control socket (if enabled) before reading device/codec metadata
+                val effectiveControl = controlEnabled && profile.videoSource == com.rdp.sync.network.scrcpy.ScrcpyVideoSource.DISPLAY
+                if (effectiveControl) {
+                    controlStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                }
+
+                // 4. Read 64-byte device name + 4-byte Video codec header on the first socket
+                val nameBytes = ByteArray(DEVICE_NAME_BYTES)
+                videoStream.readFully(nameBytes)
+                val deviceName = decodeNullPaddedUtf8(nameBytes)
+                val videoCodecId = readIntBE(videoStream.inputStream)
+                if (videoCodecId == ScrcpyCodecIds.DISABLED || videoCodecId == ScrcpyCodecIds.ERROR) {
+                    throw IOException("scrcpy video stream failed to initialize (codecId=$videoCodecId)")
+                }
+
+                // 5. Read Audio codec header (4B BE); codecId == 0 degrades cleanly to video-only!
+                var audioCodecId = ScrcpyCodecIds.DISABLED
+                var audioDegraded = false
+                if (audioStream != null) {
+                    audioCodecId = readIntBE(audioStream.inputStream)
+                    if (audioCodecId == ScrcpyCodecIds.DISABLED) {
+                        audioDegraded = true
+                        runCatching { audioStream.close() }
+                        audioStream = null
+                    } else if (audioCodecId == ScrcpyCodecIds.ERROR) {
+                        runCatching { audioStream.close() }
+                        audioStream = null
+                        throw IOException("scrcpy audio encoder reported fatal error (codecId=1)")
+                    }
+                }
+
+                return ScrcpyProtocolSession(
+                    scid = scid,
+                    deviceName = deviceName,
+                    videoCodecId = videoCodecId,
+                    audioCodecId = audioCodecId,
+                    audioDegraded = audioDegraded,
+                    serverShellStream = shellStream,
+                    videoStream = videoStream,
+                    audioStream = audioStream,
+                    controlStream = controlStream,
+                )
+            } catch (ex: Exception) {
+                runCatching { controlStream?.close() }
+                runCatching { audioStream?.close() }
+                runCatching { videoStream?.close() }
+                runCatching { shellStream.close() }
+                throw ex
+            }
+        }
+
+        private fun connectWithBackoff(adbClient: AdbClient, socketName: String, timeoutMs: Long): AdbStream {
+            val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+            var delayMs = 50L
+            var lastError: Exception? = null
+            while (true) {
+                try {
+                    return adbClient.openLocalAbstract(socketName)
+                } catch (ex: Exception) {
+                    lastError = ex
+                    if (System.nanoTime() >= deadline) {
+                        throw IOException("Timed out connecting to localabstract:$socketName", lastError)
+                    }
+                    Thread.sleep(delayMs)
+                    delayMs = minOf(delayMs + 50L, 200L)
+                }
+            }
+        }
+
+        private fun readIntBE(input: InputStream): Int {
+            val buf = ByteArray(4)
+            var pos = 0
+            while (pos < 4) {
+                val n = input.read(buf, pos, 4 - pos)
+                if (n < 0) throw EOFException("Stream closed reading 4-byte codec header")
+                pos += n
+            }
+            return ByteBuffer.wrap(buf).order(ByteOrder.BIG_ENDIAN).int
+        }
+
+        private fun decodeNullPaddedUtf8(bytes: ByteArray): String {
+            var end = bytes.indexOf(0)
+            if (end < 0) end = bytes.size
+            return bytes.copyOfRange(0, end).toString(Charsets.UTF_8)
+        }
+    }
+}

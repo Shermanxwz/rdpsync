@@ -219,9 +219,41 @@ class SshConnection internal constructor(private val client: JSch, private val s
         }
     }
 
+    fun openLocalPortForward(remoteHost: String, remotePort: Int): SshPortForward {
+        require(remoteHost.isNotBlank() && remoteHost.length <= 253 && remoteHost.none { it.isWhitespace() || it.isISOControl() })
+        require(remotePort in 1..65535)
+        try {
+            val localPort = session.setPortForwardingL("127.0.0.1", 0, remoteHost, remotePort)
+            return SshPortForward(session, "127.0.0.1", localPort, remoteHost, remotePort)
+        } catch (_: Exception) {
+            throw SshConnectionFailed()
+        }
+    }
+
     override fun close() {
         session.disconnect()
         runCatching { client.removeAllIdentity() }
+    }
+}
+
+class SshPortForward internal constructor(
+    private val session: Session,
+    val localHost: String,
+    val localPort: Int,
+    val remoteHost: String,
+    val remotePort: Int,
+) : Closeable {
+    @Volatile
+    private var closed = false
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        runCatching {
+            if (session.isConnected) {
+                session.delPortForwardingL(localHost, localPort)
+            }
+        }
     }
 }
 

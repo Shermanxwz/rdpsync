@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync.scrcpy.protocol
+
+import com.rdp.sync.network.scrcpy.ScrcpyAudioCodec
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyVideoCodec
+import com.rdp.sync.scrcpy.adb.AdbClient
+import com.rdp.sync.scrcpy.adb.AdbKeyPair
+import com.rdp.sync.scrcpy.adb.MockAdbServer
+import com.rdp.sync.scrcpy.adb.TcpAdbTransport
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
+
+class ScrcpyProtocolV51Test {
+    @Test
+    fun parsesV51SessionConfigKeyframeAndNormalPackets() {
+        val out = ByteArrayOutputStream()
+        // 1. v5.1 SESSION packet (12 bytes total, NO payload, bit 0 = isClientResize = 1)
+        val sessionFlags = (1 shl 31) or 1
+        out.write(ByteBuffer.allocate(12).order(ByteOrder.BIG_ENDIAN).putInt(sessionFlags).putInt(1080).putInt(1920).array())
+
+        // 2. CONFIG packet (SPS/PPS)
+        val spsPps = byteArrayOf(0x00, 0x00, 0x00, 0x01, 0x67, 0x42)
+        out.write(ByteBuffer.allocate(12).order(ByteOrder.BIG_ENDIAN)
+            .putLong(ScrcpyPacketReader.PACKET_FLAG_CONFIG)
+            .putInt(spsPps.size).array())
+        out.write(spsPps)
+
+        // 3. KEY_FRAME packet
+        val idr = byteArrayOf(0x00, 0x00, 0x00, 0x01, 0x65, 0x88.toByte())
+        val pts1 = 123_456L
+        out.write(ByteBuffer.allocate(12).order(ByteOrder.BIG_ENDIAN)
+            .putLong(ScrcpyPacketReader.PACKET_FLAG_KEY_FRAME or pts1)
+            .putInt(idr.size).array())
+        out.write(idr)
+
+        // 4. Normal P-frame
+        val pFrame = byteArrayOf(0x00, 0x00, 0x00, 0x01, 0x41, 0x9a.toByte())
+        val pts2 = 140_122L
+        out.write(ByteBuffer.allocate(12).order(ByteOrder.BIG_ENDIAN)
+            .putLong(pts2)
+            .putInt(pFrame.size).array())
+        out.write(pFrame)
+
+        val reader = ScrcpyPacketReader(ByteArrayInputStream(out.toByteArray()))
+        val p1 = reader.readNext() as ScrcpyPacket.Session
+        assertTrue(p1.isClientResize)
+        assertEquals(1080, p1.width)
+        assertEquals(1920, p1.height)
+
+        val p2 = reader.readNext() as ScrcpyPacket.Config
+        assertArrayEquals(spsPps, p2.data)
+
+        val p3 = reader.readNext() as ScrcpyPacket.Frame
+        assertTrue(p3.isKeyFrame)
+        assertEquals(pts1, p3.ptsUs)
+        assertArrayEquals(idr, p3.data)
+
+        val p4 = reader.readNext() as ScrcpyPacket.Frame
+        assertFalse(p4.isKeyFrame)
+        assertEquals(pts2, p4.ptsUs)
+        assertArrayEquals(pFrame, p4.data)
+
+        assertNull(reader.readNext())
+    }
+
+    @Test
+    fun controlWriterEncodesAll22TypesAndRoutesUnicodeToClipboard() {
+        val out = ByteArrayOutputStream()
+        val writer = ScrcpyControlWriter(out)
+
+        // ASCII -> TYPE_INJECT_TEXT (1)
+        assertFalse(writer.injectTextOrUnicode("Hello123"))
+        assertEquals(ScrcpyControlWriter.TYPE_INJECT_TEXT, out.toByteArray()[0])
+        out.reset()
+
+        // Unicode / Chinese / Emoji -> TYPE_SET_CLIPBOARD (9) with paste=true
+        assertTrue(writer.injectTextOrUnicode("你好世界🚀", sequence = 42L))
+        val clipBytes = out.toByteArray()
+        assertEquals(ScrcpyControlWriter.TYPE_SET_CLIPBOARD, clipBytes[0])
+        val clipBuf = ByteBuffer.wrap(clipBytes).order(ByteOrder.BIG_ENDIAN)
+        clipBuf.get() // type
+        assertEquals(42L, clipBuf.long)
+        assertEquals(1.toByte(), clipBuf.get()) // paste=true
+        val textLen = clipBuf.int
+        val textBytes = ByteArray(textLen).also { clipBuf.get(it) }
+        assertEquals("你好世界🚀", textBytes.toString(Charsets.UTF_8))
+        out.reset()
+
+        // Exercise remaining v5.1 control messages including camera torch/zoom, resize, scanFile, UHID
+        writer.injectKeycode(0, 66, 0, 0)
+        writer.injectTouchEvent(0, 1L, 500, 800, 1080, 1920, 1.0f, 0, 0)
+        writer.injectScrollEvent(500, 800, 1080, 1920, 0f, -0.5f, 0)
+        writer.backOrScreenOn(0)
+        writer.expandNotificationPanel()
+        writer.expandSettingsPanel()
+        writer.collapsePanels()
+        writer.getClipboard(ScrcpyControlWriter.COPY_KEY_COPY)
+        writer.setDisplayPower(false)
+        writer.rotateDevice()
+        writer.uhidCreate(1, 0x1234, 0x5678, "kb", byteArrayOf(0x05, 0x01))
+        writer.uhidInput(1, byteArrayOf(0x00, 0x00, 0x04))
+        writer.uhidDestroy(1)
+        writer.startApp("com.android.settings")
+        writer.resetVideo()
+        writer.cameraSetTorch(true)
+        writer.cameraZoomIn()
+        writer.cameraZoomOut()
+        writer.resizeDisplay(720, 1280)
+        writer.scanFile("/sdcard/Download/test.png")
+        assertTrue(out.size() > 100)
+    }
+
+    @Test
+    fun deviceMessageReaderDecodesClipboardAckAndUhidOutput() {
+        val out = ByteArrayOutputStream()
+        val clip = "synced clipboard".toByteArray(Charsets.UTF_8)
+        out.write(ScrcpyDeviceMessageReader.TYPE_CLIPBOARD)
+        out.write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(clip.size).array())
+        out.write(clip)
+
+        out.write(ScrcpyDeviceMessageReader.TYPE_ACK_CLIPBOARD)
+        out.write(ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).putLong(999L).array())
+
+        out.write(ScrcpyDeviceMessageReader.TYPE_UHID_OUTPUT)
+        out.write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putShort(7).putShort(2).array())
+        out.write(byteArrayOf(0x01, 0x02))
+
+        val reader = ScrcpyDeviceMessageReader(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(ScrcpyDeviceMessage.Clipboard("synced clipboard"), reader.readNext())
+        assertEquals(ScrcpyDeviceMessage.AckClipboard(999L), reader.readNext())
+        assertEquals(ScrcpyDeviceMessage.UhidOutput(7, byteArrayOf(0x01, 0x02)), reader.readNext())
+        assertNull(reader.readNext())
+    }
+
+    @Test(timeout = 20_000)
+    fun protocolSessionHandlesHandshakeAndGracefulAudioDegradation() {
+        val connIndex = AtomicInteger(0)
+        val mockAdb = MockAdbServer(localAbstractHandler = { _, send, _ ->
+            when (connIndex.getAndIncrement()) {
+                0 -> {
+                    // Video socket: 1B dummy + 64B device name + 4B H264 codecId + 12B v5.1 SESSION
+                    val meta = ByteArray(1 + 64 + 4 + 12)
+                    meta[0] = 0
+                    val name = "Redroid 13 SG".toByteArray(Charsets.UTF_8)
+                    System.arraycopy(name, 0, meta, 1, name.size)
+                    ByteBuffer.wrap(meta, 65, 4).order(ByteOrder.BIG_ENDIAN).putInt(ScrcpyCodecIds.H264)
+                    ByteBuffer.wrap(meta, 69, 12).order(ByteOrder.BIG_ENDIAN)
+                        .putInt(1 shl 31)
+                        .putInt(720)
+                        .putInt(1280)
+                    send(meta)
+                    Thread.sleep(500)
+                }
+                1 -> {
+                    // Audio socket returns codecId == 0 -> graceful degradation to video-only!
+                    send(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(ScrcpyCodecIds.DISABLED).array())
+                }
+                2 -> {
+                    // Control socket stays open briefly
+                    Thread.sleep(500)
+                }
+            }
+        })
+        mockAdb.start()
+        try {
+            val keyPair = AdbKeyPair.generate("scrcpy@rdpsync")
+            val profile = ScrcpyProfile(
+                name = "Redroid Test",
+                videoCodec = ScrcpyVideoCodec.H264,
+                audioEnabled = true,
+                audioCodec = ScrcpyAudioCodec.OPUS,
+            )
+            TcpAdbTransport("127.0.0.1", mockAdb.port).use { transport ->
+                AdbClient(transport, keyPair).use { client ->
+                    client.connect()
+                    ScrcpyProtocolSession.start(client, profile, scid = "1a2b3c4d").use { session ->
+                        assertEquals("Redroid 13 SG", session.deviceName)
+                        assertEquals(ScrcpyCodecIds.H264, session.videoCodecId)
+                        assertTrue(session.audioDegraded)
+                        assertNull(session.audioStream)
+                        assertNotNull(session.controlWriter)
+                        val pkt = session.videoReader.readNext() as ScrcpyPacket.Session
+                        assertEquals(720, pkt.width)
+                        assertEquals(1280, pkt.height)
+                    }
+                }
+            }
+        } finally {
+            mockAdb.close()
+        }
+    }
+
+    @Test
+    fun parsesCameraDisplayAppAndEncoderOutputs() {
+        val cameras = ScrcpyInfoParsers.parseCameras(
+            """
+            List of cameras:
+                --camera-id=0    (back, 4032x3024, fps=[15, 30, 60])
+                --camera-id=1    (front, 1920x1080, fps=[30])
+            """.trimIndent()
+        )
+        assertEquals(2, cameras.size)
+        assertEquals("0", cameras[0].id)
+        assertEquals(listOf(15, 30, 60), cameras[0].fps)
+
+        val displays = ScrcpyInfoParsers.parseDisplays(
+            """
+            List of displays:
+                --display-id=0    (720x1280)
+                --display-id=2    (1920x1080)
+            """.trimIndent()
+        )
+        assertEquals(2, displays.size)
+        assertEquals(720, displays[0].width)
+
+        val apps = ScrcpyInfoParsers.parseApps(
+            """
+             * Settings                        com.android.settings
+             - Terminal                        com.example.terminal
+            """.trimIndent()
+        )
+        assertEquals(2, apps.size)
+        assertTrue(apps[0].isSystem)
+        assertEquals("com.example.terminal", apps[1].packageName)
+
+        val encoders = ScrcpyInfoParsers.parseEncoders(
+            """
+                --video-codec=h264 --video-encoder='OMX.google.h264.encoder' (sw)
+                --audio-codec=opus --audio-encoder='c2.android.opus.encoder' (sw)
+            """.trimIndent()
+        )
+        assertEquals(2, encoders.size)
+        assertEquals("h264", encoders[0].codec)
+        assertEquals("c2.android.opus.encoder", encoders[1].encoderName)
+    }
+}
