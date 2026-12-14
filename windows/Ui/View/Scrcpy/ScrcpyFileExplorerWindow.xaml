@@ -115,6 +115,7 @@
 
         <!-- File List -->
         <ListView x:Name="FileListView" Grid.Row="3" BorderThickness="1.2" FontSize="13"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                   Background="{DynamicResource RsCardBrush}" Foreground="{DynamicResource RsTextPrimaryBrush}"
                   BorderBrush="{DynamicResource RsBorderBrush}" MouseDoubleClick="FileListView_MouseDoubleClick"
                   AllowDrop="True" Drop="FileListView_Drop">
@@ -177,9 +178,9 @@
             <ListView.View>
                 <GridView>
                     <GridViewColumn Header="类型" Width="76" DisplayMemberBinding="{Binding TypeLabel}" />
-                    <GridViewColumn Header="名称" Width="476" DisplayMemberBinding="{Binding Name}" />
-                    <GridViewColumn Header="大小" Width="116" DisplayMemberBinding="{Binding SizeText}" />
-                    <GridViewColumn Header="修改时间" Width="186" DisplayMemberBinding="{Binding ModifiedText}" />
+                    <GridViewColumn Header="名称" Width="444" DisplayMemberBinding="{Binding Name}" />
+                    <GridViewColumn Header="大小" Width="112" DisplayMemberBinding="{Binding SizeText}" />
+                    <GridViewColumn Header="修改时间" Width="180" DisplayMemberBinding="{Binding ModifiedText}" />
                 </GridView>
             </ListView.View>
         </ListView>
