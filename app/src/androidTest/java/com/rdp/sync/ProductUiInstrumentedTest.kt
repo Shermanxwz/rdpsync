@@ -176,7 +176,7 @@ class ProductUiInstrumentedTest {
                 connectionMode = ScrcpyConnectionMode.TCP,
                 adbHost = "android-lab.example.test",
                 adbPort = 5555,
-                qualityPreset = ScrcpyQualityPreset.SMOOTH_720P,
+                qualityPreset = ScrcpyQualityPreset.FAST_720P,
             ),
         )
         val syntheticScrcpyFiles = listOf(
