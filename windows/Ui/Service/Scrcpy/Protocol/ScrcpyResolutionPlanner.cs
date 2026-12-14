@@ -28,18 +28,18 @@ public sealed record ScrcpyAdaptiveResolutionPlan(
 
 /// <summary>
 /// RDP-like adaptive client resolution planner for Android and Windows parity.
-/// Computes 16px-aligned target dimensions matching the client viewport aspect ratio,
-/// enforces software-encoder pixel budgets, scales DPI proportionally, and builds
-/// lossless <c>wm size</c> / <c>wm density</c> apply and restore commands.
+/// Computes 16px-aligned target dimensions matching the client viewport aspect ratio
+/// (480px floor, 680k pixel budget for constrained software encoders), scales DPI proportionally,
+/// and produces native <c>new_display</c> specs for <c>flex_display</c> virtual displays.
 /// </summary>
 public static class ScrcpyResolutionPlanner
 {
-    public const int MinDimension = 360;
+    public const int MinDimension = 480;
     public const int MaxDimension = 2560;
     public const int Alignment = 16;
     public const int MinDpi = 200;
     public const int MaxDpi = 480;
-    public const int ConstrainedSoftwareMaxPixels = 960_000;
+    public const int ConstrainedSoftwareMaxPixels = 680_000;
     public const string WmSeparator = "__WM__";
 
     private static readonly Regex PhysicalSizeRegex = new(@"Physical\s+size:\s*(\d+)\s*x\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);

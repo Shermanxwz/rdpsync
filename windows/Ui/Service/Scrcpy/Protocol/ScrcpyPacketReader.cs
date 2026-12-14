@@ -136,24 +136,27 @@ public sealed class ScrcpyPacketReader
 }
 
 /// <summary>
-/// Active <c>scrcpy-server v5.1</c> wire session managing the server shell process and
-/// Video / Audio / Control <c>localabstract:scrcpy_&lt;scid&gt;</c> sockets.
-/// </summary>
-/// <summary>
 /// Manages an active <c>scrcpy-server v5.1</c> protocol session over ADB (direct TCP/SSH <see cref="AdbClient"/>
 /// or USB <see cref="AdbHostBridgeClient"/> smart-socket):
-/// launches <c>app_process</c>, connects Video/Audio/Control <c>localabstract:scrcpy_&lt;scid&gt;</c>
-/// sockets with exponential backoff, consumes the <c>tunnel_forward</c> dummy byte, reads the
-/// 64-byte device name and 4-byte codec headers, and gracefully degrades audio when <c>audioCodecId == 0</c>.
+/// launches <c>app_process</c>, drains the server shell stdout/stderr stream in a background thread so
+/// <c>scrcpy-server</c> never stalls on pipe backpressure, connects Video/Audio/Control
+/// <c>localabstract:scrcpy_&lt;scid&gt;</c> sockets with exponential backoff, consumes the <c>tunnel_forward</c>
+/// dummy byte, reads the 64-byte device name and 4-byte codec headers, and gracefully degrades audio.
 /// </summary>
 public sealed class ScrcpyProtocolSession : IDisposable
 {
     public const int DeviceNameBytes = 64;
+    private const int ShellLogCapacity = 4096;
 
     private readonly IDisposable _serverShellResource;
     private readonly IDisposable _videoResource;
     private readonly IDisposable? _audioResource;
     private readonly IDisposable? _controlResource;
+    private readonly object _logLock = new();
+    private readonly byte[] _shellLogRing = new byte[ShellLogCapacity];
+    private int _shellLogPos;
+    private int _shellLogLen;
+    private int _disposed;
 
     public string Scid { get; }
     public string DeviceName { get; }
@@ -167,6 +170,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
     public ScrcpyPacketReader? AudioReader { get; }
     public ScrcpyControlWriter? ControlWriter { get; }
     public ScrcpyDeviceMessageReader? DeviceMessageReader { get; }
+    public AdbStream? ControlAdbStream { get; }
 
     private ScrcpyProtocolSession(
         string scid,
@@ -175,13 +179,15 @@ public sealed class ScrcpyProtocolSession : IDisposable
         int audioCodecId,
         bool audioDegraded,
         IDisposable serverShellResource,
+        Stream? serverShellInput,
         IDisposable videoResource,
         Stream videoInput,
         IDisposable? audioResource,
         Stream? audioInput,
         IDisposable? controlResource,
         Stream? controlInput,
-        Stream? controlOutput)
+        Stream? controlOutput,
+        AdbStream? controlAdbStream)
     {
         Scid = scid;
         DeviceName = deviceName;
@@ -192,11 +198,64 @@ public sealed class ScrcpyProtocolSession : IDisposable
         _videoResource = videoResource;
         _audioResource = audioResource;
         _controlResource = controlResource;
+        ControlAdbStream = controlAdbStream;
 
         VideoReader = new ScrcpyPacketReader(videoInput);
         AudioReader = audioInput is null ? null : new ScrcpyPacketReader(audioInput);
         ControlWriter = controlOutput is null ? null : new ScrcpyControlWriter(controlOutput);
         DeviceMessageReader = controlInput is null ? null : new ScrcpyDeviceMessageReader(controlInput);
+
+        if (serverShellInput is not null)
+            StartShellDrainThread(serverShellInput);
+    }
+
+    public string RecentServerLog()
+    {
+        lock (_logLock)
+        {
+            if (_shellLogLen == 0) return string.Empty;
+            var outBuf = new byte[_shellLogLen];
+            var start = (_shellLogPos - _shellLogLen + ShellLogCapacity) % ShellLogCapacity;
+            var first = Math.Min(_shellLogLen, ShellLogCapacity - start);
+            Buffer.BlockCopy(_shellLogRing, start, outBuf, 0, first);
+            if (_shellLogLen > first)
+                Buffer.BlockCopy(_shellLogRing, 0, outBuf, first, _shellLogLen - first);
+            return Encoding.UTF8.GetString(outBuf);
+        }
+    }
+
+    private void StartShellDrainThread(Stream shellInput)
+    {
+        var thread = new Thread(() =>
+        {
+            var buf = new byte[1024];
+            try
+            {
+                while (Volatile.Read(ref _disposed) == 0)
+                {
+                    var n = shellInput.Read(buf, 0, buf.Length);
+                    if (n <= 0) break;
+                    lock (_logLock)
+                    {
+                        for (var i = 0; i < n; i++)
+                        {
+                            _shellLogRing[_shellLogPos] = buf[i];
+                            _shellLogPos = (_shellLogPos + 1) % ShellLogCapacity;
+                            if (_shellLogLen < ShellLogCapacity) _shellLogLen++;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Expected on session close
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "rdpsync-scrcpy-shell-drain",
+        };
+        thread.Start();
     }
 
     private sealed class AudioEncoderFatalException : IOException
@@ -280,10 +339,13 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 audioStream = ConnectWithBackoff(() => adbClient.OpenLocalAbstract(socketName), socketName, connectTimeoutMs);
             }
 
-            // 3. Connect Control socket (if enabled) in both DISPLAY and CAMERA modes
+            // 3. Connect Control socket (if enabled) with pipelinedWrites enabled for WAN responsiveness
             if (controlEnabled)
             {
-                controlStream = ConnectWithBackoff(() => adbClient.OpenLocalAbstract(socketName), socketName, connectTimeoutMs);
+                controlStream = ConnectWithBackoff(
+                    () => adbClient.OpenLocalAbstract(socketName, pipelinedWrites: true),
+                    socketName,
+                    connectTimeoutMs);
             }
 
             // 4. Read 64-byte device name + 4-byte Video codec header on the first socket
@@ -321,13 +383,15 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 audioCodecId,
                 audioDegraded,
                 shellStream,
+                shellStream.InputStream,
                 videoStream,
                 videoStream.InputStream,
                 audioStream,
                 audioStream?.InputStream,
                 controlStream,
                 controlStream?.InputStream,
-                controlStream?.OutputStream);
+                controlStream?.OutputStream,
+                controlStream);
         }
         catch
         {
@@ -473,13 +537,15 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 audioCodecId,
                 audioDegraded,
                 shellTcp,
+                shellTcp.GetStream(),
                 videoTcp,
                 videoStream,
                 audioTcp,
                 audioStream,
                 controlTcp,
                 controlStream,
-                controlStream);
+                controlStream,
+                controlAdbStream: null);
         }
         catch
         {
@@ -540,6 +606,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
 
     public void Dispose()
     {
+        Interlocked.Exchange(ref _disposed, 1);
         try { _controlResource?.Dispose(); } catch { }
         try { _audioResource?.Dispose(); } catch { }
         try { _videoResource.Dispose(); } catch { }

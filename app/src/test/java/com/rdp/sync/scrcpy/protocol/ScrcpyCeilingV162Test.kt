@@ -166,23 +166,30 @@ class ScrcpyCeilingV162Test {
         }
         assertEquals(0, monitor.currentTierIndex)
 
-        // 2. Three consecutive congested windows -> downgrade to tier 1
-        assertEquals(
-            AdaptiveMonitorAction.Hold,
-            monitor.evaluate(AdaptiveTelemetrySample(14_000L, controlRttMs = 150L, renderedFps = 12, targetFps = 30, maxFrameIntervalMs = 200L, isInteractiveActive = true))
-        )
-        assertEquals(
-            AdaptiveMonitorAction.Hold,
-            monitor.evaluate(AdaptiveTelemetrySample(16_000L, controlRttMs = 150L, renderedFps = 12, targetFps = 30, maxFrameIntervalMs = 200L, isInteractiveActive = true))
-        )
-        val down = monitor.evaluate(AdaptiveTelemetrySample(18_000L, controlRttMs = 150L, renderedFps = 12, targetFps = 30, maxFrameIntervalMs = 200L, isInteractiveActive = true))
-        assertTrue(down is AdaptiveMonitorAction.SwitchTier)
-        assertEquals(1, (down as AdaptiveMonitorAction.SwitchTier).newTierIndex)
+        // 2. Five consecutive RTT-congested windows (>= 350ms, idle) -> downgrade to tier 1
+        var downTimeMs = 0L
+        var downAction: AdaptiveMonitorAction = AdaptiveMonitorAction.Hold
+        for (i in 1..5) {
+            downTimeMs = 18_000L + i * 3_000L
+            downAction = monitor.evaluate(
+                AdaptiveTelemetrySample(
+                    nowMs = downTimeMs,
+                    controlRttMs = 400L,
+                    renderedFps = 12,
+                    targetFps = 30,
+                    maxFrameIntervalMs = 200L,
+                    isInteractiveActive = false,
+                )
+            )
+            if (i < 5) assertEquals(AdaptiveMonitorAction.Hold, downAction)
+        }
+        assertTrue(downAction is AdaptiveMonitorAction.SwitchTier)
+        assertEquals(1, (downAction as AdaptiveMonitorAction.SwitchTier).newTierIndex)
 
-        // 3. Nine healthy windows within 20s cooldown -> must still hold until cooldown elapses
+        // 3. Twelve healthy windows + 60s cooldown -> upgrade back to tier 0
         var upgraded = false
-        for (i in 1..11) {
-            val now = 18_000L + i * 2_000L
+        for (i in 1..22) {
+            val now = downTimeMs + i * 3_000L
             val act = monitor.evaluate(
                 AdaptiveTelemetrySample(
                     nowMs = now,
@@ -190,11 +197,11 @@ class ScrcpyCeilingV162Test {
                     renderedFps = 25,
                     targetFps = 25,
                     maxFrameIntervalMs = 45L,
-                    isInteractiveActive = true,
+                    isInteractiveActive = false,
                 )
             )
             if (act is AdaptiveMonitorAction.SwitchTier) {
-                assertTrue("Upgrade must respect 20s cooldown", now - 18_000L >= ScrcpyRuntimeAdaptiveMonitor.UPGRADE_COOLDOWN_MS)
+                assertTrue("Upgrade must respect 60s cooldown", now - downTimeMs >= ScrcpyRuntimeAdaptiveMonitor.UPGRADE_COOLDOWN_MS)
                 assertEquals(0, act.newTierIndex)
                 upgraded = true
                 break

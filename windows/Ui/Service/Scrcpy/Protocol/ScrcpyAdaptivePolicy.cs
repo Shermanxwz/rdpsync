@@ -10,7 +10,8 @@ public sealed record AdaptiveTier(
     int MaxSize,
     int MaxFps,
     int BitRate,
-    string Label);
+    string Label,
+    long MaxControlRttMs = 200L);
 
 public sealed record ScrcpyDeviceProbe(
     string Hardware,
@@ -47,7 +48,7 @@ public sealed record ScrcpyAdaptiveDecision(
     ScrcpyDeviceProbe? Probe = null);
 
 /// <summary>
-/// Stage-1 device &amp; link capability probe + multi-tier quality ladder for <see cref="ScrcpyQualityPreset.Auto"/>.
+/// Stage-1 device &amp; link capability probe + WAN-friendly multi-tier quality ladder for <see cref="ScrcpyQualityPreset.Auto"/>.
 /// Probes encoder capabilities, <c>/dev/uhid</c> read/write permission, and <c>wm size/density</c> in one shell call.
 /// </summary>
 public static class ScrcpyAdaptivePolicy
@@ -65,24 +66,24 @@ public static class ScrcpyAdaptivePolicy
 
     public static readonly IReadOnlyList<AdaptiveTier> SoftwareConstrainedTiers = new[]
     {
-        new AdaptiveTier(1280, 30, 2_500_000, "软编均衡"),
-        new AdaptiveTier(960, 25, 1_600_000, "软编流畅"),
-        new AdaptiveTier(720, 20, 900_000, "软编省流"),
+        new AdaptiveTier(1280, 30, 2_500_000, "软编均衡", 160L),
+        new AdaptiveTier(960, 25, 1_600_000, "软编流畅", 280L),
+        new AdaptiveTier(720, 20, 900_000, "软编省流", long.MaxValue),
     };
 
     public static readonly IReadOnlyList<AdaptiveTier> SoftwareStandardTiers = new[]
     {
-        new AdaptiveTier(1280, 45, 4_000_000, "软编高帧"),
-        new AdaptiveTier(1280, 30, 2_500_000, "软编均衡"),
-        new AdaptiveTier(960, 24, 1_400_000, "软编省流"),
+        new AdaptiveTier(1280, 45, 4_000_000, "软编高帧", 120L),
+        new AdaptiveTier(1280, 30, 2_500_000, "软编均衡", 240L),
+        new AdaptiveTier(960, 24, 1_400_000, "软编省流", long.MaxValue),
     };
 
     public static readonly IReadOnlyList<AdaptiveTier> HardwareTiers = new[]
     {
-        new AdaptiveTier(1920, 60, 10_000_000, "硬编高速"),
-        new AdaptiveTier(1920, 60, 6_000_000, "硬编均衡"),
-        new AdaptiveTier(1280, 45, 3_500_000, "硬编高延迟"),
-        new AdaptiveTier(960, 30, 1_800_000, "硬编省流"),
+        new AdaptiveTier(1920, 60, 10_000_000, "硬编高速", 40L),
+        new AdaptiveTier(1920, 60, 6_000_000, "硬编均衡", 120L),
+        new AdaptiveTier(1280, 45, 3_500_000, "硬编高延迟", 240L),
+        new AdaptiveTier(960, 30, 1_800_000, "硬编省流", long.MaxValue),
     };
 
     private static readonly string[] SoftwareEncoderPrefixes =
@@ -184,17 +185,13 @@ public static class ScrcpyAdaptivePolicy
     public static int ResolveInitialTierIndex(ScrcpyDeviceProbe probe)
     {
         if (probe is null) throw new ArgumentNullException(nameof(probe));
-        if (probe.IsSoftwareOnly)
+        var ladder = GetLadder(probe);
+        for (var i = 0; i < ladder.Count; i++)
         {
-            if (probe.RttMs >= 160) return 2;
-            if (probe.RttMs >= 90) return 1;
-            return 0;
+            if (probe.RttMs < ladder[i].MaxControlRttMs)
+                return i;
         }
-
-        if (probe.RttMs < 25) return 0;
-        if (probe.RttMs < 80) return 1;
-        if (probe.RttMs < 160) return 2;
-        return 3;
+        return ladder.Count - 1;
     }
 
     public static ScrcpyAdaptiveDecision Resolve(ScrcpyProfile profile, string? probeOutput, long rttMs) =>

@@ -221,6 +221,7 @@ class ScrcpyProtocolV51Test {
                 1 -> {
                     // Audio socket returns codecId == 0 -> graceful degradation to video-only!
                     send(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(ScrcpyCodecIds.DISABLED).array())
+                    Thread.sleep(200)
                 }
                 2 -> {
                     // Control socket stays open briefly

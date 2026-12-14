@@ -9,13 +9,15 @@ namespace _1RM.Service.Scrcpy.Protocol;
 /// <summary>
 /// Single-thread FIFO coalescing batch control dispatcher for <c>scrcpy-server v5.1</c>.
 /// Guarantees zero UI-thread blocking, strict FIFO ordering around non-MOVE barriers,
-/// trailing <c>ACTION_MOVE</c> coalescing per <c>pointerId</c>, bounded batch writes
-/// (<c>&lt;= min(64 KiB, peerMaxData)</c>), and EWMA write RTT telemetry.
+/// trailing <c>ACTION_MOVE</c> coalescing per <c>pointerId</c>, 12 ms move pacing with 0 ms
+/// immediate barrier flush, bounded batch writes (<c>&lt;= min(64 KiB, peerMaxData)</c>),
+/// and true ADB RTT telemetry.
 /// </summary>
 public sealed class ScrcpyControlDispatcher : IDisposable
 {
     public const int DefaultMaxBatchBytes = 64 * 1024;
     public const int MinMaxBatchBytes = 1024;
+    public const int DefaultMoveMinIntervalMs = 12;
 
     private readonly struct QueuedItem
     {
@@ -33,6 +35,8 @@ public sealed class ScrcpyControlDispatcher : IDisposable
 
     private readonly Action<byte[], int, int> _writeBatch;
     private readonly int _maxBatchBytes;
+    private readonly int _moveMinIntervalMs;
+    private readonly Func<long>? _externalRttProvider;
     private readonly object _queueLock = new();
     private readonly List<QueuedItem> _queue = new(64);
     private readonly Thread _worker;
@@ -42,25 +46,38 @@ public sealed class ScrcpyControlDispatcher : IDisposable
     private double _ewmaWriteMs;
     private bool _hasEwma;
     private long _lastWriteDurationMs;
+    private long _lastMoveSendTicks;
     private long _batchesSent;
     private long _messagesSent;
     private long _movesCoalesced;
 
-    public ScrcpyControlDispatcher(ScrcpyControlWriter writer, int peerMaxData = DefaultMaxBatchBytes)
+    public ScrcpyControlDispatcher(
+        ScrcpyControlWriter writer,
+        int peerMaxData = DefaultMaxBatchBytes,
+        int moveMinIntervalMs = DefaultMoveMinIntervalMs,
+        Func<long>? externalRttProvider = null)
         : this(
             (buf, offset, count) =>
             {
                 if (writer is null) throw new ArgumentNullException(nameof(writer));
                 writer.WriteRawBatch(buf, offset, count);
             },
-            peerMaxData)
+            peerMaxData,
+            moveMinIntervalMs,
+            externalRttProvider)
     {
     }
 
-    internal ScrcpyControlDispatcher(Action<byte[], int, int> writeBatch, int peerMaxData = DefaultMaxBatchBytes)
+    internal ScrcpyControlDispatcher(
+        Action<byte[], int, int> writeBatch,
+        int peerMaxData = DefaultMaxBatchBytes,
+        int moveMinIntervalMs = DefaultMoveMinIntervalMs,
+        Func<long>? externalRttProvider = null)
     {
         _writeBatch = writeBatch ?? throw new ArgumentNullException(nameof(writeBatch));
         _maxBatchBytes = Math.Clamp(peerMaxData > 0 ? peerMaxData : DefaultMaxBatchBytes, MinMaxBatchBytes, DefaultMaxBatchBytes);
+        _moveMinIntervalMs = Math.Max(0, moveMinIntervalMs);
+        _externalRttProvider = externalRttProvider;
         _worker = new Thread(RunLoop)
         {
             Name = "ScrcpyControlDispatcher",
@@ -70,7 +87,19 @@ public sealed class ScrcpyControlDispatcher : IDisposable
     }
 
     public int MaxBatchBytes => _maxBatchBytes;
-    public long ControlRttMs => (long)Math.Round(Volatile.Read(ref _ewmaWriteMs));
+    public int MoveMinIntervalMs => _moveMinIntervalMs;
+    public long ControlRttMs
+    {
+        get
+        {
+            if (_externalRttProvider is not null)
+            {
+                var ext = _externalRttProvider();
+                if (ext >= 0) return ext;
+            }
+            return (long)Math.Round(Volatile.Read(ref _ewmaWriteMs));
+        }
+    }
     public long LastWriteDurationMs => Interlocked.Read(ref _lastWriteDurationMs);
     public long BatchesSent => Interlocked.Read(ref _batchesSent);
     public long MessagesSent => Interlocked.Read(ref _messagesSent);
@@ -80,7 +109,7 @@ public sealed class ScrcpyControlDispatcher : IDisposable
 
     /// <summary>
     /// Enqueues a non-coalesceable control message (barrier: DOWN, UP, KEY, SCROLL, RESIZE, UHID, etc.).
-    /// Never blocks the caller.
+    /// Never blocks the caller and immediately wakes any move-pacing wait (0 ms barrier delay).
     /// </summary>
     public bool EnqueueControl(byte[] payload)
     {
@@ -149,24 +178,45 @@ public sealed class ScrcpyControlDispatcher : IDisposable
         {
             batchItems.Clear();
             var totalBytes = 0;
+            var batchHasMove = false;
 
             lock (_queueLock)
             {
-                while (_queue.Count == 0 && !_closed)
+                while (true)
                 {
-                    Monitor.Wait(_queueLock);
-                }
+                    while (_queue.Count == 0 && !_closed)
+                    {
+                        Monitor.Wait(_queueLock);
+                    }
 
-                if (_queue.Count == 0 && _closed)
-                    return;
+                    if (_queue.Count == 0 && _closed)
+                        return;
+
+                    // If queue contains only MOVE events, pace them at >= _moveMinIntervalMs (~83 Hz).
+                    // Any non-MOVE barrier immediately bypasses pacing (0 ms flush).
+                    if (!_closed && _moveMinIntervalMs > 0 && _lastMoveSendTicks > 0 && !HasBarrierLocked())
+                    {
+                        var elapsedMs = (Stopwatch.GetTimestamp() - _lastMoveSendTicks) * 1000.0 / Stopwatch.Frequency;
+                        var waitMs = (int)Math.Ceiling(_moveMinIntervalMs - elapsedMs);
+                        if (waitMs > 0)
+                        {
+                            Monitor.Wait(_queueLock, waitMs);
+                            continue;
+                        }
+                    }
+
+                    break;
+                }
 
                 var takeCount = 0;
                 for (var i = 0; i < _queue.Count; i++)
                 {
-                    var payload = _queue[i].Payload;
+                    var queued = _queue[i];
+                    var payload = queued.Payload;
                     if (takeCount > 0 && totalBytes + payload.Length > _maxBatchBytes)
                         break;
                     batchItems.Add(payload);
+                    if (queued.IsMove) batchHasMove = true;
                     totalBytes += payload.Length;
                     takeCount++;
                     if (totalBytes >= _maxBatchBytes)
@@ -207,6 +257,9 @@ public sealed class ScrcpyControlDispatcher : IDisposable
                 }
                 sw.Stop();
 
+                if (batchHasMove)
+                    _lastMoveSendTicks = Stopwatch.GetTimestamp();
+
                 var elapsedMs = sw.Elapsed.TotalMilliseconds;
                 Interlocked.Exchange(ref _lastWriteDurationMs, sw.ElapsedMilliseconds);
                 var nextEwma = _hasEwma ? (_ewmaWriteMs * 0.75 + elapsedMs * 0.25) : elapsedMs;
@@ -222,6 +275,16 @@ public sealed class ScrcpyControlDispatcher : IDisposable
                 return;
             }
         }
+    }
+
+    private bool HasBarrierLocked()
+    {
+        for (var i = 0; i < _queue.Count; i++)
+        {
+            if (!_queue[i].IsMove)
+                return true;
+        }
+        return false;
     }
 
     public void Dispose()

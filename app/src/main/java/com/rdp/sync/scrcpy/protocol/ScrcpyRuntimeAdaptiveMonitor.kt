@@ -2,7 +2,7 @@
 package com.rdp.sync.scrcpy.protocol
 
 /**
- * Runtime telemetry snapshot fed into [ScrcpyRuntimeAdaptiveMonitor] every 2 seconds.
+ * Runtime telemetry snapshot fed into [ScrcpyRuntimeAdaptiveMonitor] every 3 seconds.
  */
 data class AdaptiveTelemetrySample(
     val nowMs: Long,
@@ -14,7 +14,7 @@ data class AdaptiveTelemetrySample(
 )
 
 /**
- * Result of evaluating one 2-second runtime adaptive window.
+ * Result of evaluating one 3-second runtime adaptive window.
  */
 sealed class AdaptiveMonitorAction {
     data object Hold : AdaptiveMonitorAction()
@@ -24,10 +24,14 @@ sealed class AdaptiveMonitorAction {
 /**
  * Closed-loop runtime adaptive tier monitor for `ScrcpyQualityPreset.AUTO` DISPLAY sessions.
  *
- * Rules:
- * - Never misclassifies a static screen (0 FPS while idle) as lag.
- * - Downgrades 1 tier after 3 consecutive congested 2s windows (~6s).
- * - Upgrades 1 tier after 9 consecutive healthy 2s windows (~18s) AND at least 20s since last switch.
+ * Rules (v1.6.3 anti-thrashing):
+ * - Never classifies low FPS or frame-interval jitter as congestion (Android SurfaceFlinger only
+ *   emits frames on screen damage, so 0-12 FPS is normal even while interacting).
+ * - Congestion is strictly sustained severe control RTT (`>= max(350ms, currentTier.maxControlRttMs * 2)`).
+ * - Downgrades 1 tier after 5 consecutive congested 3s windows (15s).
+ * - Upgrades 1 tier after 12 consecutive healthy 3s windows (36s) AND at least 60s since last switch.
+ * - Defers any tier switch while [AdaptiveTelemetrySample.isInteractiveActive] is true so a hot-restart
+ *   never interrupts an active touch/drag gesture.
  */
 class ScrcpyRuntimeAdaptiveMonitor(
     private val ladder: List<AdaptiveTier>,
@@ -35,12 +39,11 @@ class ScrcpyRuntimeAdaptiveMonitor(
     initialNowMs: Long = 0L,
 ) {
     companion object {
-        const val EVAL_INTERVAL_MS = 2_000L
-        const val DOWNGRADE_STREAK = 3
-        const val UPGRADE_STREAK = 9
-        const val UPGRADE_COOLDOWN_MS = 20_000L
-        const val MAX_ACTIVE_JITTER_MS = 140L
-        const val MIN_ACTIVE_FPS_RATIO = 0.55
+        const val EVAL_INTERVAL_MS = 3_000L
+        const val DOWNGRADE_STREAK = 5
+        const val UPGRADE_STREAK = 12
+        const val UPGRADE_COOLDOWN_MS = 60_000L
+        const val MIN_CONGESTION_RTT_MS = 350L
     }
 
     var currentTierIndex: Int = initialTierIndex.coerceIn(0, (ladder.size - 1).coerceAtLeast(0))
@@ -54,44 +57,45 @@ class ScrcpyRuntimeAdaptiveMonitor(
         if (ladder.size <= 1) return AdaptiveMonitorAction.Hold
 
         val current = ladder[currentTierIndex]
-        val rttCongested = sample.controlRttMs > 0L && sample.controlRttMs > current.maxControlRttMs
+        val rttThreshold = if (current.maxControlRttMs == Long.MAX_VALUE) {
+            Long.MAX_VALUE
+        } else {
+            maxOf(MIN_CONGESTION_RTT_MS, current.maxControlRttMs * 2L)
+        }
+        val rttCongested = sample.controlRttMs > 0L && sample.controlRttMs >= rttThreshold
 
-        // Static screen guard: when no user interaction is active and renderedFps == 0,
-        // Android's SurfaceFlinger/scrcpy intentionally sends 0 frames; never treat as lag.
-        val isStaticIdle = !sample.isInteractiveActive && sample.renderedFps == 0
-        val jitterCongested = !isStaticIdle && sample.isInteractiveActive && sample.maxFrameIntervalMs > MAX_ACTIVE_JITTER_MS
-        val fpsThreshold = (sample.targetFps * MIN_ACTIVE_FPS_RATIO).toInt().coerceAtLeast(1)
-        val fpsCongested = !isStaticIdle && sample.isInteractiveActive && sample.targetFps > 0 && sample.renderedFps < fpsThreshold
-
-        val isCongested = rttCongested || jitterCongested || fpsCongested
-
-        if (isCongested) {
-            congestedStreak++
+        if (rttCongested) {
+            congestedStreak = (congestedStreak + 1).coerceAtMost(DOWNGRADE_STREAK)
             healthyStreak = 0
             if (congestedStreak >= DOWNGRADE_STREAK && currentTierIndex < ladder.lastIndex) {
+                if (sample.isInteractiveActive) {
+                    // Defer tier switch until user finishes active gesture.
+                    return AdaptiveMonitorAction.Hold
+                }
                 val nextIndex = currentTierIndex + 1
                 currentTierIndex = nextIndex
                 congestedStreak = 0
                 healthyStreak = 0
                 lastSwitchMs = sample.nowMs
-                val reason = when {
-                    rttCongested -> "rtt=${sample.controlRttMs}ms>${current.maxControlRttMs}ms"
-                    jitterCongested -> "jitter=${sample.maxFrameIntervalMs}ms"
-                    else -> "fps=${sample.renderedFps}/${sample.targetFps}"
-                }
-                return AdaptiveMonitorAction.SwitchTier(nextIndex, "downgrade:$reason")
+                return AdaptiveMonitorAction.SwitchTier(
+                    nextIndex,
+                    "downgrade:rtt=${sample.controlRttMs}ms>=${rttThreshold}ms",
+                )
             }
             return AdaptiveMonitorAction.Hold
         }
 
         // Window is healthy.
         congestedStreak = 0
-        healthyStreak++
+        healthyStreak = (healthyStreak + 1).coerceAtMost(UPGRADE_STREAK)
 
         if (currentTierIndex > 0 &&
             healthyStreak >= UPGRADE_STREAK &&
             (sample.nowMs - lastSwitchMs) >= UPGRADE_COOLDOWN_MS
         ) {
+            if (sample.isInteractiveActive) {
+                return AdaptiveMonitorAction.Hold
+            }
             val targetHigher = ladder[currentTierIndex - 1]
             val rttSafeForUpgrade = sample.controlRttMs <= 0L ||
                 sample.controlRttMs <= (targetHigher.maxControlRttMs * 0.85).toLong()

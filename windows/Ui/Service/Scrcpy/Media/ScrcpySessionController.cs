@@ -26,13 +26,14 @@ public enum ScrcpySessionState
 /// Full-lifecycle Windows Scrcpy session orchestrator:
 /// manages transport (TCP / SSH.NET tunnel / USB host-bridge), ADB authentication, <c>scrcpy-server v5.1</c>
 /// deployment, single-thread FIFO coalescing control dispatch, UHID pre-probe gating, two-stage adaptive quality
-/// with seamless hot-restart, RDP-like adaptive client resolution with lossless <c>wm</c> restore, Video/Audio/Control
+/// with seamless hot-restart, RDP-like adaptive client resolution via native <c>flex_display</c> virtual display, Video/Audio/Control
 /// stream loops, clipboard sync, MP4 recording, remote file manager, APK install, and app launcher.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class ScrcpySessionController : IDisposable
 {
     private const int ActionMove = 2;
+    private const long InteractiveActiveWindowMs = 2_000L;
 
     private readonly AdbKeyStore _keyStore;
     private readonly Func<byte[]> _loadServerBytes;
@@ -64,11 +65,11 @@ public sealed class ScrcpySessionController : IDisposable
     private bool _enableAudioPlayer = true;
     private int _clientViewportWidthPx;
     private int _clientViewportHeightPx;
-    private bool _appliedWmOverride;
     private int _lastAppliedResW;
     private int _lastAppliedResH;
     private long _videoBytesInWindow;
     private long _videoFramesInWindow;
+    private long _lastUserInteractionTicks;
     private int _hotRestartInProgress;
 
     public ScrcpySessionState State { get; private set; } = ScrcpySessionState.Disconnected;
@@ -260,7 +261,13 @@ public sealed class ScrcpySessionController : IDisposable
         if (_protocol.ControlWriter is not null)
         {
             _controlDispatcher?.Dispose();
-            _controlDispatcher = new ScrcpyControlDispatcher(_protocol.ControlWriter, peerMaxData);
+            var controlAdbStream = _protocol.ControlAdbStream;
+            Func<long>? rttProvider = controlAdbStream is null ? null : () => controlAdbStream.EwmaWriteRttMs;
+            _controlDispatcher = new ScrcpyControlDispatcher(
+                _protocol.ControlWriter,
+                peerMaxData,
+                ScrcpyControlDispatcher.DefaultMoveMinIntervalMs,
+                rttProvider);
         }
 
         if (enableVideoDecoder)
@@ -324,23 +331,6 @@ public sealed class ScrcpySessionController : IDisposable
             return new ScrcpyAdaptiveDecision(profile, false, false, 0, string.Empty, 0, 1, _deviceProbe);
         }
 
-        // Measure accurate link RTT via min of 2 lightweight `true` shell calls (zero media_codecs I/O jitter)
-        long? rtt1 = null;
-        long? rtt2 = null;
-        try
-        {
-            var sw1 = Stopwatch.StartNew();
-            await ExecShellViaActiveLinkAsync("true", ct).ConfigureAwait(false);
-            sw1.Stop();
-            rtt1 = sw1.ElapsedMilliseconds;
-
-            var sw2 = Stopwatch.StartNew();
-            await ExecShellViaActiveLinkAsync("true", ct).ConfigureAwait(false);
-            sw2.Stop();
-            rtt2 = sw2.ElapsedMilliseconds;
-        }
-        catch { }
-
         var probeSw = Stopwatch.StartNew();
         var probeOutput = string.Empty;
         try
@@ -353,21 +343,21 @@ public sealed class ScrcpySessionController : IDisposable
         }
         probeSw.Stop();
 
-        var measuredRtt = (rtt1.HasValue && rtt2.HasValue)
-            ? Math.Min(rtt1.Value, rtt2.Value)
-            : (rtt1 ?? probeSw.ElapsedMilliseconds);
+        // Use true ADB A_OPEN->A_OKAY transport RTT (zero remote shell fork/exec jitter)
+        var openRtt = _adbClient?.LastOpenRttMs ?? 0L;
+        var measuredRtt = openRtt > 0 ? openRtt : Math.Max(1L, probeSw.ElapsedMilliseconds);
 
         var probe = ScrcpyAdaptivePolicy.ParseProbeOutput(probeOutput, measuredRtt);
         _deviceProbe = probe;
         return ScrcpyAdaptivePolicy.Resolve(profile, probe);
     }
 
-    private async Task<ScrcpyProfile> ApplyInitialAdaptiveResolutionAsync(ScrcpyProfile effectiveProfile, CancellationToken ct)
+    private Task<ScrcpyProfile> ApplyInitialAdaptiveResolutionAsync(ScrcpyProfile effectiveProfile, CancellationToken ct)
     {
         if (!effectiveProfile.AdaptiveResolution || effectiveProfile.VideoSource != ScrcpyVideoSource.Display)
-            return effectiveProfile;
+            return Task.FromResult(effectiveProfile);
         if (_clientViewportWidthPx <= 0 || _clientViewportHeightPx <= 0 || _deviceProbe is null)
-            return effectiveProfile;
+            return Task.FromResult(effectiveProfile);
 
         var tierMax = ScrcpyServerOptions.EffectiveMaxSize(effectiveProfile);
         var plan = ScrcpyResolutionPlanner.Plan(
@@ -376,47 +366,33 @@ public sealed class ScrcpySessionController : IDisposable
             _deviceProbe,
             tierMax,
             _deviceProbe.DisplayMetrics,
-            effectiveProfile.NewDisplayEnabled);
+            useVirtualDisplay: true);
 
-        if (plan is null) return effectiveProfile;
+        if (plan is null) return Task.FromResult(effectiveProfile);
 
         _lastAppliedResW = plan.Width;
         _lastAppliedResH = plan.Height;
-
-        if (effectiveProfile.NewDisplayEnabled)
+        NoticeRaised?.Invoke($"自适配虚拟屏：{plan.Width}×{plan.Height} @ {plan.Dpi}dpi");
+        return Task.FromResult(effectiveProfile with
         {
-            return effectiveProfile with { NewDisplaySpec = plan.Spec };
-        }
-
-        try
-        {
-            await ExecShellViaActiveLinkAsync(
-                ScrcpyResolutionPlanner.BuildApplyWmCommand(plan.Width, plan.Height, plan.Dpi),
-                ct).ConfigureAwait(false);
-            _appliedWmOverride = true;
-            NoticeRaised?.Invoke($"自适配分辨率：{plan.Width}×{plan.Height} @ {plan.Dpi}dpi");
-        }
-        catch
-        {
-            // Continue with native device resolution if wm override fails
-        }
-
-        return effectiveProfile;
+            NewDisplayEnabled = true,
+            NewDisplaySpec = plan.Spec,
+        });
     }
 
     /// <summary>
     /// Handles debounced client viewport resize events from <see cref="View.Host.ProtocolHosts.ScrcpyTabHost"/>.
-    /// Routes virtual displays via <c>TYPE_RESIZE_DISPLAY</c> and physical displays via <c>wm size/density</c>.
+    /// Uses native <c>flex_display</c> <c>TYPE_RESIZE_DISPLAY</c> with zero <c>wm size/density</c> overrides.
     /// </summary>
-    public async Task OnClientViewportChangedAsync(int widthPx, int heightPx)
+    public Task OnClientViewportChangedAsync(int widthPx, int heightPx)
     {
-        if (widthPx <= 0 || heightPx <= 0 || State != ScrcpySessionState.Connected) return;
+        if (widthPx <= 0 || heightPx <= 0 || State != ScrcpySessionState.Connected) return Task.CompletedTask;
         _clientViewportWidthPx = widthPx;
         _clientViewportHeightPx = heightPx;
 
         var profile = _activeEffectiveProfile ?? _baseProfile;
-        if (profile is null || profile.VideoSource != ScrcpyVideoSource.Display) return;
-        if (!profile.AdaptiveResolution && !profile.NewDisplayEnabled) return;
+        if (profile is null || profile.VideoSource != ScrcpyVideoSource.Display) return Task.CompletedTask;
+        if (!profile.AdaptiveResolution && !profile.NewDisplayEnabled) return Task.CompletedTask;
 
         var probe = _deviceProbe ?? new ScrcpyDeviceProbe(string.Empty, false, 0, Array.Empty<string>(), 0);
         var tierMax = ScrcpyServerOptions.EffectiveMaxSize(profile);
@@ -426,33 +402,16 @@ public sealed class ScrcpySessionController : IDisposable
             probe,
             tierMax,
             probe.DisplayMetrics,
-            profile.NewDisplayEnabled);
-        if (plan is null) return;
+            useVirtualDisplay: true);
+        if (plan is null) return Task.CompletedTask;
 
         if (Math.Abs(plan.Width - _lastAppliedResW) < 16 && Math.Abs(plan.Height - _lastAppliedResH) < 16)
-            return;
+            return Task.CompletedTask;
 
         _lastAppliedResW = plan.Width;
         _lastAppliedResH = plan.Height;
-
-        if (profile.NewDisplayEnabled)
-        {
-            ResizeDisplay(plan.Width, plan.Height);
-            return;
-        }
-
-        if (!profile.AdaptiveResolution) return;
-
-        try
-        {
-            var token = _sessionCts?.Token ?? CancellationToken.None;
-            await ExecShellViaActiveLinkAsync(
-                ScrcpyResolutionPlanner.BuildApplyWmCommand(plan.Width, plan.Height, plan.Dpi),
-                token).ConfigureAwait(false);
-            _appliedWmOverride = true;
-            ResetVideo();
-        }
-        catch { }
+        ResizeDisplay(plan.Width, plan.Height);
+        return Task.CompletedTask;
     }
 
     private async Task RunAdaptiveMonitorLoop(CancellationToken ct)
@@ -480,13 +439,22 @@ public sealed class ScrcpySessionController : IDisposable
                 var controlRtt = _controlDispatcher?.ControlRttMs ?? 0;
                 var decodeLatencyMs = _videoDecoder?.Telemetry.LastDecodeLatencyMs ?? 0.0;
 
+                var lastInteraction = Interlocked.Read(ref _lastUserInteractionTicks);
+                var interactiveActive = lastInteraction > 0
+                    && ((Stopwatch.GetTimestamp() - lastInteraction) * 1000.0 / Stopwatch.Frequency) < InteractiveActiveWindowMs;
+                var ladder = ScrcpyAdaptivePolicy.GetLadder(probe);
+                var currentTierMaxRtt = ladder[Math.Clamp(monitor.CurrentTierIndex, 0, ladder.Count - 1)].MaxControlRttMs;
+
                 var sample = new AdaptiveSample(
                     TimestampMs: sw.ElapsedMilliseconds,
                     VideoFps: fps,
                     TargetFps: activeProfile.MaxFps,
                     ControlRttMs: controlRtt,
                     DecodeLatencyMs: decodeLatencyMs,
-                    BytesPerSec: bytesPerSec);
+                    BytesPerSec: bytesPerSec,
+                    IsStaticScreen: false,
+                    IsInteractiveActive: interactiveActive,
+                    CurrentTierMaxRttMs: currentTierMaxRtt);
 
                 var decision = monitor.Evaluate(sample);
                 if (decision.Action == AdaptiveActionKind.Hold)
@@ -508,10 +476,39 @@ public sealed class ScrcpySessionController : IDisposable
         try
         {
             var effectiveProfile = nextAdaptive.EffectiveProfile;
-            if (effectiveProfile.NewDisplayEnabled && _lastAppliedResW > 0 && _lastAppliedResH > 0)
+            if (effectiveProfile.AdaptiveResolution &&
+                effectiveProfile.VideoSource == ScrcpyVideoSource.Display &&
+                _clientViewportWidthPx > 0 &&
+                _clientViewportHeightPx > 0 &&
+                _deviceProbe is not null)
+            {
+                var tierMax = ScrcpyServerOptions.EffectiveMaxSize(effectiveProfile);
+                var plan = ScrcpyResolutionPlanner.Plan(
+                    _clientViewportWidthPx,
+                    _clientViewportHeightPx,
+                    _deviceProbe,
+                    tierMax,
+                    _deviceProbe.DisplayMetrics,
+                    useVirtualDisplay: true);
+                if (plan is not null)
+                {
+                    _lastAppliedResW = plan.Width;
+                    _lastAppliedResH = plan.Height;
+                    effectiveProfile = effectiveProfile with
+                    {
+                        NewDisplayEnabled = true,
+                        NewDisplaySpec = plan.Spec,
+                    };
+                }
+            }
+            else if (effectiveProfile.NewDisplayEnabled && _lastAppliedResW > 0 && _lastAppliedResH > 0)
             {
                 var dpi = _deviceProbe?.DisplayMetrics?.EffectiveDpi ?? 320;
-                effectiveProfile = effectiveProfile with { NewDisplaySpec = $"{_lastAppliedResW}x{_lastAppliedResH}/{dpi}" };
+                effectiveProfile = effectiveProfile with
+                {
+                    NewDisplayEnabled = true,
+                    NewDisplaySpec = $"{_lastAppliedResW}x{_lastAppliedResH}/{dpi}",
+                };
             }
 
             var launchProfile = BuildLaunchProfile(effectiveProfile, _enableAudioPlayer);
@@ -628,33 +625,8 @@ public sealed class ScrcpySessionController : IDisposable
         throw new InvalidOperationException("ADB client is not connected.");
     }
 
-    private static void TryRestoreWmOnDetachedLink(
-        bool appliedWmOverride,
-        ScrcpyDisplayMetrics? origMetrics,
-        AdbClient? adbClient,
-        AdbHostBridgeClient? usbBridge,
-        string? usbSerial)
-    {
-        if (!appliedWmOverride) return;
-        var restoreCmd = ScrcpyResolutionPlanner.BuildRestoreWmCommand(origMetrics);
-        try
-        {
-            if (adbClient is not null)
-            {
-                var task = Task.Run(() => adbClient.ExecShell(restoreCmd));
-                task.Wait(1500);
-            }
-            else if (usbBridge is not null && !string.IsNullOrWhiteSpace(usbSerial))
-            {
-                using var cts = new CancellationTokenSource(1500);
-                using var tcp = usbBridge.OpenServerServiceAsync(usbSerial, $"shell:{restoreCmd}", cts.Token)
-                    .GetAwaiter().GetResult();
-                using var sr = new StreamReader(tcp.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
-                sr.ReadToEndAsync(cts.Token).GetAwaiter().GetResult();
-            }
-        }
-        catch { }
-    }
+    private void MarkUserInteraction() =>
+        Interlocked.Exchange(ref _lastUserInteractionTicks, Stopwatch.GetTimestamp());
 
     public static string QuotePosixArg(string value)
     {
@@ -677,6 +649,7 @@ public sealed class ScrcpySessionController : IDisposable
 
     public void SendTouch(int action, long pointerId, int x, int y, int width, int height, float pressure = 1f, int actionButton = 0, int buttons = 0)
     {
+        MarkUserInteraction();
         var payload = ScrcpyControlWriter.EncodeInjectTouchEvent(action, pointerId, x, y, width, height, pressure, actionButton, buttons);
         var dispatcher = _controlDispatcher;
         if (dispatcher is not null)
@@ -690,11 +663,17 @@ public sealed class ScrcpySessionController : IDisposable
         _protocol?.ControlWriter?.WriteRawBatch(payload, 0, payload.Length);
     }
 
-    public void SendScroll(int x, int y, int width, int height, float hScroll, float vScroll, int buttons = 0) =>
+    public void SendScroll(int x, int y, int width, int height, float hScroll, float vScroll, int buttons = 0)
+    {
+        MarkUserInteraction();
         DispatchControl(ScrcpyControlWriter.EncodeInjectScrollEvent(x, y, width, height, hScroll, vScroll, buttons));
+    }
 
-    public void SendKeycode(int action, int keycode, int repeat = 0, int metastate = 0) =>
+    public void SendKeycode(int action, int keycode, int repeat = 0, int metastate = 0)
+    {
+        MarkUserInteraction();
         DispatchControl(ScrcpyControlWriter.EncodeInjectKeycode(action, keycode, repeat, metastate));
+    }
 
     public bool SendTextOrUnicode(string text)
     {
@@ -849,8 +828,6 @@ public sealed class ScrcpySessionController : IDisposable
         string? usbSerial;
         IAdbTransport? transport;
         AdbKeyPair? keyPair;
-        bool appliedWmOverride;
-        ScrcpyDisplayMetrics? origMetrics;
 
         lock (_gate)
         {
@@ -869,9 +846,7 @@ public sealed class ScrcpySessionController : IDisposable
             videoDecoder = _videoDecoder;
             _videoDecoder = null;
 
-            appliedWmOverride = _appliedWmOverride;
-            _appliedWmOverride = false;
-            origMetrics = _deviceProbe?.DisplayMetrics;
+            // Native flex_display virtual display cleans up automatically when scrcpy-server exits
 
             adbClient = _adbClient;
             _adbClient = null;
@@ -907,7 +882,7 @@ public sealed class ScrcpySessionController : IDisposable
 
         if (!hasResources) return;
 
-        // Offload blocking network wm restore (1.5s bounded) and transport teardown so WPF UI never stalls
+        // Offload blocking transport and decoder teardown so WPF UI never stalls
         _ = Task.Run(() =>
         {
             try { controlDispatcher?.Dispose(); } catch { }
@@ -915,8 +890,6 @@ public sealed class ScrcpySessionController : IDisposable
             try { protocol?.Dispose(); } catch { }
             try { audioPlayer?.Dispose(); } catch { }
             try { videoDecoder?.Dispose(); } catch { }
-
-            TryRestoreWmOnDetachedLink(appliedWmOverride, origMetrics, adbClient, usbBridge, usbSerial);
 
             try { adbClient?.Dispose(); } catch { }
             try { transport?.Dispose(); } catch { }

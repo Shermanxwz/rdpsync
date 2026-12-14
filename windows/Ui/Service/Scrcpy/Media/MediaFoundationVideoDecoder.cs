@@ -43,6 +43,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private static readonly Guid MfMtMajorType = new("48EBA18E-F8C9-4687-BF11-0A74C9F96A8F");
     private static readonly Guid MfMtSubtype = new("F7E34C9A-42E8-4714-B74B-CB29D72C35E5");
     private static readonly Guid MfMtFrameSize = new("1652C33D-D6B2-4012-B834-72030849A37D");
+    private static readonly Guid MfMtDefaultStride = new("644B4E48-1E02-4516-B0EB-C01CA9D49AC6");
+    private static readonly Guid MfMtMinimumDisplayAperture = new("D7388766-18FE-48C6-A177-EE894867C8C4");
     private static readonly Guid MfMtInterlaceMode = new("E2724BB8-E676-4806-B4B2-A8D6EFB44CCD");
     private static readonly Guid CodecApiAvLowLatencyMode = new("9C27891A-ED7A-40E1-88E8-B22727A024EE");
 
@@ -67,6 +69,10 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private int _codecId = ScrcpyCodecIds.H264;
     private int _width = 1080;
     private int _height = 1920;
+    private bool _hasAuthoritativeSessionSize;
+    private int _codedWidth = 1080;
+    private int _codedHeight = 1920;
+    private int _nv12Stride = 1080;
     private byte[]? _lastConfig;
     private readonly byte[][] _bgraBuffers = { Array.Empty<byte>(), Array.Empty<byte>() };
     private int _bgraBufferIndex;
@@ -149,6 +155,10 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             _codecId = codecId;
             _width = Math.Max(16, width);
             _height = Math.Max(16, height);
+            _hasAuthoritativeSessionSize = false;
+            _codedWidth = _width;
+            _codedHeight = _height;
+            _nv12Stride = _width;
             HevcFallbackHint = false;
 
             if (!_mfStarted)
@@ -171,6 +181,10 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             if (_disposed) return;
             _width = width;
             _height = height;
+            _hasAuthoritativeSessionSize = true;
+            _codedWidth = width;
+            _codedHeight = height;
+            _nv12Stride = width;
             if (_decoder is not null)
             {
                 _decoder.ProcessMessage(MftMessageCommandFlush, IntPtr.Zero);
@@ -354,9 +368,32 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                         var (w, h) = UnpackSize(packed);
                         if (w > 0 && h > 0)
                         {
-                            _width = (int)w;
-                            _height = (int)h;
+                            _codedWidth = (int)w;
+                            _codedHeight = (int)h;
+                            if (!_hasAuthoritativeSessionSize)
+                            {
+                                var apertureW = 0;
+                                var apertureH = 0;
+                                var blob = new byte[16];
+                                if (outType.GetBlob(MfMtMinimumDisplayAperture, blob, (uint)blob.Length, out var blobSize) == 0
+                                    && blobSize >= 16)
+                                {
+                                    apertureW = BitConverter.ToInt32(blob, 8);
+                                    apertureH = BitConverter.ToInt32(blob, 12);
+                                }
+                                _width = apertureW > 0 && apertureW <= (int)w ? apertureW : (int)w;
+                                _height = apertureH > 0 && apertureH <= (int)h ? apertureH : (int)h;
+                            }
                         }
+                    }
+                    if (outType.GetUINT32(MfMtDefaultStride, out var rawStride) == 0 && rawStride != 0)
+                    {
+                        var absStride = Math.Abs(unchecked((int)rawStride));
+                        _nv12Stride = Math.Max(absStride, Math.Max(_codedWidth, _width));
+                    }
+                    else
+                    {
+                        _nv12Stride = Math.Max(_codedWidth, _width);
                     }
                     return;
                 }
@@ -414,7 +451,9 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             var allocBuffer = (streamInfo.dwFlags & 0x100) == 0; // MFT_OUTPUT_STREAM_PROVIDES_SAMPLES
             if (allocBuffer)
             {
-                var size = Math.Max(streamInfo.cbSize, (uint)(_width * _height * 3 / 2));
+                var allocW = Math.Max(_nv12Stride, Math.Max(_codedWidth, _width));
+                var allocH = Math.Max(_codedHeight, _height);
+                var size = Math.Max(streamInfo.cbSize, (uint)(allocW * allocH * 3 / 2));
                 Marshal.ThrowExceptionForHR(MFCreateSample(out outSample));
                 Marshal.ThrowExceptionForHR(MFCreateMemoryBuffer(size, out var memBuf));
                 try
@@ -493,10 +532,23 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                     _bgraBuffers[_bgraBufferIndex] = targetBgra;
                 }
 
+                var yStride = Math.Max(_nv12Stride, Math.Max(_codedWidth, _width));
+                var uvPlaneHeight = Math.Max(_codedHeight, _height);
+                var neededPadded = yStride * uvPlaneHeight + yStride * ((_height + 1) / 2);
+                if (currentLen < neededPadded)
+                {
+                    uvPlaneHeight = _height;
+                    var neededStrideOnly = yStride * uvPlaneHeight + yStride * ((_height + 1) / 2);
+                    if (currentLen < neededStrideOnly)
+                    {
+                        yStride = _width;
+                    }
+                }
+
                 unsafe
                 {
                     var nv12Span = new ReadOnlySpan<byte>(srcPtr.ToPointer(), (int)currentLen);
-                    ConvertNv12ToBgra32(nv12Span, _width, _height, _width, targetBgra);
+                    ConvertNv12ToBgra32(nv12Span, _width, _height, yStride, targetBgra, uvPlaneHeight);
                 }
 
                 sw.Stop();
@@ -534,13 +586,15 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         int width,
         int height,
         int yStride,
-        Span<byte> bgra32)
+        Span<byte> bgra32,
+        int uvPlaneHeight = 0)
     {
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width), "Frame dimensions must be positive.");
         if (yStride < width)
             throw new ArgumentOutOfRangeException(nameof(yStride), "Y stride must be >= width.");
-        var uvOffset = yStride * height;
+        var effectivePlaneHeight = uvPlaneHeight > 0 ? Math.Max(uvPlaneHeight, height) : height;
+        var uvOffset = yStride * effectivePlaneHeight;
         var minNv12Bytes = uvOffset + yStride * ((height + 1) / 2);
         if (nv12.Length < minNv12Bytes)
             throw new ArgumentException($"NV12 buffer too small: need {minNv12Bytes}, got {nv12.Length}.", nameof(nv12));

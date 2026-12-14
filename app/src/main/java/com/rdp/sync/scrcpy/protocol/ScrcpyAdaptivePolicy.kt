@@ -67,22 +67,23 @@ object ScrcpyAdaptivePolicy {
             "test -r /dev/uhid -a -w /dev/uhid && echo 1 || echo 0; echo \"__SEP__\"; " +
             "wm size 2>/dev/null; echo \"__WM__\"; wm density 2>/dev/null"
 
+    // WAN-friendly ladders unified with Windows client
     val SW_CONSTRAINED_LADDER: List<AdaptiveTier> = listOf(
-        AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 90L),
-        AdaptiveTier(maxSize = 960, maxFps = 25, videoBitRate = 1_600_000, maxControlRttMs = 180L),
-        AdaptiveTier(maxSize = 720, maxFps = 20, videoBitRate = 900_000, maxControlRttMs = Long.MAX_VALUE),
+        AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 160L),
+        AdaptiveTier(maxSize = 960, maxFps = 28, videoBitRate = 1_600_000, maxControlRttMs = 280L),
+        AdaptiveTier(maxSize = 720, maxFps = 24, videoBitRate = 1_000_000, maxControlRttMs = Long.MAX_VALUE),
     )
 
     val SW_MULTICORE_LADDER: List<AdaptiveTier> = listOf(
-        AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 4_000_000, maxControlRttMs = 60L),
-        AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 140L),
-        AdaptiveTier(maxSize = 960, maxFps = 24, videoBitRate = 1_400_000, maxControlRttMs = Long.MAX_VALUE),
+        AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 4_000_000, maxControlRttMs = 120L),
+        AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 240L),
+        AdaptiveTier(maxSize = 960, maxFps = 25, videoBitRate = 1_500_000, maxControlRttMs = Long.MAX_VALUE),
     )
 
     val HW_LADDER: List<AdaptiveTier> = listOf(
-        AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 10_000_000, maxControlRttMs = 25L),
-        AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 6_000_000, maxControlRttMs = 75L),
-        AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 3_500_000, maxControlRttMs = 150L),
+        AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 10_000_000, maxControlRttMs = 40L),
+        AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 6_000_000, maxControlRttMs = 120L),
+        AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 3_500_000, maxControlRttMs = 240L),
         AdaptiveTier(maxSize = 960, maxFps = 30, videoBitRate = 1_800_000, maxControlRttMs = Long.MAX_VALUE),
     )
 

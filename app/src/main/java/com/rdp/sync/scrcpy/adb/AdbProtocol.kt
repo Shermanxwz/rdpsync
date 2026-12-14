@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.ArrayDeque
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -27,14 +28,18 @@ object AdbProtocol {
     const val A_AUTH = 0x48545541
 
     const val A_VERSION = 0x01000001
-    const val DEFAULT_MAX_DATA = 256 * 1024
+    const val DEFAULT_MAX_DATA = 1024 * 1024
     const val MAX_ACCEPTED_PAYLOAD = 4 * 1024 * 1024
+    const val INITIAL_DELAYED_ACK_BYTES = 16 * 1024 * 1024
+    const val MAX_PIPELINED_WRITES = 32
+    const val MAX_PIPELINED_BYTES = 32 * 1024
 
     const val AUTH_TOKEN = 1
     const val AUTH_SIGNATURE = 2
     const val AUTH_RSAPUBLICKEY = 3
 
-    const val DEFAULT_BANNER = "host::features=shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,apex,abb,sendrecv_v2"
+    const val DEFAULT_BANNER =
+        "host::features=shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,apex,abb,sendrecv_v2,delayed_ack"
 
     data class ParsedHeader(
         val command: Int,
@@ -70,6 +75,21 @@ object AdbProtocol {
         }
         return ParsedHeader(command, arg0, arg1, dataLength, dataCrc32, magic)
     }
+
+    fun bannerSupportsFeature(banner: String, feature: String): Boolean {
+        val idx = banner.indexOf("features=")
+        if (idx < 0) return false
+        val rest = banner.substring(idx + "features=".length)
+        val endIdx = rest.indexOfFirst { it == ';' || it == ':' || it.isWhitespace() || it == '\u0000' }
+        val featureList = if (endIdx >= 0) rest.substring(0, endIdx) else rest
+        return featureList.split(',').any { it.trim() == feature }
+    }
+
+    fun encodeInt32LE(value: Int): ByteArray =
+        ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()
+
+    fun decodeInt32LE(data: ByteArray): Int =
+        ByteBuffer.wrap(data, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
 }
 
 class AdbMessage(
@@ -92,7 +112,8 @@ class AdbMessage(
 
 /**
  * Pure Kotlin ADB protocol client supporting RSA authentication, large maxdata (256 KiB - 1 MiB),
- * and full concurrent stream multiplexing (shell, sync, localabstract, tcpip).
+ * ADB `delayed_ack` sliding-window flow control, bounded pipelined control writes on legacy `adbd`,
+ * accurate 1-RTT open/write latency tracking, and full concurrent stream multiplexing.
  */
 class AdbClient(
     private val transport: AdbTransport,
@@ -103,11 +124,21 @@ class AdbClient(
     private val nextLocalId = AtomicInteger(1)
     private val streams = ConcurrentHashMap<Int, AdbStream>()
     private val closed = AtomicBoolean(false)
+
     @Volatile
     var peerMaxData: Int = requestedMaxData
         private set
+
     @Volatile
     var deviceBanner: String = ""
+        private set
+
+    @Volatile
+    var peerSupportsDelayedAck: Boolean = false
+        private set
+
+    @Volatile
+    var lastOpenRttMs: Long = -1L
         private set
 
     private var readerThread: Thread? = null
@@ -130,6 +161,7 @@ class AdbClient(
                 AdbProtocol.A_CNXN -> {
                     peerMaxData = minOf(requestedMaxData, maxOf(4096, msg.arg1))
                     deviceBanner = msg.data.toString(Charsets.UTF_8).trimEnd('\u0000')
+                    peerSupportsDelayedAck = AdbProtocol.bannerSupportsFeature(deviceBanner, "delayed_ack")
                     startReaderLoop()
                     return deviceBanner
                 }
@@ -155,15 +187,28 @@ class AdbClient(
         }
     }
 
-    fun openStream(destination: String, timeoutMs: Long = connectTimeoutMs): AdbStream {
+    fun openStream(
+        destination: String,
+        timeoutMs: Long = connectTimeoutMs,
+        pipelinedWrites: Boolean = false,
+    ): AdbStream {
         check(!closed.get()) { "AdbClient is closed" }
         val localId = nextLocalId.getAndIncrement()
-        val stream = AdbStream(this, localId)
+        val useDelayedAck = peerSupportsDelayedAck
+        val stream = AdbStream(
+            client = this,
+            localId = localId,
+            delayedAckNegotiated = useDelayedAck,
+            pipelinedWrites = pipelinedWrites,
+        )
         streams[localId] = stream
         val payload = (destination + "\u0000").toByteArray(Charsets.UTF_8)
+        val openArg1 = if (useDelayedAck) AdbProtocol.INITIAL_DELAYED_ACK_BYTES else 0
         try {
-            transport.writeMessage(AdbMessage(AdbProtocol.A_OPEN, localId, 0, payload))
+            val t0 = System.nanoTime()
+            transport.writeMessage(AdbMessage(AdbProtocol.A_OPEN, localId, openArg1, payload))
             stream.awaitOpen(timeoutMs)
+            lastOpenRttMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
             return stream
         } catch (ex: Exception) {
             streams.remove(localId)
@@ -187,7 +232,8 @@ class AdbClient(
         }
     }
 
-    fun openLocalAbstract(socketName: String): AdbStream = openStream("localabstract:$socketName")
+    fun openLocalAbstract(socketName: String, pipelinedWrites: Boolean = false): AdbStream =
+        openStream("localabstract:$socketName", pipelinedWrites = pipelinedWrites)
 
     fun enableTcpIp(port: Int = 5555): String {
         require(port in 1..65535)
@@ -200,8 +246,8 @@ class AdbClient(
         transport.writeMessage(AdbMessage(AdbProtocol.A_WRTE, localId, remoteId, data))
     }
 
-    internal fun sendOkay(localId: Int, remoteId: Int) {
-        transport.writeMessage(AdbMessage(AdbProtocol.A_OKAY, localId, remoteId))
+    internal fun sendOkay(localId: Int, remoteId: Int, data: ByteArray = ByteArray(0)) {
+        transport.writeMessage(AdbMessage(AdbProtocol.A_OKAY, localId, remoteId, data))
     }
 
     internal fun sendClose(localId: Int, remoteId: Int) {
@@ -234,7 +280,7 @@ class AdbClient(
             AdbProtocol.A_OKAY -> {
                 val remoteId = msg.arg0
                 val localId = msg.arg1
-                streams[localId]?.onOkay(remoteId)
+                streams[localId]?.onOkay(remoteId, msg.data)
             }
             AdbProtocol.A_WRTE -> {
                 val remoteId = msg.arg0
@@ -242,7 +288,12 @@ class AdbClient(
                 val stream = streams[localId]
                 if (stream != null) {
                     stream.onWrite(msg.data)
-                    sendOkay(localId, remoteId)
+                    val ackPayload = if (stream.delayedAckActive) {
+                        AdbProtocol.encodeInt32LE(msg.data.size)
+                    } else {
+                        ByteArray(0)
+                    }
+                    sendOkay(localId, remoteId, ackPayload)
                 } else {
                     runCatching { transport.writeMessage(AdbMessage(AdbProtocol.A_CLSE, 0, remoteId)) }
                 }
@@ -272,13 +323,34 @@ class AdbClient(
 class AdbStream internal constructor(
     private val client: AdbClient,
     val localId: Int,
+    private val delayedAckNegotiated: Boolean = false,
+    private val pipelinedWrites: Boolean = false,
 ) : Closeable {
     @Volatile
     var remoteId: Int = 0
         private set
 
+    @Volatile
+    var delayedAckActive: Boolean = false
+        private set
+
+    @Volatile
+    var lastWriteRttMs: Long = -1L
+        private set
+
+    @Volatile
+    var ewmaWriteRttMs: Long = -1L
+        private set
+
+    private class PendingWrite(val sentNs: Long, var remainingBytes: Int)
+
     private val openFuture = CompletableFuture<Int>()
-    private val writeReady = ArrayBlockingQueue<Boolean>(16)
+    private val writeLock = Object()
+    private var availableSendBytes: Long = 0L
+    private var inFlightPackets: Int = 0
+    private var inFlightBytes: Int = 0
+    private val pendingWrites = ArrayDeque<PendingWrite>()
+
     private val readQueue = ArrayBlockingQueue<ByteArray>(512)
     private val remoteClosed = AtomicBoolean(false)
     private val localClosed = AtomicBoolean(false)
@@ -331,17 +403,9 @@ class AdbStream internal constructor(
             val maxChunk = client.peerMaxData
             var pos = 0
             while (pos < len) {
-                val ok = try {
-                    writeReady.poll(30, TimeUnit.SECONDS)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw IOException("Interrupted waiting for ADB OKAY")
-                }
-                if (ok != true || localClosed.get() || remoteClosed.get()) {
-                    throw IOException("ADB stream closed before write acknowledgement")
-                }
                 val chunkSize = minOf(len - pos, maxChunk)
                 val chunk = b.copyOfRange(off + pos, off + pos + chunkSize)
+                acquireSendCredit(chunkSize)
                 client.sendWrite(localId, remoteId, chunk)
                 pos += chunkSize
             }
@@ -349,6 +413,43 @@ class AdbStream internal constructor(
 
         override fun flush() {
             // Each WRTE is flushed immediately on the underlying transport.
+        }
+    }
+
+    private fun acquireSendCredit(chunkSize: Int) {
+        val deadlineMs = System.currentTimeMillis() + 30_000L
+        synchronized(writeLock) {
+            while (!localClosed.get() && !remoteClosed.get()) {
+                val canSend = if (delayedAckActive) {
+                    availableSendBytes >= chunkSize.toLong()
+                } else if (pipelinedWrites) {
+                    inFlightPackets < AdbProtocol.MAX_PIPELINED_WRITES &&
+                        (inFlightPackets == 0 || inFlightBytes + chunkSize <= AdbProtocol.MAX_PIPELINED_BYTES)
+                } else {
+                    inFlightPackets == 0
+                }
+                if (canSend) {
+                    if (delayedAckActive) {
+                        availableSendBytes -= chunkSize.toLong()
+                    } else {
+                        inFlightPackets++
+                        inFlightBytes += chunkSize
+                    }
+                    pendingWrites.addLast(PendingWrite(System.nanoTime(), chunkSize))
+                    return
+                }
+                val remMs = deadlineMs - System.currentTimeMillis()
+                if (remMs <= 0L) {
+                    throw IOException("Timed out waiting for ADB OKAY credit")
+                }
+                try {
+                    writeLock.wait(remMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Interrupted waiting for ADB OKAY")
+                }
+            }
+            throw IOException("ADB stream closed before write acknowledgement")
         }
     }
 
@@ -369,12 +470,61 @@ class AdbStream internal constructor(
         }
     }
 
-    internal fun onOkay(peerRemoteId: Int) {
-        if (!openFuture.isDone) {
-            remoteId = peerRemoteId
-            openFuture.complete(peerRemoteId)
+    internal fun onOkay(peerRemoteId: Int, data: ByteArray = ByteArray(0)) {
+        synchronized(writeLock) {
+            if (!openFuture.isDone) {
+                remoteId = peerRemoteId
+                if (delayedAckNegotiated && data.size == 4) {
+                    val initialBytes = AdbProtocol.decodeInt32LE(data)
+                    if (initialBytes > 0) {
+                        delayedAckActive = true
+                        availableSendBytes = initialBytes.toLong()
+                    }
+                }
+                openFuture.complete(peerRemoteId)
+                writeLock.notifyAll()
+                return
+            }
+
+            val nowNs = System.nanoTime()
+            if (delayedAckActive) {
+                val acked = if (data.size >= 4) AdbProtocol.decodeInt32LE(data) else 0
+                if (acked > 0) {
+                    availableSendBytes += acked.toLong()
+                    var remaining = acked
+                    var latestRtt: Long? = null
+                    while (pendingWrites.isNotEmpty() && remaining > 0) {
+                        val head = pendingWrites.peekFirst()
+                        if (head.remainingBytes <= remaining) {
+                            pendingWrites.pollFirst()
+                            remaining -= head.remainingBytes
+                            latestRtt = ((nowNs - head.sentNs) / 1_000_000L).coerceAtLeast(1L)
+                        } else {
+                            head.remainingBytes -= remaining
+                            remaining = 0
+                        }
+                    }
+                    if (latestRtt != null) {
+                        lastWriteRttMs = latestRtt
+                        val prev = ewmaWriteRttMs
+                        ewmaWriteRttMs = if (prev < 0L) latestRtt else ((prev * 3L + latestRtt) / 4L)
+                    }
+                }
+            } else {
+                val pending = pendingWrites.pollFirst()
+                if (pending != null) {
+                    val rttMs = ((nowNs - pending.sentNs) / 1_000_000L).coerceAtLeast(1L)
+                    lastWriteRttMs = rttMs
+                    val prev = ewmaWriteRttMs
+                    ewmaWriteRttMs = if (prev < 0L) rttMs else ((prev * 3L + rttMs) / 4L)
+                    inFlightBytes = (inFlightBytes - pending.remainingBytes).coerceAtLeast(0)
+                }
+                if (inFlightPackets > 0) {
+                    inFlightPackets--
+                }
+            }
+            writeLock.notifyAll()
         }
-        writeReady.offer(true)
     }
 
     internal fun onWrite(data: ByteArray) {
@@ -391,20 +541,26 @@ class AdbStream internal constructor(
         if (!openFuture.isDone) {
             openFuture.completeExceptionally(IOException("ADB stream rejected/closed by remote"))
         }
-        writeReady.offer(false)
+        synchronized(writeLock) {
+            writeLock.notifyAll()
+        }
         readQueue.offer(eofSentinel)
     }
 
     internal fun markClosedLocally() {
         localClosed.set(true)
-        writeReady.offer(false)
+        synchronized(writeLock) {
+            writeLock.notifyAll()
+        }
         readQueue.offer(eofSentinel)
     }
 
     override fun close() {
         if (!localClosed.compareAndSet(false, true)) return
         val rid = remoteId
-        writeReady.offer(false)
+        synchronized(writeLock) {
+            writeLock.notifyAll()
+        }
         readQueue.offer(eofSentinel)
         client.sendClose(localId, rid)
     }

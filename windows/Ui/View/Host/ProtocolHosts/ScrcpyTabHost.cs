@@ -103,6 +103,8 @@ public sealed class ScrcpyTabHost : HostBase
     private int _lastViewportPxW;
     private int _lastViewportPxH;
     private bool _pointerDown;
+    private int _lastMoveX = -1;
+    private int _lastMoveY = -1;
     private bool _screenPowerOn = true;
     private bool _toolbarPinned;
     private bool _previewMode;
@@ -368,6 +370,14 @@ public sealed class ScrcpyTabHost : HostBase
         };
         _rootGrid.SizeChanged += (_, _) =>
         {
+            if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
+                _controller.SetClientViewportHint(pxW, pxH);
+            }
+
             if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && Status == ProtocolHostStatus.Connected)
             {
                 _virtualResizeTimer.Stop();
@@ -448,15 +458,26 @@ public sealed class ScrcpyTabHost : HostBase
             _retryButton.Visibility = Visibility.Collapsed;
             _statusTitle.Text = $"正在连接 {_profile.Name}…";
             _statusDetail.Text = _profile.EndpointSummary();
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int pxW, pxH;
             if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
             {
-                var dpi = VisualTreeHelper.GetDpi(this);
-                var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
-                var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
-                _lastViewportPxW = pxW;
-                _lastViewportPxH = pxH;
-                _controller.SetClientViewportHint(pxW, pxH);
+                pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
             }
+            else if (ParentWindow is { ActualWidth: > 0, ActualHeight: > 0 } pw)
+            {
+                pxW = (int)Math.Round(pw.ActualWidth * dpi.DpiScaleX);
+                pxH = (int)Math.Round(pw.ActualHeight * dpi.DpiScaleY);
+            }
+            else
+            {
+                pxW = 1280;
+                pxH = 800;
+            }
+            _lastViewportPxW = pxW;
+            _lastViewportPxH = pxH;
+            _controller.SetClientViewportHint(pxW, pxH);
         });
 
         try
@@ -519,10 +540,16 @@ public sealed class ScrcpyTabHost : HostBase
                     Status = ProtocolHostStatus.Connected;
                     _statusOverlay.Visibility = Visibility.Collapsed;
                     FocusOnMe();
-                    if (_profile.NewDisplayEnabled || _profile.AdaptiveResolution)
+                    if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && _rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
                     {
-                        _virtualResizeTimer.Stop();
-                        _virtualResizeTimer.Start();
+                        var dpi = VisualTreeHelper.GetDpi(this);
+                        var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+                        var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
+                        if (pxW != _lastViewportPxW || pxH != _lastViewportPxH)
+                        {
+                            _virtualResizeTimer.Stop();
+                            _virtualResizeTimer.Start();
+                        }
                     }
                     break;
                 case ScrcpySessionState.Error:
@@ -714,6 +741,8 @@ public sealed class ScrcpyTabHost : HostBase
         FocusOnMe();
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
         _pointerDown = true;
+        _lastMoveX = x;
+        _lastMoveY = y;
         _videoImage.CaptureMouse();
         _controller.SendTouch(ActionDown, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 1.0f, actionButton: 1, buttons: 1);
         e.Handled = true;
@@ -723,6 +752,9 @@ public sealed class ScrcpyTabHost : HostBase
     {
         if (!_pointerDown) return;
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
+        if (x == _lastMoveX && y == _lastMoveY) return;
+        _lastMoveX = x;
+        _lastMoveY = y;
         _controller.SendTouch(ActionMove, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 1.0f, actionButton: 0, buttons: 1);
     }
 
@@ -730,6 +762,8 @@ public sealed class ScrcpyTabHost : HostBase
     {
         if (!_pointerDown) return;
         _pointerDown = false;
+        _lastMoveX = -1;
+        _lastMoveY = -1;
         if (_videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
         if (TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y))
             _controller.SendTouch(ActionUp, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);

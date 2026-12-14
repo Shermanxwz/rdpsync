@@ -619,7 +619,7 @@
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource RsTextPrimaryBrush}"
                                                TextWrapping="Wrap"/>
-                                    <TextBlock Text="类似 RDP，自动匹配本机屏幕或窗口比例，断开自动恢复"
+                                    <TextBlock Text="自动创建适配本机窗口比例的虚拟屏，不改动远端实体屏"
                                                FontSize="11.5"
                                                Margin="0,2,0,0"
                                                Foreground="{DynamicResource RsTextSecondaryBrush}"

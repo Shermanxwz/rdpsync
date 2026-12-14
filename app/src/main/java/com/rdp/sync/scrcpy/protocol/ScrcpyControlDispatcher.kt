@@ -2,8 +2,6 @@
 package com.rdp.sync.scrcpy.protocol
 
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -15,16 +13,18 @@ import java.util.concurrent.atomic.AtomicLong
  * - Zero UI-thread blocking: all callers enqueue into an in-memory queue and return immediately.
  * - Strict FIFO ordering with barrier semantics: non-MOVE control messages (`ACTION_DOWN`,
  *   `ACTION_UP`, `ACTION_POINTER_DOWN`, `ACTION_POINTER_UP`, keys, scroll, clipboard, UHID,
- *   resize, etc.) are ordering barriers that MOVE events never cross.
- * - While an ADB `A_WRTE` is in flight, consecutive `ACTION_MOVE` events for the same `pointerId`
- *   in the trailing move run are coalesced in place so only the latest coordinates are sent.
- * - All ready packets are concatenated into a single batch capped at `min(64 KiB, peerMaxData)`
- *   and written via [ScrcpyControlWriter.writeRawBatch] in one ADB `A_WRTE` RTT.
- * - Measures EWMA control RTT (`ewmaRttMs`) around each batch write.
+ *   resize, etc.) are ordering barriers that MOVE events never cross and always flush with 0ms delay.
+ * - Silky 60-80Hz pacing: when only `ACTION_MOVE` entries are queued, consecutive sends are paced
+ *   by [moveMinIntervalMs] (default 12ms) and coalesced per `pointerId` in place; arriving barriers
+ *   wake the wait immediately.
+ * - Measures EWMA control RTT (`ewmaRttMs`) using [externalRttProvider] (true ADB `A_WRTE -> A_OKAY`
+ *   RTT) when available, falling back to local write duration for non-ADB streams.
  */
 class ScrcpyControlDispatcher(
     private val writer: ScrcpyControlWriter,
     maxBatchBytes: Int = MAX_BATCH_BYTES,
+    private val moveMinIntervalMs: Long = DEFAULT_MOVE_MIN_INTERVAL_MS,
+    private val externalRttProvider: (() -> Long)? = null,
     private val onRttSample: ((Long) -> Unit)? = null,
     private val onError: ((Throwable) -> Unit)? = null,
 ) : AutoCloseable {
@@ -33,6 +33,7 @@ class ScrcpyControlDispatcher(
         const val MAX_BATCH_BYTES = 64 * 1024
         const val MIN_BATCH_BYTES = 4096
         const val ACTION_MOVE = 2
+        const val DEFAULT_MOVE_MIN_INTERVAL_MS = 12L
     }
 
     private sealed class QueueEntry(var bytes: ByteArray) {
@@ -41,6 +42,7 @@ class ScrcpyControlDispatcher(
     }
 
     private val effectiveMaxBatch = maxBatchBytes.coerceIn(MIN_BATCH_BYTES, MAX_BATCH_BYTES)
+    private val effectiveMoveIntervalMs = moveMinIntervalMs.coerceAtLeast(0L)
     private val lock = Object()
     private val queue = ArrayDeque<QueueEntry>()
     private val closed = AtomicBoolean(false)
@@ -241,13 +243,41 @@ class ScrcpyControlDispatcher(
         return true
     }
 
+    private fun hasBarrierLocked(): Boolean {
+        for (entry in queue) {
+            if (entry is QueueEntry.Barrier) return true
+        }
+        return false
+    }
+
     private fun dispatchLoop() {
         val batchBuf = ByteArrayOutputStream(4096)
+        var lastMoveSentNs = 0L
         while (true) {
+            var batchContainsMove = false
             val batch: ByteArray = synchronized(lock) {
                 while (queue.isEmpty() && !closed.get()) {
                     try {
                         lock.wait()
+                    } catch (_: InterruptedException) {
+                        if (closed.get()) return
+                    }
+                }
+                if (queue.isEmpty() && closed.get()) return
+
+                // Pace pure TouchMove batches to <= 1 / moveMinIntervalMs (~83Hz at 12ms),
+                // waking immediately with 0ms delay if any Barrier arrives.
+                while (!closed.get() &&
+                    effectiveMoveIntervalMs > 0L &&
+                    queue.isNotEmpty() &&
+                    lastMoveSentNs > 0L &&
+                    !hasBarrierLocked()
+                ) {
+                    val elapsedMs = (System.nanoTime() - lastMoveSentNs) / 1_000_000L
+                    val remMs = effectiveMoveIntervalMs - elapsedMs
+                    if (remMs <= 0L) break
+                    try {
+                        lock.wait(remMs)
                     } catch (_: InterruptedException) {
                         if (closed.get()) return
                     }
@@ -262,6 +292,9 @@ class ScrcpyControlDispatcher(
                         break
                     }
                     queue.removeFirst()
+                    if (next is QueueEntry.TouchMove) {
+                        batchContainsMove = true
+                    }
                     batchBuf.write(next.bytes)
                     if (batchBuf.size() >= effectiveMaxBatch) break
                 }
@@ -271,12 +304,20 @@ class ScrcpyControlDispatcher(
 
             if (batch.isEmpty()) continue
             val t0 = System.nanoTime()
+            if (batchContainsMove) {
+                lastMoveSentNs = t0
+            }
             try {
                 writer.writeRawBatch(batch)
-                val rttMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                val localWriteMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
                 batchesSentInternal.incrementAndGet()
-                val prev = ewmaRttInternal.get()
-                val updated = if (prev < 0L) rttMs else ((prev * 3L + rttMs) / 4L)
+                val extRtt = externalRttProvider?.invoke() ?: -1L
+                val updated = if (extRtt >= 0L) {
+                    extRtt
+                } else {
+                    val prev = ewmaRttInternal.get()
+                    if (prev < 0L) localWriteMs else ((prev * 3L + localWriteMs) / 4L)
+                }
                 ewmaRttInternal.set(updated)
                 onRttSample?.invoke(updated)
             } catch (t: Throwable) {
