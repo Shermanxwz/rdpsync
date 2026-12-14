@@ -103,6 +103,8 @@ public sealed class ScrcpyTabHost : HostBase
     private int _lastViewportPxW;
     private int _lastViewportPxH;
     private bool _pointerDown;
+    private int _lastMoveX = -1;
+    private int _lastMoveY = -1;
     private bool _screenPowerOn = true;
     private bool _toolbarPinned;
     private bool _previewMode;
@@ -714,6 +716,8 @@ public sealed class ScrcpyTabHost : HostBase
         FocusOnMe();
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
         _pointerDown = true;
+        _lastMoveX = x;
+        _lastMoveY = y;
         _videoImage.CaptureMouse();
         _controller.SendTouch(ActionDown, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 1.0f, actionButton: 1, buttons: 1);
         e.Handled = true;
@@ -723,6 +727,9 @@ public sealed class ScrcpyTabHost : HostBase
     {
         if (!_pointerDown) return;
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
+        if (x == _lastMoveX && y == _lastMoveY) return;
+        _lastMoveX = x;
+        _lastMoveY = y;
         _controller.SendTouch(ActionMove, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 1.0f, actionButton: 0, buttons: 1);
     }
 
@@ -730,6 +737,8 @@ public sealed class ScrcpyTabHost : HostBase
     {
         if (!_pointerDown) return;
         _pointerDown = false;
+        _lastMoveX = -1;
+        _lastMoveY = -1;
         if (_videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
         if (TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y))
             _controller.SendTouch(ActionUp, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);

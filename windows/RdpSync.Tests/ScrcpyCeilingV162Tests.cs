@@ -126,22 +126,27 @@ public class ScrcpyCeilingV162Tests
         }
         Assert.AreEqual(0, monitor.CurrentTierIndex);
 
-        // 2. Three consecutive congested windows -> downgrade to tier 1
-        Assert.AreEqual(AdaptiveActionKind.Hold, monitor.Evaluate(new AdaptiveSample(14_000, 12, 30, 220, 15, 200_000)).Action);
-        Assert.AreEqual(AdaptiveActionKind.Hold, monitor.Evaluate(new AdaptiveSample(16_000, 12, 30, 220, 15, 200_000)).Action);
-        var down = monitor.Evaluate(new AdaptiveSample(18_000, 12, 30, 220, 15, 200_000));
+        // 2. Five consecutive RTT-congested windows (>= 350ms) -> downgrade to tier 1
+        long downTs = 0;
+        AdaptiveMonitorDecision down = new(AdaptiveActionKind.Hold, 0, string.Empty);
+        for (var i = 1; i <= 5; i++)
+        {
+            downTs = 18_000L + i * 3_000L;
+            down = monitor.Evaluate(new AdaptiveSample(downTs, 12, 30, 400, 15, 200_000));
+            if (i < 5) Assert.AreEqual(AdaptiveActionKind.Hold, down.Action);
+        }
         Assert.AreEqual(AdaptiveActionKind.Downgrade, down.Action);
         Assert.AreEqual(1, down.TargetTierIndex);
 
-        // 3. Sustained healthy windows + 20s cooldown -> upgrade back to tier 0
+        // 3. Sustained healthy windows + 60s cooldown -> upgrade back to tier 0
         var upgraded = false;
-        for (var i = 1; i <= 11; i++)
+        for (var i = 1; i <= 22; i++)
         {
-            var ts = 18_000L + i * 2000L;
+            var ts = downTs + i * 3_000L;
             var dec = monitor.Evaluate(new AdaptiveSample(ts, VideoFps: 25, TargetFps: 25, ControlRttMs: 25, DecodeLatencyMs: 8.0, BytesPerSec: 250_000));
             if (dec.Action == AdaptiveActionKind.Upgrade)
             {
-                Assert.IsTrue(ts - 18_000L >= ScrcpyRuntimeAdaptiveMonitor.UpgradeCooldownMs);
+                Assert.IsTrue(ts - downTs >= ScrcpyRuntimeAdaptiveMonitor.UpgradeCooldownMs);
                 Assert.AreEqual(0, dec.TargetTierIndex);
                 upgraded = true;
                 break;

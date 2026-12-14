@@ -43,6 +43,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyControlDispatcher
 import com.rdp.sync.scrcpy.protocol.ScrcpyDeviceMessage
 import com.rdp.sync.scrcpy.protocol.ScrcpyDeviceProbe
 import com.rdp.sync.scrcpy.protocol.ScrcpyInfoParsers
+import com.rdp.sync.scrcpy.protocol.ScrcpyPacket
 import com.rdp.sync.scrcpy.protocol.ScrcpyProtocolSession
 import com.rdp.sync.scrcpy.protocol.ScrcpyResolutionPlanner
 import com.rdp.sync.scrcpy.protocol.ScrcpyRuntimeAdaptiveMonitor
@@ -108,8 +109,8 @@ data class ScrcpySessionUiState(
  * - Transport (`SSH_TUNNEL` via linked `LocalSshProfiles` or standalone SSH creds, `TCP`, or `USB OTG`)
  * - Single-thread FIFO coalescing batch control dispatcher (`ScrcpyControlDispatcher`)
  * - UHID permission pre-probe & safe degradation without crashing `scrcpy-server`
- * - Two-stage adaptive engine (startup probe + 2s closed-loop runtime tier monitor with hot-restart)
- * - RDP-like adaptive client resolution (`wm size`/`wm density` or `new_display`) with lossless restore
+ * - Two-stage adaptive engine (startup 1-RTT probe + 3s closed-loop runtime tier monitor)
+ * - RDP-like adaptive client resolution via native `new_display + flex_display` without touching Display 0
  */
 class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -146,13 +147,11 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val lastFrameRenderedMs = AtomicLong(0L)
     private val windowMaxFrameIntervalMs = AtomicLong(0L)
 
-    // Adaptive client resolution state
+    // Adaptive client resolution state (native new_display + flex_display)
     @Volatile private var clientViewportWidthPx: Int = 0
     @Volatile private var clientViewportHeightPx: Int = 0
     @Volatile private var lastAppliedViewportW: Int = 0
     @Volatile private var lastAppliedViewportH: Int = 0
-    @Volatile private var originalDisplayMetrics: DisplayMetricsProbe? = null
-    @Volatile private var appliedWmOverride: Boolean = false
     @Volatile private var lastPlannedResolution: PlannedResolution? = null
 
     private var tapProbeJob: Job? = null
@@ -253,11 +252,11 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
                 _uiState.value = _uiState.value.copy(phase = ScrcpyConnectionPhase.STARTING_STREAM)
 
-                // Stage 1: Accurate RTT probe via 2 lightweight `true` shell commands (take min)
-                // followed by capability / UHID / wm size+density pre-probe in DISPLAY mode.
+                // Stage 1: Capability / UHID pre-probe in DISPLAY mode, using true A_OPEN -> A_OKAY 1-RTT
+                // measured on the capability probe stream (no extra `execShell("true")` process forks).
                 val probe: ScrcpyDeviceProbe? = if (profile.videoSource == ScrcpyVideoSource.DISPLAY) {
-                    val rttMs = measureAccurateRttMs(client)
                     val probeOut = runCatching { client.execShell(ScrcpyAdaptivePolicy.PROBE_COMMAND) }.getOrNull()
+                    val rttMs = client.lastOpenRttMs.takeIf { it > 0L } ?: 1L
                     ScrcpyAdaptivePolicy.parseProbeOutput(probeOut, rttMs)
                 } else {
                     null
@@ -276,7 +275,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
                 var launchProfile = adaptiveDecision?.effectiveProfile ?: profile
 
-                // Apply RDP-like adaptive client resolution before starting scrcpy-server.
+                // Apply RDP-like adaptive client resolution via native `new_display + flex_display`
+                // without ever mutating Display 0 via `wm size`/`wm density`.
                 if (profile.adaptiveResolution &&
                     profile.videoSource == ScrcpyVideoSource.DISPLAY &&
                     clientViewportWidthPx > 0 &&
@@ -295,15 +295,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         lastPlannedResolution = planned
                         lastAppliedViewportW = clientViewportWidthPx
                         lastAppliedViewportH = clientViewportHeightPx
-                        if (profile.newDisplayEnabled) {
-                            launchProfile = launchProfile.copy(newDisplaySpec = planned.toNewDisplaySpec())
-                        } else {
-                            originalDisplayMetrics = probe?.displayMetrics
-                            runCatching {
-                                client.execShell("wm size ${planned.toWmSizeSpec()} && wm density ${planned.densityDpi}")
-                                appliedWmOverride = true
-                            }
-                        }
+                        launchProfile = launchProfile.copy(
+                            newDisplayEnabled = true,
+                            newDisplaySpec = planned.toNewDisplaySpec(),
+                        )
                     }
                 }
 
@@ -338,7 +333,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     deviceName = session.deviceName.ifBlank { profile.name },
                 )
             } catch (ex: Exception) {
-                restoreWmOverrideLocked()
                 if (!closed.get()) {
                     _uiState.value = _uiState.value.copy(
                         phase = ScrcpyConnectionPhase.ERROR,
@@ -347,17 +341,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 }
             }
         }
-    }
-
-    private fun measureAccurateRttMs(client: AdbClient): Long {
-        var best = Long.MAX_VALUE
-        repeat(2) {
-            val t0 = System.nanoTime()
-            runCatching { client.execShell("true") }
-            val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
-            if (ms < best) best = ms
-        }
-        return if (best == Long.MAX_VALUE) 1L else best
     }
 
     private fun startProtocolAndPipelines(
@@ -379,6 +362,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             ScrcpyControlDispatcher(
                 writer = it,
                 maxBatchBytes = minOf(ScrcpyControlDispatcher.MAX_BATCH_BYTES, client.peerMaxData),
+                moveMinIntervalMs = ScrcpyControlDispatcher.DEFAULT_MOVE_MIN_INTERVAL_MS,
+                externalRttProvider = { session.controlStream?.ewmaWriteRttMs ?: -1L },
                 onRttSample = { rttMs -> latestControlRttMs.set(rttMs) },
             )
         }
@@ -512,7 +497,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     latestDecision = newDecision
                     var nextLaunch = newDecision.effectiveProfile
 
-                    // Keep adaptiveResolution aligned with the new tier's maxSize if enabled
+                    // Keep native new_display + flex_display aligned with the new tier's maxSize (zero wm overrides)
                     if (baseProfile.adaptiveResolution &&
                         clientViewportWidthPx > 0 &&
                         clientViewportHeightPx > 0
@@ -527,14 +512,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         )
                         if (planned != null) {
                             lastPlannedResolution = planned
-                            if (baseProfile.newDisplayEnabled) {
-                                nextLaunch = nextLaunch.copy(newDisplaySpec = planned.toNewDisplaySpec())
-                            } else {
-                                runCatching {
-                                    adbClient?.execShell("wm size ${planned.toWmSizeSpec()} && wm density ${planned.densityDpi}")
-                                    appliedWmOverride = true
-                                }
-                            }
+                            nextLaunch = nextLaunch.copy(
+                                newDisplayEnabled = true,
+                                newDisplaySpec = planned.toNewDisplaySpec(),
+                            )
                         }
                     }
 
@@ -560,26 +541,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         lastAppliedViewportW = widthPx
         lastAppliedViewportH = heightPx
 
-        if (profile.newDisplayEnabled) {
-            if (planned != lastPlannedResolution) {
-                lastPlannedResolution = planned
-                controlDispatcher?.enqueueResizeDisplay(planned.width, planned.height)
-            }
-            return
-        }
-
-        if (profile.adaptiveResolution && planned != lastPlannedResolution) {
+        if ((profile.newDisplayEnabled || profile.adaptiveResolution) && planned != lastPlannedResolution) {
             lastPlannedResolution = planned
-            val client = adbClient ?: return
-            if (originalDisplayMetrics == null) {
-                originalDisplayMetrics = probe?.displayMetrics
-            }
-            runCatching {
-                client.execShell("wm size ${planned.toWmSizeSpec()} && wm density ${planned.densityDpi}")
-                appliedWmOverride = true
-            }
-            val launchProfile = latestDecision?.effectiveProfile ?: profile
-            hotRestartStream(profile, launchProfile, probe, latestDecision?.summaryLabel)
+            controlDispatcher?.enqueueResizeDisplay(planned.width, planned.height)
         }
     }
 
@@ -663,6 +627,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             try {
                 while (isActive && !closed.get()) {
                     val pkt = session.videoReader.readNext() ?: break
+                    if (pkt is ScrcpyPacket.Session && pkt.width > 0 && pkt.height > 0) {
+                        _uiState.value = _uiState.value.copy(
+                            videoWidth = pkt.width,
+                            videoHeight = pkt.height,
+                        )
+                    }
                     decoder.onPacket(pkt)
                 }
             } catch (ex: Exception) {
@@ -871,8 +841,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             }
             val editableFocused = remoteImeShown || showRequested || hasNonZeroInputType
 
-            // Fallback suppression when /dev/uhid is unavailable: KEYCODE_BACK dismisses only the soft IME window.
-            if (remoteImeShown) {
+            // Fallback suppression ONLY when /dev/uhid is unavailable (never inject unsolicited KEYCODE_BACK when UHID is active).
+            val curState = _uiState.value
+            if (!curState.uhidActive && !imeUhidKeyboardRegistered && remoteImeShown) {
                 controlDispatcher?.let { d ->
                     d.enqueueKeycode(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)
                     d.enqueueKeycode(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)
@@ -969,7 +940,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     fun resizeVirtualDisplay(width: Int, height: Int) {
         val profile = activeProfile ?: return
-        if (!profile.newDisplayEnabled || width !in 1..65535 || height !in 1..65535) return
+        if ((!profile.newDisplayEnabled && !profile.adaptiveResolution) || width !in 1..65535 || height !in 1..65535) return
         controlDispatcher?.enqueueResizeDisplay(width, height)
     }
 
@@ -1103,20 +1074,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
-    private fun restoreWmOverrideLocked() {
-        if (!appliedWmOverride) return
-        val client = adbClient
-        val orig = originalDisplayMetrics
-        appliedWmOverride = false
-        originalDisplayMetrics = null
-        lastPlannedResolution = null
-        if (client != null) {
-            runCatching {
-                client.execShell(ScrcpyResolutionPlanner.buildRestoreCommand(orig))
-            }
-        }
-    }
-
     fun disconnect() {
         tapProbeJob?.cancel()
         tapProbeJob = null
@@ -1130,10 +1087,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
 
-        val wasAppliedWm = appliedWmOverride
-        val origMetrics = originalDisplayMetrics
-        appliedWmOverride = false
-        originalDisplayMetrics = null
         lastPlannedResolution = null
 
         val restoreShowIme = savedRemoteShowImeSetting
@@ -1186,8 +1139,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     audioPlayer = detachedAudio,
                     videoDecoder = detachedVideo,
                     protocolSession = detachedProtocol,
-                    appliedWm = wasAppliedWm,
-                    origMetrics = origMetrics,
                     restoreShowIme = restoreShowIme,
                     uhidActive = wasUhidActive,
                     imeUhidRegistered = wasImeUhid,
@@ -1213,17 +1164,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         audioPlayer: ScrcpyAudioPlayer?,
         videoDecoder: ScrcpyVideoDecoder?,
         protocolSession: ScrcpyProtocolSession?,
-        appliedWm: Boolean,
-        origMetrics: DisplayMetricsProbe?,
         restoreShowIme: String?,
         uhidActive: Boolean,
         imeUhidRegistered: Boolean,
     ) {
-        if (appliedWm && client != null) {
-            runCatching {
-                client.execShell(ScrcpyResolutionPlanner.buildRestoreCommand(origMetrics))
-            }
-        }
         if (client != null && restoreShowIme != null) {
             runCatching {
                 if (restoreShowIme == "null" || restoreShowIme.isBlank()) {
@@ -1262,9 +1206,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     private companion object {
         val INPUT_TYPE_HEX_REGEX = Regex("""inputType=0x([0-9a-fA-F]+)""")
-        const val TAP_PROBE_COOLDOWN_MS = 350L
+        const val TAP_PROBE_COOLDOWN_MS = 1_200L
         const val VIEWPORT_RESIZE_DEBOUNCE_MS = 500L
         const val VIEWPORT_RESIZE_THRESHOLD_PX = 32
-        const val INTERACTIVE_ACTIVE_WINDOW_MS = 3_000L
+        const val INTERACTIVE_ACTIVE_WINDOW_MS = 2_000L
     }
 }

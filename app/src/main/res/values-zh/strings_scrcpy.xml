@@ -95,7 +95,7 @@
     <string name="scrcpy_toggle_turn_screen_off">连接时关闭实体屏</string>
     <string name="scrcpy_toggle_virtual_display">独立虚拟桌面</string>
     <string name="scrcpy_toggle_adaptive_resolution">自适配客户端分辨率</string>
-    <string name="scrcpy_toggle_adaptive_resolution_desc">类似 RDP，自动匹配本机屏幕或窗口比例，断开自动恢复</string>
+    <string name="scrcpy_toggle_adaptive_resolution_desc">通过原生 flex_display 虚拟屏实时适配本机窗口比例，不改动实体屏分辨率</string>
     <string name="scrcpy_toggle_uhid">UHID 硬件键鼠</string>
     <string name="scrcpy_toggle_show_touches">显示触摸点</string>
     <string name="scrcpy_toggle_power_off_close">断开自动息屏</string>

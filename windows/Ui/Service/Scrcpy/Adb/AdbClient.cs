@@ -2,6 +2,8 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -21,14 +23,18 @@ public static class AdbProtocol
     public const int A_AUTH = 0x48545541;
 
     public const int A_VERSION = 0x01000001;
-    public const int DefaultMaxData = 256 * 1024;
+    public const int DefaultMaxData = 1024 * 1024;
     public const int MaxAcceptedPayload = 4 * 1024 * 1024;
+    public const int InitialDelayedAckBytes = 16 * 1024 * 1024;
+    public const int MaxPipelinedWrites = 32;
+    public const int MaxPipelinedBytes = 32 * 1024;
 
     public const int AuthToken = 1;
     public const int AuthSignature = 2;
     public const int AuthRsaPublicKey = 3;
 
-    public const string DefaultBanner = "host::features=shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,apex,abb,sendrecv_v2";
+    public const string DefaultBanner =
+        "host::features=shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,apex,abb,sendrecv_v2,delayed_ack";
 
     public readonly record struct ParsedHeader(
         int Command,
@@ -37,6 +43,22 @@ public static class AdbProtocol
         int DataLength,
         int DataCrc32,
         int Magic);
+
+    public static bool ParsePeerSupportsDelayedAck(string? deviceBanner)
+    {
+        if (string.IsNullOrWhiteSpace(deviceBanner)) return false;
+        var idx = deviceBanner.IndexOf("features=", StringComparison.Ordinal);
+        if (idx < 0) return false;
+        var rest = deviceBanner.Substring(idx + "features=".Length);
+        var semi = rest.IndexOf(';');
+        if (semi >= 0) rest = rest.Substring(0, semi);
+        foreach (var token in rest.Split(','))
+        {
+            if (string.Equals(token.Trim(), "delayed_ack", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
 
     public static int Checksum(ReadOnlySpan<byte> data)
     {
@@ -103,8 +125,9 @@ public sealed class AdbMessage
 }
 
 /// <summary>
-/// Pure C# ADB protocol client supporting RSA authentication, 256 KiB+ maxdata, and full
-/// concurrent stream multiplexing (<c>shell:</c>, <c>sync:</c>, <c>localabstract:</c>, <c>tcpip:</c>).
+/// Pure C# ADB protocol client supporting RSA authentication, 1 MiB maxdata, ADB <c>delayed_ack</c>
+/// sliding-window flow control with legacy fallback, bounded control pipelining, and full concurrent
+/// stream multiplexing (<c>shell:</c>, <c>sync:</c>, <c>localabstract:</c>, <c>tcpip:</c>).
 /// </summary>
 public sealed class AdbClient : IDisposable
 {
@@ -116,9 +139,12 @@ public sealed class AdbClient : IDisposable
     private int _nextLocalId;
     private int _closed;
     private Thread? _readerThread;
+    private long _lastOpenRttMs;
 
     public int PeerMaxData { get; private set; }
     public string DeviceBanner { get; private set; } = string.Empty;
+    public bool PeerSupportsDelayedAck { get; private set; }
+    public long LastOpenRttMs => Interlocked.Read(ref _lastOpenRttMs);
 
     public AdbClient(
         IAdbTransport transport,
@@ -151,6 +177,7 @@ public sealed class AdbClient : IDisposable
                 case AdbProtocol.A_CNXN:
                     PeerMaxData = Math.Min(_requestedMaxData, Math.Max(4096, msg.Arg1));
                     DeviceBanner = Encoding.UTF8.GetString(msg.Data).TrimEnd('\0');
+                    PeerSupportsDelayedAck = AdbProtocol.ParsePeerSupportsDelayedAck(DeviceBanner);
                     StartReaderLoop();
                     return DeviceBanner;
 
@@ -182,19 +209,24 @@ public sealed class AdbClient : IDisposable
         }
     }
 
-    public AdbStream OpenStream(string destination, int? timeoutMs = null)
+    public AdbStream OpenStream(string destination, int? timeoutMs = null, bool pipelinedWrites = false)
     {
         if (Volatile.Read(ref _closed) != 0)
             throw new ObjectDisposedException(nameof(AdbClient));
 
         var localId = Interlocked.Increment(ref _nextLocalId);
-        var stream = new AdbStream(this, localId);
+        var useDelayedAck = PeerSupportsDelayedAck;
+        var stream = new AdbStream(this, localId, useDelayedAck, pipelinedWrites);
         _streams[localId] = stream;
         var payload = Encoding.UTF8.GetBytes(destination + "\0");
+        var openArg1 = useDelayedAck ? AdbProtocol.InitialDelayedAckBytes : 0;
         try
         {
-            _transport.WriteMessage(new AdbMessage(AdbProtocol.A_OPEN, localId, 0, payload));
+            var sw = Stopwatch.StartNew();
+            _transport.WriteMessage(new AdbMessage(AdbProtocol.A_OPEN, localId, openArg1, payload));
             stream.AwaitOpen(timeoutMs ?? _connectTimeoutMs);
+            sw.Stop();
+            Interlocked.Exchange(ref _lastOpenRttMs, Math.Max(1L, sw.ElapsedMilliseconds));
             return stream;
         }
         catch
@@ -221,7 +253,8 @@ public sealed class AdbClient : IDisposable
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    public AdbStream OpenLocalAbstract(string socketName) => OpenStream($"localabstract:{socketName}");
+    public AdbStream OpenLocalAbstract(string socketName, bool pipelinedWrites = false) =>
+        OpenStream($"localabstract:{socketName}", pipelinedWrites: pipelinedWrites);
 
     public string EnableTcpIp(int port = 5555)
     {
@@ -235,8 +268,19 @@ public sealed class AdbClient : IDisposable
     internal void SendWrite(int localId, int remoteId, byte[] data) =>
         _transport.WriteMessage(new AdbMessage(AdbProtocol.A_WRTE, localId, remoteId, data));
 
-    internal void SendOkay(int localId, int remoteId) =>
-        _transport.WriteMessage(new AdbMessage(AdbProtocol.A_OKAY, localId, remoteId));
+    internal void SendOkay(int localId, int remoteId, int ackedBytes = 0)
+    {
+        if (ackedBytes > 0)
+        {
+            var ackPayload = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(ackPayload, ackedBytes);
+            _transport.WriteMessage(new AdbMessage(AdbProtocol.A_OKAY, localId, remoteId, ackPayload));
+        }
+        else
+        {
+            _transport.WriteMessage(new AdbMessage(AdbProtocol.A_OKAY, localId, remoteId));
+        }
+    }
 
     internal void SendClose(int localId, int remoteId)
     {
@@ -278,14 +322,14 @@ public sealed class AdbClient : IDisposable
         {
             case AdbProtocol.A_OKAY:
                 if (_streams.TryGetValue(msg.Arg1, out var okayStream))
-                    okayStream.OnOkay(msg.Arg0);
+                    okayStream.OnOkay(msg.Arg0, msg.Data);
                 break;
 
             case AdbProtocol.A_WRTE:
                 if (_streams.TryGetValue(msg.Arg1, out var writeStream))
                 {
                     writeStream.OnWrite(msg.Data);
-                    SendOkay(msg.Arg1, msg.Arg0);
+                    SendOkay(msg.Arg1, msg.Arg0, writeStream.UseDelayedAck ? msg.Data.Length : 0);
                 }
                 else
                 {
@@ -321,22 +365,46 @@ public sealed class AdbStream : IDisposable
 {
     private readonly AdbClient _client;
     private readonly TaskCompletionSource<int> _openTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly BlockingCollection<bool> _writeReady = new(16);
     private readonly BlockingCollection<byte[]> _readQueue = new(512);
     private static readonly byte[] EofSentinel = Array.Empty<byte>();
+
+    private readonly object _writeLock = new();
+    private readonly Queue<(long SentTicks, int ByteCount)> _pendingWrites = new();
+    private bool _useDelayedAck;
+    private readonly bool _pipelinedWrites;
+    private long _delayedAckWindowBytes;
+    private int _legacyInFlightCount;
+    private int _legacyInFlightBytes;
+    private bool _opened;
+
+    private long _lastWriteRttMs = -1L;
+    private double _ewmaWriteRttMs = -1.0;
 
     private int _remoteClosed;
     private int _localClosed;
 
     public int LocalId { get; }
     public int RemoteId { get; private set; }
+    public bool UseDelayedAck => _useDelayedAck;
+    public bool PipelinedWrites => _pipelinedWrites;
+    public long LastWriteRttMs => Interlocked.Read(ref _lastWriteRttMs);
+    public long EwmaWriteRttMs
+    {
+        get
+        {
+            var v = Volatile.Read(ref _ewmaWriteRttMs);
+            return v < 0 ? -1L : (long)Math.Round(v);
+        }
+    }
     public Stream InputStream { get; }
     public Stream OutputStream { get; }
 
-    internal AdbStream(AdbClient client, int localId)
+    internal AdbStream(AdbClient client, int localId, bool useDelayedAck = false, bool pipelinedWrites = false)
     {
         _client = client;
         LocalId = localId;
+        _useDelayedAck = useDelayedAck;
+        _pipelinedWrites = pipelinedWrites;
         InputStream = new AdbReadStream(this);
         OutputStream = new AdbWriteStream(this);
     }
@@ -361,14 +429,143 @@ public sealed class AdbStream : IDisposable
         RemoteId = _openTcs.Task.GetAwaiter().GetResult();
     }
 
-    internal void OnOkay(int peerRemoteId)
+    internal void OnOkay(int peerRemoteId, byte[]? data)
     {
-        if (!_openTcs.Task.IsCompleted)
+        var nowTicks = Stopwatch.GetTimestamp();
+        lock (_writeLock)
         {
-            RemoteId = peerRemoteId;
-            _openTcs.TrySetResult(peerRemoteId);
+            if (!_opened)
+            {
+                _opened = true;
+                RemoteId = peerRemoteId;
+                if (_useDelayedAck)
+                {
+                    if (data is { Length: >= 4 })
+                    {
+                        var initialWindow = BinaryPrimitives.ReadInt32LittleEndian(data);
+                        if (initialWindow > 0)
+                        {
+                            _delayedAckWindowBytes = initialWindow;
+                        }
+                        else
+                        {
+                            _useDelayedAck = false;
+                        }
+                    }
+                    else
+                    {
+                        // Peer did not include delayed_ack initial window; fall back cleanly to legacy flow control.
+                        _useDelayedAck = false;
+                    }
+                }
+                _openTcs.TrySetResult(peerRemoteId);
+                Monitor.PulseAll(_writeLock);
+                return;
+            }
+
+            if (_useDelayedAck)
+            {
+                var acked = data is { Length: >= 4 } ? BinaryPrimitives.ReadInt32LittleEndian(data) : 0;
+                if (acked > 0)
+                    _delayedAckWindowBytes += acked;
+                RecordWriteAckLocked(nowTicks, acked);
+            }
+            else
+            {
+                var releasedBytes = RecordWriteAckLocked(nowTicks, 0);
+                if (_legacyInFlightCount > 0) _legacyInFlightCount--;
+                _legacyInFlightBytes = Math.Max(0, _legacyInFlightBytes - releasedBytes);
+            }
+
+            Monitor.PulseAll(_writeLock);
         }
-        try { _writeReady.TryAdd(true); } catch (ObjectDisposedException) { }
+    }
+
+    private int RecordWriteAckLocked(long nowTicks, int ackedBytes)
+    {
+        if (_pendingWrites.Count == 0) return 0;
+
+        if (_useDelayedAck && ackedBytes > 0)
+        {
+            var remaining = ackedBytes;
+            long? latestRtt = null;
+            while (_pendingWrites.Count > 0 && remaining > 0)
+            {
+                var head = _pendingWrites.Peek();
+                if (head.ByteCount <= remaining)
+                {
+                    _pendingWrites.Dequeue();
+                    remaining -= head.ByteCount;
+                    latestRtt = Math.Max(1L, (long)Math.Round((nowTicks - head.SentTicks) * 1000.0 / Stopwatch.Frequency));
+                }
+                else
+                {
+                    break;
+                }
+            }
+            if (latestRtt.HasValue)
+                UpdateWriteRttSample(latestRtt.Value);
+            return ackedBytes;
+        }
+        else
+        {
+            var oldest = _pendingWrites.Dequeue();
+            var rttMs = Math.Max(1L, (long)Math.Round((nowTicks - oldest.SentTicks) * 1000.0 / Stopwatch.Frequency));
+            UpdateWriteRttSample(rttMs);
+            return oldest.ByteCount;
+        }
+    }
+
+    private void UpdateWriteRttSample(long rttMs)
+    {
+        Interlocked.Exchange(ref _lastWriteRttMs, rttMs);
+        var prev = Volatile.Read(ref _ewmaWriteRttMs);
+        var next = prev < 0 ? rttMs : (prev * 0.75 + rttMs * 0.25);
+        Volatile.Write(ref _ewmaWriteRttMs, next);
+    }
+
+    internal void WriteChunk(byte[] chunk)
+    {
+        var deadlineTicks = Stopwatch.GetTimestamp() + (long)(30_000L * (Stopwatch.Frequency / 1000.0));
+        lock (_writeLock)
+        {
+            while (true)
+            {
+                if (Volatile.Read(ref _localClosed) != 0 || Volatile.Read(ref _remoteClosed) != 0)
+                    throw new IOException("ADB stream closed before write acknowledgement.");
+
+                if (_useDelayedAck)
+                {
+                    if (_delayedAckWindowBytes >= chunk.Length)
+                    {
+                        _delayedAckWindowBytes -= chunk.Length;
+                        _pendingWrites.Enqueue((Stopwatch.GetTimestamp(), chunk.Length));
+                        break;
+                    }
+                }
+                else
+                {
+                    var maxCount = _pipelinedWrites ? AdbProtocol.MaxPipelinedWrites : 1;
+                    var maxBytes = _pipelinedWrites ? AdbProtocol.MaxPipelinedBytes : int.MaxValue;
+                    var canSend = _legacyInFlightCount < maxCount
+                                  && (_legacyInFlightCount == 0 || _legacyInFlightBytes + chunk.Length <= maxBytes);
+                    if (canSend)
+                    {
+                        _legacyInFlightCount++;
+                        _legacyInFlightBytes += chunk.Length;
+                        _pendingWrites.Enqueue((Stopwatch.GetTimestamp(), chunk.Length));
+                        break;
+                    }
+                }
+
+                var remainingMs = (int)((deadlineTicks - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency);
+                if (remainingMs <= 0)
+                    throw new IOException("ADB stream timed out waiting for write acknowledgement.");
+                Monitor.Wait(_writeLock, Math.Min(remainingMs, 100));
+            }
+        }
+
+        _client.SendWrite(LocalId, RemoteId, chunk);
     }
 
     internal void OnWrite(byte[] data)
@@ -381,14 +578,14 @@ public sealed class AdbStream : IDisposable
     {
         if (Interlocked.Exchange(ref _remoteClosed, 1) != 0) return;
         _openTcs.TrySetException(new IOException("ADB stream rejected or closed by remote."));
-        try { _writeReady.TryAdd(false); } catch { }
+        lock (_writeLock) { Monitor.PulseAll(_writeLock); }
         try { _readQueue.TryAdd(EofSentinel); } catch { }
     }
 
     internal void MarkClosedLocally()
     {
         Interlocked.Exchange(ref _localClosed, 1);
-        try { _writeReady.TryAdd(false); } catch { }
+        lock (_writeLock) { Monitor.PulseAll(_writeLock); }
         try { _readQueue.TryAdd(EofSentinel); } catch { }
     }
 
@@ -396,7 +593,7 @@ public sealed class AdbStream : IDisposable
     {
         if (Interlocked.Exchange(ref _localClosed, 1) != 0) return;
         var rid = RemoteId;
-        try { _writeReady.TryAdd(false); } catch { }
+        lock (_writeLock) { Monitor.PulseAll(_writeLock); }
         try { _readQueue.TryAdd(EofSentinel); } catch { }
         _client.SendClose(LocalId, rid);
     }
@@ -470,16 +667,10 @@ public sealed class AdbStream : IDisposable
             var pos = 0;
             while (pos < count)
             {
-                if (!_owner._writeReady.TryTake(out var ok, TimeSpan.FromSeconds(30)) || !ok
-                    || Volatile.Read(ref _owner._localClosed) != 0 || Volatile.Read(ref _owner._remoteClosed) != 0)
-                {
-                    throw new IOException("ADB stream closed before write acknowledgement.");
-                }
-
                 var chunkSize = Math.Min(count - pos, maxChunk);
                 var chunk = new byte[chunkSize];
                 Buffer.BlockCopy(buffer, offset + pos, chunk, 0, chunkSize);
-                _owner._client.SendWrite(_owner.LocalId, _owner.RemoteId, chunk);
+                _owner.WriteChunk(chunk);
                 pos += chunkSize;
             }
         }

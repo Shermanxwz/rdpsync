@@ -163,15 +163,65 @@ class ScrcpyProtocolSession private constructor(
     val controlWriter: ScrcpyControlWriter? = controlStream?.let { ScrcpyControlWriter(it.outputStream) }
     val deviceMessageReader: ScrcpyDeviceMessageReader? = controlStream?.let { ScrcpyDeviceMessageReader(it.inputStream) }
 
+    private val shellLogLock = Any()
+    private val shellLogRing = ByteArray(SHELL_LOG_RING_BYTES)
+    private var shellLogPos = 0
+    private var shellLogCount = 0
+
+    // Continuously drain serverShellStream so ADB's multiplexer reader thread never stalls on a full readQueue.
+    private val shellDrainThread: Thread = Thread({
+        val buf = ByteArray(4096)
+        try {
+            val input = serverShellStream.inputStream
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n > 0) {
+                    synchronized(shellLogLock) {
+                        var srcOff = 0
+                        var rem = n
+                        while (rem > 0) {
+                            val chunk = minOf(rem, SHELL_LOG_RING_BYTES - shellLogPos)
+                            System.arraycopy(buf, srcOff, shellLogRing, shellLogPos, chunk)
+                            shellLogPos = (shellLogPos + chunk) % SHELL_LOG_RING_BYTES
+                            shellLogCount = minOf(SHELL_LOG_RING_BYTES, shellLogCount + chunk)
+                            srcOff += chunk
+                            rem -= chunk
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Stream closed on teardown
+        }
+    }, "scrcpy-shell-drain").apply {
+        isDaemon = true
+        start()
+    }
+
+    fun recentServerLog(): String = synchronized(shellLogLock) {
+        if (shellLogCount == 0) return ""
+        val out = ByteArray(shellLogCount)
+        val start = if (shellLogCount < SHELL_LOG_RING_BYTES) 0 else shellLogPos
+        val firstPart = minOf(shellLogCount, SHELL_LOG_RING_BYTES - start)
+        System.arraycopy(shellLogRing, start, out, 0, firstPart)
+        if (firstPart < shellLogCount) {
+            System.arraycopy(shellLogRing, 0, out, firstPart, shellLogCount - firstPart)
+        }
+        out.toString(Charsets.UTF_8)
+    }
+
     override fun close() {
         runCatching { controlStream?.close() }
         runCatching { audioStream?.close() }
         runCatching { videoStream.close() }
         runCatching { serverShellStream.close() }
+        runCatching { shellDrainThread.interrupt() }
     }
 
     companion object {
         const val DEVICE_NAME_BYTES = 64
+        const val SHELL_LOG_RING_BYTES = 4096
 
         private class AudioEncoderFatalException : IOException("scrcpy audio encoder reported fatal error (codecId=1)")
 
@@ -255,9 +305,9 @@ class ScrcpyProtocolSession private constructor(
                     audioStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
                 }
 
-                // 3. Connect Control socket (if enabled) in both DISPLAY and CAMERA modes
+                // 3. Connect Control socket (if enabled) with pipelined writes enabled for zero-stall touch drag
                 if (controlEnabled) {
-                    controlStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                    controlStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, pipelinedWrites = true)
                 }
 
                 // 4. Read 64-byte device name + 4-byte Video codec header on the first socket
@@ -305,13 +355,18 @@ class ScrcpyProtocolSession private constructor(
             }
         }
 
-        private fun connectWithBackoff(adbClient: AdbClient, socketName: String, timeoutMs: Long): AdbStream {
+        private fun connectWithBackoff(
+            adbClient: AdbClient,
+            socketName: String,
+            timeoutMs: Long,
+            pipelinedWrites: Boolean = false,
+        ): AdbStream {
             val deadline = System.nanoTime() + timeoutMs * 1_000_000L
             var delayMs = 50L
             var lastError: Exception? = null
             while (true) {
                 try {
-                    return adbClient.openLocalAbstract(socketName)
+                    return adbClient.openLocalAbstract(socketName, pipelinedWrites = pipelinedWrites)
                 } catch (ex: Exception) {
                     lastError = ex
                     if (System.nanoTime() >= deadline) {

@@ -33,16 +33,16 @@ data class PlannedResolution(
 }
 
 /**
- * RDP-like client viewport resolution planner for scrcpy sessions.
+ * RDP-like client viewport resolution planner for scrcpy native virtual displays (`new_display + flex_display`).
  *
  * Matches the client viewport aspect ratio while respecting software-encoder pixel budgets,
  * hardware-encoder max edge caps, 16-pixel macroblock alignment, and proportional DPI scaling.
  */
 object ScrcpyResolutionPlanner {
-    const val MIN_EDGE = 360
+    const val MIN_EDGE = 480
     const val MAX_EDGE = 2560
     const val HW_MAX_LONG_EDGE = 1920
-    const val SW_CONSTRAINED_PIXEL_BUDGET = 960_000
+    const val SW_CONSTRAINED_PIXEL_BUDGET = 680_000
     const val MIN_DPI = 200
     const val MAX_DPI = 480
     const val DEFAULT_PHYS_DPI = 420
@@ -101,7 +101,7 @@ object ScrcpyResolutionPlanner {
             // Software-only constrained devices (e.g., 1-2 core cloud Android) use a strict pixel budget.
             val pixelBudget = when {
                 tierMaxSize in 1..720 -> 360_000.0
-                tierMaxSize in 721..960 -> 560_000.0
+                tierMaxSize in 721..960 -> 520_000.0
                 else -> SW_CONSTRAINED_PIXEL_BUDGET.toDouble()
             }
             targetW = sqrt(pixelBudget * ratio)
@@ -122,7 +122,7 @@ object ScrcpyResolutionPlanner {
             }
         }
 
-        // Align down to 16px boundaries to stay strictly within budget/cap, then clamp to [360, 2560].
+        // Align down to 16px boundaries to stay strictly within budget/cap, then clamp to [480, 2560].
         var w = alignDown16(targetW).coerceIn(alignUp16(MIN_EDGE), alignDown16(MAX_EDGE.toDouble()))
         var h = alignDown16(targetH).coerceIn(alignUp16(MIN_EDGE), alignDown16(MAX_EDGE.toDouble()))
 
@@ -130,7 +130,7 @@ object ScrcpyResolutionPlanner {
         if (isSoftwareOnly && cpuCores <= 2) {
             val budget = when {
                 tierMaxSize in 1..720 -> 360_000
-                tierMaxSize in 721..960 -> 560_000
+                tierMaxSize in 721..960 -> 520_000
                 else -> SW_CONSTRAINED_PIXEL_BUDGET
             }
             while (w.toLong() * h.toLong() > budget.toLong() && (w > alignUp16(MIN_EDGE) || h > alignUp16(MIN_EDGE))) {

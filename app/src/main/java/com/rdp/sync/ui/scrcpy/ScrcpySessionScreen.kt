@@ -322,6 +322,7 @@ fun ScrcpySessionRoute(
                     var tapDownY = 0f
                     var tapDownTime = 0L
                     var tapMoved = false
+                    val lastMoveCoords = HashMap<Long, Long>()
                     SurfaceView(ctx).apply {
                         isFocusable = true
                         isFocusableInTouchMode = true
@@ -356,6 +357,8 @@ fun ScrcpySessionRoute(
                                 MotionEvent.ACTION_POINTER_UP,
                                 -> {
                                     if (actionMasked == MotionEvent.ACTION_DOWN) {
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                        lastMoveCoords.clear()
                                         tapDownX = event.x
                                         tapDownY = event.y
                                         tapDownTime = event.eventTime
@@ -367,6 +370,11 @@ fun ScrcpySessionRoute(
                                     val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, maxX)
                                     val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, maxY)
                                     val isDown = actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN
+                                    if (isDown) {
+                                        lastMoveCoords[pid] = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
+                                    } else {
+                                        lastMoveCoords.remove(pid)
+                                    }
                                     val mappedAction = if (isDown) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
                                     val pressure = if (isDown) event.getPressure(pointerIndex).coerceIn(0.01f, 1f) else 0f
                                     controller.sendTouch(mappedAction, pid, x, y, vw, vh, pressure)
@@ -387,10 +395,14 @@ fun ScrcpySessionRoute(
                                         val pid = event.getPointerId(i).toLong()
                                         val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
                                         val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
+                                        val packed = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
+                                        if (lastMoveCoords[pid] == packed) continue
+                                        lastMoveCoords[pid] = packed
                                         controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i).coerceIn(0.01f, 1f))
                                     }
                                 }
                                 MotionEvent.ACTION_CANCEL -> {
+                                    lastMoveCoords.clear()
                                     tapMoved = true
                                     for (i in 0 until event.pointerCount) {
                                         val pid = event.getPointerId(i).toLong()
