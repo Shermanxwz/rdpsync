@@ -374,7 +374,7 @@ public sealed class AdbStream : IDisposable
     internal void OnWrite(byte[] data)
     {
         if (data.Length == 0) return;
-        try { _readQueue.Add(data); } catch (InvalidOperationException) { } catch (ObjectDisposedException) { }
+        try { _readQueue.Add(data); } catch (InvalidOperationException) { }
     }
 
     internal void OnRemoteClose()
