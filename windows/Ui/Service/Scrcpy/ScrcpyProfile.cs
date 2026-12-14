@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace _1RM.Service.Scrcpy;
 
@@ -238,19 +239,24 @@ public static class ScrcpyWireEnums
 }
 
 /// <summary>
-/// Cross-platform Scrcpy profile model, byte-compatible with Android Wave 1 <c>ScrcpyProfileWire.kt</c>.
+/// Cross-platform Scrcpy profile model, 100% wire-compatible with Android Wave 1 <c>ScrcpyProfileWire.kt</c>.
 /// Contains zero secrets (SSH passwords, private keys, and ADB RSA keys are stored locally via DPAPI only).
 /// </summary>
 public sealed record ScrcpyProfile
 {
+    internal static readonly Regex UuidRegex = new(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.Compiled);
+    internal static readonly Regex HostRegex = new(@"^[A-Za-z0-9:.\-]{1,253}$", RegexOptions.Compiled);
+    internal static readonly Regex DisplaySpecRegex = new(@"^[0-9]{2,4}x[0-9]{2,4}(?:/[0-9]{2,4})?$", RegexOptions.Compiled);
+    internal static readonly Regex CameraSizeRegex = new(@"^[0-9]{2,5}x[0-9]{2,5}$", RegexOptions.Compiled);
+
     public string Id { get; init; } = Guid.NewGuid().ToString("D");
     public string Name { get; init; } = string.Empty;
     public string Group { get; init; } = string.Empty;
     public int SortOrder { get; init; } = 0;
 
-    // Transport
-    public ScrcpyConnectionMode ConnectionMode { get; init; } = ScrcpyConnectionMode.Tcp;
-    public string AdbHost { get; init; } = string.Empty;
+    // Transport (AdbHost/AdbPort are authoritative for both TCP and SSH tunnel, matching Android ScrcpyProfileWire.kt)
+    public ScrcpyConnectionMode ConnectionMode { get; init; } = ScrcpyConnectionMode.SshTunnel;
+    public string AdbHost { get; init; } = "127.0.0.1";
     public int AdbPort { get; init; } = 5555;
     public string UsbSerial { get; init; } = string.Empty;
 
@@ -294,68 +300,100 @@ public sealed record ScrcpyProfile
     public ScrcpyInputMode InputMode { get; init; } = ScrcpyInputMode.Inject;
     public bool ClipboardAutosync { get; init; } = true;
     public bool StayAwake { get; init; } = true;
+    public bool TurnScreenOff { get; init; } = false;
     public bool PowerOffOnClose { get; init; } = false;
     public bool ShowTouches { get; init; } = false;
     public ScrcpyDisplayScaleMode DisplayScaleMode { get; init; } = ScrcpyDisplayScaleMode.Fit;
+    public bool Remembered { get; init; } = false;
+
+    /// <summary>
+    /// Resolves the authoritative ADB host for wire serialization and transport connection.
+    /// Never returns an empty string so Android <c>hostRegex</c> validation always succeeds.
+    /// </summary>
+    public string EffectiveAdbHost =>
+        !string.IsNullOrWhiteSpace(AdbHost)
+            ? AdbHost.Trim()
+            : (!string.IsNullOrWhiteSpace(RemoteAdbHost) ? RemoteAdbHost.Trim() : "127.0.0.1");
+
+    public int EffectiveAdbPort =>
+        AdbPort is >= 1 and <= 65535
+            ? AdbPort
+            : (RemoteAdbPort is >= 1 and <= 65535 ? RemoteAdbPort : 5555);
 
     public string EndpointSummary() => ConnectionMode switch
     {
         ScrcpyConnectionMode.SshTunnel =>
-            $"SSH {(string.IsNullOrEmpty(SshHost) ? "(linked)" : $"{SshHost}:{SshPort}")} -> {RemoteAdbHost}:{RemoteAdbPort}",
-        ScrcpyConnectionMode.Tcp => $"{AdbHost}:{AdbPort}",
-        ScrcpyConnectionMode.Usb => string.IsNullOrWhiteSpace(UsbSerial) ? "USB ADB" : $"USB {UsbSerial}",
+            string.IsNullOrWhiteSpace(SshHost)
+                ? $"SSH (已关联) → {EffectiveAdbHost}:{EffectiveAdbPort}"
+                : $"{(string.IsNullOrWhiteSpace(SshUsername) ? "" : SshUsername + "@")}{SshHost}:{SshPort} → {EffectiveAdbHost}:{EffectiveAdbPort}",
+        ScrcpyConnectionMode.Tcp => $"{EffectiveAdbHost}:{EffectiveAdbPort}",
+        ScrcpyConnectionMode.Usb => string.IsNullOrWhiteSpace(UsbSerial) ? "USB · 自动选择设备" : $"USB · {UsbSerial}",
         _ => string.Empty,
     };
 
     public string Validate()
     {
-        if (!Guid.TryParseExact(Id, "D", out _))
+        if (string.IsNullOrEmpty(Id) || !UuidRegex.IsMatch(Id))
             throw new FormatException($"Invalid scrcpy profile id: {Id}");
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 128 || ContainsControlChars(Name))
             throw new FormatException("Scrcpy profile name must be 1..128 non-control characters.");
         if (Group.Length > 128 || ContainsControlChars(Group))
             throw new FormatException("Scrcpy profile group must be <= 128 non-control characters.");
+        if (SortOrder is < 0 or > 1_000_000)
+            throw new FormatException($"Invalid sortOrder: {SortOrder}");
+
+        var effectiveHost = EffectiveAdbHost;
+        if (!HostRegex.IsMatch(effectiveHost))
+            throw new FormatException($"Invalid adbHost: {effectiveHost}");
         if (AdbPort is < 1 or > 65535)
             throw new FormatException($"Invalid adbPort: {AdbPort}");
         if (SshPort is < 1 or > 65535)
             throw new FormatException($"Invalid sshPort: {SshPort}");
         if (RemoteAdbPort is < 1 or > 65535)
             throw new FormatException($"Invalid remoteAdbPort: {RemoteAdbPort}");
-        if (MaxSize is < 0 or > 16384)
+        if (MaxSize is < 0 or > 8192)
             throw new FormatException($"Invalid maxSize: {MaxSize}");
         if (MaxFps is < 0 or > 240)
             throw new FormatException($"Invalid maxFps: {MaxFps}");
-        if (VideoBitRate is < 100_000 or > 200_000_000)
+        if (VideoBitRate is < 100_000 or > 100_000_000)
             throw new FormatException($"Invalid videoBitRate: {VideoBitRate}");
         if (DisplayId is < 0 or > 64)
             throw new FormatException($"Invalid displayId: {DisplayId}");
-        if (AudioBitRate is < 8_000 or > 2_000_000)
+        if (AudioBitRate is < 16_000 or > 1_536_000)
             throw new FormatException($"Invalid audioBitRate: {AudioBitRate}");
         if (CameraFps is int fps && fps is < 1 or > 480)
             throw new FormatException($"Invalid cameraFps: {fps}");
-        if (!string.IsNullOrEmpty(LinkedSshProfileId) && !Guid.TryParseExact(LinkedSshProfileId, "D", out _))
+        if (!string.IsNullOrEmpty(NewDisplaySpec) && !DisplaySpecRegex.IsMatch(NewDisplaySpec))
+            throw new FormatException($"Invalid newDisplaySpec: {NewDisplaySpec}");
+        if (!string.IsNullOrEmpty(CameraId) && (string.IsNullOrWhiteSpace(CameraId) || CameraId.Length > 64 || ContainsControlChars(CameraId)))
+            throw new FormatException($"Invalid cameraId: {CameraId}");
+        if (!string.IsNullOrEmpty(CameraSize) && !CameraSizeRegex.IsMatch(CameraSize))
+            throw new FormatException($"Invalid cameraSize: {CameraSize}");
+        if (!string.IsNullOrEmpty(LinkedSshProfileId) && !UuidRegex.IsMatch(LinkedSshProfileId))
             throw new FormatException($"Invalid linkedSshProfileId: {LinkedSshProfileId}");
+        if (!string.IsNullOrEmpty(SshHost) && !HostRegex.IsMatch(SshHost))
+            throw new FormatException($"Invalid sshHost: {SshHost}");
+        if (!string.IsNullOrEmpty(SshUsername) && (string.IsNullOrWhiteSpace(SshUsername) || SshUsername.Length > 128 || ContainsControlChars(SshUsername)))
+            throw new FormatException($"Invalid sshUsername: {SshUsername}");
+        if (!string.IsNullOrEmpty(UsbSerial) && (string.IsNullOrWhiteSpace(UsbSerial) || UsbSerial.Length > 128 || ContainsControlChars(UsbSerial)))
+            throw new FormatException("Invalid usbSerial.");
 
         switch (ConnectionMode)
         {
             case ScrcpyConnectionMode.Tcp:
-                if (string.IsNullOrWhiteSpace(AdbHost) || AdbHost.Length > 255 || ContainsControlChars(AdbHost))
+                if (string.IsNullOrWhiteSpace(AdbHost) || !HostRegex.IsMatch(AdbHost))
                     throw new FormatException("TCP mode requires a valid adbHost.");
                 break;
             case ScrcpyConnectionMode.SshTunnel:
-                if (string.IsNullOrWhiteSpace(RemoteAdbHost) || RemoteAdbHost.Length > 255 || ContainsControlChars(RemoteAdbHost))
-                    throw new FormatException("SSH tunnel mode requires a valid remoteAdbHost.");
                 if (string.IsNullOrEmpty(LinkedSshProfileId))
                 {
-                    if (string.IsNullOrWhiteSpace(SshHost) || SshHost.Length > 255 || ContainsControlChars(SshHost))
+                    if (string.IsNullOrWhiteSpace(SshHost) || !HostRegex.IsMatch(SshHost))
                         throw new FormatException("SSH tunnel mode without linkedSshProfileId requires sshHost.");
                     if (string.IsNullOrWhiteSpace(SshUsername) || SshUsername.Length > 128 || ContainsControlChars(SshUsername))
                         throw new FormatException("SSH tunnel mode without linkedSshProfileId requires sshUsername.");
                 }
                 break;
             case ScrcpyConnectionMode.Usb:
-                if (UsbSerial.Length > 128 || ContainsControlChars(UsbSerial))
-                    throw new FormatException("Invalid usbSerial.");
                 break;
         }
         return Id;

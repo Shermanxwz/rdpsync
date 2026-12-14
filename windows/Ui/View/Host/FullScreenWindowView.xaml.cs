@@ -1,5 +1,6 @@
 using RdpSync.Platform;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Interop;
@@ -125,12 +126,21 @@ namespace _1RM.View.Host
             Action? onCtrlAltDel = host is AxMsRdpClient09Host rdpHost2
                 ? () => rdpHost2.SendCtrlAltDel()
                 : null;
+            IReadOnlyList<(string Label, Action Action)>? extraActions = host is ScrcpyTabHost scrcpyHost
+                ? new (string, Action)[]
+                {
+                    ("电源 / 息屏", () => scrcpyHost.ToggleDisplayPower()),
+                    ("无损 PNG 截图", () => scrcpyHost.CaptureLosslessScreenshot()),
+                    ("远程文件管理", () => scrcpyHost.OpenFileExplorer()),
+                }
+                : null;
             _orb = new FullscreenFloatingOrbWindow(
                 this,
                 onExitFullscreen: onExit,
                 onReconnect: () => host.ReConn(),
                 onSendCtrlAltDel: onCtrlAltDel,
-                onDisconnectAndClose: () => IoC.Get<SessionControlService>().CloseProtocolHostAsync(host.ConnectionId));
+                onDisconnectAndClose: () => IoC.Get<SessionControlService>().CloseProtocolHostAsync(host.ConnectionId),
+                extraActions: extraActions);
             _orb.AttachAndShow();
         }
 

@@ -18,6 +18,10 @@ using _1RM.Service.DataSource;
 using _1RM.Service.Locality;
 using _1RM.Service.Sync;
 using _1RM.Service.Ssh;
+using _1RM.Service.Scrcpy;
+using _1RM.Service.Scrcpy.Adb;
+using _1RM.Service.Scrcpy.Media;
+using _1RM.View.Scrcpy;
 using _1RM.View;
 using _1RM.View.Host;
 using _1RM.View.Host.ProtocolHosts;
@@ -548,6 +552,203 @@ namespace _1RM.Service.SelfTest
                 }
 
                 steps.Add(new JObject { ["step"] = "18-21-wave4a-windows-full-experience", ["ok"] = true });
+
+                // Wave 3B: Scrcpy Remote Phone Cards (Dark/Light), Edit Modal, Live Session Host, File Explorer, Fullscreen Orb
+                report["stage"] = "wave3b-scrcpy-ui-acceptance";
+                if (!mvm.IsDarkTheme) { mvm.CmdToggleTheme.Execute(); await WaitUiSettledAsync(300); }
+
+                var seededScrcpy = new[]
+                {
+                    new ScrcpyProfile
+                    {
+                        Id = "11111111-2222-3333-4444-555555555551",
+                        Name = "SG Cloud Android (Redroid 13)",
+                        Group = "云手机",
+                        SortOrder = 0,
+                        ConnectionMode = ScrcpyConnectionMode.SshTunnel,
+                        LinkedSshProfileId = seededSsh[0].Id,
+                        AdbHost = "127.0.0.1",
+                        AdbPort = 5555,
+                        RemoteAdbHost = "127.0.0.1",
+                        RemoteAdbPort = 5555,
+                        QualityPreset = ScrcpyQualityPreset.Balanced1080p,
+                        VideoCodec = ScrcpyVideoCodec.H264,
+                        MaxSize = 1920,
+                        MaxFps = 60,
+                        VideoBitRate = 8_000_000,
+                        AudioEnabled = true,
+                        TurnScreenOff = true,
+                    },
+                    new ScrcpyProfile
+                    {
+                        Id = "11111111-2222-3333-4444-555555555552",
+                        Name = "Pixel 9 Pro · 局域网无线",
+                        Group = "主力机",
+                        SortOrder = 1,
+                        ConnectionMode = ScrcpyConnectionMode.Tcp,
+                        AdbHost = "192.168.10.88",
+                        AdbPort = 5555,
+                        RemoteAdbHost = "192.168.10.88",
+                        RemoteAdbPort = 5555,
+                        QualityPreset = ScrcpyQualityPreset.Original,
+                        VideoCodec = ScrcpyVideoCodec.H265,
+                        MaxSize = 0,
+                        MaxFps = 60,
+                        VideoBitRate = 16_000_000,
+                        NewDisplayEnabled = true,
+                        NewDisplaySpec = "1920x1080/320",
+                        AudioEnabled = true,
+                    },
+                    new ScrcpyProfile
+                    {
+                        Id = "11111111-2222-3333-4444-555555555553",
+                        Name = "Galaxy S24 Ultra · USB",
+                        Group = "测试机",
+                        SortOrder = 2,
+                        ConnectionMode = ScrcpyConnectionMode.Usb,
+                        UsbSerial = "R3CX40ABCD",
+                        AdbHost = "127.0.0.1",
+                        AdbPort = 5555,
+                        QualityPreset = ScrcpyQualityPreset.Fast720p,
+                        MaxSize = 1280,
+                        MaxFps = 60,
+                        VideoBitRate = 4_000_000,
+                        AudioEnabled = false,
+                    }
+                };
+                mvm.SetScrcpyPreviewDevices(seededScrcpy);
+                mvm.SelectedProtocolTab = "SCRCPY";
+                await WaitUiSettledAsync(400);
+                Ensure(mvm.FilteredScrcpyDevices.Count == 3, $"Expected 3 Scrcpy cards, got {mvm.FilteredScrcpyDevices.Count}");
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "22-home-scrcpy-cards-dark.png"));
+
+                mvm.CmdToggleTheme.Execute();
+                await WaitUiSettledAsync(400);
+                Ensure(!mvm.IsDarkTheme, "Expected Light theme for 23-home-scrcpy-cards-light.");
+                CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "23-home-scrcpy-cards-light.png"));
+                mvm.CmdToggleTheme.Execute();
+                await WaitUiSettledAsync(300);
+
+                // 24: Scrcpy Edit Modal (Dark)
+                var scrcpyEditWin = new ScrcpyEditWindow(seededScrcpy[0], seededSsh, hasSavedPassword: true)
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    scrcpyEditWin.Show();
+                    await WaitUiSettledAsync(400);
+                    CaptureWindowPng(scrcpyEditWin, Path.Combine(fullReportDir, "24-scrcpy-edit-modal-dark.png"));
+                }
+                finally
+                {
+                    scrcpyEditWin.Close();
+                }
+
+                // 25: Scrcpy Live Session Host (Obsidian canvas + WriteableBitmap phone frame + auto-hide toolbar + recording pill)
+                var scrcpySessionHost = new ScrcpyTabHost(seededScrcpy[0], previewMode: true);
+                var scrcpySessionWin = new Window
+                {
+                    Title = $"远程手机 · {seededScrcpy[0].Name}",
+                    Width = 1080,
+                    Height = 720,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    ShowInTaskbar = false,
+                    Content = scrcpySessionHost,
+                };
+                try
+                {
+                    scrcpySessionWin.Show();
+                    scrcpySessionHost.RenderSyntheticPhoneFrameForPreview();
+                    scrcpySessionHost.SetToolbarVisibleForPreview(true);
+                    scrcpySessionHost.SetRecordingPreview("00:42");
+                    await WaitUiSettledAsync(400);
+                    CaptureWindowPng(scrcpySessionWin, Path.Combine(fullReportDir, "25-scrcpy-session-live-dark.png"));
+                }
+                finally
+                {
+                    scrcpySessionHost.Close();
+                    scrcpySessionWin.Close();
+                }
+
+                // 26: Scrcpy Remote File Explorer (Dark)
+                using var previewController = new ScrcpySessionController();
+                var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var fixtureFiles = new IReadOnlyList<AdbDirEntry>[]
+                {
+                    new[]
+                    {
+                        new AdbDirEntry("DCIM", 0x41ED, 0, nowUnix),
+                        new AdbDirEntry("Download", 0x41ED, 0, nowUnix),
+                        new AdbDirEntry("Documents", 0x41ED, 0, nowUnix),
+                        new AdbDirEntry("Pictures", 0x41ED, 0, nowUnix),
+                        new AdbDirEntry("RdpSync-v1.6.0-release.apk", 0x81A4, 14_820_412, nowUnix - 1800),
+                        new AdbDirEntry("scrcpy_session_20261214.mp4", 0x81A4, 42_510_880, nowUnix - 3600),
+                        new AdbDirEntry("device-diagnostics.json", 0x81A4, 8_420, nowUnix - 7200),
+                    }
+                }[0];
+                var scrcpyFilesWin = new ScrcpyFileExplorerWindow(
+                    previewController,
+                    seededScrcpy[0].Name,
+                    initialPath: "/sdcard",
+                    listOverride: (_, _) => Task.FromResult(fixtureFiles))
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    scrcpyFilesWin.Show();
+                    await WaitUiSettledAsync(450);
+                    CaptureWindowPng(scrcpyFilesWin, Path.Combine(fullReportDir, "26-scrcpy-file-explorer-dark.png"));
+                }
+                finally
+                {
+                    scrcpyFilesWin.Close();
+                }
+
+                // 27: Scrcpy Fullscreen Borderless + Curated Floating Orb Menu (Dark)
+                var scrcpyFsHost = new ScrcpyTabHost(seededScrcpy[0], previewMode: true);
+                scrcpyFsHost.RenderSyntheticPhoneFrameForPreview();
+                scrcpyFsHost.SetToolbarVisibleForPreview(false);
+                var scrcpyFsWin = new Window
+                {
+                    Title = "RdpSync Scrcpy Fullscreen Preview",
+                    Width = 1040,
+                    Height = 640,
+                    WindowStyle = WindowStyle.None,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    ShowInTaskbar = false,
+                    Content = _1RM.View.Host.FullscreenFloatingOrbWindow.BuildScrcpyPreviewCanvas(scrcpyFsHost),
+                };
+                scrcpyFsWin.Show();
+                var scrcpyLiveOrb = new _1RM.View.Host.FullscreenFloatingOrbWindow(
+                    scrcpyFsWin,
+                    onExitFullscreen: () => { },
+                    onReconnect: () => { },
+                    onSendCtrlAltDel: null,
+                    onDisconnectAndClose: () => { },
+                    extraActions: new (string, Action)[]
+                    {
+                        ("电源 / 息屏", () => { }),
+                        ("无损 PNG 截图", () => { }),
+                        ("远程文件管理", () => { }),
+                    });
+                try
+                {
+                    scrcpyLiveOrb.AttachAndShow();
+                    await WaitUiSettledAsync(350);
+                    CaptureWindowPng(scrcpyFsWin, Path.Combine(fullReportDir, "27-scrcpy-fullscreen-orb-dark.png"));
+                }
+                finally
+                {
+                    scrcpyLiveOrb.DetachAndClose();
+                    scrcpyFsHost.Close();
+                    scrcpyFsWin.Close();
+                }
+
+                steps.Add(new JObject { ["step"] = "22-27-wave3b-scrcpy-windows-ui", ["ok"] = true });
 
                 report.Remove("stage");
                 report["ok"] = true;

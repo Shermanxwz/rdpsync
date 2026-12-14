@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -11,7 +10,7 @@ namespace _1RM.Service.Scrcpy;
 
 /// <summary>
 /// Canonical JSON codec for <c>rdpsync_scrcpy_profiles.json</c> (format="rdpsync-scrcpy-profiles", schema=1).
-/// Strictly byte-compatible with Android Wave 1 <c>ScrcpyProfileWire.kt</c>.
+/// Strictly 100% wire-compatible with Android Wave 1 <c>ScrcpyProfileWire.kt</c>.
 /// </summary>
 public static class ScrcpyProfileCodec
 {
@@ -91,31 +90,32 @@ public static class ScrcpyProfileCodec
 
     internal static void WriteProfile(JsonWriter writer, ScrcpyProfile p)
     {
+        var authoritativeAdbHost = p.EffectiveAdbHost;
+        var authoritativeAdbPort = p.EffectiveAdbPort;
+
         writer.WriteStartObject();
         WriteString(writer, "id", p.Id);
         WriteString(writer, "name", p.Name);
-        WriteString(writer, "group", p.Group);
+        WriteOptionalString(writer, "group", p.Group);
         WriteInt(writer, "sortOrder", p.SortOrder);
 
         WriteString(writer, "connectionMode", p.ConnectionMode.ToWire());
-        WriteString(writer, "adbHost", p.AdbHost);
-        WriteInt(writer, "adbPort", p.AdbPort);
-        WriteString(writer, "usbSerial", p.UsbSerial);
+        WriteString(writer, "adbHost", authoritativeAdbHost);
+        WriteInt(writer, "adbPort", authoritativeAdbPort);
+        WriteOptionalString(writer, "usbSerial", p.UsbSerial);
 
         WriteOptionalString(writer, "linkedSshProfileId", p.LinkedSshProfileId);
-        WriteString(writer, "sshHost", p.SshHost);
+        WriteOptionalString(writer, "sshHost", p.SshHost);
         WriteInt(writer, "sshPort", p.SshPort);
-        WriteString(writer, "sshUsername", p.SshUsername);
+        WriteOptionalString(writer, "sshUsername", p.SshUsername);
         WriteString(writer, "sshAuthMethod", p.SshAuthMethod.ToWire());
-        WriteString(writer, "remoteAdbHost", p.RemoteAdbHost);
-        WriteInt(writer, "remoteAdbPort", p.RemoteAdbPort);
 
         WriteString(writer, "videoSource", p.VideoSource.ToWire());
         WriteString(writer, "qualityPreset", p.QualityPreset.ToWire());
         WriteString(writer, "videoCodec", p.VideoCodec.ToWire());
         WriteInt(writer, "maxSize", p.MaxSize);
-        WriteInt(writer, "maxFps", p.MaxFps);
         WriteInt(writer, "videoBitRate", p.VideoBitRate);
+        WriteInt(writer, "maxFps", p.MaxFps);
 
         WriteInt(writer, "displayId", p.DisplayId);
         WriteBool(writer, "newDisplayEnabled", p.NewDisplayEnabled);
@@ -130,15 +130,17 @@ public static class ScrcpyProfileCodec
         WriteBool(writer, "audioEnabled", p.AudioEnabled);
         WriteString(writer, "audioCodec", p.AudioCodec.ToWire());
         WriteString(writer, "audioSource", p.AudioSource.ToWire());
-        WriteInt(writer, "audioBitRate", p.AudioBitRate);
         WriteBool(writer, "audioDup", p.AudioDup);
+        WriteInt(writer, "audioBitRate", p.AudioBitRate);
 
-        WriteString(writer, "inputMode", p.InputMode.ToWire());
         WriteBool(writer, "clipboardAutosync", p.ClipboardAutosync);
         WriteBool(writer, "stayAwake", p.StayAwake);
+        WriteBool(writer, "turnScreenOff", p.TurnScreenOff);
         WriteBool(writer, "powerOffOnClose", p.PowerOffOnClose);
         WriteBool(writer, "showTouches", p.ShowTouches);
+        WriteString(writer, "inputMode", p.InputMode.ToWire());
         WriteString(writer, "displayScaleMode", p.DisplayScaleMode.ToWire());
+        WriteBool(writer, "remembered", p.Remembered);
         writer.WriteEndObject();
     }
 
@@ -159,6 +161,16 @@ public static class ScrcpyProfileCodec
 
     internal static ScrcpyProfile DecodeProfile(JObject obj)
     {
+        var rawAdbHost = ReadOptionalString(obj, "adbHost");
+        var rawRemoteAdbHost = ReadOptionalString(obj, "remoteAdbHost");
+        var resolvedAdbHost = !string.IsNullOrWhiteSpace(rawAdbHost)
+            ? rawAdbHost.Trim()
+            : (!string.IsNullOrWhiteSpace(rawRemoteAdbHost) ? rawRemoteAdbHost.Trim() : "127.0.0.1");
+
+        var rawAdbPort = ReadOptionalInt(obj, "adbPort");
+        var rawRemoteAdbPort = ReadOptionalInt(obj, "remoteAdbPort");
+        var resolvedAdbPort = rawAdbPort ?? rawRemoteAdbPort ?? 5555;
+
         var profile = new ScrcpyProfile
         {
             Id = ReadRequiredString(obj, "id"),
@@ -166,9 +178,9 @@ public static class ScrcpyProfileCodec
             Group = ReadOptionalString(obj, "group") ?? string.Empty,
             SortOrder = ReadOptionalInt(obj, "sortOrder") ?? 0,
 
-            ConnectionMode = ScrcpyWireEnums.ParseConnectionMode(ReadRequiredString(obj, "connectionMode")),
-            AdbHost = ReadOptionalString(obj, "adbHost") ?? string.Empty,
-            AdbPort = ReadOptionalInt(obj, "adbPort") ?? 5555,
+            ConnectionMode = ScrcpyWireEnums.ParseConnectionMode(ReadOptionalString(obj, "connectionMode") ?? "ssh_tunnel"),
+            AdbHost = resolvedAdbHost,
+            AdbPort = resolvedAdbPort,
             UsbSerial = ReadOptionalString(obj, "usbSerial") ?? string.Empty,
 
             LinkedSshProfileId = ReadNullableString(obj, "linkedSshProfileId"),
@@ -176,8 +188,8 @@ public static class ScrcpyProfileCodec
             SshPort = ReadOptionalInt(obj, "sshPort") ?? 22,
             SshUsername = ReadOptionalString(obj, "sshUsername") ?? string.Empty,
             SshAuthMethod = ScrcpyWireEnums.ParseSshAuthMethod(ReadOptionalString(obj, "sshAuthMethod") ?? "password"),
-            RemoteAdbHost = ReadOptionalString(obj, "remoteAdbHost") ?? "127.0.0.1",
-            RemoteAdbPort = ReadOptionalInt(obj, "remoteAdbPort") ?? 5555,
+            RemoteAdbHost = resolvedAdbHost,
+            RemoteAdbPort = resolvedAdbPort,
 
             VideoSource = ScrcpyWireEnums.ParseVideoSource(ReadOptionalString(obj, "videoSource") ?? "display"),
             QualityPreset = ScrcpyWireEnums.ParseQualityPreset(ReadOptionalString(obj, "qualityPreset") ?? "balanced_1080p"),
@@ -205,9 +217,11 @@ public static class ScrcpyProfileCodec
             InputMode = ScrcpyWireEnums.ParseInputMode(ReadOptionalString(obj, "inputMode") ?? "inject"),
             ClipboardAutosync = ReadOptionalBool(obj, "clipboardAutosync") ?? true,
             StayAwake = ReadOptionalBool(obj, "stayAwake") ?? true,
+            TurnScreenOff = ReadOptionalBool(obj, "turnScreenOff") ?? false,
             PowerOffOnClose = ReadOptionalBool(obj, "powerOffOnClose") ?? false,
             ShowTouches = ReadOptionalBool(obj, "showTouches") ?? false,
             DisplayScaleMode = ScrcpyWireEnums.ParseDisplayScaleMode(ReadOptionalString(obj, "displayScaleMode") ?? "fit"),
+            Remembered = ReadOptionalBool(obj, "remembered") ?? false,
         };
         profile.Validate();
         return profile;

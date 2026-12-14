@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.IO;
-using System.Linq;
+using System.Text.RegularExpressions;
 using _1RM.Service.Scrcpy;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Newtonsoft.Json.Linq;
 
 namespace RdpSync.Tests;
 
@@ -25,6 +26,8 @@ public sealed class ScrcpyProfileCodecTests
             SortOrder = 1,
             ConnectionMode = ScrcpyConnectionMode.SshTunnel,
             LinkedSshProfileId = LinkedSshId,
+            AdbHost = "127.0.0.1",
+            AdbPort = 5555,
             RemoteAdbHost = "127.0.0.1",
             RemoteAdbPort = 5555,
             VideoSource = ScrcpyVideoSource.Display,
@@ -36,6 +39,8 @@ public sealed class ScrcpyProfileCodecTests
             AudioCodec = ScrcpyAudioCodec.Opus,
             AudioSource = ScrcpyAudioSource.Output,
             InputMode = ScrcpyInputMode.Uhid,
+            TurnScreenOff = true,
+            Remembered = true,
             DisplayScaleMode = ScrcpyDisplayScaleMode.Fill,
         };
 
@@ -48,6 +53,8 @@ public sealed class ScrcpyProfileCodecTests
             ConnectionMode = ScrcpyConnectionMode.Tcp,
             AdbHost = "192.168.1.42",
             AdbPort = 5555,
+            RemoteAdbHost = "192.168.1.42",
+            RemoteAdbPort = 5555,
             VideoSource = ScrcpyVideoSource.Camera,
             QualityPreset = ScrcpyQualityPreset.Custom,
             VideoCodec = ScrcpyVideoCodec.H265,
@@ -69,14 +76,131 @@ public sealed class ScrcpyProfileCodecTests
         Assert.IsTrue(json.Contains("\"schema\":1", StringComparison.Ordinal));
         Assert.IsTrue(json.Contains("\"connectionMode\":\"ssh_tunnel\"", StringComparison.Ordinal));
         Assert.IsTrue(json.Contains("\"videoSource\":\"camera\"", StringComparison.Ordinal));
+        Assert.IsTrue(json.Contains("\"turnScreenOff\":true", StringComparison.Ordinal));
+        Assert.IsTrue(json.Contains("\"remembered\":true", StringComparison.Ordinal));
 
         var decoded = ScrcpyProfileCodec.Decode(json);
         Assert.AreEqual(2, decoded.Count);
-        // Canonical sort by (SortOrder, Id)
         Assert.AreEqual(IdA, decoded[0].Id);
         Assert.AreEqual(IdB, decoded[1].Id);
         Assert.AreEqual(cameraTcpProfile, decoded[0]);
         Assert.AreEqual(sshProfile, decoded[1]);
+    }
+
+    [TestMethod]
+    public void CrossPlatform_AndroidGoldenFixture_DecodesAndReEncodesStrictlyForAndroid()
+    {
+        // Authentic Android ScrcpyProfileWire.kt JSON (no group, no remoteAdbHost, no empty optional strings)
+        const string androidGoldenJson = """
+            {
+              "format": "rdpsync-scrcpy-profiles",
+              "schema": 1,
+              "profiles": [
+                {
+                  "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                  "name": "OVH Redroid 13",
+                  "sortOrder": 0,
+                  "connectionMode": "ssh_tunnel",
+                  "adbHost": "127.0.0.1",
+                  "adbPort": 5555,
+                  "linkedSshProfileId": "33333333-3333-3333-3333-333333333333",
+                  "sshPort": 22,
+                  "sshAuthMethod": "password",
+                  "videoSource": "display",
+                  "qualityPreset": "balanced_1080p",
+                  "videoCodec": "h264",
+                  "maxSize": 1920,
+                  "videoBitRate": 8000000,
+                  "maxFps": 60,
+                  "displayId": 0,
+                  "newDisplayEnabled": false,
+                  "cameraFacing": "back",
+                  "cameraHighSpeed": false,
+                  "audioEnabled": true,
+                  "audioCodec": "opus",
+                  "audioSource": "output",
+                  "audioDup": false,
+                  "audioBitRate": 128000,
+                  "clipboardAutosync": true,
+                  "stayAwake": true,
+                  "turnScreenOff": true,
+                  "powerOffOnClose": false,
+                  "showTouches": false,
+                  "inputMode": "inject",
+                  "displayScaleMode": "fit",
+                  "remembered": true
+                },
+                {
+                  "id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+                  "name": "USB Pixel 9",
+                  "sortOrder": 1,
+                  "connectionMode": "usb",
+                  "adbHost": "127.0.0.1",
+                  "adbPort": 5555,
+                  "usbSerial": "R5CT999999X",
+                  "sshPort": 22,
+                  "sshAuthMethod": "password",
+                  "videoSource": "display",
+                  "qualityPreset": "original",
+                  "videoCodec": "h265",
+                  "maxSize": 0,
+                  "videoBitRate": 16000000,
+                  "maxFps": 60,
+                  "displayId": 0,
+                  "newDisplayEnabled": true,
+                  "newDisplaySpec": "1280x720/240",
+                  "cameraFacing": "back",
+                  "cameraHighSpeed": false,
+                  "audioEnabled": true,
+                  "audioCodec": "opus",
+                  "audioSource": "playback",
+                  "audioDup": true,
+                  "audioBitRate": 128000,
+                  "clipboardAutosync": true,
+                  "stayAwake": true,
+                  "turnScreenOff": false,
+                  "powerOffOnClose": true,
+                  "showTouches": true,
+                  "inputMode": "uhid",
+                  "displayScaleMode": "fill",
+                  "remembered": false
+                }
+              ]
+            }
+            """;
+
+        var decoded = ScrcpyProfileCodec.Decode(androidGoldenJson);
+        Assert.AreEqual(2, decoded.Count);
+        Assert.AreEqual("OVH Redroid 13", decoded[0].Name);
+        Assert.AreEqual("127.0.0.1", decoded[0].AdbHost);
+        Assert.AreEqual("127.0.0.1", decoded[0].RemoteAdbHost);
+        Assert.IsTrue(decoded[0].TurnScreenOff);
+        Assert.IsTrue(decoded[0].Remembered);
+        Assert.AreEqual("R5CT999999X", decoded[1].UsbSerial);
+        Assert.IsTrue(decoded[1].AudioDup);
+
+        // Re-encode from Windows and verify every Android ScrcpyProfileWire.kt regex & omission rule
+        var exported = ScrcpyProfileCodec.Encode(decoded);
+        var root = JObject.Parse(exported);
+        var arr = (JArray)root["profiles"]!;
+        var uuidRegex = new Regex(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+        var hostRegex = new Regex(@"^[A-Za-z0-9:.\-]{1,253}$");
+        var displaySpecRegex = new Regex(@"^[0-9]{2,4}x[0-9]{2,4}(?:/[0-9]{2,4})?$");
+
+        foreach (JObject row in arr)
+        {
+            Assert.IsTrue(uuidRegex.IsMatch(row["id"]!.Value<string>()!));
+            Assert.IsTrue(hostRegex.IsMatch(row["adbHost"]!.Value<string>()!), "adbHost must satisfy Android hostRegex");
+            Assert.IsNull(row["remoteAdbHost"], "remoteAdbHost must not be emitted on wire");
+            // Optional string fields must be omitted rather than serialized as ""
+            foreach (var optKey in new[] { "usbSerial", "linkedSshProfileId", "sshHost", "sshUsername", "newDisplaySpec", "cameraId", "cameraSize", "group" })
+            {
+                if (row.TryGetValue(optKey, out var tok))
+                    Assert.IsFalse(string.IsNullOrEmpty(tok.Value<string>()), $"Optional field '{optKey}' must not be empty string.");
+            }
+            if (row.TryGetValue("newDisplaySpec", out var specTok))
+                Assert.IsTrue(displaySpecRegex.IsMatch(specTok.Value<string>()!));
+        }
     }
 
     [TestMethod]

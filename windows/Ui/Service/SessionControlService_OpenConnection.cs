@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -16,6 +16,7 @@ using _1RM.Utils.Tracing;
 using _1RM.View;
 using _1RM.View.Editor;
 using _1RM.View.Host;
+using _1RM.View.Host.ProtocolHosts;
 using _1RM.View.Utils;
 using Stylet;
 
@@ -177,6 +178,30 @@ namespace _1RM.Service
                     host.OnClosed += OnRequestCloseConnection;
                     host.OnFullScreen2Window += this.MoveSessionToTabWindow;
                     tab.GetViewModel().AddItem(new TabItemViewModel(host, protocol.DisplayName));
+                    _connectionId2Hosts.TryAdd(host.ConnectionId, host);
+                    host.Conn();
+                    tab.WindowState = tab.WindowState == WindowState.Minimized ? WindowState.Normal : tab.WindowState;
+                    tab.Activate();
+                }
+            });
+            return tab?.Token ?? "";
+        }
+
+        public string OpenCustomHostInTab(HostBase host, string displayTitle, string assignTabToken = "")
+        {
+            TabWindowView? tab = null;
+            Execute.OnUIThreadSync(() =>
+            {
+                lock (_dictLock)
+                {
+                    tab = this.GetOrCreateTabWindow(assignTabToken);
+                    if (tab == null || tab.IsClosing) return;
+                    tab.Show();
+                    tab.ShowInTaskbar = true;
+
+                    host.OnClosed += OnRequestCloseConnection;
+                    host.OnFullScreen2Window += this.MoveSessionToTabWindow;
+                    tab.GetViewModel().AddItem(new TabItemViewModel(host, displayTitle));
                     _connectionId2Hosts.TryAdd(host.ConnectionId, host);
                     host.Conn();
                     tab.WindowState = tab.WindowState == WindowState.Minimized ? WindowState.Normal : tab.WindowState;

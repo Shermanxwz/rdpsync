@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -30,6 +31,7 @@ public sealed class FullscreenFloatingOrbWindow : Window
     private readonly Action _onExitFullscreen;
     private readonly Action? _onReconnect;
     private readonly Action? _onSendCtrlAltDel;
+    private readonly IReadOnlyList<(string Label, Action Action)>? _extraActions;
     private readonly Action _onDisconnectAndClose;
 
     private readonly Border _orbVisual;
@@ -50,12 +52,14 @@ public sealed class FullscreenFloatingOrbWindow : Window
         Action onExitFullscreen,
         Action? onReconnect,
         Action? onSendCtrlAltDel,
-        Action onDisconnectAndClose)
+        Action onDisconnectAndClose,
+        IReadOnlyList<(string Label, Action Action)>? extraActions = null)
     {
         _ownerWindow = ownerWindow;
         _onExitFullscreen = onExitFullscreen;
         _onReconnect = onReconnect;
         _onSendCtrlAltDel = onSendCtrlAltDel;
+        _extraActions = extraActions;
         _onDisconnectAndClose = onDisconnectAndClose;
 
         WindowStyle = WindowStyle.None;
@@ -204,6 +208,17 @@ public sealed class FullscreenFloatingOrbWindow : Window
             var cadItem = new MenuItem { Header = "发送 Ctrl+Alt+Del" };
             cadItem.Click += (_, _) => _onSendCtrlAltDel();
             menu.Items.Add(cadItem);
+        }
+
+        if (_extraActions != null)
+        {
+            foreach (var (label, action) in _extraActions)
+            {
+                var item = new MenuItem { Header = label };
+                var captured = action;
+                item.Click += (_, _) => captured();
+                menu.Items.Add(item);
+            }
         }
 
         menu.Items.Add(new Separator { Background = menuBorder, Margin = new Thickness(6, 3, 6, 3) });
@@ -554,6 +569,85 @@ public sealed class FullscreenFloatingOrbWindow : Window
         menuStack.Children.Add(MenuRow("退出全屏", "#10B981", bold: true, bgHex: "#1F10B981"));
         menuStack.Children.Add(MenuRow("重新连接", "#F1F5F9"));
         menuStack.Children.Add(MenuRow("发送 Ctrl+Alt+Del", "#F1F5F9"));
+        menuStack.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155")) });
+        menuStack.Children.Add(MenuRow("断开并关闭", "#F87171", bold: true));
+        menuCard.Child = menuStack;
+
+        var orb = new Border
+        {
+            Width = OrbDiameter,
+            Height = OrbDiameter,
+            CornerRadius = new CornerRadius(OrbDiameter / 2.0),
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D80F172A")),
+            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981")),
+            BorderThickness = new Thickness(1.2),
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = new Path
+            {
+                Width = 16,
+                Height = 16,
+                Stretch = Stretch.Uniform,
+                Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0")),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Data = Geometry.Parse("M 2,2 L 7,2 L 7,4 L 4,4 L 4,7 L 2,7 Z M 13,2 L 18,2 L 18,7 L 16,7 L 16,4 L 13,4 Z M 2,13 L 4,13 L 4,16 L 7,16 L 7,18 L 2,18 Z M 16,13 L 18,13 L 18,18 L 13,18 L 13,16 L 16,16 Z M 8,8 L 12,8 L 12,12 L 8,12 Z")
+            },
+            Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 10, ShadowDepth = 2, Opacity = 0.45 }
+        };
+
+        dock.Children.Add(menuCard);
+        dock.Children.Add(orb);
+        root.Children.Add(dock);
+        return root;
+    }
+
+    /// <summary>Builds a deterministic single-window visual preview of Scrcpy fullscreen + curated orb menu for GUI self-test capture.</summary>
+    public static Grid BuildScrcpyPreviewCanvas(UIElement backgroundContent)
+    {
+        var root = new Grid
+        {
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#090D12"))
+        };
+        root.Children.Add(backgroundContent);
+
+        var dock = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 120, 14, 0)
+        };
+
+        var menuCard = new Border
+        {
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F00F172A")),
+            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(6),
+            Margin = new Thickness(0, 0, 10, 0),
+            Width = 196,
+            Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 4, Opacity = 0.5 }
+        };
+        var menuStack = new StackPanel();
+        Border MenuRow(string text, string hexColor, bool bold = false, string? bgHex = null) => new()
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8, 12, 8),
+            Background = bgHex != null ? new SolidColorBrush((Color)ColorConverter.ConvertFromString(bgHex)) : Brushes.Transparent,
+            Child = new TextBlock
+            {
+                Text = text,
+                FontSize = 13,
+                FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hexColor))
+            }
+        };
+        menuStack.Children.Add(MenuRow("退出全屏", "#10B981", bold: true, bgHex: "#1F10B981"));
+        menuStack.Children.Add(MenuRow("重新连接", "#F1F5F9"));
+        menuStack.Children.Add(MenuRow("电源 / 息屏", "#F1F5F9"));
+        menuStack.Children.Add(MenuRow("无损 PNG 截图", "#F1F5F9"));
+        menuStack.Children.Add(MenuRow("远程文件管理", "#F1F5F9"));
         menuStack.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155")) });
         menuStack.Children.Add(MenuRow("断开并关闭", "#F87171", bold: true));
         menuCard.Child = menuStack;

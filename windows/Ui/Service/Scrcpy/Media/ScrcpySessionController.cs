@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,9 +23,9 @@ public enum ScrcpySessionState
 
 /// <summary>
 /// Full-lifecycle Windows Scrcpy session orchestrator:
-/// manages transport (TCP / SSH.NET tunnel / USB bridge), ADB authentication, <c>scrcpy-server v5.1</c>
-/// deployment, Video/Audio/Control stream loops, clipboard sync, MP4 recording, file manager,
-/// APK install, app launcher, and dynamic virtual display resizing.
+/// manages transport (TCP / SSH.NET tunnel / USB host-bridge), ADB authentication, <c>scrcpy-server v5.1</c>
+/// deployment, Video/Audio/Control stream loops, clipboard sync, MP4 recording, remote file manager
+/// (list/push/pull/mkdir/rename/delete), APK install, app launcher, UHID, and dynamic virtual display resizing.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class ScrcpySessionController : IDisposable
@@ -37,6 +38,8 @@ public sealed class ScrcpySessionController : IDisposable
     private AdbKeyPair? _keyPair;
     private AdbClient? _adbClient;
     private AdbSyncClient? _syncClient;
+    private AdbHostBridgeClient? _usbBridge;
+    private string? _usbSerial;
     private ScrcpyProtocolSession? _protocol;
     private MediaFoundationVideoDecoder? _videoDecoder;
     private ScrcpyAudioPlayer? _audioPlayer;
@@ -81,7 +84,7 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
-        SetState(ScrcpySessionState.Connecting, $"Connecting to {profile.Name}...");
+        SetState(ScrcpySessionState.Connecting, $"正在连接 {profile.Name}...");
 
         try
         {
@@ -89,47 +92,18 @@ public sealed class ScrcpySessionController : IDisposable
             _keyPair = _keyStore.GetOrCreate();
             _adbClient = new AdbClient(_transport, _keyPair);
             await Task.Run(() => _adbClient.Connect(onAwaitingDeviceAuth: () =>
-                SetState(ScrcpySessionState.AwaitingDeviceAuth, "Please accept the USB debugging prompt on the Android device.")), ct)
+                SetState(ScrcpySessionState.AwaitingDeviceAuth, "请在 Android 设备上点击允许 USB 调试授权。")), ct)
                 .ConfigureAwait(false);
 
             _syncClient = new AdbSyncClient(_adbClient);
-            SetState(ScrcpySessionState.DeployingServer, "Verifying scrcpy-server v5.1...");
+            SetState(ScrcpySessionState.DeployingServer, "正在校验 scrcpy-server v5.1...");
             await Task.Run(() => ScrcpyServerOptions.EnsureServerDeployed(_adbClient, _syncClient, _loadServerBytes), ct)
                 .ConfigureAwait(false);
 
             _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, profile, controlEnabled: true), ct)
                 .ConfigureAwait(false);
 
-            if (_protocol.AudioDegraded)
-                NoticeRaised?.Invoke("Remote device disabled audio capture; continuing in video-only mode.");
-
-            if (enableVideoDecoder)
-            {
-                _videoDecoder = new MediaFoundationVideoDecoder();
-                _videoDecoder.Initialize(_protocol.VideoCodecId);
-                _videoDecoder.FrameDecoded += frame =>
-                {
-                    VideoFrameReady?.Invoke(frame);
-                    if (_videoDecoder is not null)
-                        TelemetryUpdated?.Invoke(_videoDecoder.Telemetry);
-                };
-            }
-
-            if (enableAudioPlayer && _protocol.AudioStream is not null)
-            {
-                _audioPlayer = new ScrcpyAudioPlayer();
-                _audioPlayer.Start(_protocol.AudioCodecId);
-            }
-
-            _sessionCts = new CancellationTokenSource();
-            var token = _sessionCts.Token;
-            _videoLoop = Task.Run(() => RunVideoLoop(token), token);
-            if (_protocol.AudioReader is not null)
-                _audioLoop = Task.Run(() => RunAudioLoop(token), token);
-            if (_protocol.DeviceMessageReader is not null)
-                _controlLoop = Task.Run(() => RunControlLoop(token), token);
-
-            SetState(ScrcpySessionState.Connected, _protocol.DeviceName);
+            StartMediaAndLoops(profile, enableVideoDecoder, enableAudioPlayer);
         }
         catch (Exception ex)
         {
@@ -137,6 +111,183 @@ public sealed class ScrcpySessionController : IDisposable
             SetState(ScrcpySessionState.Error, ex.Message);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Connects a USB-attached Android device through the bundled <c>scrcpy/adb.exe</c> host daemon
+    /// (<c>127.0.0.1:5037</c> smart-socket), deploying <c>scrcpy-server.jar</c> and starting the v5.1 streams.
+    /// </summary>
+    public async Task ConnectUsbAsync(
+        ScrcpyProfile profile,
+        AdbHostBridgeClient? bridge = null,
+        bool enableVideoDecoder = true,
+        bool enableAudioPlayer = true,
+        CancellationToken ct = default)
+    {
+        if (profile is null) throw new ArgumentNullException(nameof(profile));
+        profile.Validate();
+
+        Disconnect();
+        SetState(ScrcpySessionState.Connecting, $"正在连接 USB 设备 {profile.Name}...");
+
+        try
+        {
+            var hostBridge = bridge ?? new AdbHostBridgeClient();
+            await hostBridge.EnsureServerStartedAsync(ct).ConfigureAwait(false);
+
+            var serial = profile.UsbSerial;
+            if (string.IsNullOrWhiteSpace(serial))
+            {
+                var devices = await hostBridge.ListDevicesAsync(ct).ConfigureAwait(false);
+                var online = devices.FirstOrDefault(d => string.Equals(d.State, "device", StringComparison.OrdinalIgnoreCase));
+                if (online is null)
+                {
+                    if (devices.Any(d => string.Equals(d.State, "unauthorized", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        SetState(ScrcpySessionState.AwaitingDeviceAuth, "请在 Android 设备上点击允许 USB 调试授权。");
+                        throw new IOException("USB 设备未授权调试，请在手机上确认 USB 调试弹窗后重试。");
+                    }
+                    throw new IOException("未检测到已授权的 USB Android 设备。");
+                }
+                serial = online.Serial;
+            }
+
+            _usbBridge = hostBridge;
+            _usbSerial = serial;
+
+            SetState(ScrcpySessionState.DeployingServer, "正在通过 USB 部署 scrcpy-server v5.1...");
+            await EnsureUsbServerDeployedAsync(hostBridge, serial, ct).ConfigureAwait(false);
+
+            _protocol = await Task.Run(
+                () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, profile, controlEnabled: true, ct: ct),
+                ct).ConfigureAwait(false);
+
+            StartMediaAndLoops(profile, enableVideoDecoder, enableAudioPlayer);
+        }
+        catch (Exception ex)
+        {
+            Disconnect();
+            SetState(ScrcpySessionState.Error, ex.Message);
+            throw;
+        }
+    }
+
+    private void StartMediaAndLoops(ScrcpyProfile profile, bool enableVideoDecoder, bool enableAudioPlayer)
+    {
+        if (_protocol is null) return;
+
+        if (_protocol.AudioDegraded)
+            NoticeRaised?.Invoke("远端设备不支持音频采集，已自动降级为纯画面模式。");
+
+        if (enableVideoDecoder)
+        {
+            _videoDecoder = new MediaFoundationVideoDecoder();
+            _videoDecoder.Initialize(_protocol.VideoCodecId);
+            _videoDecoder.FrameDecoded += frame =>
+            {
+                VideoFrameReady?.Invoke(frame);
+                if (_videoDecoder is not null)
+                    TelemetryUpdated?.Invoke(_videoDecoder.Telemetry);
+            };
+        }
+
+        if (enableAudioPlayer && _protocol.HasAudio)
+        {
+            _audioPlayer = new ScrcpyAudioPlayer();
+            _audioPlayer.Start(_protocol.AudioCodecId);
+        }
+
+        _sessionCts = new CancellationTokenSource();
+        var token = _sessionCts.Token;
+        _videoLoop = Task.Run(() => RunVideoLoop(token), token);
+        if (_protocol.AudioReader is not null)
+            _audioLoop = Task.Run(() => RunAudioLoop(token), token);
+        if (_protocol.DeviceMessageReader is not null)
+            _controlLoop = Task.Run(() => RunControlLoop(token), token);
+
+        SetState(ScrcpySessionState.Connected, _protocol.DeviceName);
+
+        if (profile.TurnScreenOff && profile.VideoSource == ScrcpyVideoSource.Display)
+        {
+            try { SetDisplayPower(false); } catch { }
+        }
+    }
+
+    private async Task EnsureUsbServerDeployedAsync(AdbHostBridgeClient bridge, string serial, CancellationToken ct)
+    {
+        var hashOut = string.Empty;
+        try
+        {
+            hashOut = await ExecShellViaActiveLinkAsync(
+                $"sha256sum {ScrcpyServerOptions.RemoteServerPath} 2>/dev/null || toybox sha256sum {ScrcpyServerOptions.RemoteServerPath} 2>/dev/null",
+                ct).ConfigureAwait(false);
+        }
+        catch { }
+
+        if (hashOut.Trim().StartsWith(ScrcpyServerOptions.ServerSha256, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var jarPath = AdbHostBridgeClient.ResolveBundledServerJarPath();
+        if (!File.Exists(jarPath))
+        {
+            var tmpPath = Path.Combine(Path.GetTempPath(), $"rdpsync-scrcpy-server-{Guid.NewGuid():N}.jar");
+            try
+            {
+                await File.WriteAllBytesAsync(tmpPath, _loadServerBytes(), ct).ConfigureAwait(false);
+                await RunUsbAdbPushAsync(bridge, serial, tmpPath, ScrcpyServerOptions.RemoteServerPath, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                try { File.Delete(tmpPath); } catch { }
+            }
+        }
+        else
+        {
+            await RunUsbAdbPushAsync(bridge, serial, jarPath, ScrcpyServerOptions.RemoteServerPath, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task RunUsbAdbPushAsync(AdbHostBridgeClient bridge, string serial, string localPath, string remotePath, CancellationToken ct)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = bridge.AdbExecutablePath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add("-s");
+        psi.ArgumentList.Add(serial);
+        psi.ArgumentList.Add("push");
+        psi.ArgumentList.Add(localPath);
+        psi.ArgumentList.Add(remotePath);
+        using var proc = System.Diagnostics.Process.Start(psi) ?? throw new IOException("Failed to start adb push.");
+        var stderr = await proc.StandardError.ReadToEndAsync(ct).ConfigureAwait(false);
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        if (proc.ExitCode != 0)
+            throw new IOException($"USB adb push failed (exit {proc.ExitCode}): {stderr.Trim()}");
+    }
+
+    private async Task<string> ExecShellViaActiveLinkAsync(string command, CancellationToken ct)
+    {
+        if (_adbClient is not null)
+            return await Task.Run(() => _adbClient.ExecShell(command), ct).ConfigureAwait(false);
+
+        if (_usbBridge is not null && !string.IsNullOrWhiteSpace(_usbSerial))
+        {
+            using var tcp = await _usbBridge.OpenServerServiceAsync(_usbSerial, $"shell:{command}", ct).ConfigureAwait(false);
+            using var sr = new StreamReader(tcp.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
+            return await sr.ReadToEndAsync(ct).ConfigureAwait(false);
+        }
+
+        throw new InvalidOperationException("ADB client is not connected.");
+    }
+
+    public static string QuotePosixArg(string value)
+    {
+        if (value is null) throw new ArgumentNullException(nameof(value));
+        return "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
     }
 
     public void SendTouch(int action, long pointerId, int x, int y, int width, int height, float pressure = 1f, int actionButton = 0, int buttons = 0) =>
@@ -157,6 +308,9 @@ public sealed class ScrcpySessionController : IDisposable
     public void ResizeDisplay(int width, int height) =>
         _protocol?.ControlWriter?.ResizeDisplay(width, height);
 
+    public void BackOrScreenOn(int action) => _protocol?.ControlWriter?.BackOrScreenOn(action);
+    public void ExpandNotificationPanel() => _protocol?.ControlWriter?.ExpandNotificationPanel();
+    public void CollapsePanels() => _protocol?.ControlWriter?.CollapsePanels();
     public void SetDisplayPower(bool on) => _protocol?.ControlWriter?.SetDisplayPower(on);
     public void RotateDevice() => _protocol?.ControlWriter?.RotateDevice();
     public void ResetVideo() => _protocol?.ControlWriter?.ResetVideo();
@@ -165,6 +319,15 @@ public sealed class ScrcpySessionController : IDisposable
     public void CameraZoomOut() => _protocol?.ControlWriter?.CameraZoomOut();
     public void StartApp(string name) => _protocol?.ControlWriter?.StartApp(name);
     public void ScanFile(string path) => _protocol?.ControlWriter?.ScanFile(path);
+
+    public void UhidCreate(int id, int vendorId, int productId, string name, byte[] reportDesc) =>
+        _protocol?.ControlWriter?.UhidCreate(id, vendorId, productId, name, reportDesc);
+
+    public void UhidInput(int id, byte[] data) =>
+        _protocol?.ControlWriter?.UhidInput(id, data);
+
+    public void UhidDestroy(int id) =>
+        _protocol?.ControlWriter?.UhidDestroy(id);
 
     public string StartRecording(string? outputPath = null)
     {
@@ -205,14 +368,52 @@ public sealed class ScrcpySessionController : IDisposable
     public Task<ApkInstallResult> InstallApkAsync(Stream apkStream, long size = -1L, Action<long, long>? onProgress = null, CancellationToken ct = default) =>
         Task.Run(() => EnsureSyncClient().InstallApk(apkStream, size, onProgress), ct);
 
-    public Task<IReadOnlyList<ScrcpyAppInfo>> QueryAppsAsync(CancellationToken ct = default) =>
-        Task.Run(() => ScrcpyInfoParsers.ParseApps(EnsureAdbClient().ExecShell(ScrcpyServerOptions.BuildQueryCommand("list_apps"))), ct);
+    public async Task MkdirAsync(string remotePath, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(remotePath)) throw new ArgumentException("Remote path is required.", nameof(remotePath));
+        var output = await ExecShellViaActiveLinkAsync($"mkdir -p -- {QuotePosixArg(remotePath)}", ct).ConfigureAwait(false);
+        if (output.Contains("Permission denied", StringComparison.OrdinalIgnoreCase) ||
+            output.Contains("Read-only file system", StringComparison.OrdinalIgnoreCase))
+            throw new IOException(output.Trim());
+    }
 
-    public Task<IReadOnlyList<ScrcpyCameraInfo>> QueryCamerasAsync(CancellationToken ct = default) =>
-        Task.Run(() => ScrcpyInfoParsers.ParseCameras(EnsureAdbClient().ExecShell(ScrcpyServerOptions.BuildQueryCommand("list_cameras"))), ct);
+    public async Task RenameAsync(string oldPath, string newPath, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(oldPath)) throw new ArgumentException("Old path is required.", nameof(oldPath));
+        if (string.IsNullOrWhiteSpace(newPath)) throw new ArgumentException("New path is required.", nameof(newPath));
+        var output = await ExecShellViaActiveLinkAsync($"mv -- {QuotePosixArg(oldPath)} {QuotePosixArg(newPath)}", ct).ConfigureAwait(false);
+        if (output.Contains("No such file", StringComparison.OrdinalIgnoreCase) ||
+            output.Contains("Permission denied", StringComparison.OrdinalIgnoreCase))
+            throw new IOException(output.Trim());
+    }
 
-    public Task<IReadOnlyList<ScrcpyDisplayInfo>> QueryDisplaysAsync(CancellationToken ct = default) =>
-        Task.Run(() => ScrcpyInfoParsers.ParseDisplays(EnsureAdbClient().ExecShell(ScrcpyServerOptions.BuildQueryCommand("list_displays"))), ct);
+    public async Task DeleteAsync(string remotePath, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(remotePath) || remotePath.Trim() == "/")
+            throw new ArgumentException("Refusing to delete empty or root path.", nameof(remotePath));
+        var output = await ExecShellViaActiveLinkAsync($"rm -rf -- {QuotePosixArg(remotePath)}", ct).ConfigureAwait(false);
+        if (output.Contains("Permission denied", StringComparison.OrdinalIgnoreCase) ||
+            output.Contains("Read-only file system", StringComparison.OrdinalIgnoreCase))
+            throw new IOException(output.Trim());
+    }
+
+    public async Task<IReadOnlyList<ScrcpyAppInfo>> QueryAppsAsync(CancellationToken ct = default)
+    {
+        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_apps"), ct).ConfigureAwait(false);
+        return ScrcpyInfoParsers.ParseApps(output);
+    }
+
+    public async Task<IReadOnlyList<ScrcpyCameraInfo>> QueryCamerasAsync(CancellationToken ct = default)
+    {
+        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_cameras"), ct).ConfigureAwait(false);
+        return ScrcpyInfoParsers.ParseCameras(output);
+    }
+
+    public async Task<IReadOnlyList<ScrcpyDisplayInfo>> QueryDisplaysAsync(CancellationToken ct = default)
+    {
+        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_displays"), ct).ConfigureAwait(false);
+        return ScrcpyInfoParsers.ParseDisplays(output);
+    }
 
     public void Disconnect()
     {
@@ -230,6 +431,8 @@ public sealed class ScrcpySessionController : IDisposable
             try { _adbClient?.Dispose(); } catch { }
             _adbClient = null;
             _syncClient = null;
+            _usbBridge = null;
+            _usbSerial = null;
             try { _transport?.Dispose(); } catch { }
             _transport = null;
             try { _keyPair?.Dispose(); } catch { }
@@ -306,9 +509,6 @@ public sealed class ScrcpySessionController : IDisposable
         }
         catch { }
     }
-
-    private AdbClient EnsureAdbClient() =>
-        _adbClient ?? throw new InvalidOperationException("ADB client is not connected.");
 
     private AdbSyncClient EnsureSyncClient() =>
         _syncClient ?? throw new InvalidOperationException("ADB sync client is not connected.");

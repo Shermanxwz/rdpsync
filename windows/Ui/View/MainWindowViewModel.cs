@@ -19,6 +19,9 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using _1RM.Service.Ssh;
 using _1RM.View.Ssh;
+using _1RM.Service.Scrcpy;
+using _1RM.Service.Scrcpy.Adb;
+using _1RM.View.Scrcpy;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -53,6 +56,58 @@ namespace _1RM.View
         All,
         Rdp,
         Ssh,
+        Scrcpy,
+    }
+
+    public sealed class ScrcpyHostCardItem
+    {
+        public ScrcpyProfile Profile { get; }
+        public string DisplayName => string.IsNullOrWhiteSpace(Profile.Name) ? Profile.EffectiveAdbHost : Profile.Name;
+        public string ModeBadgeText => Profile.ConnectionMode switch
+        {
+            ScrcpyConnectionMode.SshTunnel => "SSH 隧道",
+            ScrcpyConnectionMode.Tcp => "TCP 直连",
+            ScrcpyConnectionMode.Usb => "USB 桥接",
+            _ => "ADB",
+        };
+        public string ProtocolSpecText
+        {
+            get
+            {
+                var quality = Profile.VideoSource == ScrcpyVideoSource.Camera
+                    ? $"摄像头 · {Profile.CameraFacing}"
+                    : Profile.QualityPreset switch
+                    {
+                        ScrcpyQualityPreset.Fast720p => "720p · 60fps",
+                        ScrcpyQualityPreset.Balanced1080p => "1080p · 60fps",
+                        ScrcpyQualityPreset.Original => "原画 · 60fps",
+                        _ => $"{(Profile.MaxSize == 0 ? "原画" : $"{Profile.MaxSize}p")} · {(Profile.MaxFps == 0 ? "自动" : $"{Profile.MaxFps}fps")}",
+                    };
+                return $"{ModeBadgeText} · {quality}";
+            }
+        }
+        public string EndpointText => Profile.EndpointSummary();
+        public string StatusPillText
+        {
+            get
+            {
+                var parts = new List<string> { ModeBadgeText };
+                if (Profile.NewDisplayEnabled && Profile.VideoSource == ScrcpyVideoSource.Display)
+                    parts.Add("虚拟屏");
+                else if (Profile.VideoSource == ScrcpyVideoSource.Camera)
+                    parts.Add("摄像头");
+                if (Profile.TurnScreenOff)
+                    parts.Add("自动息屏");
+                if (!Profile.AudioEnabled)
+                    parts.Add("静音");
+                return string.Join(" · ", parts);
+            }
+        }
+
+        public ScrcpyHostCardItem(ScrcpyProfile profile)
+        {
+            Profile = profile;
+        }
     }
 
     public sealed class SshHostCardItem
@@ -159,7 +214,7 @@ namespace _1RM.View
         public bool IsReorderMode => (ActiveServerViewModel as ServerListPageViewModel)?.IsReorderMode == true;
         public bool CanReorder => CurrentView != EnumServerViewStatus.Tree && (IoC.TryGet<ServerListPageViewModel>()?.CanReorder == true);
         public string ReorderButtonText => IsReorderMode ? "✓ 完成" : "⇅ 排序";
-        public string ServerCountBadgeText => $"{(IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count) + SshHostCount} 台设备";
+        public string ServerCountBadgeText => $"{(IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count) + SshHostCount + ScrcpyDeviceCount} 台设备";
         public bool IsDarkTheme => IoC.TryGet<ThemeService>()?.IsDarkTheme ?? true;
         public string ThemeButtonText => IsDarkTheme ? "☀" : "☾";
 
@@ -171,6 +226,8 @@ namespace _1RM.View
 
         private IReadOnlyList<SshProfileWire> _allSshHosts = Array.Empty<SshProfileWire>();
         public ObservableCollection<SshHostCardItem> FilteredSshHosts { get; } = new();
+        private IReadOnlyList<ScrcpyProfile> _allScrcpyDevices = Array.Empty<ScrcpyProfile>();
+        public ObservableCollection<ScrcpyHostCardItem> FilteredScrcpyDevices { get; } = new();
 
         public ObservableCollection<ProtocolTabItem> ExtraProtocolTabs { get; } = new();
         private string _selectedProtocolTab = "RDP";
@@ -182,32 +239,54 @@ namespace _1RM.View
                 var next = string.IsNullOrWhiteSpace(value) ? "RDP" : value.Trim();
                 if (SetAndNotifyIfChanged(ref _selectedProtocolTab, next))
                 {
-                    _protocolFilter = string.Equals(next, "SSH", StringComparison.OrdinalIgnoreCase) ? EnumProtocolFilter.Ssh : EnumProtocolFilter.Rdp;
+                    _protocolFilter = string.Equals(next, "SSH", StringComparison.OrdinalIgnoreCase)
+                        ? EnumProtocolFilter.Ssh
+                        : string.Equals(next, "SCRCPY", StringComparison.OrdinalIgnoreCase)
+                            ? EnumProtocolFilter.Scrcpy
+                            : EnumProtocolFilter.Rdp;
                     foreach (var tab in ExtraProtocolTabs) tab.IsSelected = string.Equals(tab.Protocol, next, StringComparison.OrdinalIgnoreCase);
                     RaisePropertyChanged(nameof(ProtocolFilter));
                     RaisePropertyChanged(nameof(IsFilterAll));
                     RaisePropertyChanged(nameof(IsFilterRdp));
                     RaisePropertyChanged(nameof(IsFilterSsh));
+                    RaisePropertyChanged(nameof(IsFilterScrcpy));
                     RaisePropertyChanged(nameof(ShowRdpSection));
                     RaisePropertyChanged(nameof(ShowSshSection));
                     RaisePropertyChanged(nameof(ShowSshEmptyState));
+                    RaisePropertyChanged(nameof(ShowScrcpySection));
+                    RaisePropertyChanged(nameof(ShowScrcpyEmptyState));
                     ActiveServerViewModel?.CalcServerVisibleAndRefresh(true);
                 }
             }
         }
         private EnumProtocolFilter _protocolFilter = EnumProtocolFilter.Rdp;
-        public EnumProtocolFilter ProtocolFilter { get => _protocolFilter; set => SelectedProtocolTab = value == EnumProtocolFilter.Ssh ? "SSH" : "RDP"; }
+        public EnumProtocolFilter ProtocolFilter
+        {
+            get => _protocolFilter;
+            set => SelectedProtocolTab = value switch
+            {
+                EnumProtocolFilter.Ssh => "SSH",
+                EnumProtocolFilter.Scrcpy => "SCRCPY",
+                _ => "RDP",
+            };
+        }
         public bool IsFilterAll => false;
         public bool IsFilterRdp => string.Equals(SelectedProtocolTab, "RDP", StringComparison.OrdinalIgnoreCase);
         public bool IsFilterSsh => string.Equals(SelectedProtocolTab, "SSH", StringComparison.OrdinalIgnoreCase);
+        public bool IsFilterScrcpy => string.Equals(SelectedProtocolTab, "SCRCPY", StringComparison.OrdinalIgnoreCase);
         public int RdpHostCount => _appData.VmItemList.Count(x => string.Equals(x.Server.Protocol, "RDP", StringComparison.OrdinalIgnoreCase));
         public string RdpFilterLabel => RdpHostCount > 0 ? $"RDP ({RdpHostCount})" : "RDP";
         public int SshHostCount => _allSshHosts.Count;
         public string SshFilterLabel => SshHostCount > 0 ? $"SSH ({SshHostCount})" : "SSH";
+        public int ScrcpyDeviceCount => _allScrcpyDevices.Count;
+        public string ScrcpyFilterLabel => ScrcpyDeviceCount > 0 ? $"远程手机 ({ScrcpyDeviceCount})" : "远程手机";
         public bool HasSshHosts => FilteredSshHosts.Count > 0;
-        public bool ShowRdpSection => !IsFilterSsh;
+        public bool HasScrcpyDevices => FilteredScrcpyDevices.Count > 0;
+        public bool ShowRdpSection => !IsFilterSsh && !IsFilterScrcpy;
         public bool ShowSshSection => IsFilterSsh;
         public bool ShowSshEmptyState => IsFilterSsh && !HasSshHosts;
+        public bool ShowScrcpySection => IsFilterScrcpy;
+        public bool ShowScrcpyEmptyState => IsFilterScrcpy && !HasScrcpyDevices;
         public void RebuildExtraProtocolTabs()
         {
             var groups = _appData.VmItemList
@@ -220,7 +299,7 @@ namespace _1RM.View
             {
                 ExtraProtocolTabs.Clear();
                 foreach (var tab in groups) ExtraProtocolTabs.Add(tab);
-                if (!IsFilterRdp && !IsFilterSsh && !groups.Any(t => string.Equals(t.Protocol, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase))) SelectedProtocolTab = "RDP";
+                if (!IsFilterRdp && !IsFilterSsh && !IsFilterScrcpy && !groups.Any(t => string.Equals(t.Protocol, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase))) SelectedProtocolTab = "RDP";
                 RaisePropertyChanged(nameof(RdpHostCount));
                 RaisePropertyChanged(nameof(RdpFilterLabel));
                 RaisePropertyChanged(nameof(ServerCountBadgeText));
@@ -266,7 +345,49 @@ namespace _1RM.View
                 RaisePropertyChanged(nameof(ShowSshSection));
                 RaisePropertyChanged(nameof(ShowSshEmptyState));
                 RaisePropertyChanged(nameof(ServerCountBadgeText));
-            RaisePropertyChanged(nameof(RdpFilterLabel));
+                RaisePropertyChanged(nameof(RdpFilterLabel));
+            });
+        }
+
+        public void RefreshScrcpyDevices()
+        {
+            try
+            {
+                _allScrcpyDevices = ScrcpySessionLauncher.ProfilesStore.LoadAll();
+            }
+            catch
+            {
+                _allScrcpyDevices = Array.Empty<ScrcpyProfile>();
+            }
+            ApplyScrcpyFilter();
+        }
+
+        public void SetScrcpyPreviewDevices(IEnumerable<ScrcpyProfile> profiles)
+        {
+            _allScrcpyDevices = ScrcpyProfile.CanonicalSort(profiles);
+            ApplyScrcpyFilter();
+        }
+
+        public void ApplyScrcpyFilter()
+        {
+            var query = (MainFilterString ?? string.Empty).Trim();
+            bool Matches(string text) => string.IsNullOrEmpty(query) || text.Contains(query, StringComparison.OrdinalIgnoreCase);
+            var matched = _allScrcpyDevices
+                .Where(p => Matches(p.Name) || Matches(p.Group) || Matches(p.EndpointSummary()) || Matches(p.EffectiveAdbHost) || Matches(p.UsbSerial))
+                .Select(p => new ScrcpyHostCardItem(p))
+                .ToArray();
+
+            Execute.OnUIThread(() =>
+            {
+                FilteredScrcpyDevices.Clear();
+                foreach (var item in matched)
+                    FilteredScrcpyDevices.Add(item);
+                RaisePropertyChanged(nameof(ScrcpyDeviceCount));
+                RaisePropertyChanged(nameof(ScrcpyFilterLabel));
+                RaisePropertyChanged(nameof(HasScrcpyDevices));
+                RaisePropertyChanged(nameof(ShowScrcpySection));
+                RaisePropertyChanged(nameof(ShowScrcpyEmptyState));
+                RaisePropertyChanged(nameof(ServerCountBadgeText));
             });
         }
 
@@ -550,7 +671,7 @@ namespace _1RM.View
                 if (includePw && direction != SyncDirection.Download)
                 {
                     var consent = System.Windows.MessageBox.Show(
-                        $"将以 {user} 把 RDP 与 SSH 登录密码以明文写入 WebDAV 同步文件。\n\n{url}rdpsync_devices.json\n{url}rdpsync_ssh_devices.json\n\n有权读取文件或备份的人均可看到这些密码。继续上传吗？",
+                        $"将以 {user} 把 RDP、SSH 与远程手机登录密码以明文写入 WebDAV 同步文件。\n\n{url}rdpsync_devices.json\n{url}rdpsync_ssh_devices.json\n{url}rdpsync_scrcpy_devices.json\n\n有权读取文件或备份的人均可看到这些密码。继续上传吗？",
                         "确认上传明文密码", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                     if (consent != MessageBoxResult.Yes || target.UserName != user ||
                         WebDavSyncService.NormalizeCollectionUrl(target.Url) != url || !target.IncludePasswords)
@@ -589,10 +710,37 @@ namespace _1RM.View
                 catch (SshProfileMergeConflict) when (direction == SyncDirection.Download) { sshNote = " · 云端尚无 SSH 列表"; }
                 catch (Exception sshEx) { sshNote = $" · SSH 同步提示：{FormatSyncErrorMessage(sshEx)}"; }
 
+                string scrcpyNote = string.Empty;
+                try
+                {
+                    var davPw2 = target.GetPlainPassword(out var pwUnavailable2);
+                    if (!pwUnavailable2)
+                    {
+                        var scrcpyDav = new ScrcpyProfileDav(target.Url, target.UserName, davPw2);
+                        var scrcpyCoord = new ScrcpySyncCoordinator(
+                            ScrcpySessionLauncher.ProfilesStore,
+                            ScrcpySessionLauncher.CredentialsStore,
+                            scrcpyDav);
+                        var scrcpyMode = direction switch
+                        {
+                            SyncDirection.Upload => ScrcpySyncMode.Upload,
+                            SyncDirection.Download => ScrcpySyncMode.Download,
+                            _ => ScrcpySyncMode.Merge
+                        };
+                        var scrcpyRes = await Task.Run(() => scrcpyCoord.SyncAsync(scrcpyMode, includePasswords: includePw));
+                        scrcpyNote = includePw && scrcpyRes.PasswordCount > 0
+                            ? $" · 远程手机 {scrcpyRes.ProfileCount} 台（含 {scrcpyRes.PasswordCount} 个凭据）"
+                            : $" · 远程手机 {scrcpyRes.ProfileCount} 台";
+                    }
+                }
+                catch (WebDavSyncException) when (direction == SyncDirection.Download) { scrcpyNote = " · 云端尚无远程手机列表"; }
+                catch (Exception scEx) { scrcpyNote = $" · 远程手机同步提示：{FormatSyncErrorMessage(scEx)}"; }
+
                 RefreshSshHosts();
+                RefreshScrcpyDevices();
                 RaisePropertyChanged(nameof(WebDavStatusSummary));
                 NotifyReorderStateChanged();
-                ShowSyncBanner(result.Message + sshNote, isError: false);
+                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: false);
                 return result;
             }
             catch (Exception ex)
@@ -772,6 +920,7 @@ namespace _1RM.View
             };
 
             RefreshSshHosts();
+            RefreshScrcpyDevices();
             RebuildExtraProtocolTabs();
             OnMainWindowViewLoaded?.Invoke();
         }
@@ -807,6 +956,11 @@ namespace _1RM.View
         public RelayCommand CmdAddNewServer => _cmdAddNewServer ??= new RelayCommand(_ =>
         {
             ShowList(false);
+            if (IsFilterScrcpy)
+            {
+                OpenScrcpyEditorDialog(null);
+                return;
+            }
             OpenUnifiedDeviceDialog(null, SelectedProtocolTab);
         });
 
@@ -1461,6 +1615,139 @@ namespace _1RM.View
             ProtocolFilter = EnumProtocolFilter.Ssh;
         });
 
+        private RelayCommand? _cmdFilterScrcpy;
+        public RelayCommand CmdFilterScrcpy => _cmdFilterScrcpy ??= new RelayCommand(_ =>
+        {
+            RefreshScrcpyDevices();
+            ProtocolFilter = EnumProtocolFilter.Scrcpy;
+        });
+
+        private RelayCommand? _cmdAddScrcpyDevice;
+        public RelayCommand CmdAddScrcpyDevice => _cmdAddScrcpyDevice ??= new RelayCommand(_ => OpenScrcpyEditorDialog(null));
+
+        private RelayCommand? _cmdEditScrcpyDevice;
+        public RelayCommand CmdEditScrcpyDevice => _cmdEditScrcpyDevice ??= new RelayCommand(o =>
+        {
+            if (o is ScrcpyHostCardItem item)
+                OpenScrcpyEditorDialog(item.Profile);
+        });
+
+        private RelayCommand? _cmdDeleteScrcpyDevice;
+        public RelayCommand CmdDeleteScrcpyDevice => _cmdDeleteScrcpyDevice ??= new RelayCommand(o =>
+        {
+            if (o is not ScrcpyHostCardItem item) return;
+            var owner = this.View as Window ?? Application.Current.MainWindow;
+            var confirm = MessageBox.Show(
+                owner,
+                $"确定删除远程手机「{item.DisplayName}」吗？\n本机加密保存的关联隧道凭据也将一并清理。",
+                "删除远程手机",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes) return;
+            ScrcpySessionLauncher.ProfilesStore.Delete(item.Profile.Id);
+            try { ScrcpySessionLauncher.CredentialsStore.Delete(item.Profile.Id); } catch { }
+            RefreshScrcpyDevices();
+        });
+
+        private RelayCommand? _cmdConnectScrcpyDevice;
+        public RelayCommand CmdConnectScrcpyDevice => _cmdConnectScrcpyDevice ??= new RelayCommand(o =>
+        {
+            if (o is not ScrcpyHostCardItem item) return;
+            var owner = this.View as Window ?? Application.Current.MainWindow;
+            if (owner != null)
+                ScrcpySessionLauncher.OpenSessionInTab(owner, item.Profile);
+        });
+
+        private RelayCommand? _cmdOpenScrcpyFiles;
+        public RelayCommand CmdOpenScrcpyFiles => _cmdOpenScrcpyFiles ??= new RelayCommand(o =>
+        {
+            if (o is not ScrcpyHostCardItem item) return;
+            var owner = this.View as Window ?? Application.Current.MainWindow;
+            if (owner != null)
+                ScrcpySessionLauncher.OpenStandaloneFileExplorer(owner, item.Profile);
+        });
+
+        private RelayCommand? _cmdOpenScrcpyWirelessPair;
+        public RelayCommand CmdOpenScrcpyWirelessPair => _cmdOpenScrcpyWirelessPair ??= new RelayCommand(_ =>
+        {
+            var owner = this.View as Window ?? Application.Current.MainWindow;
+            var pairWin = new ScrcpyWirelessPairWindow { Owner = owner };
+            if (pairWin.ShowDialog() == true && !string.IsNullOrWhiteSpace(pairWin.PairedHost))
+            {
+                var prefill = new ScrcpyProfile
+                {
+                    Id = Guid.NewGuid().ToString("D"),
+                    Name = $"无线手机 ({pairWin.PairedHost})",
+                    ConnectionMode = ScrcpyConnectionMode.Tcp,
+                    AdbHost = pairWin.PairedHost,
+                    AdbPort = 5555,
+                    RemoteAdbHost = pairWin.PairedHost,
+                    RemoteAdbPort = 5555,
+                };
+                OpenScrcpyEditorDialog(prefill, isPrefillNew: true);
+            }
+        });
+
+        private RelayCommand? _cmdScanScrcpyUsb;
+        public RelayCommand CmdScanScrcpyUsb => _cmdScanScrcpyUsb ??= new RelayCommand(async _ =>
+        {
+            try
+            {
+                ShowSyncBanner("正在扫描本机 USB Android 设备…", isError: false);
+                var bridge = new AdbHostBridgeClient();
+                var devices = await bridge.ListDevicesAsync();
+                if (devices.Count == 0)
+                {
+                    ShowSyncBanner("未检测到 USB 设备，请确认已开启开发者选项与 USB 调试。", isError: true);
+                    return;
+                }
+                var first = devices.FirstOrDefault(d => string.Equals(d.State, "device", StringComparison.OrdinalIgnoreCase)) ?? devices[0];
+                var existing = _allScrcpyDevices.FirstOrDefault(p =>
+                    p.ConnectionMode == ScrcpyConnectionMode.Usb &&
+                    string.Equals(p.UsbSerial, first.Serial, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    ShowSyncBanner($"已检测到 USB 设备 {first.Serial}（{existing.Name}），双击卡片即可投屏。", isError: false);
+                    return;
+                }
+                var prefill = new ScrcpyProfile
+                {
+                    Id = Guid.NewGuid().ToString("D"),
+                    Name = string.IsNullOrWhiteSpace(first.Model) ? $"USB 手机 ({first.Serial})" : first.Model,
+                    ConnectionMode = ScrcpyConnectionMode.Usb,
+                    UsbSerial = first.Serial,
+                    AdbHost = "127.0.0.1",
+                    AdbPort = 5555,
+                };
+                ShowSyncBanner($"检测到 {devices.Count} 台 USB 设备，已带入 {first.Serial}。", isError: false);
+                OpenScrcpyEditorDialog(prefill, isPrefillNew: true);
+            }
+            catch (Exception ex)
+            {
+                ShowSyncBanner($"USB 扫描失败：{ex.Message}", isError: true);
+            }
+        });
+
+        private void OpenScrcpyEditorDialog(ScrcpyProfile? existing, bool isPrefillNew = false)
+        {
+            var owner = this.View as Window ?? Application.Current.MainWindow;
+            var sshList = ScrcpySessionLauncher.LoadAvailableSshProfiles();
+            var hasSavedPw = existing != null && !isPrefillNew &&
+                !string.IsNullOrEmpty(ScrcpySessionLauncher.CredentialsStore.ReadSshPassword(existing.Id));
+            var dlg = new ScrcpyEditWindow(existing, sshList, hasSavedPw) { Owner = owner };
+            if (dlg.ShowDialog() == true && dlg.SavedProfile is { } saved)
+            {
+                ScrcpySessionLauncher.ProfilesStore.Upsert(saved);
+                if (!string.IsNullOrEmpty(dlg.ManualSshPassword))
+                    ScrcpySessionLauncher.CredentialsStore.SaveSshPassword(saved.Id, dlg.ManualSshPassword);
+                if (dlg.ManualPrivateKeyBytes is { Length: > 0 })
+                    ScrcpySessionLauncher.CredentialsStore.SaveSshPrivateKey(saved.Id, dlg.ManualPrivateKeyBytes, dlg.ManualPrivateKeyPassphrase);
+                RefreshScrcpyDevices();
+                SelectedProtocolTab = "SCRCPY";
+            }
+        }
+
         private RelayCommand? _cmdOpenSshTerminal;
         public RelayCommand CmdOpenSshTerminal => _cmdOpenSshTerminal ??= new RelayCommand(o =>
         {
@@ -1648,6 +1935,7 @@ namespace _1RM.View
                         if (_mainFilterString != MainFilterString) return;
                         ActiveServerViewModel?.CalcServerVisibleAndRefresh();
                         ApplySshFilter();
+                        ApplyScrcpyFilter();
                     });
                 }
             }
