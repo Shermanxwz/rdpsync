@@ -19,6 +19,19 @@ public static class ScrcpyCodecIds
     public const int Raw = 0x00726177;  // "\0raw"
     public const int Disabled = 0;
     public const int Error = 1;
+
+    public static string NameOf(int codecId) => codecId switch
+    {
+        H264 => "H.264",
+        H265 => "H.265",
+        Av1 => "AV1",
+        Opus => "Opus",
+        Aac => "AAC",
+        Raw => "RAW",
+        Disabled => "Disabled",
+        Error => "Error",
+        _ => $"0x{(uint)codecId:X8}",
+    };
 }
 
 public abstract record ScrcpyPacket

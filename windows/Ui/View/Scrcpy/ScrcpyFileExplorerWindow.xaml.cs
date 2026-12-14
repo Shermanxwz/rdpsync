@@ -99,8 +99,8 @@ public partial class ScrcpyFileExplorerWindow : Window
                         ".pdf" or ".txt" or ".md" or ".json" => "文档",
                         _ => "文件",
                     };
-                var modText = entry.ModifiedTimeUnix > 0
-                    ? DateTimeOffset.FromUnixTimeSeconds(entry.ModifiedTimeUnix).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                var modText = entry.MtimeSeconds > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds(entry.MtimeSeconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
                     : "—";
                 _rows.Add(new FileRowItem(
                     entry.Name,
