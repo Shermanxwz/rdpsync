@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -268,6 +269,34 @@ fun ScrcpyListScreen(
                 },
             )
         },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Button(
+                        onClick = onAddDevice,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("scrcpy-add-button"),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.scrcpy_add_device),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        },
     ) { padding ->
         Box(
             modifier = Modifier
@@ -309,24 +338,6 @@ fun ScrcpyListScreen(
                                 )
                             }
                         }
-                    }
-                }
-
-                item(key = "add-primary") {
-                    Button(
-                        onClick = onAddDevice,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("scrcpy-add-button"),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.scrcpy_add_device),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
                     }
                 }
 
@@ -388,9 +399,9 @@ private fun ScrcpyDeviceCard(
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ProductIcon(
                 icon = if (profile.videoSource == ScrcpyVideoSource.CAMERA) {
@@ -406,7 +417,7 @@ private fun ScrcpyDeviceCard(
                 Text(
                     text = profile.name,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val endpoint = when (profile.connectionMode) {
@@ -445,11 +456,12 @@ private fun ScrcpyDeviceCard(
                     }
                 }
             }
-            IconButton(onClick = onEdit) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                 Icon(
                     Icons.Default.Edit,
                     contentDescription = stringResource(R.string.scrcpy_edit_device),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

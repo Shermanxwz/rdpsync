@@ -54,7 +54,7 @@
     <string name="scrcpy_field_ssh_password">SSH password</string>
     <string name="scrcpy_field_ssh_password_hint">Leave blank to keep existing password</string>
     <string name="scrcpy_field_adb_host">Remote ADB host</string>
-    <string name="scrcpy_field_adb_port">Remote ADB port</string>
+    <string name="scrcpy_field_adb_port">Port</string>
     <string name="scrcpy_field_usb_serial">USB serial (optional)</string>
     <string name="scrcpy_advanced_section">Advanced video &amp; display</string>
     <string name="scrcpy_field_codec">Video codec</string>
@@ -80,10 +80,10 @@
     <string name="scrcpy_quality_1080p">1080p</string>
     <string name="scrcpy_quality_original">Original</string>
     <string name="scrcpy_label_audio">Audio</string>
-    <string name="scrcpy_audio_output">System</string>
-    <string name="scrcpy_audio_dup">Dual</string>
-    <string name="scrcpy_audio_mic">Mic</string>
-    <string name="scrcpy_audio_mute">Mute</string>
+    <string name="scrcpy_audio_output">Device audio</string>
+    <string name="scrcpy_audio_dup">Dual output</string>
+    <string name="scrcpy_audio_mic">Device mic</string>
+    <string name="scrcpy_audio_mute">Muted</string>
     <string name="scrcpy_toggle_clipboard">Two-way clipboard</string>
     <string name="scrcpy_toggle_stay_awake">Keep screen awake</string>
     <string name="scrcpy_toggle_turn_screen_off">Turn off remote screen</string>
@@ -114,7 +114,7 @@
     <string name="scrcpy_hud_apps">Apps</string>
     <string name="scrcpy_hud_screenshot">Shot</string>
     <string name="scrcpy_hud_record">Record</string>
-    <string name="scrcpy_hud_recording_stop">Stop %1$s</string>
+    <string name="scrcpy_hud_recording_stop">Stop</string>
     <string name="scrcpy_hud_screen_off">Screen Off</string>
     <string name="scrcpy_hud_screen_on">Screen On</string>
     <string name="scrcpy_hud_rotate">Rotate</string>

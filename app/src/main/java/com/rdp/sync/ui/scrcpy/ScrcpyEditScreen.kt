@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
@@ -327,14 +328,14 @@ fun ScrcpyEditScreen(
                                         OutlinedTextField(
                                             value = sshHost,
                                             onValueChange = { sshHost = it },
-                                            label = { Text(stringResource(R.string.scrcpy_field_ssh_host)) },
+                                            label = { Text(stringResource(R.string.scrcpy_field_ssh_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
-                                            modifier = Modifier.weight(2f),
+                                            modifier = Modifier.weight(1.7f),
                                         )
                                         OutlinedTextField(
                                             value = sshPort,
                                             onValueChange = { sshPort = it.filter(Char::isDigit).take(5) },
-                                            label = { Text(stringResource(R.string.scrcpy_field_ssh_port)) },
+                                            label = { Text(stringResource(R.string.scrcpy_field_ssh_port), maxLines = 1, softWrap = false) },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
@@ -366,14 +367,14 @@ fun ScrcpyEditScreen(
                                     OutlinedTextField(
                                         value = adbHost,
                                         onValueChange = { adbHost = it },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_host)) },
+                                        label = { Text(stringResource(R.string.scrcpy_field_adb_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
-                                        modifier = Modifier.weight(2f),
+                                        modifier = Modifier.weight(1.7f),
                                     )
                                     OutlinedTextField(
                                         value = adbPort,
                                         onValueChange = { adbPort = it.filter(Char::isDigit).take(5) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_port)) },
+                                        label = { Text(stringResource(R.string.scrcpy_field_adb_port), maxLines = 1, softWrap = false) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),
@@ -400,14 +401,14 @@ fun ScrcpyEditScreen(
                                     OutlinedTextField(
                                         value = adbHost,
                                         onValueChange = { adbHost = it },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_host)) },
+                                        label = { Text(stringResource(R.string.scrcpy_field_adb_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
-                                        modifier = Modifier.weight(2f),
+                                        modifier = Modifier.weight(1.7f),
                                     )
                                     OutlinedTextField(
                                         value = adbPort,
                                         onValueChange = { adbPort = it.filter(Char::isDigit).take(5) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_port)) },
+                                        label = { Text(stringResource(R.string.scrcpy_field_adb_port), maxLines = 1, softWrap = false) },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
                                         modifier = Modifier.weight(1f),

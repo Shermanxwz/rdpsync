@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.rdp.sync.R
 import com.rdp.sync.data.Device
@@ -53,7 +54,9 @@ fun DeviceListScreen(
     onScrcpyHosts: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val compact = LocalConfiguration.current.screenWidthDp <= 400
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val compact = screenWidthDp <= 400
+    val narrowTopBar = screenWidthDp < 360
     var showSettings by remember { mutableStateOf(false) }
     var pendingSync by remember { mutableStateOf<SyncDirection?>(null) }
     var reorderMode by remember { mutableStateOf(false) }
@@ -66,28 +69,36 @@ fun DeviceListScreen(
         if (!text.isNullOrBlank() && !showSettings) { snackbar.showSnackbar(UiMessages.text(context, text)); onMessageShown() }
     }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
+        TopAppBar(title = {
+            Text(
+                text = stringResource(R.string.app_name),
+                maxLines = 1,
+                softWrap = false,
+                style = if (narrowTopBar) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp) else MaterialTheme.typography.titleLarge,
+            )
+        }, actions = {
             onScrcpyHosts?.let { openScrcpy ->
-                IconButton(onClick = openScrcpy) {
-                    Icon(Icons.Outlined.Smartphone, stringResource(R.string.scrcpy_hosts_title))
+                IconButton(onClick = openScrcpy, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.Smartphone, stringResource(R.string.scrcpy_hosts_title), modifier = Modifier.size(22.dp))
                 }
             }
             onSshHosts?.let { openSsh ->
-                IconButton(onClick = openSsh) {
-                    Icon(Icons.Default.Terminal, stringResource(R.string.ssh_hosts_title))
+                IconButton(onClick = openSsh, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Terminal, stringResource(R.string.ssh_hosts_title), modifier = Modifier.size(22.dp))
                 }
             }
             if (uiState.devices.size >= 2) {
-                IconButton(onClick = { reorderMode = !reorderMode }) {
+                IconButton(onClick = { reorderMode = !reorderMode }, modifier = Modifier.size(40.dp)) {
                     Icon(
                         if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert,
-                        stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices)
+                        stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
             ProfileSyncMenu(uiState.webDavSettingsLoaded, uiState.isSyncing) { pendingSync = it }
-            IconButton(enabled = uiState.webDavSettingsLoaded, onClick = { showSettings = true }) {
-                Icon(Icons.Default.Settings, stringResource(R.string.settings))
+            IconButton(enabled = uiState.webDavSettingsLoaded, onClick = { showSettings = true }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Settings, stringResource(R.string.settings), modifier = Modifier.size(22.dp))
             }
         })
     }, bottomBar = {
@@ -164,9 +175,9 @@ internal fun ProfileSyncMenu(enabled: Boolean, busy: Boolean, onSelect: (SyncDir
     var showSyncMenu by remember { mutableStateOf(false) }
     Box {
         IconButton(enabled = enabled && !busy, onClick = { showSyncMenu = true },
-            modifier = Modifier.semantics { contentDescription = syncDescription; if (busy) stateDescription = syncingDescription }) {
-            if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            else Icon(Icons.Default.CloudSync, null)
+            modifier = Modifier.size(40.dp).semantics { contentDescription = syncDescription; if (busy) stateDescription = syncingDescription }) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Default.CloudSync, null, modifier = Modifier.size(22.dp))
         }
         DropdownMenu(showSyncMenu, onDismissRequest = { showSyncMenu = false }) {
             listOf(Triple(SyncDirection.MERGE, R.string.sync_merge, Icons.Default.CloudSync),

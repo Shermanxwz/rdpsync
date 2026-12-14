@@ -54,7 +54,7 @@
     <string name="scrcpy_field_ssh_password">SSH 密码</string>
     <string name="scrcpy_field_ssh_password_hint">留空则保持已保存密码不变</string>
     <string name="scrcpy_field_adb_host">远端 ADB 地址</string>
-    <string name="scrcpy_field_adb_port">远端 ADB 端口</string>
+    <string name="scrcpy_field_adb_port">端口</string>
     <string name="scrcpy_field_usb_serial">USB 序列号（可选）</string>
     <string name="scrcpy_advanced_section">高级编码与显示参数</string>
     <string name="scrcpy_field_codec">视频编码</string>
@@ -80,10 +80,10 @@
     <string name="scrcpy_quality_1080p">1080p</string>
     <string name="scrcpy_quality_original">原画</string>
     <string name="scrcpy_label_audio">音频</string>
-    <string name="scrcpy_audio_output">系统声</string>
-    <string name="scrcpy_audio_dup">双端声</string>
-    <string name="scrcpy_audio_mic">麦克风</string>
-    <string name="scrcpy_audio_mute">静音</string>
+    <string name="scrcpy_audio_output">远端系统声</string>
+    <string name="scrcpy_audio_dup">双端同时发声</string>
+    <string name="scrcpy_audio_mic">远端麦克风</string>
+    <string name="scrcpy_audio_mute">静音关闭</string>
     <string name="scrcpy_toggle_clipboard">双向剪贴板</string>
     <string name="scrcpy_toggle_stay_awake">保持唤醒</string>
     <string name="scrcpy_toggle_turn_screen_off">控屏息屏</string>
@@ -114,7 +114,7 @@
     <string name="scrcpy_hud_apps">应用</string>
     <string name="scrcpy_hud_screenshot">截图</string>
     <string name="scrcpy_hud_record">录屏</string>
-    <string name="scrcpy_hud_recording_stop">停止 %1$s</string>
+    <string name="scrcpy_hud_recording_stop">停止</string>
     <string name="scrcpy_hud_screen_off">息屏控</string>
     <string name="scrcpy_hud_screen_on">亮屏</string>
     <string name="scrcpy_hud_rotate">旋转</string>

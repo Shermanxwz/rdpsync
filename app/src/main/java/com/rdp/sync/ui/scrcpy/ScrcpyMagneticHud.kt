@@ -46,8 +46,8 @@ import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ViewCarousel
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.HorizontalDivider
@@ -241,16 +241,32 @@ fun ScrcpyMagneticHud(
                                 }
                             }
                         }
-                        IconButton(
-                            onClick = { onExpandedChange(false) },
-                            modifier = Modifier.size(30.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = null,
-                                tint = Color(0xFFAABBC0),
-                                modifier = Modifier.size(18.dp),
-                            )
+                            IconButton(
+                                onClick = actions.onToggleStats,
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Speed,
+                                    contentDescription = stringResource(R.string.scrcpy_hud_stats),
+                                    tint = if (showStats) Color(0xFF7DDBC9) else Color(0xFFAABBC0),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onExpandedChange(false) },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = null,
+                                    tint = Color(0xFFAABBC0),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
 
@@ -363,18 +379,16 @@ fun ScrcpyMagneticHud(
                         )
                         HudTile(
                             icon = if (isRecording) Icons.Default.Stop else Icons.Default.FiberManualRecord,
-                            label = if (isRecording) {
-                                stringResource(R.string.scrcpy_hud_recording_stop, formatDuration(recordingSeconds))
-                            } else {
-                                stringResource(R.string.scrcpy_hud_record)
-                            },
+                            label = stringResource(
+                                if (isRecording) R.string.scrcpy_hud_recording_stop else R.string.scrcpy_hud_record
+                            ),
                             danger = isRecording,
                             onClick = actions.onToggleRecord,
                             modifier = Modifier.weight(1f),
                         )
                     }
 
-                    // Row 3: Stream & Session (ScreenOff, Rotate, Mute, Fit/Fill, Stats, Disconnect)
+                    // Row 3: Stream & Session (ScreenOff, Rotate, Mute, Fit/Fill, Disconnect)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -393,7 +407,7 @@ fun ScrcpyMagneticHud(
                             modifier = Modifier.weight(1f),
                         )
                         HudTile(
-                            icon = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                            icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                             label = stringResource(if (isMuted) R.string.scrcpy_hud_unmute else R.string.scrcpy_hud_mute),
                             active = isMuted,
                             onClick = actions.onToggleMute,
@@ -405,13 +419,6 @@ fun ScrcpyMagneticHud(
                                 if (scaleMode == ScrcpyDisplayScaleMode.FIT) R.string.scrcpy_hud_scale_fit else R.string.scrcpy_hud_scale_fill
                             ),
                             onClick = actions.onToggleScaleMode,
-                            modifier = Modifier.weight(1f),
-                        )
-                        HudTile(
-                            icon = Icons.Default.Speed,
-                            label = stringResource(R.string.scrcpy_hud_stats),
-                            active = showStats,
-                            onClick = actions.onToggleStats,
                             modifier = Modifier.weight(1f),
                         )
                         HudTile(

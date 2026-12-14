@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,17 +23,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rdp.sync.R
 import com.rdp.sync.scrcpy.adb.AdbDirEntry
 import com.rdp.sync.ui.components.ProductNotice
@@ -194,20 +201,22 @@ fun ScrcpyFileManagerContent(
             OutlinedButton(
                 onClick = onUploadClick,
                 shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.scrcpy_files_upload), maxLines = 1)
+                Text(stringResource(R.string.scrcpy_files_upload), fontSize = 13.sp, maxLines = 1, softWrap = false)
             }
             Button(
                 onClick = onInstallApkClick,
                 shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.scrcpy_files_install_apk), maxLines = 1)
+                Text(stringResource(R.string.scrcpy_files_install_apk), fontSize = 13.sp, maxLines = 1, softWrap = false)
             }
         }
 
@@ -268,10 +277,11 @@ fun ScrcpyFileManagerContent(
                                 onNavigate(next)
                             },
                     ) {
+                        var menuExpanded by remember(entry.name) { mutableStateOf(false) }
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
                                 imageVector = if (entry.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
@@ -294,7 +304,14 @@ fun ScrcpyFileManagerContent(
                                     )
                                 }
                             }
-                            if (!entry.isDirectory) {
+                            if (entry.isDirectory) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
                                 IconButton(onClick = { onDownloadEntry(entry) }, modifier = Modifier.size(34.dp)) {
                                     Icon(
                                         Icons.Default.Download,
@@ -303,20 +320,54 @@ fun ScrcpyFileManagerContent(
                                     )
                                 }
                             }
-                            IconButton(onClick = { renameTarget = entry }, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    Icons.Default.DriveFileRenameOutline,
-                                    contentDescription = stringResource(R.string.scrcpy_files_rename_action),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(onClick = { onDeleteEntry(entry) }, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    Icons.Default.DeleteOutline,
-                                    contentDescription = stringResource(R.string.scrcpy_files_delete_action),
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            Box {
+                                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.scrcpy_files_rename_action)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.DriveFileRenameOutline,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            renameTarget = entry
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.scrcpy_files_delete_action),
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onDeleteEntry(entry)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

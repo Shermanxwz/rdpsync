@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
@@ -245,7 +246,7 @@ fun ScrcpyDetailScreen(
                                 }
                             }
 
-                            // Audio: System / Dual / Mic / Mute
+                            // Audio: 2x2 capsule grid (Device audio / Dual output / Device mic / Muted)
                             SegmentedRowSection(label = stringResource(R.string.scrcpy_label_audio)) {
                                 val currentAudioIdx = when {
                                     !profile.audioEnabled -> 3
@@ -253,28 +254,66 @@ fun ScrcpyDetailScreen(
                                     profile.audioDup -> 1
                                     else -> 0
                                 }
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    val labels = listOf(
-                                        R.string.scrcpy_audio_output,
-                                        R.string.scrcpy_audio_dup,
-                                        R.string.scrcpy_audio_mic,
-                                        R.string.scrcpy_audio_mute,
-                                    )
-                                    labels.forEachIndexed { idx, labelRes ->
-                                        SegmentedButton(
-                                            selected = currentAudioIdx == idx,
-                                            onClick = {
-                                                val updated = when (idx) {
-                                                    0 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.OUTPUT, audioDup = false)
-                                                    1 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.PLAYBACK, audioDup = true)
-                                                    2 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.MIC, audioDup = false)
-                                                    else -> profile.copy(audioEnabled = false, audioDup = false)
-                                                }
-                                                onUpdateProfile(updated)
-                                            },
-                                            shape = SegmentedButtonDefaults.itemShape(idx, labels.size),
+                                val audioRows = listOf(
+                                    listOf(0 to R.string.scrcpy_audio_output, 1 to R.string.scrcpy_audio_dup),
+                                    listOf(2 to R.string.scrcpy_audio_mic, 3 to R.string.scrcpy_audio_mute),
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    audioRows.forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            rowItems.forEach { (idx, labelRes) ->
+                                                val selected = currentAudioIdx == idx
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    },
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                                        },
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clickable {
+                                                            val updated = when (idx) {
+                                                                0 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.OUTPUT, audioDup = false)
+                                                                1 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.PLAYBACK, audioDup = true)
+                                                                2 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.MIC, audioDup = false)
+                                                                else -> profile.copy(audioEnabled = false, audioDup = false)
+                                                            }
+                                                            onUpdateProfile(updated)
+                                                        },
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 10.dp, vertical = 11.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(labelRes),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                            color = if (selected) {
+                                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            },
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

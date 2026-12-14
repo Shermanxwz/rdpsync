@@ -342,7 +342,7 @@ fun ScrcpySessionRoute(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(12.dp),
+                    .padding(top = 34.dp, start = 12.dp),
             )
         }
 
@@ -686,7 +686,7 @@ fun ScrcpySessionPreviewScreen(
             border = BorderStroke(1.dp, Color(0x337DDBC9)),
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 24.dp, vertical = 48.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 88.dp, bottom = 24.dp)
                 .fillMaxWidth()
                 .aspectRatio(9f / 19f),
         ) {
@@ -751,7 +751,7 @@ fun ScrcpySessionPreviewScreen(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(12.dp),
+                    .padding(top = 34.dp, start = 12.dp),
             )
         }
 
