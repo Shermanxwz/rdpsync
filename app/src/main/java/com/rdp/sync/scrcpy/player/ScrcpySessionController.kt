@@ -154,12 +154,13 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 val client = AdbClient(
                     transport = createdTransport,
                     keyPair = keyPair,
+                )
+                adbClient = client
+                client.connect(
                     onAwaitingDeviceAuth = {
                         _uiState.value = _uiState.value.copy(phase = ScrcpyConnectionPhase.AWAITING_DEVICE_AUTH)
                     },
                 )
-                adbClient = client
-                client.connect()
 
                 val sync = AdbSyncClient(client)
                 syncClient = sync
@@ -323,7 +324,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             val auth = overrideAuth ?: scrcpyCreds.resolveSshAuth(profile, sshCreds)
                 ?: throw IOException("SSH credentials are missing; please configure credentials in profile settings")
             SshTunneledAdbTransport.connect(
-                sshEndpoint = SshEndpoint(sshHost, sshPort),
+                sshEndpoint = SshEndpoint.of(sshHost, sshPort),
                 sshUsername = sshUser,
                 sshAuth = auth,
                 hostPins = LocalSshHostPins(appContext),

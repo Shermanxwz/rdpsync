@@ -110,7 +110,7 @@ fun ScrcpyEditRoute(
         onSave = { profile, standalonePassword ->
             scope.launch {
                 withContext(Dispatchers.IO) {
-                    val auth = standalonePassword.takeIf { it.isNotEmpty() }?.let { SshAuth.Password(it) }
+                    val auth = standalonePassword.takeIf { it.isNotEmpty() }?.let { SshAuth.Password(it.toByteArray(Charsets.UTF_8)) }
                     store.saveProfile(
                         profile = profile,
                         standaloneAuth = auth,

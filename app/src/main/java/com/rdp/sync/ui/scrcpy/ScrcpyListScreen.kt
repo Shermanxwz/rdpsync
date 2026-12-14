@@ -154,10 +154,12 @@ fun ScrcpyListRoute(
             onSync = { withPasswords, mode ->
                 scope.launch {
                     syncing = true
-                    val dav = SecureWebDavSettings(context)
-                    val url = dav.getUrl()
-                    val user = dav.getUsername()
-                    val pass = dav.getPassword()
+                    val dav = SecureWebDavSettings(
+                        context.getSharedPreferences("rdpsync_settings", android.content.Context.MODE_PRIVATE)
+                    ).load()
+                    val url = dav.url
+                    val user = dav.username
+                    val pass = dav.password
                     if (url.isBlank() || user.isBlank()) {
                         statusMessage = context.getString(R.string.scrcpy_sync_configure_dav)
                         statusIsError = true
