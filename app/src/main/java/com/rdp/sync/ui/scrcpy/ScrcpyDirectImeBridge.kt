@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync.ui.scrcpy
+
+import android.content.Context
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.KeyboardHide
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.rdp.sync.R
+
+/**
+ * Zero-dialog native Android IME bridge view.
+ * Connects the controller phone's native soft keyboard (Gboard, Sogou, WeChat IME, voice input, Emoji)
+ * directly to the remote Android device: every committed word/character, Backspace, and Enter streams
+ * straight to `scrcpy-server` in real time with no secondary dialog or Send button.
+ */
+class ScrcpyDirectImeView(context: Context) : View(context) {
+    var onCommitText: (String) -> Unit = {}
+    var onComposingTextChanged: (String) -> Unit = {}
+    var onDeleteBack: (Int) -> Unit = {}
+    var onEnterAction: () -> Unit = {}
+
+    private var composingText: String = ""
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    override fun onCheckIsTextEditor(): Boolean = true
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_ACTION_NONE
+        return object : BaseInputConnection(this, false) {
+            override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                composingText = text?.toString().orEmpty()
+                onComposingTextChanged(composingText)
+                return true
+            }
+
+            override fun finishComposingText(): Boolean {
+                if (composingText.isNotEmpty()) {
+                    val flush = composingText
+                    composingText = ""
+                    onComposingTextChanged("")
+                    onCommitText(flush)
+                }
+                return true
+            }
+
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                composingText = ""
+                onComposingTextChanged("")
+                val str = text?.toString().orEmpty()
+                if (str.isNotEmpty()) {
+                    onCommitText(str)
+                }
+                return true
+            }
+
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                if (composingText.isNotEmpty()) {
+                    val drop = beforeLength.coerceAtMost(composingText.length)
+                    composingText = composingText.dropLast(drop)
+                    onComposingTextChanged(composingText)
+                    return true
+                }
+                if (beforeLength > 0) {
+                    onDeleteBack(beforeLength.coerceIn(1, 8))
+                }
+                return true
+            }
+
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DEL -> {
+                            if (composingText.isNotEmpty()) {
+                                composingText = composingText.dropLast(1)
+                                onComposingTextChanged(composingText)
+                            } else {
+                                onDeleteBack(1)
+                            }
+                            return true
+                        }
+                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            if (composingText.isNotEmpty()) {
+                                val flush = composingText
+                                composingText = ""
+                                onComposingTextChanged("")
+                                onCommitText(flush)
+                            }
+                            onEnterAction()
+                            return true
+                        }
+                    }
+                }
+                return super.sendKeyEvent(event)
+            }
+
+            override fun performEditorAction(editorAction: Int): Boolean {
+                if (composingText.isNotEmpty()) {
+                    val flush = composingText
+                    composingText = ""
+                    onComposingTextChanged("")
+                    onCommitText(flush)
+                }
+                onEnterAction()
+                return true
+            }
+        }
+    }
+
+    fun showSoftKeyboard() {
+        requestFocus()
+        post {
+            requestFocus()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    fun hideSoftKeyboard() {
+        composingText = ""
+        onComposingTextChanged("")
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(windowToken, 0)
+        clearFocus()
+    }
+}
+
+/**
+ * Whisper-thin 38dp companion strip anchored flush above the local soft keyboard while typing.
+ * Displays live composing preview + quick Paste, Enter, Switch-to-Remote-IME, and Hide pills.
+ */
+@Composable
+fun ScrcpyDirectImeStrip(
+    composingPreview: String,
+    localImeTakeover: Boolean,
+    onPasteClipboard: () -> Unit,
+    onSendEnter: () -> Unit,
+    onSwitchToRemoteIme: () -> Unit,
+    onHideKeyboard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = Color(0xF2121B1F),
+        border = BorderStroke(0.75.dp, Color(0x387DDBC9)),
+        shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF7DDBC9)),
+            )
+            Text(
+                text = composingPreview.ifBlank { stringResource(R.string.scrcpy_ime_direct_active) },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (composingPreview.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                color = if (composingPreview.isNotBlank()) Color(0xFFEAF3F5) else Color(0xFF9AB4BA),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            ImeStripChip(
+                icon = Icons.Default.ContentPaste,
+                label = stringResource(R.string.scrcpy_ime_paste),
+                onClick = onPasteClipboard,
+            )
+            ImeStripChip(
+                icon = Icons.AutoMirrored.Filled.KeyboardReturn,
+                label = stringResource(R.string.scrcpy_ime_enter),
+                onClick = onSendEnter,
+            )
+            if (localImeTakeover) {
+                ImeStripChip(
+                    icon = Icons.Default.PhoneAndroid,
+                    label = stringResource(R.string.scrcpy_ime_switch_remote),
+                    onClick = onSwitchToRemoteIme,
+                )
+            }
+            ImeStripChip(
+                icon = Icons.Default.KeyboardHide,
+                label = null,
+                onClick = onHideKeyboard,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImeStripChip(
+    icon: ImageVector,
+    label: String?,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0x227DDBC9),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (label != null) 8.dp else 7.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = Color(0xFF7DDBC9),
+                modifier = Modifier.size(15.dp),
+            )
+            if (label != null) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFD8E6EA),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}

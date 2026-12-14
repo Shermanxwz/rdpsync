@@ -165,6 +165,14 @@ public partial class ScrcpyEditWindow : Window
         UpdateSshAuthVisibility();
         UpdateVideoSourceVisibility();
         UpdateAudioVisibility();
+
+        // Keep advanced video/virtual-display/camera collapsed by default (RDP-style effortless setup)
+        var hasCustomVideo = p.VideoSource == ScrcpyVideoSource.Camera
+                             || p.NewDisplayEnabled
+                             || p.QualityPreset == ScrcpyQualityPreset.Custom
+                             || p.DisplayId != 0;
+        SetVideoAdvancedExpanded(hasCustomVideo);
+        UpdateVideoSummary();
     }
 
     private void OnModeChanged(object sender, RoutedEventArgs e)
@@ -261,7 +269,68 @@ public partial class ScrcpyEditWindow : Window
         }
     }
 
-    private void OnVideoSourceChanged(object sender, SelectionChangedEventArgs e) => UpdateVideoSourceVisibility();
+    private void OnToggleVideoAdvancedClick(object sender, RoutedEventArgs e)
+    {
+        if (PanelVideoAdvanced is null) return;
+        SetVideoAdvancedExpanded(PanelVideoAdvanced.Visibility != Visibility.Visible);
+    }
+
+    private void SetVideoAdvancedExpanded(bool expanded)
+    {
+        if (PanelVideoAdvanced is null || BtnToggleVideoAdvanced is null) return;
+        PanelVideoAdvanced.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        BtnToggleVideoAdvanced.Content = expanded ? "收起高级 ▴" : "高级参数 ▾";
+    }
+
+    private void OnVideoMetaChanged(object sender, SelectionChangedEventArgs e) => UpdateVideoSummary();
+
+    private void UpdateVideoSummary()
+    {
+        if (TxtVideoSummary is null || TxtVideoModeBadge is null) return;
+        var isCamera = SelectedTag(CmbVideoSource) == "camera";
+        var isVirtual = ChkNewDisplay?.IsChecked == true;
+        var codecLabel = SelectedTag(CmbVideoCodec) switch
+        {
+            "h265" => "H.265",
+            "av1" => "AV1",
+            _ => "H.264",
+        };
+        var qualityLabel = SelectedTag(CmbQuality) switch
+        {
+            "fast_720p" => "极速 720p",
+            "original" => "原画",
+            "custom" => "自定义",
+            _ => "均衡 1080p",
+        };
+
+        if (isCamera)
+        {
+            var facing = SelectedTag(CmbCameraFacing) switch
+            {
+                "front" => "前置",
+                "external" => "外置",
+                _ => "后置",
+            };
+            TxtVideoModeBadge.Text = $"摄像头 · {facing}";
+            TxtVideoSummary.Text = $"远程{facing}摄像头直采 · {codecLabel}（支持手电筒与变焦）";
+        }
+        else if (isVirtual)
+        {
+            TxtVideoModeBadge.Text = "虚拟屏自适应";
+            TxtVideoSummary.Text = $"独立虚拟屏（拉伸窗口自动调整分辨率） · {qualityLabel} · {codecLabel}";
+        }
+        else
+        {
+            TxtVideoModeBadge.Text = "自适应原屏";
+            TxtVideoSummary.Text = $"默认自适应手机原屏（{qualityLabel} · {codecLabel} · {TxtMaxFps.Text}fps），无需手动调参";
+        }
+    }
+
+    private void OnVideoSourceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateVideoSourceVisibility();
+        UpdateVideoSummary();
+    }
 
     private void UpdateVideoSourceVisibility()
     {
@@ -292,12 +361,14 @@ public partial class ScrcpyEditWindow : Window
                 TxtBitRateMbps.Text = "16";
                 break;
         }
+        UpdateVideoSummary();
     }
 
     private void OnNewDisplayChanged(object sender, RoutedEventArgs e)
     {
         if (TxtNewDisplaySpec is not null)
             TxtNewDisplaySpec.IsEnabled = ChkNewDisplay.IsChecked == true;
+        UpdateVideoSummary();
     }
 
     private void OnAudioChanged(object sender, RoutedEventArgs e) => UpdateAudioVisibility();

@@ -570,115 +570,145 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 3. Video, Display & Camera -->
+                <!-- 3. Video, Display & Camera (Adaptive default collapsed, matching RDP simplicity) -->
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel>
-                        <TextBlock Text="视频画质、虚拟屏与摄像头" Style="{StaticResource SectionTitleStyle}"/>
-                        <Grid Margin="0,0,0,10">
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="视频源" Style="{StaticResource FieldLabelStyle}"/>
-                                <ComboBox x:Name="CmbVideoSource" Style="{StaticResource EditComboStyle}" SelectionChanged="OnVideoSourceChanged">
-                                    <ComboBoxItem Content="屏幕镜像 (Display)" Tag="display"/>
-                                    <ComboBoxItem Content="摄像头 (Camera)" Tag="camera"/>
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="画质档位" Style="{StaticResource FieldLabelStyle}"/>
-                                <ComboBox x:Name="CmbQuality" Style="{StaticResource EditComboStyle}" SelectionChanged="OnQualityPresetChanged">
-                                    <ComboBoxItem Content="极速 720p (4Mbps)" Tag="fast_720p"/>
-                                    <ComboBoxItem Content="均衡 1080p (8Mbps)" Tag="balanced_1080p"/>
-                                    <ComboBoxItem Content="原画无缩放 (16Mbps)" Tag="original"/>
-                                    <ComboBoxItem Content="自定义参数" Tag="custom"/>
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="视频编码" Style="{StaticResource FieldLabelStyle}"/>
-                                <ComboBox x:Name="CmbVideoCodec" Style="{StaticResource EditComboStyle}">
-                                    <ComboBoxItem Content="H.264（通用推荐）" Tag="h264"/>
-                                    <ComboBoxItem Content="H.265 / HEVC" Tag="h265"/>
-                                    <ComboBoxItem Content="AV1" Tag="av1"/>
-                                </ComboBox>
-                            </StackPanel>
-                        </Grid>
-
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="最大边长 (0=原画)" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtMaxSize" Text="1920" Style="{StaticResource EditTextBoxStyle}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="帧率上限 (FPS)" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtMaxFps" Text="60" Style="{StaticResource EditTextBoxStyle}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="视频码率 (Mbps)" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtBitRateMbps" Text="8" Style="{StaticResource EditTextBoxStyle}"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- Display / Virtual Display -->
-                        <Grid x:Name="PanelDisplayOptions">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="110"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="Display ID" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtDisplayId" Text="0" Style="{StaticResource EditTextBoxStyle}"/>
-                            </StackPanel>
-                            <CheckBox x:Name="ChkNewDisplay" Grid.Column="2" Content="启用独立虚拟屏 (new_display)" VerticalAlignment="Bottom" Margin="0,0,0,8" Style="{StaticResource EditCheckStyle}" Checked="OnNewDisplayChanged" Unchecked="OnNewDisplayChanged"/>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="虚拟屏规格（如 1920x1080/320，可留空）" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtNewDisplaySpec" Style="{StaticResource EditTextBoxStyle}" IsEnabled="False"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- Camera Options -->
-                        <Grid x:Name="PanelCameraOptions" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="90"/>
-                                <ColumnDefinition Width="10"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="镜头朝向" Style="{StaticResource FieldLabelStyle}"/>
-                                <ComboBox x:Name="CmbCameraFacing" Style="{StaticResource EditComboStyle}">
-                                    <ComboBoxItem Content="后置 (Back)" Tag="back"/>
-                                    <ComboBoxItem Content="前置 (Front)" Tag="front"/>
-                                    <ComboBoxItem Content="外置 (External)" Tag="external"/>
-                                </ComboBox>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="画面、虚拟屏与摄像头" Style="{StaticResource SectionTitleStyle}" Margin="0"/>
+                                    <Border Margin="8,0,0,0" Padding="7,2" CornerRadius="6" Background="{DynamicResource RsPrimaryContainerBrush}">
+                                        <TextBlock x:Name="TxtVideoModeBadge" Text="自适应原屏" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource RsOnPrimaryContainerBrush}"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtVideoSummary"
+                                           Text="默认自适应手机原屏（均衡 1080p · H.264 · 60fps），无需手动调参"
+                                           FontSize="12"
+                                           Margin="0,4,0,0"
+                                           Foreground="{DynamicResource RsTextSecondaryBrush}"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="分辨率（如 1920x1080）" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtCameraSize" Style="{StaticResource EditTextBoxStyle}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="4">
-                                <TextBlock Text="帧率" Style="{StaticResource FieldLabelStyle}"/>
-                                <TextBox x:Name="TxtCameraFps" Style="{StaticResource EditTextBoxStyle}"/>
-                            </StackPanel>
-                            <CheckBox x:Name="ChkCameraHighSpeed" Grid.Column="6" Content="高速模式" VerticalAlignment="Bottom" Margin="0,0,0,8" Style="{StaticResource EditCheckStyle}"/>
+                            <Button x:Name="BtnToggleVideoAdvanced"
+                                    Grid.Column="1"
+                                    Content="高级参数 ▾"
+                                    Style="{StaticResource SecondaryBtnStyle}"
+                                    Height="30"
+                                    Padding="12,0"
+                                    FontSize="12"
+                                    VerticalAlignment="Center"
+                                    Click="OnToggleVideoAdvancedClick"/>
                         </Grid>
+
+                        <StackPanel x:Name="PanelVideoAdvanced" Visibility="Collapsed" Margin="0,12,0,0">
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="视频源" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="CmbVideoSource" Style="{StaticResource EditComboStyle}" SelectionChanged="OnVideoSourceChanged">
+                                        <ComboBoxItem Content="屏幕镜像 (Display)" Tag="display"/>
+                                        <ComboBoxItem Content="摄像头 (Camera)" Tag="camera"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="画质档位" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="CmbQuality" Style="{StaticResource EditComboStyle}" SelectionChanged="OnQualityPresetChanged">
+                                        <ComboBoxItem Content="极速 720p (4Mbps)" Tag="fast_720p"/>
+                                        <ComboBoxItem Content="均衡 1080p (8Mbps)" Tag="balanced_1080p"/>
+                                        <ComboBoxItem Content="原画无缩放 (16Mbps)" Tag="original"/>
+                                        <ComboBoxItem Content="自定义参数" Tag="custom"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="视频编码" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="CmbVideoCodec" Style="{StaticResource EditComboStyle}" SelectionChanged="OnVideoMetaChanged">
+                                        <ComboBoxItem Content="H.264（通用推荐）" Tag="h264"/>
+                                        <ComboBoxItem Content="H.265 / HEVC" Tag="h265"/>
+                                        <ComboBoxItem Content="AV1" Tag="av1"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="最大边长 (0=原画)" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtMaxSize" Text="1920" Style="{StaticResource EditTextBoxStyle}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="帧率上限 (FPS)" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtMaxFps" Text="60" Style="{StaticResource EditTextBoxStyle}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="视频码率 (Mbps)" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtBitRateMbps" Text="8" Style="{StaticResource EditTextBoxStyle}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Display / Virtual Display -->
+                            <Grid x:Name="PanelDisplayOptions">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="110"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Display ID" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtDisplayId" Text="0" Style="{StaticResource EditTextBoxStyle}"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkNewDisplay" Grid.Column="2" Content="独立虚拟屏（窗口自适应）" VerticalAlignment="Bottom" Margin="0,0,0,8" Style="{StaticResource EditCheckStyle}" Checked="OnNewDisplayChanged" Unchecked="OnNewDisplayChanged"/>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="初始规格（留空自动跟随窗口）" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtNewDisplaySpec" Style="{StaticResource EditTextBoxStyle}" IsEnabled="False"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Camera Options -->
+                            <Grid x:Name="PanelCameraOptions" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="90"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="镜头朝向" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="CmbCameraFacing" Style="{StaticResource EditComboStyle}" SelectionChanged="OnVideoMetaChanged">
+                                        <ComboBoxItem Content="后置 (Back)" Tag="back"/>
+                                        <ComboBoxItem Content="前置 (Front)" Tag="front"/>
+                                        <ComboBoxItem Content="外置 (External)" Tag="external"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="分辨率（如 1920x1080）" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtCameraSize" Style="{StaticResource EditTextBoxStyle}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="帧率" Style="{StaticResource FieldLabelStyle}"/>
+                                    <TextBox x:Name="TxtCameraFps" Style="{StaticResource EditTextBoxStyle}"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkCameraHighSpeed" Grid.Column="6" Content="高速模式" VerticalAlignment="Bottom" Margin="0,0,0,8" Style="{StaticResource EditCheckStyle}"/>
+                            </Grid>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -753,7 +783,7 @@
                         <WrapPanel>
                             <CheckBox x:Name="ChkClipboard" Content="双向剪贴板同步" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                             <CheckBox x:Name="ChkStayAwake" Content="连接期间保持常亮" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
-                            <CheckBox x:Name="ChkTurnScreenOff" Content="连接后自动息屏" Style="{StaticResource EditCheckStyle}"/>
+                            <CheckBox x:Name="ChkTurnScreenOff" Content="连接后关闭实体屏" Style="{StaticResource EditCheckStyle}"/>
                             <CheckBox x:Name="ChkPowerOffOnClose" Content="断开时关闭屏幕" Style="{StaticResource EditCheckStyle}"/>
                             <CheckBox x:Name="ChkShowTouches" Content="显示触摸轨迹点" Style="{StaticResource EditCheckStyle}"/>
                         </WrapPanel>

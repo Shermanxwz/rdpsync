@@ -323,6 +323,11 @@ fun ScrcpyDetailScreen(
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                                 DetailSwitchRow(
+                                    label = stringResource(R.string.scrcpy_toggle_local_ime),
+                                    checked = profile.localImeTakeover,
+                                    onCheckedChange = { onUpdateProfile(profile.copy(localImeTakeover = it)) },
+                                )
+                                DetailSwitchRow(
                                     label = stringResource(R.string.scrcpy_toggle_clipboard),
                                     checked = profile.clipboardAutosync,
                                     onCheckedChange = { onUpdateProfile(profile.copy(clipboardAutosync = it)) },

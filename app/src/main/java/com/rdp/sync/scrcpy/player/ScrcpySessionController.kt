@@ -77,6 +77,8 @@ data class ScrcpySessionUiState(
     val displayPowerOn: Boolean = true,
     val isCameraMode: Boolean = false,
     val uhidActive: Boolean = false,
+    val localImeTakeover: Boolean = true,
+    val remoteInputFocused: Boolean = false,
     val errorMessage: String? = null,
     val telemetry: ScrcpyTelemetry = ScrcpyTelemetry(),
 )
@@ -107,6 +109,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Volatile private var pendingSurface: Surface? = null
     @Volatile private var activeProfile: ScrcpyProfile? = null
     @Volatile private var lastRemoteClipboard: String? = null
+    @Volatile private var savedRemoteShowImeSetting: String? = null
+    @Volatile private var imeUhidKeyboardRegistered: Boolean = false
+    private var tapProbeJob: kotlinx.coroutines.Job? = null
 
     private val clipboardManager: ClipboardManager? =
         appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -207,6 +212,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     if (profile.inputMode == ScrcpyInputMode.UHID) {
                         runCatching { ScrcpyUhidHelper.registerDevices(writer) }
                     }
+                    if (profile.localImeTakeover) {
+                        applyRemoteImeSuppressionLocked(client, writer, enabled = true, isUhidMode = profile.inputMode == ScrcpyInputMode.UHID)
+                    }
                 }
 
                 if (profile.clipboardAutosync && profile.videoSource == ScrcpyVideoSource.DISPLAY) {
@@ -221,6 +229,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     audioDegraded = session.audioDegraded,
                     uhidActive = profile.inputMode == ScrcpyInputMode.UHID &&
                         profile.videoSource == ScrcpyVideoSource.DISPLAY,
+                    localImeTakeover = profile.localImeTakeover &&
+                        profile.videoSource == ScrcpyVideoSource.DISPLAY,
+                    remoteInputFocused = false,
                     errorMessage = null,
                 )
 
@@ -405,6 +416,110 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         if (text.isEmpty()) return
         val writer = protocolSession?.controlWriter ?: return
         scope.launch { runCatching { writer.injectTextOrUnicode(text) } }
+    }
+
+    fun pasteLocalClipboardToRemote() {
+        val text = runCatching {
+            clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        sendTextOrUnicode(text)
+    }
+
+    fun setLocalImeTakeover(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            localImeTakeover = enabled,
+            remoteInputFocused = if (enabled) _uiState.value.remoteInputFocused else false,
+        )
+        val client = adbClient ?: return
+        val writer = protocolSession?.controlWriter ?: return
+        val isUhidMode = activeProfile?.inputMode == ScrcpyInputMode.UHID
+        scope.launch {
+            applyRemoteImeSuppressionLocked(client, writer, enabled = enabled, isUhidMode = isUhidMode)
+        }
+    }
+
+    fun clearRemoteInputFocus() {
+        if (_uiState.value.remoteInputFocused) {
+            _uiState.value = _uiState.value.copy(remoteInputFocused = false)
+        }
+    }
+
+    /**
+     * Lightweight 1-shot probe triggered ~180ms after a single tap-UP when Local IME Takeover is active.
+     * Detects whether a remote editable text field gained focus so the controller phone's native soft
+     * keyboard summons/dismisses automatically — zero continuous polling when idle.
+     */
+    fun onRemoteScreenTapped() {
+        val st = _uiState.value
+        if (!st.localImeTakeover || st.phase != ScrcpyConnectionPhase.CONNECTED || st.isCameraMode) return
+        val client = adbClient ?: return
+        tapProbeJob?.cancel()
+        tapProbeJob = scope.launch {
+            delay(180L)
+            val out = runCatching {
+                client.execShell(
+                    "dumpsys input_method | grep -m 8 -E 'mInputShown=|mShowRequested=|mServedInputConnection=|mInputAttributes|inputType='"
+                )
+            }.getOrNull() ?: return@launch
+
+            val remoteImeShown = out.contains("mInputShown=true")
+            val showRequested = out.contains("mShowRequested=true")
+            val hasNonZeroInputType = INPUT_TYPE_HEX_REGEX.findAll(out).any { m ->
+                (m.groupValues[1].toLongOrNull(16) ?: 0L) != 0L
+            }
+            val editableFocused = remoteImeShown || showRequested || hasNonZeroInputType
+
+            // Fallback suppression for container/restricted devices where /dev/uhid is not writable:
+            // when Android reports mInputShown=true, KEYCODE_BACK dismisses ONLY the open soft IME window.
+            if (remoteImeShown) {
+                runCatching {
+                    protocolSession?.controlWriter?.let { w ->
+                        w.injectKeycode(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)
+                        w.injectKeycode(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)
+                    }
+                }
+            }
+
+            if (_uiState.value.localImeTakeover && _uiState.value.remoteInputFocused != editableFocused) {
+                _uiState.value = _uiState.value.copy(remoteInputFocused = editableFocused)
+            }
+        }
+    }
+
+    private fun applyRemoteImeSuppressionLocked(
+        client: AdbClient,
+        writer: ScrcpyControlWriter,
+        enabled: Boolean,
+        isUhidMode: Boolean,
+    ) {
+        if (enabled) {
+            runCatching {
+                if (savedRemoteShowImeSetting == null) {
+                    savedRemoteShowImeSetting = client.execShell("settings get secure show_ime_with_hard_keyboard").trim()
+                }
+                client.execShell("settings put secure show_ime_with_hard_keyboard 0")
+            }
+            if (!isUhidMode && !imeUhidKeyboardRegistered) {
+                runCatching {
+                    ScrcpyUhidHelper.registerKeyboard(writer)
+                    imeUhidKeyboardRegistered = true
+                }
+            }
+        } else {
+            if (imeUhidKeyboardRegistered && !isUhidMode) {
+                runCatching { ScrcpyUhidHelper.unregisterKeyboard(writer) }
+                imeUhidKeyboardRegistered = false
+            }
+            runCatching {
+                val restore = savedRemoteShowImeSetting
+                if (!restore.isNullOrBlank() && restore != "null" && restore != "0") {
+                    client.execShell("settings put secure show_ime_with_hard_keyboard $restore")
+                } else {
+                    // Explicitly allow remote soft keyboard when user turns off Local IME Takeover
+                    client.execShell("settings put secure show_ime_with_hard_keyboard 1")
+                }
+            }
+        }
     }
 
     fun toggleMute() {
@@ -600,12 +715,32 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     fun disconnect() {
+        tapProbeJob?.cancel()
+        tapProbeJob = null
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
         runCatching {
-            if (_uiState.value.uhidActive) {
-                protocolSession?.controlWriter?.let { ScrcpyUhidHelper.unregisterDevices(it) }
+            val client = adbClient
+            val restore = savedRemoteShowImeSetting
+            if (client != null && restore != null) {
+                if (restore == "null" || restore.isBlank()) {
+                    client.execShell("settings delete secure show_ime_with_hard_keyboard")
+                } else if (restore == "0" || restore == "1") {
+                    client.execShell("settings put secure show_ime_with_hard_keyboard $restore")
+                }
             }
         }
+        savedRemoteShowImeSetting = null
+        runCatching {
+            val writer = protocolSession?.controlWriter
+            if (writer != null) {
+                if (_uiState.value.uhidActive) {
+                    ScrcpyUhidHelper.unregisterDevices(writer)
+                } else if (imeUhidKeyboardRegistered) {
+                    ScrcpyUhidHelper.unregisterKeyboard(writer)
+                }
+            }
+        }
+        imeUhidKeyboardRegistered = false
         runCatching { recorder?.close() }
         recorder = null
         runCatching { audioPlayer?.close() }
@@ -626,5 +761,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             disconnect()
             scope.cancel()
         }
+    }
+
+    companion object {
+        private val INPUT_TYPE_HEX_REGEX = Regex("inputType=0x([0-9a-fA-F]+)")
     }
 }

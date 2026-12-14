@@ -93,10 +93,13 @@ public sealed class ScrcpyTabHost : HostBase
     private readonly DispatcherTimer _toolbarHideTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _recordingTimer;
+    private readonly DispatcherTimer _virtualResizeTimer;
 
     private WriteableBitmap? _bitmap;
     private int _videoWidth;
     private int _videoHeight;
+    private int _lastRequestedVirtualW;
+    private int _lastRequestedVirtualH;
     private bool _pointerDown;
     private bool _screenPowerOn = true;
     private bool _toolbarPinned;
@@ -258,8 +261,8 @@ public sealed class ScrcpyTabHost : HostBase
         }));
         toolStack.Children.Add(MakeToolBtn("▢", "最近任务 (Recents)", () => SendAndroidKey(KeyAppSwitch)));
         toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("⏻", "电源键", () => SendAndroidKey(KeyPower)));
-        toolStack.Children.Add(MakeToolBtn("☾", "息屏 / 亮屏", ToggleDisplayPower));
+        toolStack.Children.Add(MakeToolBtn("⏻", "锁屏 / 唤醒（电源键）", () => SendAndroidKey(KeyPower)));
+        toolStack.Children.Add(MakeToolBtn("☾", "关闭 / 亮起实体屏", ToggleDisplayPower));
         toolStack.Children.Add(MakeToolBtn("↻", "旋转屏幕", () => _controller.RotateDevice()));
         toolStack.Children.Add(MakeToolBtn("▾", "展开通知栏", () => _controller.ExpandNotificationPanel()));
         toolStack.Children.Add(MakeToolDivider());
@@ -355,6 +358,21 @@ public sealed class ScrcpyTabHost : HostBase
             _recordingLabel.Text = $"● {(int)elapsed.TotalMinutes:D2}:{elapsed.Seconds:D2}";
         };
 
+        _virtualResizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
+        _virtualResizeTimer.Tick += (_, _) =>
+        {
+            _virtualResizeTimer.Stop();
+            TrySendAdaptiveVirtualDisplayResize();
+        };
+        _rootGrid.SizeChanged += (_, _) =>
+        {
+            if (_profile.NewDisplayEnabled && !_previewMode && Status == ProtocolHostStatus.Connected)
+            {
+                _virtualResizeTimer.Stop();
+                _virtualResizeTimer.Start();
+            }
+        };
+
         // Controller events
         _controller.StateChanged += OnControllerStateChanged;
         _controller.VideoFrameReady += OnVideoFrameReady;
@@ -408,6 +426,7 @@ public sealed class ScrcpyTabHost : HostBase
             _toolbarHideTimer.Stop();
             _toastTimer.Stop();
             _recordingTimer.Stop();
+            _virtualResizeTimer.Stop();
             try { _controller.Dispose(); } catch { }
         }
         base.Close();
@@ -489,6 +508,11 @@ public sealed class ScrcpyTabHost : HostBase
                     Status = ProtocolHostStatus.Connected;
                     _statusOverlay.Visibility = Visibility.Collapsed;
                     FocusOnMe();
+                    if (_profile.NewDisplayEnabled)
+                    {
+                        _virtualResizeTimer.Stop();
+                        _virtualResizeTimer.Start();
+                    }
                     break;
                 case ScrcpySessionState.Error:
                     Status = ProtocolHostStatus.Disconnected;
@@ -683,6 +707,20 @@ public sealed class ScrcpyTabHost : HostBase
         if (TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y))
             _controller.SendTouch(ActionUp, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);
         e.Handled = true;
+    }
+
+    private void TrySendAdaptiveVirtualDisplayResize()
+    {
+        if (!_profile.NewDisplayEnabled || _previewMode || Status != ProtocolHostStatus.Connected) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
+        var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
+        var alignedW = Math.Clamp(pxW & ~7, 480, 2560);
+        var alignedH = Math.Clamp(pxH & ~7, 480, 2560);
+        if (alignedW == _lastRequestedVirtualW && alignedH == _lastRequestedVirtualH) return;
+        _lastRequestedVirtualW = alignedW;
+        _lastRequestedVirtualH = alignedH;
+        try { _controller.ResizeDisplay(alignedW, alignedH); } catch { }
     }
 
     private void OnVideoRightButtonDown(object sender, MouseButtonEventArgs e)

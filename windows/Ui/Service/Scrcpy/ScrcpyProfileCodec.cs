@@ -139,6 +139,7 @@ public static class ScrcpyProfileCodec
         WriteBool(writer, "powerOffOnClose", p.PowerOffOnClose);
         WriteBool(writer, "showTouches", p.ShowTouches);
         WriteString(writer, "inputMode", p.InputMode.ToWire());
+        WriteBool(writer, "localImeTakeover", p.LocalImeTakeover);
         WriteString(writer, "displayScaleMode", p.DisplayScaleMode.ToWire());
         WriteBool(writer, "remembered", p.Remembered);
         writer.WriteEndObject();
@@ -215,6 +216,7 @@ public static class ScrcpyProfileCodec
             AudioDup = ReadOptionalBool(obj, "audioDup") ?? false,
 
             InputMode = ScrcpyWireEnums.ParseInputMode(ReadOptionalString(obj, "inputMode") ?? "inject"),
+            LocalImeTakeover = ReadOptionalBool(obj, "localImeTakeover") ?? true,
             ClipboardAutosync = ReadOptionalBool(obj, "clipboardAutosync") ?? true,
             StayAwake = ReadOptionalBool(obj, "stayAwake") ?? true,
             TurnScreenOff = ReadOptionalBool(obj, "turnScreenOff") ?? false,

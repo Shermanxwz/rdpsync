@@ -298,6 +298,7 @@ public sealed record ScrcpyProfile
 
     // Control & Device Behavior
     public ScrcpyInputMode InputMode { get; init; } = ScrcpyInputMode.Inject;
+    public bool LocalImeTakeover { get; init; } = true;
     public bool ClipboardAutosync { get; init; } = true;
     public bool StayAwake { get; init; } = true;
     public bool TurnScreenOff { get; init; } = false;

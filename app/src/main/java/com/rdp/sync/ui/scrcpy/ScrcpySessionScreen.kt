@@ -31,20 +31,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import kotlin.math.hypot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,12 +95,38 @@ fun ScrcpySessionRoute(
 
     var profile by remember { mutableStateOf<ScrcpyProfile?>(null) }
     var hudExpanded by remember { mutableStateOf(false) }
-    var imeBarVisible by remember { mutableStateOf(false) }
-    var imeText by remember { mutableStateOf("") }
+    var localKeyboardOpen by remember { mutableStateOf(false) }
+    var imeComposingText by remember { mutableStateOf("") }
+    var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
     var showStats by remember { mutableStateOf(false) }
     var scaleMode by remember { mutableStateOf(ScrcpyDisplayScaleMode.FIT) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var surfaceViewRef by remember { mutableStateOf<SurfaceView?>(null) }
+
+    fun openLocalKeyboard() {
+        hudExpanded = false
+        localKeyboardOpen = true
+        directImeViewRef?.showSoftKeyboard()
+    }
+
+    fun closeLocalKeyboard() {
+        localKeyboardOpen = false
+        imeComposingText = ""
+        directImeViewRef?.hideSoftKeyboard()
+        controller.clearRemoteInputFocus()
+    }
+
+    fun updateLocalImeTakeover(enabled: Boolean) {
+        controller.setLocalImeTakeover(enabled)
+        if (!enabled) {
+            closeLocalKeyboard()
+        }
+        profile?.let { p ->
+            val updated = p.copy(localImeTakeover = enabled)
+            profile = updated
+            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
+        }
+    }
 
     // File manager sheet state
     var showFileSheet by remember { mutableStateOf(false) }
@@ -203,7 +226,22 @@ fun ScrcpySessionRoute(
     }
 
     DisposableEffect(Unit) {
-        onDispose { controller.close() }
+        onDispose {
+            directImeViewRef?.hideSoftKeyboard()
+            controller.close()
+        }
+    }
+
+    // Auto-summon / auto-dismiss native local soft keyboard when Global Local IME Takeover is active
+    LaunchedEffect(state.remoteInputFocused, state.localImeTakeover, state.phase) {
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED) return@LaunchedEffect
+        if (state.localImeTakeover) {
+            if (state.remoteInputFocused && !localKeyboardOpen) {
+                openLocalKeyboard()
+            } else if (!state.remoteInputFocused && localKeyboardOpen) {
+                closeLocalKeyboard()
+            }
+        }
     }
 
     // Back gesture guard: first press warns, second press within 2s disconnects cleanly
@@ -212,8 +250,8 @@ fun ScrcpySessionRoute(
             hudExpanded = false
             return@BackHandler
         }
-        if (imeBarVisible) {
-            imeBarVisible = false
+        if (localKeyboardOpen) {
+            closeLocalKeyboard()
             return@BackHandler
         }
         val now = System.currentTimeMillis()
@@ -226,284 +264,309 @@ fun ScrcpySessionRoute(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CanvasBackdrop),
+            .background(CanvasBackdrop)
+            .imePadding(),
     ) {
-        // Video SurfaceView
-        val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
-            state.videoWidth.toFloat() / state.videoHeight.toFloat()
-        } else {
-            9f / 19.5f
-        }
-        val surfaceModifier = if (scaleMode == ScrcpyDisplayScaleMode.FILL) {
-            Modifier.fillMaxSize()
-        } else {
-            Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .aspectRatio(videoAspect)
-        }
-
-        AndroidView(
-            modifier = surfaceModifier,
-            factory = { ctx ->
-                SurfaceView(ctx).apply {
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    // Zero FLAG_SECURE: screenshots and screen sharing remain permitted
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) {
-                            controller.attachSurface(holder.surface)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            // Invisible 1dp native direct-stream IME bridge (zero popup dialog, native phone typing speed)
+            AndroidView(
+                modifier = Modifier.size(1.dp),
+                factory = { ctx ->
+                    ScrcpyDirectImeView(ctx).apply {
+                        onCommitText = { text -> controller.sendTextOrUnicode(text) }
+                        onComposingTextChanged = { preview -> imeComposingText = preview }
+                        onDeleteBack = { count ->
+                            repeat(count) { controller.sendTapKey(KeyEvent.KEYCODE_DEL) }
                         }
-
-                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                            controller.attachSurface(holder.surface)
-                            controller.resizeVirtualDisplay(width, height)
-                        }
-
-                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                            controller.attachSurface(null)
-                        }
-                    })
-                    setOnTouchListener { v, event ->
-                        val vw = state.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
-                        val vh = state.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
-                        val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
-                        val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                        val actionMasked = event.actionMasked
-                        val pointerIndex = event.actionIndex
-                        when (actionMasked) {
-                            MotionEvent.ACTION_DOWN,
-                            MotionEvent.ACTION_POINTER_DOWN,
-                            MotionEvent.ACTION_UP,
-                            MotionEvent.ACTION_POINTER_UP,
-                            -> {
-                                val pid = event.getPointerId(pointerIndex).toLong()
-                                val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, vw)
-                                val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, vh)
-                                val mappedAction = if (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                                    MotionEvent.ACTION_DOWN
-                                } else {
-                                    MotionEvent.ACTION_UP
-                                }
-                                controller.sendTouch(mappedAction, pid, x, y, vw, vh, event.getPressure(pointerIndex))
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                for (i in 0 until event.pointerCount) {
-                                    val pid = event.getPointerId(i).toLong()
-                                    val x = (event.getX(i) * sx).toInt().coerceIn(0, vw)
-                                    val y = (event.getY(i) * sy).toInt().coerceIn(0, vh)
-                                    controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i))
-                                }
-                            }
-                            MotionEvent.ACTION_CANCEL -> {
-                                for (i in 0 until event.pointerCount) {
-                                    val pid = event.getPointerId(i).toLong()
-                                    val x = (event.getX(i) * sx).toInt().coerceIn(0, vw)
-                                    val y = (event.getY(i) * sy).toInt().coerceIn(0, vh)
-                                    controller.sendTouch(MotionEvent.ACTION_UP, pid, x, y, vw, vh, 0f)
-                                }
-                            }
-                        }
-                        true
+                        onEnterAction = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
+                        directImeViewRef = this
                     }
-                    setOnGenericMotionListener { v, event ->
-                        if (event.action == MotionEvent.ACTION_SCROLL) {
+                },
+            )
+
+            // Video SurfaceView
+            val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
+                state.videoWidth.toFloat() / state.videoHeight.toFloat()
+            } else {
+                9f / 19.5f
+            }
+            val surfaceModifier = if (scaleMode == ScrcpyDisplayScaleMode.FILL) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .aspectRatio(videoAspect)
+            }
+
+            AndroidView(
+                modifier = surfaceModifier,
+                factory = { ctx ->
+                    var tapDownX = 0f
+                    var tapDownY = 0f
+                    var tapDownTime = 0L
+                    var tapMoved = false
+                    SurfaceView(ctx).apply {
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        // Zero FLAG_SECURE: screenshots and screen sharing remain permitted
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(holder: SurfaceHolder) {
+                                controller.attachSurface(holder.surface)
+                            }
+
+                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                controller.attachSurface(holder.surface)
+                                controller.resizeVirtualDisplay(width, height)
+                            }
+
+                            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                controller.attachSurface(null)
+                            }
+                        })
+                        setOnTouchListener { v, event ->
                             val vw = state.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
                             val vh = state.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
                             val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
                             val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                            val x = (event.x * sx).toInt().coerceIn(0, vw)
-                            val y = (event.y * sy).toInt().coerceIn(0, vh)
-                            val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                            controller.sendScroll(x, y, vw, vh, hScroll, vScroll)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    setOnKeyListener { _, keyCode, event ->
-                        if (keyCode == KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
-                        controller.sendKeycode(event.action, keyCode, event.repeatCount, event.metaState)
-                        true
-                    }
-                    surfaceViewRef = this
-                }
-            },
-        )
-
-        // Optional FPS / telemetry badge (default OFF)
-        if (showStats && state.phase == ScrcpyConnectionPhase.CONNECTED) {
-            ScrcpyTelemetryBadge(
-                telemetry = state.telemetry,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(top = 34.dp, start = 12.dp),
-            )
-        }
-
-        // Connection / Error overlay
-        if (state.phase != ScrcpyConnectionPhase.CONNECTED) {
-            ScrcpyConnectionOverlay(
-                phase = state.phase,
-                errorMessage = state.errorMessage,
-                onRetry = { profile?.let { controller.connect(it) } },
-                onBack = {
-                    controller.disconnect()
-                    onExit()
-                },
-            )
-        }
-
-        // Floating Chinese/Emoji IME input bar
-        if (imeBarVisible) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xEE172226),
-                border = BorderStroke(1.dp, Color(0x447DDBC9)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
-                    .fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = imeText,
-                        onValueChange = { imeText = it },
-                        placeholder = { Text(stringResource(R.string.scrcpy_ime_placeholder)) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        enabled = imeText.isNotEmpty(),
-                        onClick = {
-                            controller.sendTextOrUnicode(imeText)
-                            imeText = ""
-                        },
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = stringResource(R.string.scrcpy_ime_send),
-                            tint = Color(0xFF7DDBC9),
-                        )
-                    }
-                    IconButton(onClick = { imeBarVisible = false }) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = Color(0xFFAABBC0))
-                    }
-                }
-            }
-        }
-
-        // Magnetic Edge HUD
-        if (state.phase == ScrcpyConnectionPhase.CONNECTED && !imeBarVisible) {
-            ScrcpyMagneticHud(
-                expanded = hudExpanded,
-                onExpandedChange = { hudExpanded = it },
-                deviceName = state.deviceName.ifBlank { profile?.name.orEmpty() },
-                isCameraMode = state.isCameraMode,
-                isRecording = state.isRecording,
-                recordingSeconds = state.recordingSeconds,
-                isMuted = state.isMuted,
-                displayPowerOn = state.displayPowerOn,
-                torchEnabled = state.torchEnabled,
-                scaleMode = scaleMode,
-                showStats = showStats,
-                actions = ScrcpyHudActions(
-                    onBackKey = { controller.sendBackOrScreenOn() },
-                    onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
-                    onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
-                    onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
-                    onNotifications = { controller.expandNotifications() },
-                    onToggleIme = {
-                        hudExpanded = false
-                        imeBarVisible = true
-                    },
-                    onOpenFiles = {
-                        hudExpanded = false
-                        showFileSheet = true
-                        loadDir(currentDir)
-                    },
-                    onOpenApps = {
-                        hudExpanded = false
-                        showAppsSheet = true
-                        scope.launch {
-                            appsLoading = true
-                            controller.listRemoteApps().onSuccess { remoteApps = it }
-                            appsLoading = false
-                        }
-                    },
-                    onScreenshot = {
-                        val sv = surfaceViewRef ?: return@ScrcpyHudActions
-                        scope.launch {
-                            ScrcpyScreenshotHelper.captureToGallery(context, sv)
-                                .onSuccess { name ->
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.scrcpy_screenshot_saved, name),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                            val actionMasked = event.actionMasked
+                            val pointerIndex = event.actionIndex
+                            when (actionMasked) {
+                                MotionEvent.ACTION_DOWN,
+                                MotionEvent.ACTION_POINTER_DOWN,
+                                MotionEvent.ACTION_UP,
+                                MotionEvent.ACTION_POINTER_UP,
+                                -> {
+                                    if (actionMasked == MotionEvent.ACTION_DOWN) {
+                                        tapDownX = event.x
+                                        tapDownY = event.y
+                                        tapDownTime = event.eventTime
+                                        tapMoved = false
+                                    } else if (actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                                        tapMoved = true
+                                    }
+                                    val pid = event.getPointerId(pointerIndex).toLong()
+                                    val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, vw)
+                                    val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, vh)
+                                    val mappedAction = if (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                                        MotionEvent.ACTION_DOWN
+                                    } else {
+                                        MotionEvent.ACTION_UP
+                                    }
+                                    controller.sendTouch(mappedAction, pid, x, y, vw, vh, event.getPressure(pointerIndex))
+                                    if (actionMasked == MotionEvent.ACTION_UP &&
+                                        !tapMoved &&
+                                        event.eventTime - tapDownTime <= 380L
+                                    ) {
+                                        controller.onRemoteScreenTapped()
+                                    }
                                 }
+                                MotionEvent.ACTION_MOVE -> {
+                                    if (!tapMoved && event.pointerCount == 1) {
+                                        if (hypot((event.x - tapDownX).toDouble(), (event.y - tapDownY).toDouble()) > 24.0) {
+                                            tapMoved = true
+                                        }
+                                    }
+                                    for (i in 0 until event.pointerCount) {
+                                        val pid = event.getPointerId(i).toLong()
+                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, vw)
+                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, vh)
+                                        controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i))
+                                    }
+                                }
+                                MotionEvent.ACTION_CANCEL -> {
+                                    tapMoved = true
+                                    for (i in 0 until event.pointerCount) {
+                                        val pid = event.getPointerId(i).toLong()
+                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, vw)
+                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, vh)
+                                        controller.sendTouch(MotionEvent.ACTION_UP, pid, x, y, vw, vh, 0f)
+                                    }
+                                }
+                            }
+                            true
                         }
-                    },
-                    onToggleRecord = {
-                        val wasRecording = state.isRecording
-                        controller.toggleRecording().onSuccess { name ->
-                            if (wasRecording && name.isNotBlank()) {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.scrcpy_recording_saved, name),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                        setOnGenericMotionListener { v, event ->
+                            if (event.action == MotionEvent.ACTION_SCROLL) {
+                                val vw = state.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
+                                val vh = state.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
+                                val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
+                                val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
+                                val x = (event.x * sx).toInt().coerceIn(0, vw)
+                                val y = (event.y * sy).toInt().coerceIn(0, vh)
+                                val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                                val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                                controller.sendScroll(x, y, vw, vh, hScroll, vScroll)
+                                true
+                            } else {
+                                false
                             }
                         }
-                    },
-                    onToggleDisplayPower = { controller.toggleDisplayPower() },
-                    onRotate = { controller.rotateDevice() },
-                    onToggleMute = { controller.toggleMute() },
-                    onToggleScaleMode = {
-                        val next = if (scaleMode == ScrcpyDisplayScaleMode.FIT) {
-                            ScrcpyDisplayScaleMode.FILL
-                        } else {
-                            ScrcpyDisplayScaleMode.FIT
+                        setOnKeyListener { _, keyCode, event ->
+                            if (keyCode == KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+                            controller.sendKeycode(event.action, keyCode, event.repeatCount, event.metaState)
+                            true
                         }
-                        scaleMode = next
-                        profile?.let { p ->
-                            val updated = p.copy(displayScaleMode = next)
-                            profile = updated
-                            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-                        }
-                    },
-                    onToggleStats = { showStats = !showStats },
-                    onDisconnect = {
+                        surfaceViewRef = this
+                    }
+                },
+            )
+
+            // Optional FPS / telemetry badge (default OFF)
+            if (showStats && state.phase == ScrcpyConnectionPhase.CONNECTED) {
+                ScrcpyTelemetryBadge(
+                    telemetry = state.telemetry,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(top = 34.dp, start = 12.dp),
+                )
+            }
+
+            // Connection / Error overlay
+            if (state.phase != ScrcpyConnectionPhase.CONNECTED) {
+                ScrcpyConnectionOverlay(
+                    phase = state.phase,
+                    errorMessage = state.errorMessage,
+                    onRetry = { profile?.let { controller.connect(it) } },
+                    onBack = {
                         controller.disconnect()
                         onExit()
                     },
-                    onToggleTorch = { controller.toggleTorch() },
-                    onZoomIn = { controller.cameraZoomIn() },
-                    onZoomOut = { controller.cameraZoomOut() },
-                    onSwitchToScreen = {
-                        profile?.let { p ->
-                            val updated = p.copy(videoSource = ScrcpyVideoSource.DISPLAY)
-                            profile = updated
-                            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-                            controller.connect(updated)
-                        }
-                    },
-                ),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding(),
-            )
+                )
+            }
+
+            // Streamlined Tools HUD (floating above persistent bottom bar)
+            if (state.phase == ScrcpyConnectionPhase.CONNECTED && !localKeyboardOpen) {
+                ScrcpyMagneticHud(
+                    expanded = hudExpanded,
+                    onExpandedChange = { hudExpanded = it },
+                    deviceName = state.deviceName.ifBlank { profile?.name.orEmpty() },
+                    isCameraMode = state.isCameraMode,
+                    isRecording = state.isRecording,
+                    recordingSeconds = state.recordingSeconds,
+                    isMuted = state.isMuted,
+                    displayPowerOn = state.displayPowerOn,
+                    torchEnabled = state.torchEnabled,
+                    localImeTakeover = state.localImeTakeover,
+                    scaleMode = scaleMode,
+                    showStats = showStats,
+                    actions = ScrcpyHudActions(
+                        onBackKey = { controller.sendBackOrScreenOn() },
+                        onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
+                        onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
+                        onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
+                        onNotifications = { controller.expandNotifications() },
+                        onToggleIme = { openLocalKeyboard() },
+                        onToggleLocalImeTakeover = { updateLocalImeTakeover(!state.localImeTakeover) },
+                        onOpenFiles = {
+                            hudExpanded = false
+                            showFileSheet = true
+                            loadDir(currentDir)
+                        },
+                        onOpenApps = {
+                            hudExpanded = false
+                            showAppsSheet = true
+                            scope.launch {
+                                appsLoading = true
+                                controller.listRemoteApps().onSuccess { remoteApps = it }
+                                appsLoading = false
+                            }
+                        },
+                        onScreenshot = {
+                            val sv = surfaceViewRef ?: return@ScrcpyHudActions
+                            scope.launch {
+                                ScrcpyScreenshotHelper.captureToGallery(context, sv)
+                                    .onSuccess { name ->
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.scrcpy_screenshot_saved, name),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                            }
+                        },
+                        onToggleRecord = {
+                            val wasRecording = state.isRecording
+                            controller.toggleRecording().onSuccess { name ->
+                                if (wasRecording && name.isNotBlank()) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.scrcpy_recording_saved, name),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                        onToggleDisplayPower = { controller.toggleDisplayPower() },
+                        onRotate = { controller.rotateDevice() },
+                        onToggleMute = { controller.toggleMute() },
+                        onToggleScaleMode = {
+                            val next = if (scaleMode == ScrcpyDisplayScaleMode.FIT) {
+                                ScrcpyDisplayScaleMode.FILL
+                            } else {
+                                ScrcpyDisplayScaleMode.FIT
+                            }
+                            scaleMode = next
+                            profile?.let { p ->
+                                val updated = p.copy(displayScaleMode = next)
+                                profile = updated
+                                scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
+                            }
+                        },
+                        onToggleStats = { showStats = !showStats },
+                        onDisconnect = {
+                            closeLocalKeyboard()
+                            controller.disconnect()
+                            onExit()
+                        },
+                        onToggleTorch = { controller.toggleTorch() },
+                        onZoomIn = { controller.cameraZoomIn() },
+                        onZoomOut = { controller.cameraZoomOut() },
+                        onSwitchToScreen = {
+                            profile?.let { p ->
+                                val updated = p.copy(videoSource = ScrcpyVideoSource.DISPLAY)
+                                profile = updated
+                                scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
+                                controller.connect(updated)
+                            }
+                        },
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Bottom Bar: Direct Native Local IME Strip (while typing) OR Persistent Back/Home/Recents/Keys/Tools Dock
+        if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
+            if (localKeyboardOpen) {
+                ScrcpyDirectImeStrip(
+                    composingPreview = imeComposingText,
+                    localImeTakeover = state.localImeTakeover,
+                    onPasteClipboard = { controller.pasteLocalClipboardToRemote() },
+                    onSendEnter = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) },
+                    onSwitchToRemoteIme = { updateLocalImeTakeover(false) },
+                    onHideKeyboard = { closeLocalKeyboard() },
+                )
+            } else {
+                ScrcpyBottomNavBar(
+                    keyboardActive = localKeyboardOpen,
+                    hudExpanded = hudExpanded,
+                    isRecording = state.isRecording,
+                    onBackKey = { controller.sendBackOrScreenOn() },
+                    onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
+                    onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
+                    onToggleKeyboard = { openLocalKeyboard() },
+                    onToggleTools = { hudExpanded = !hudExpanded },
+                )
+            }
         }
     }
 
@@ -674,103 +737,119 @@ fun ScrcpySessionPreviewScreen(
     isRecording: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(CanvasBackdrop),
     ) {
-        // Simulated remote Android phone display inside the #080C0E canvas
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF101B20),
-            border = BorderStroke(1.dp, Color(0x337DDBC9)),
+        Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .padding(start = 24.dp, end = 24.dp, top = 88.dp, bottom = 24.dp)
-                .fillMaxWidth()
-                .aspectRatio(9f / 19f),
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
-            Box(
+            // Simulated remote Android phone display inside the #080C0E canvas
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xFF101B20),
+                border = BorderStroke(1.dp, Color(0x337DDBC9)),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF13252C), Color(0xFF0C161A), Color(0xFF102026))
-                        )
-                    )
-                    .padding(20.dp),
+                    .align(Alignment.Center)
+                    .padding(start = 24.dp, end = 24.dp, top = 74.dp, bottom = 12.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(9f / 19f),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("12:30", style = MaterialTheme.typography.labelLarge, color = Color(0xFFEAF3F5))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Wifi, contentDescription = null, tint = Color(0xFF7DDBC9), modifier = Modifier.size(16.dp))
-                        Text("5G · 98%", style = MaterialTheme.typography.labelSmall, color = Color(0xFFBBD0D5))
-                    }
-                }
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color(0x287DDBC9),
-                        modifier = Modifier.size(64.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Smartphone,
-                                contentDescription = null,
-                                tint = Color(0xFF7DDBC9),
-                                modifier = Modifier.size(34.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF13252C), Color(0xFF0C161A), Color(0xFF102026))
                             )
+                        )
+                        .padding(20.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("12:30", style = MaterialTheme.typography.labelLarge, color = Color(0xFFEAF3F5))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Wifi, contentDescription = null, tint = Color(0xFF7DDBC9), modifier = Modifier.size(16.dp))
+                            Text("5G · 98%", style = MaterialTheme.typography.labelSmall, color = Color(0xFFBBD0D5))
                         }
                     }
-                    Text(
-                        text = deviceName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFEAF3F5),
-                    )
-                    Text(
-                        text = "Android 13 · 1080 × 2400 · H.264",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF9AB4BA),
-                    )
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color(0x287DDBC9),
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Smartphone,
+                                    contentDescription = null,
+                                    tint = Color(0xFF7DDBC9),
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = deviceName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFEAF3F5),
+                        )
+                        Text(
+                            text = "Android 13 · 1080 × 2400 · H.264",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AB4BA),
+                        )
+                    }
                 }
             }
-        }
 
-        if (showStats) {
-            ScrcpyTelemetryBadge(
-                telemetry = ScrcpyTelemetry(fps = 60, width = 1080, height = 2400, codecName = "H264", latencyMs = 18),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(top = 34.dp, start = 12.dp),
+            if (showStats) {
+                ScrcpyTelemetryBadge(
+                    telemetry = ScrcpyTelemetry(fps = 60, width = 1080, height = 2400, codecName = "H264", latencyMs = 18),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(top = 34.dp, start = 12.dp),
+                )
+            }
+
+            ScrcpyMagneticHud(
+                expanded = hudExpanded,
+                onExpandedChange = {},
+                deviceName = deviceName,
+                isCameraMode = false,
+                isRecording = isRecording,
+                recordingSeconds = 42L,
+                isMuted = false,
+                displayPowerOn = true,
+                torchEnabled = false,
+                localImeTakeover = true,
+                scaleMode = ScrcpyDisplayScaleMode.FIT,
+                showStats = showStats,
+                actions = ScrcpyHudActions(),
+                modifier = Modifier.fillMaxSize(),
             )
         }
 
-        ScrcpyMagneticHud(
-            expanded = hudExpanded,
-            onExpandedChange = {},
-            deviceName = deviceName,
-            isCameraMode = false,
+        ScrcpyBottomNavBar(
+            keyboardActive = false,
+            hudExpanded = hudExpanded,
             isRecording = isRecording,
-            recordingSeconds = 42L,
-            isMuted = false,
-            displayPowerOn = true,
-            torchEnabled = false,
-            scaleMode = ScrcpyDisplayScaleMode.FIT,
-            showStats = showStats,
-            actions = ScrcpyHudActions(),
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
+            onBackKey = {},
+            onHomeKey = {},
+            onRecentsKey = {},
+            onToggleKeyboard = {},
+            onToggleTools = {},
         )
     }
 }

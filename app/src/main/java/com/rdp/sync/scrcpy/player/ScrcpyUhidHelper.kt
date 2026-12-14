@@ -41,6 +41,14 @@ object ScrcpyUhidHelper {
         writer.uhidCreate(MOUSE_ID, VENDOR_ID, PRODUCT_ID_MOUSE, "RdpSync UHID Mouse", MOUSE_REPORT_DESC)
     }
 
+    fun registerKeyboard(writer: ScrcpyControlWriter) {
+        writer.uhidCreate(KEYBOARD_ID, VENDOR_ID, PRODUCT_ID_KEYBOARD, "RdpSync UHID Keyboard", KEYBOARD_REPORT_DESC)
+    }
+
+    fun unregisterKeyboard(writer: ScrcpyControlWriter) {
+        runCatching { writer.uhidDestroy(KEYBOARD_ID) }
+    }
+
     fun unregisterDevices(writer: ScrcpyControlWriter) {
         runCatching { writer.uhidDestroy(KEYBOARD_ID) }
         runCatching { writer.uhidDestroy(MOUSE_ID) }
