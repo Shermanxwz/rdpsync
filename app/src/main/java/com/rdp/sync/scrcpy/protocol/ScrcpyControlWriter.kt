@@ -73,6 +73,10 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         send(buf.array())
     }
 
+    /**
+     * Encodes scroll deltas in natural `[-16f, 16f]` units scaled by `/ 16f` into signed 16-bit fixed point
+     * to match upstream `scrcpy-server` `ControlMessageReader.java` multiplying by 16.
+     */
     fun injectScrollEvent(
         x: Int,
         y: Int,
@@ -82,8 +86,8 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         vScroll: Float,
         buttons: Int = 0,
     ) {
-        val hFixed = floatToSignedFixed16(hScroll)
-        val vFixed = floatToSignedFixed16(vScroll)
+        val hFixed = floatToSignedFixed16((hScroll / SCROLL_UNITS_SCALE).coerceIn(-1f, 1f))
+        val vFixed = floatToSignedFixed16((vScroll / SCROLL_UNITS_SCALE).coerceIn(-1f, 1f))
         val buf = ByteBuffer.allocate(21).order(ByteOrder.BIG_ENDIAN)
             .put(TYPE_INJECT_SCROLL_EVENT)
             .putInt(x)
@@ -186,12 +190,15 @@ class ScrcpyControlWriter(private val output: OutputStream) {
     fun cameraZoomIn() = send(byteArrayOf(TYPE_CAMERA_ZOOM_IN))
     fun cameraZoomOut() = send(byteArrayOf(TYPE_CAMERA_ZOOM_OUT))
 
+    /**
+     * `scrcpy-server v5.1` TYPE_RESIZE_DISPLAY wire format: 5 bytes (`1B type + 2B uint16 width + 2B uint16 height`).
+     */
     fun resizeDisplay(width: Int, height: Int) {
-        require(width > 0 && height > 0) { "Display resize requires positive dimensions" }
-        val buf = ByteBuffer.allocate(9).order(ByteOrder.BIG_ENDIAN)
+        require(width in 1..65535 && height in 1..65535) { "Display resize requires 1..65535 dimensions" }
+        val buf = ByteBuffer.allocate(5).order(ByteOrder.BIG_ENDIAN)
             .put(TYPE_RESIZE_DISPLAY)
-            .putInt(width)
-            .putInt(height)
+            .putShort(width.toShort())
+            .putShort(height.toShort())
         send(buf.array())
     }
 
@@ -240,6 +247,7 @@ class ScrcpyControlWriter(private val output: OutputStream) {
 
         const val MAX_INJECT_TEXT_BYTES = 300
         const val MAX_CLIPBOARD_BYTES = 256 * 1024 - 14
+        const val SCROLL_UNITS_SCALE = 16f
 
         internal fun isPurePrintableAscii(text: String): Boolean =
             text.isNotEmpty() && text.all { it.code in 0x20..0x7E }

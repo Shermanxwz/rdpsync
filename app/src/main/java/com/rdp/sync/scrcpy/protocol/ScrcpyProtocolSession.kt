@@ -202,9 +202,8 @@ class ScrcpyProtocolSession private constructor(
                     audioStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
                 }
 
-                // 3. Connect Control socket (if enabled) before reading device/codec metadata
-                val effectiveControl = controlEnabled && profile.videoSource == com.rdp.sync.network.scrcpy.ScrcpyVideoSource.DISPLAY
-                if (effectiveControl) {
+                // 3. Connect Control socket (if enabled) in both DISPLAY and CAMERA modes
+                if (controlEnabled) {
                     controlStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
                 }
 

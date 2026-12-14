@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation & Top Bar -->
+    <string name="scrcpy_hosts_title">Remote Phones</string>
+    <string name="scrcpy_device_count">%1$d devices</string>
+    <string name="scrcpy_add_device">Add remote phone</string>
+    <string name="scrcpy_edit_device">Edit remote phone</string>
+    <string name="scrcpy_new_device">New remote phone</string>
+    <string name="scrcpy_empty_title">No remote phones yet</string>
+    <string name="scrcpy_empty_body">Connect an Android phone or cloud Android instance over SSH tunnel, LAN TCP, or USB OTG.</string>
+
+    <!-- Badges (only real capabilities/states) -->
+    <string name="scrcpy_badge_ssh">SSH Tunnel</string>
+    <string name="scrcpy_badge_tcp">TCP Direct</string>
+    <string name="scrcpy_badge_usb">USB OTG</string>
+    <string name="scrcpy_badge_camera">Camera</string>
+    <string name="scrcpy_badge_virtual_display">Virtual Display</string>
+    <string name="scrcpy_badge_needs_auth">Needs Password</string>
+
+    <!-- Actions & Sync -->
+    <string name="scrcpy_wireless_pair">Wireless Pairing</string>
+    <string name="scrcpy_usb_detected">USB OTG device detected (%1$d)</string>
+    <string name="scrcpy_sync_title">Sync Remote Phones</string>
+    <string name="scrcpy_sync_profiles_only">Sync profiles only</string>
+    <string name="scrcpy_sync_with_passwords">Sync with SSH passwords</string>
+    <string name="scrcpy_sync_merge">Merge</string>
+    <string name="scrcpy_sync_upload">Upload</string>
+    <string name="scrcpy_sync_download">Download</string>
+    <string name="scrcpy_sync_configure_dav">Configure WebDAV in Settings first.</string>
+    <string name="scrcpy_sync_done">Synced %1$d remote phones.</string>
+    <string name="scrcpy_sync_done_passwords">Synced %1$d remote phones (%2$d passwords).</string>
+    <string name="scrcpy_sync_failed">Sync failed: %1$s</string>
+
+    <!-- Wireless Pairing Dialog -->
+    <string name="scrcpy_pair_title">Android 11+ Wireless Pairing</string>
+    <string name="scrcpy_pair_desc">Open Developer Options -> Wireless Debugging -> Pair device with pairing code.</string>
+    <string name="scrcpy_pair_host">Device IP</string>
+    <string name="scrcpy_pair_port">Pairing port</string>
+    <string name="scrcpy_pair_code">6-digit pairing code</string>
+    <string name="scrcpy_pair_enable_tcpip">Also switch to fixed TCP 5555</string>
+    <string name="scrcpy_pair_action">Pair now</string>
+    <string name="scrcpy_pair_working">Pairing with device…</string>
+    <string name="scrcpy_pair_success">Paired successfully. You can now connect over TCP.</string>
+    <string name="scrcpy_pair_failed">Pairing failed: %1$s</string>
+
+    <!-- Edit Screen -->
+    <string name="scrcpy_field_name">Name</string>
+    <string name="scrcpy_field_mode">Connection mode</string>
+    <string name="scrcpy_field_linked_ssh">Linked SSH host</string>
+    <string name="scrcpy_field_standalone_ssh">Standalone SSH credentials</string>
+    <string name="scrcpy_field_ssh_host">SSH host</string>
+    <string name="scrcpy_field_ssh_port">SSH port</string>
+    <string name="scrcpy_field_ssh_user">SSH username</string>
+    <string name="scrcpy_field_ssh_password">SSH password</string>
+    <string name="scrcpy_field_ssh_password_hint">Leave blank to keep existing password</string>
+    <string name="scrcpy_field_adb_host">Remote ADB host</string>
+    <string name="scrcpy_field_adb_port">Remote ADB port</string>
+    <string name="scrcpy_field_usb_serial">USB serial (optional)</string>
+    <string name="scrcpy_advanced_section">Advanced video &amp; display</string>
+    <string name="scrcpy_field_codec">Video codec</string>
+    <string name="scrcpy_field_max_fps">Max FPS</string>
+    <string name="scrcpy_field_bitrate_mbps">Bitrate (Mbps)</string>
+    <string name="scrcpy_field_display_id">Display ID</string>
+    <string name="scrcpy_field_new_display_spec">Virtual display spec (e.g. 1080x1920/320)</string>
+    <string name="scrcpy_save">Save</string>
+    <string name="scrcpy_delete">Delete</string>
+    <string name="scrcpy_cancel">Cancel</string>
+    <string name="scrcpy_delete_confirm_title">Delete remote phone?</string>
+    <string name="scrcpy_delete_confirm_body">Remove %1$s and its local SSH tunnel credentials from this device.</string>
+
+    <!-- Detail Screen -->
+    <string name="scrcpy_connect_phone">Connect Remote Phone</string>
+    <string name="scrcpy_connect_camera">Open Remote Camera</string>
+    <string name="scrcpy_card_av_control">Display, Audio &amp; Control</string>
+    <string name="scrcpy_label_video_source">Video source</string>
+    <string name="scrcpy_source_display">Screen</string>
+    <string name="scrcpy_source_camera">Camera</string>
+    <string name="scrcpy_label_quality">Quality</string>
+    <string name="scrcpy_quality_720p">720p</string>
+    <string name="scrcpy_quality_1080p">1080p</string>
+    <string name="scrcpy_quality_original">Original</string>
+    <string name="scrcpy_label_audio">Audio</string>
+    <string name="scrcpy_audio_output">System</string>
+    <string name="scrcpy_audio_dup">Dual</string>
+    <string name="scrcpy_audio_mic">Mic</string>
+    <string name="scrcpy_audio_mute">Mute</string>
+    <string name="scrcpy_toggle_clipboard">Two-way clipboard</string>
+    <string name="scrcpy_toggle_stay_awake">Keep screen awake</string>
+    <string name="scrcpy_toggle_turn_screen_off">Turn off remote screen</string>
+    <string name="scrcpy_toggle_virtual_display">Independent virtual display</string>
+    <string name="scrcpy_toggle_uhid">UHID hardware keyboard &amp; mouse</string>
+    <string name="scrcpy_toggle_show_touches">Show touch indicator</string>
+    <string name="scrcpy_toggle_power_off_close">Lock screen on disconnect</string>
+    <string name="scrcpy_tools_section">Remote files &amp; tools</string>
+    <string name="scrcpy_tools_desc">Open the session to browse files, push media, install APKs, or launch remote apps.</string>
+    <string name="scrcpy_camera_facing_label">Camera facing</string>
+    <string name="scrcpy_camera_back">Rear</string>
+    <string name="scrcpy_camera_front">Front</string>
+
+    <!-- Session & HUD -->
+    <string name="scrcpy_phase_connecting">Connecting transport…</string>
+    <string name="scrcpy_phase_auth">Allow USB/ADB debugging on the target phone…</string>
+    <string name="scrcpy_phase_deploying">Preparing scrcpy-server v5.1…</string>
+    <string name="scrcpy_phase_starting">Starting video &amp; control streams…</string>
+    <string name="scrcpy_phase_disconnected">Session disconnected</string>
+    <string name="scrcpy_retry">Reconnect</string>
+    <string name="scrcpy_hud_back">Back</string>
+    <string name="scrcpy_hud_home">Home</string>
+    <string name="scrcpy_hud_recents">Recents</string>
+    <string name="scrcpy_hud_power">Power</string>
+    <string name="scrcpy_hud_notifications">Shade</string>
+    <string name="scrcpy_hud_keyboard">IME</string>
+    <string name="scrcpy_hud_files">Files</string>
+    <string name="scrcpy_hud_apps">Apps</string>
+    <string name="scrcpy_hud_screenshot">Shot</string>
+    <string name="scrcpy_hud_record">Record</string>
+    <string name="scrcpy_hud_recording_stop">Stop %1$s</string>
+    <string name="scrcpy_hud_screen_off">Screen Off</string>
+    <string name="scrcpy_hud_screen_on">Screen On</string>
+    <string name="scrcpy_hud_rotate">Rotate</string>
+    <string name="scrcpy_hud_mute">Mute</string>
+    <string name="scrcpy_hud_unmute">Unmute</string>
+    <string name="scrcpy_hud_scale_fit">Fit</string>
+    <string name="scrcpy_hud_scale_fill">Fill</string>
+    <string name="scrcpy_hud_stats">Stats</string>
+    <string name="scrcpy_hud_disconnect">Disconnect</string>
+    <string name="scrcpy_hud_torch">Torch</string>
+    <string name="scrcpy_hud_zoom_in">Zoom +</string>
+    <string name="scrcpy_hud_zoom_out">Zoom -</string>
+    <string name="scrcpy_hud_to_screen">Screen</string>
+    <string name="scrcpy_ime_placeholder">Type Chinese, Emoji, or text to send…</string>
+    <string name="scrcpy_ime_send">Send</string>
+    <string name="scrcpy_back_press_again">Press back again to disconnect</string>
+    <string name="scrcpy_screenshot_saved">Screenshot saved to Pictures/RdpSync/%1$s</string>
+    <string name="scrcpy_recording_saved">Recording saved to Movies/RdpSync/%1$s</string>
+    <string name="scrcpy_audio_degraded_notice">Audio unavailable on target; running video-only.</string>
+
+    <!-- File Manager & App Launcher -->
+    <string name="scrcpy_files_title">Remote Files</string>
+    <string name="scrcpy_files_upload">Upload</string>
+    <string name="scrcpy_files_install_apk">Install APK</string>
+    <string name="scrcpy_files_new_folder">New folder</string>
+    <string name="scrcpy_files_empty">Folder is empty</string>
+    <string name="scrcpy_files_folder_name">Folder name</string>
+    <string name="scrcpy_files_rename_title">Rename item</string>
+    <string name="scrcpy_files_rename_action">Rename</string>
+    <string name="scrcpy_files_download_action">Download</string>
+    <string name="scrcpy_files_delete_action">Delete</string>
+    <string name="scrcpy_files_uploaded">Uploaded &amp; indexed: %1$s</string>
+    <string name="scrcpy_files_downloaded">Saved to Download/RdpSync/%1$s</string>
+    <string name="scrcpy_files_apk_installing">Installing APK (%1$d%%)…</string>
+    <string name="scrcpy_files_apk_success">APK installed successfully</string>
+    <string name="scrcpy_files_apk_failed">APK install failed: %1$s</string>
+    <string name="scrcpy_apps_title">Remote Apps</string>
+    <string name="scrcpy_apps_search">Search apps…</string>
+    <string name="scrcpy_apps_empty">No apps found</string>
+    <string name="scrcpy_apps_system">System</string>
+</resources>

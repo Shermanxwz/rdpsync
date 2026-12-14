@@ -46,6 +46,15 @@ import java.io.ByteArrayOutputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import com.rdp.sync.ui.MainActivity
+import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import com.rdp.sync.scrcpy.adb.AdbDirEntry
+import com.rdp.sync.ui.scrcpy.ScrcpyDetailScreen
+import com.rdp.sync.ui.scrcpy.ScrcpyEditScreen
+import com.rdp.sync.ui.scrcpy.ScrcpyFileManagerContent
+import com.rdp.sync.ui.scrcpy.ScrcpyListScreen
+import com.rdp.sync.ui.scrcpy.ScrcpySessionPreviewScreen
 import com.rdp.sync.ui.screens.*
 import com.rdp.sync.ui.sharedspace.SharedDriveStatusDialog
 import com.rdp.sync.ui.theme.RdpSyncTheme
@@ -148,6 +157,34 @@ class ProductUiInstrumentedTest {
             chmod = { _, _, _ -> },
             delete = { _, _ -> },
         )
+        val syntheticScrcpyProfiles = listOf(
+            ScrcpyProfile(
+                id = "10000000-0000-0000-0000-000000000001",
+                name = "Cloud Android · 云手机",
+                connectionMode = ScrcpyConnectionMode.SSH_TUNNEL,
+                adbHost = "127.0.0.1",
+                adbPort = 5555,
+                linkedSshProfileId = syntheticSshHosts[0].id,
+                sshHost = "sg.example.test",
+                sshPort = 22,
+                sshUsername = "root",
+                qualityPreset = ScrcpyQualityPreset.BALANCED_1080P,
+            ),
+            ScrcpyProfile(
+                id = "10000000-0000-0000-0000-000000000002",
+                name = "Pixel Lab · 无线调试",
+                connectionMode = ScrcpyConnectionMode.TCP,
+                adbHost = "android-lab.example.test",
+                adbPort = 5555,
+                qualityPreset = ScrcpyQualityPreset.SMOOTH_720P,
+            ),
+        )
+        val syntheticScrcpyFiles = listOf(
+            AdbDirEntry("Download", mode = 0x41ed, size = 4096L, mtimeSeconds = 1_765_600_000L),
+            AdbDirEntry("DCIM", mode = 0x41ed, size = 4096L, mtimeSeconds = 1_765_590_000L),
+            AdbDirEntry("rdpsync-v1.6.0-arm64.apk", mode = 0x81a4, size = 18_432_000L, mtimeSeconds = 1_765_610_000L),
+            AdbDirEntry("demo-capture.mp4", mode = 0x81a4, size = 9_216_000L, mtimeSeconds = 1_765_605_000L),
+        )
         var driveStops = 0
         var approved = 0
         var deleted = 0
@@ -162,11 +199,11 @@ class ProductUiInstrumentedTest {
         activePrefix = prefix
         capturePlan = when {
             constrainedWidth == 320 -> setOf("profiles", "editor-validation", "error", "save-busy-action", "settings-options", "session-menu-open", "session-menu-shortcuts", "locked", "drive-stop-confirmation", "plaintext-warning", "previous-fingerprint")
-            constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open", "ssh-terminal", "sftp-browser")
-            language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation", "ssh-terminal", "sftp-browser")
-            language == "en" -> setOf("profiles", "editor", "detail", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser")
-            !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted", "ssh-terminal", "sftp-browser")
-            else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser")
+            constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            language == "en" -> setOf("profiles", "editor", "detail", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
         }
         val methodName = when {
             constrainedWidth == 320 -> "narrowLargeText"
@@ -211,17 +248,17 @@ class ProductUiInstrumentedTest {
                         LocalDensity provides Density(actualDensity, fontScale),
                         LocalActivityResultRegistryOwner provides base) {
                         RdpSyncTheme(darkTheme = dark) {
-                            val isTerminalScreen = screen.value == "ssh_terminal"
+                            val isTerminalScreen = screen.value == "ssh_terminal" || screen.value == "scrcpy_session"
                             Surface(
                                 Modifier.fillMaxSize(),
-                                color = if (isTerminalScreen) Color(0xFF0E1320) else MaterialTheme.colorScheme.background,
+                                color = when (screen.value) { "ssh_terminal" -> Color(0xFF0E1320); "scrcpy_session" -> Color(0xFF080C0E); else -> MaterialTheme.colorScheme.background },
                             ) {
                                 Box(Modifier.fillMaxSize().testTag("product-ui-${screen.value}"), contentAlignment = Alignment.TopCenter) {
                                     Box(if (constrainedWidth == null || isTerminalScreen) Modifier.fillMaxSize() else Modifier.width(constrainedWidth.dp).fillMaxHeight()) {
                                         when (screen.value) {
                                             "profiles", "empty", "loading" -> DeviceListScreen(
                                                 UiState(devices = if (screen.value == "profiles") listOf(profile, Device(id = 900082, name = "Lab / 实验室", host = "lab.example.test", username = "example", password = "").also { it.credentialUnavailable = true }) else emptyList(),
-                                                    isLoading = screen.value == "loading", webDavSettingsLoaded = true), {}, {}, {}, { _, _, _ -> }, { _, _, _ -> }, {})
+                                                    isLoading = screen.value == "loading", webDavSettingsLoaded = true), {}, {}, {}, { _, _, _ -> }, { _, _, _ -> }, {}, onSshHosts = {}, onScrcpyHosts = {})
                                             "detail" -> DeviceDetailScreen(detailProfile.value, {}, {}, {}, { deleted++ })
                                             "editor" -> DeviceEditScreen(null, { saved++ }, {})
                                             "saving" -> DeviceEditScreen(profile, { saved++ }, {}, isSaving = true)
@@ -261,6 +298,41 @@ class ProductUiInstrumentedTest {
                                                 onPinRequired = { _, _ -> },
                                                 onCredentialRequired = {},
                                                 onClose = {},
+                                            )
+                                            "scrcpy_list" -> ScrcpyListScreen(
+                                                profiles = syntheticScrcpyProfiles,
+                                                usbDeviceCount = 1,
+                                                onBack = {},
+                                                onAddDevice = {},
+                                                onOpenDevice = {},
+                                                onEditDevice = {},
+                                                onOpenSync = {},
+                                                onOpenWirelessPair = {},
+                                            )
+                                            "scrcpy_edit" -> ScrcpyEditScreen(
+                                                initial = syntheticScrcpyProfiles[0],
+                                                sshHosts = syntheticSshHosts,
+                                                onBack = {},
+                                                onSave = { _, _ -> },
+                                                onDelete = {},
+                                            )
+                                            "scrcpy_detail" -> ScrcpyDetailScreen(
+                                                profile = syntheticScrcpyProfiles[0],
+                                                onBack = {},
+                                                onEdit = {},
+                                                onConnect = {},
+                                                onUpdateProfile = {},
+                                            )
+                                            "scrcpy_session" -> ScrcpySessionPreviewScreen(
+                                                deviceName = syntheticScrcpyProfiles[0].name,
+                                                hudExpanded = true,
+                                                showStats = true,
+                                                isRecording = true,
+                                            )
+                                            "scrcpy_files" -> ScrcpyFileManagerContent(
+                                                currentPath = "/sdcard",
+                                                entries = syntheticScrcpyFiles,
+                                                modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
                                             )
                                         }
                                     }
@@ -302,6 +374,11 @@ class ProductUiInstrumentedTest {
                     "menu" -> hasContentDescription(label(R.string.session_menu))
                     "ssh_terminal" -> hasTestTag("ssh_select_toggle")
                     "sftp_browser" -> hasText("docker-compose.yml")
+                    "scrcpy_list" -> hasText(syntheticScrcpyProfiles[0].name)
+                    "scrcpy_edit" -> hasText(label(R.string.scrcpy_edit_device))
+                    "scrcpy_detail" -> hasText(label(R.string.scrcpy_card_av_control))
+                    "scrcpy_session" -> hasText(label(R.string.scrcpy_hud_files))
+                    "scrcpy_files" -> hasText("rdpsync-v1.6.0-arm64.apk")
                     else -> hasText(label(requireNotNull(resource) { name }))
                 }
             }
@@ -461,6 +538,31 @@ class ProductUiInstrumentedTest {
                 compose.onNodeWithText("docker-compose.yml").assertIsDisplayed()
                 compose.onAllNodesWithText("0755", substring = true).onFirst().assertExists()
                 screenshot("$prefix-sftp-browser")
+            }
+            if ("scrcpy-list" in capturePlan) {
+                show("scrcpy_list", capture = false)
+                compose.onNodeWithText(syntheticScrcpyProfiles[0].name).assertIsDisplayed()
+                screenshot("$prefix-scrcpy-list")
+            }
+            if ("scrcpy-edit" in capturePlan) {
+                show("scrcpy_edit", capture = false)
+                compose.onNodeWithText(label(R.string.scrcpy_edit_device)).assertIsDisplayed()
+                screenshot("$prefix-scrcpy-edit")
+            }
+            if ("scrcpy-detail" in capturePlan) {
+                show("scrcpy_detail", capture = false)
+                compose.onNodeWithText(label(R.string.scrcpy_card_av_control)).assertIsDisplayed()
+                screenshot("$prefix-scrcpy-detail")
+            }
+            if ("scrcpy-session" in capturePlan) {
+                show("scrcpy_session", capture = false)
+                compose.onNodeWithText(label(R.string.scrcpy_hud_files)).assertIsDisplayed()
+                screenshot("$prefix-scrcpy-session")
+            }
+            if ("scrcpy-files" in capturePlan) {
+                show("scrcpy_files", capture = false)
+                compose.onNodeWithText("rdpsync-v1.6.0-arm64.apk").assertIsDisplayed()
+                screenshot("$prefix-scrcpy-files")
             }
             assertEquals("Every planned image must be captured exactly once", capturePlan.map { "$prefix-$it.png" }.toSet(), capturedFiles.map { it.getString("filename") }.toSet())
             assertEquals("No duplicate evidence files", capturePlan.size, capturedFiles.size)

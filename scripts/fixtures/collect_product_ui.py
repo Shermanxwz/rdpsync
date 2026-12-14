@@ -24,6 +24,11 @@ STATE_OVERRIDES = {
     'ssh-terminal': 'ssh_terminal',
     'ssh-terminal-selection': 'ssh_terminal',
     'sftp-browser': 'sftp_browser',
+    'scrcpy-list': 'scrcpy_list',
+    'scrcpy-edit': 'scrcpy_edit',
+    'scrcpy-detail': 'scrcpy_detail',
+    'scrcpy-session': 'scrcpy_session',
+    'scrcpy-files': 'scrcpy_files',
 }
 
 

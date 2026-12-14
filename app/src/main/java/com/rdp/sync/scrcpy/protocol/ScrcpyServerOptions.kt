@@ -90,9 +90,9 @@ object ScrcpyServerOptions {
             if (profile.audioDup) args.add("audio_dup=true")
         }
 
-        val effectiveControl = controlEnabled && profile.videoSource == ScrcpyVideoSource.DISPLAY
-        args.add("control=$effectiveControl")
-        if (effectiveControl) {
+        // Control channel is supported in BOTH DISPLAY and CAMERA modes (for torch/zoom in camera mode).
+        args.add("control=$controlEnabled")
+        if (controlEnabled && profile.videoSource == ScrcpyVideoSource.DISPLAY) {
             args.add("clipboard_autosync=${profile.clipboardAutosync}")
             args.add("stay_awake=${profile.stayAwake}")
             args.add("power_off_on_close=${profile.powerOffOnClose}")

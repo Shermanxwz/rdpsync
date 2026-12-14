@@ -4,6 +4,7 @@ package com.rdp.sync.scrcpy.protocol
 import com.rdp.sync.network.scrcpy.ScrcpyAudioCodec
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.network.scrcpy.ScrcpyVideoCodec
+import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import com.rdp.sync.scrcpy.adb.AdbClient
 import com.rdp.sync.scrcpy.adb.AdbKeyPair
 import com.rdp.sync.scrcpy.adb.MockAdbServer
@@ -97,10 +98,34 @@ class ScrcpyProtocolV51Test {
         assertEquals("你好世界🚀", textBytes.toString(Charsets.UTF_8))
         out.reset()
 
-        // Exercise remaining v5.1 control messages including camera torch/zoom, resize, scanFile, UHID
+        // Verify v5.1 TYPE_RESIZE_DISPLAY is exactly 5 bytes (1B type + 2B uint16 width + 2B uint16 height)
+        writer.resizeDisplay(1080, 1920)
+        val resizeBytes = out.toByteArray()
+        assertEquals(5, resizeBytes.size)
+        val resizeBuf = ByteBuffer.wrap(resizeBytes).order(ByteOrder.BIG_ENDIAN)
+        assertEquals(ScrcpyControlWriter.TYPE_RESIZE_DISPLAY, resizeBuf.get())
+        assertEquals(1080, resizeBuf.short.toInt() and 0xFFFF)
+        assertEquals(1920, resizeBuf.short.toInt() and 0xFFFF)
+        out.reset()
+
+        // Verify TYPE_INJECT_SCROLL_EVENT scales natural [-16f, 16f] by / 16f before fixed16
+        writer.injectScrollEvent(500, 800, 1080, 1920, hScroll = 8f, vScroll = -16f, buttons = 0)
+        val scrollBytes = out.toByteArray()
+        assertEquals(21, scrollBytes.size)
+        val scrollBuf = ByteBuffer.wrap(scrollBytes).order(ByteOrder.BIG_ENDIAN)
+        assertEquals(ScrcpyControlWriter.TYPE_INJECT_SCROLL_EVENT, scrollBuf.get())
+        assertEquals(500, scrollBuf.int)
+        assertEquals(800, scrollBuf.int)
+        assertEquals(1080, scrollBuf.short.toInt() and 0xFFFF)
+        assertEquals(1920, scrollBuf.short.toInt() and 0xFFFF)
+        assertEquals(16384.toShort(), scrollBuf.short) // +8f / 16f = +0.5 -> +16384
+        assertEquals(Short.MIN_VALUE, scrollBuf.short) // -16f / 16f = -1.0 -> -32768
+        assertEquals(0, scrollBuf.int)
+        out.reset()
+
+        // Exercise remaining v5.1 control messages including camera torch/zoom, scanFile, UHID
         writer.injectKeycode(0, 66, 0, 0)
         writer.injectTouchEvent(0, 1L, 500, 800, 1080, 1920, 1.0f, 0, 0)
-        writer.injectScrollEvent(500, 800, 1080, 1920, 0f, -0.5f, 0)
         writer.backOrScreenOn(0)
         writer.expandNotificationPanel()
         writer.expandSettingsPanel()
@@ -116,9 +141,33 @@ class ScrcpyProtocolV51Test {
         writer.cameraSetTorch(true)
         writer.cameraZoomIn()
         writer.cameraZoomOut()
-        writer.resizeDisplay(720, 1280)
         writer.scanFile("/sdcard/Download/test.png")
         assertTrue(out.size() > 100)
+    }
+
+    @Test
+    fun buildLaunchCommandEmitsControlInCameraModeWithoutDisplayOnlyFlags() {
+        val cameraProfile = ScrcpyProfile(
+            name = "Remote Camera",
+            videoSource = ScrcpyVideoSource.CAMERA,
+            clipboardAutosync = true,
+            stayAwake = true,
+            powerOffOnClose = true,
+            showTouches = true,
+        )
+        val cmd = ScrcpyServerOptions.buildLaunchCommand(cameraProfile, scid = "abcdef01", controlEnabled = true)
+        assertTrue(cmd.contains("video_source=camera"))
+        assertTrue(cmd.contains("control=true"))
+        assertFalse(cmd.contains("clipboard_autosync="))
+        assertFalse(cmd.contains("stay_awake="))
+        assertFalse(cmd.contains("power_off_on_close="))
+        assertFalse(cmd.contains("show_touches="))
+
+        val displayProfile = cameraProfile.copy(videoSource = ScrcpyVideoSource.DISPLAY)
+        val displayCmd = ScrcpyServerOptions.buildLaunchCommand(displayProfile, scid = "abcdef01", controlEnabled = true)
+        assertTrue(displayCmd.contains("control=true"))
+        assertTrue(displayCmd.contains("clipboard_autosync=true"))
+        assertTrue(displayCmd.contains("stay_awake=true"))
     }
 
     @Test

@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,7 +49,8 @@ fun DeviceListScreen(
     onMessageShown: () -> Unit,
     onMoveDevice: (Long, Int) -> Unit = { _, _ -> },
     onPinDeviceTop: (Long) -> Unit = {},
-    onSshHosts: (() -> Unit)? = null
+    onSshHosts: (() -> Unit)? = null,
+    onScrcpyHosts: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val compact = LocalConfiguration.current.screenWidthDp <= 400
@@ -65,6 +67,11 @@ fun DeviceListScreen(
     }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
+            onScrcpyHosts?.let { openScrcpy ->
+                IconButton(onClick = openScrcpy) {
+                    Icon(Icons.Outlined.Smartphone, stringResource(R.string.scrcpy_hosts_title))
+                }
+            }
             onSshHosts?.let { openSsh ->
                 IconButton(onClick = openSsh) {
                     Icon(Icons.Default.Terminal, stringResource(R.string.ssh_hosts_title))

@@ -23,6 +23,10 @@ import com.rdp.sync.ui.screens.DeviceListScreen
 import com.rdp.sync.ui.screens.RdpConnectionScreen
 import com.rdp.sync.ui.screens.SshProfilesScreen
 import com.rdp.sync.ui.screens.WebDavSettingsDialog
+import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
+import com.rdp.sync.ui.scrcpy.ScrcpyEditRoute
+import com.rdp.sync.ui.scrcpy.ScrcpyListRoute
+import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
 import com.rdp.sync.viewmodel.DeviceViewModel
 
 // An outgoing toolbar can still receive taps during the exit animation. Only the
@@ -54,8 +58,72 @@ fun AppNavigation() {
                 onMessageShown = { viewModel.clearTransientMessages() },
                 onMoveDevice = { deviceId, delta -> viewModel.moveDevice(deviceId, delta) },
                 onPinDeviceTop = { deviceId -> viewModel.pinDeviceToTop(deviceId) },
-                onSshHosts = { navController.navigate("ssh_profiles") { launchSingleTop = true } }
+                onSshHosts = { navController.navigate("ssh_profiles") { launchSingleTop = true } },
+                onScrcpyHosts = { navController.navigate("scrcpy_list") { launchSingleTop = true } }
             )
+        }
+
+        composable("scrcpy_list") { backStackEntry ->
+            ScrcpyListRoute(
+                onBack = { navController.popFrom(backStackEntry) },
+                onAddDevice = { navController.navigate("scrcpy_edit") { launchSingleTop = true } },
+                onOpenDevice = { id -> navController.navigate("scrcpy_detail/$id") { launchSingleTop = true } },
+                onEditDevice = { id -> navController.navigate("scrcpy_edit/$id") { launchSingleTop = true } },
+            )
+        }
+
+        composable("scrcpy_edit") { backStackEntry ->
+            ScrcpyEditRoute(
+                profileId = null,
+                onBack = { navController.popFrom(backStackEntry) },
+                onSaved = { navController.popFrom(backStackEntry) },
+                onDeleted = { navController.popFrom(backStackEntry) },
+            )
+        }
+
+        composable(
+            route = "scrcpy_edit/{profileId}",
+            arguments = listOf(navArgument("profileId") { defaultValue = "" })
+        ) { backStackEntry ->
+            val profileId = backStackEntry.arguments?.getString("profileId").orEmpty()
+            ScrcpyEditRoute(
+                profileId = profileId.ifBlank { null },
+                onBack = { navController.popFrom(backStackEntry) },
+                onSaved = { navController.popFrom(backStackEntry) },
+                onDeleted = {
+                    if (navController.popFrom(backStackEntry)) {
+                        navController.popBackStack("scrcpy_list", inclusive = false)
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = "scrcpy_detail/{profileId}",
+            arguments = listOf(navArgument("profileId") { defaultValue = "" })
+        ) { backStackEntry ->
+            val profileId = backStackEntry.arguments?.getString("profileId").orEmpty()
+            if (profileId.isNotBlank()) {
+                ScrcpyDetailRoute(
+                    profileId = profileId,
+                    onBack = { navController.popFrom(backStackEntry) },
+                    onEdit = { navController.navigate("scrcpy_edit/$profileId") { launchSingleTop = true } },
+                    onConnect = { navController.navigate("scrcpy_session/$profileId") { launchSingleTop = true } },
+                )
+            }
+        }
+
+        composable(
+            route = "scrcpy_session/{profileId}",
+            arguments = listOf(navArgument("profileId") { defaultValue = "" })
+        ) { backStackEntry ->
+            val profileId = backStackEntry.arguments?.getString("profileId").orEmpty()
+            if (profileId.isNotBlank()) {
+                ScrcpySessionRoute(
+                    profileId = profileId,
+                    onExit = { navController.popFrom(backStackEntry) },
+                )
+            }
         }
 
         composable("ssh_profiles") { backStackEntry ->
