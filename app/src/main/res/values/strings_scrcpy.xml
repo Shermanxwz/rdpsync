@@ -94,6 +94,8 @@
     <string name="scrcpy_toggle_stay_awake">Keep screen awake</string>
     <string name="scrcpy_toggle_turn_screen_off">Blank physical screen on connect</string>
     <string name="scrcpy_toggle_virtual_display">Independent virtual display</string>
+    <string name="scrcpy_toggle_adaptive_resolution">Adaptive client resolution</string>
+    <string name="scrcpy_toggle_adaptive_resolution_desc">Match client viewport aspect ratio (like RDP) and restore on disconnect</string>
     <string name="scrcpy_toggle_uhid">UHID hardware keyboard &amp; mouse</string>
     <string name="scrcpy_toggle_show_touches">Show touch indicator</string>
     <string name="scrcpy_toggle_power_off_close">Lock screen on disconnect</string>

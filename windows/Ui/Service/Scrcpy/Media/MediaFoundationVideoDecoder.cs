@@ -44,6 +44,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private static readonly Guid MfMtSubtype = new("F7E34C9A-42E8-4714-B74B-CB29D72C35E5");
     private static readonly Guid MfMtFrameSize = new("1652C33D-D6B2-4012-B834-72030849A37D");
     private static readonly Guid MfMtInterlaceMode = new("E2724BB8-E676-4806-B4B2-A8D6EFB44CCD");
+    private static readonly Guid CodecApiAvLowLatencyMode = new("9C27891A-ED7A-40E1-88E8-B22727A024EE");
 
     private const uint MfVersion = 0x00020070;
     private const uint MfStartupNosocket = 1;
@@ -67,7 +68,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private int _width = 1080;
     private int _height = 1920;
     private byte[]? _lastConfig;
-    private byte[] _bgraBuffer = Array.Empty<byte>();
+    private readonly byte[][] _bgraBuffers = { Array.Empty<byte>(), Array.Empty<byte>() };
+    private int _bgraBufferIndex;
 
     // Telemetry
     private long _framesDecoded;
@@ -172,7 +174,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             if (_decoder is not null)
             {
                 _decoder.ProcessMessage(MftMessageCommandFlush, IntPtr.Zero);
-                ConfigureTypesLocked(_decoder);
+                TryEnableLowLatencyLocked(_decoder);
+        ConfigureTypesLocked(_decoder);
             }
         }
     }
@@ -246,6 +249,28 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         ConfigureTypesLocked(_decoder);
         _decoder.ProcessMessage(MftMessageNotifyBeginStreaming, IntPtr.Zero);
         _decoder.ProcessMessage(MftMessageNotifyStartOfStream, IntPtr.Zero);
+    }
+
+    private static void TryEnableLowLatencyLocked(IMFTransform decoder)
+    {
+        try
+        {
+            if (decoder.GetAttributes(out var attrs) == 0 && attrs is not null)
+            {
+                try
+                {
+                    attrs.SetUINT32(CodecApiAvLowLatencyMode, 1u);
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(attrs);
+                }
+            }
+        }
+        catch
+        {
+            // Optional MFT low-latency attribute; safely ignore if unsupported by the driver/MFT
+        }
     }
 
     private static IMFTransform? TryCreateHevcTransform()
@@ -459,13 +484,18 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             try
             {
                 var requiredBgra = _width * _height * 4;
-                if (_bgraBuffer.Length != requiredBgra)
-                    _bgraBuffer = new byte[requiredBgra];
+                _bgraBufferIndex ^= 1;
+                var targetBgra = _bgraBuffers[_bgraBufferIndex];
+                if (targetBgra.Length != requiredBgra)
+                {
+                    targetBgra = new byte[requiredBgra];
+                    _bgraBuffers[_bgraBufferIndex] = targetBgra;
+                }
 
                 unsafe
                 {
                     var nv12Span = new ReadOnlySpan<byte>(srcPtr.ToPointer(), (int)currentLen);
-                    ConvertNv12ToBgra32(nv12Span, _width, _height, _width, _bgraBuffer);
+                    ConvertNv12ToBgra32(nv12Span, _width, _height, _width, targetBgra);
                 }
 
                 sw.Stop();
@@ -481,7 +511,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                     _fpsWindowStartTicks = nowTicks;
                 }
 
-                FrameDecoded?.Invoke(new DecodedVideoFrame(_width, _height, _width * 4, ptsUs, _bgraBuffer));
+                FrameDecoded?.Invoke(new DecodedVideoFrame(_width, _height, _width * 4, ptsUs, targetBgra));
             }
             finally
             {

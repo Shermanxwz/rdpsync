@@ -328,7 +328,7 @@ class ScrcpyProtocolV51Test {
         assertEquals(ScrcpyVideoCodec.H264, dRedroid.effectiveProfile.videoCodec)
         assertEquals(1280, dRedroid.effectiveProfile.maxSize)
         assertEquals(30, dRedroid.effectiveProfile.maxFps)
-        assertEquals(3_000_000, dRedroid.effectiveProfile.videoBitRate)
+        assertEquals(2_500_000, dRedroid.effectiveProfile.videoBitRate)
         assertFalse(dRedroid.effectiveProfile.audioEnabled)
 
         val hwPhoneProbe = "qcom\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.qti.avc.encoder\nc2.android.avc.encoder\n"
@@ -347,8 +347,8 @@ class ScrcpyProtocolV51Test {
 
         val dHighRtt = ScrcpyAdaptivePolicy.resolve(autoProfile, hwPhoneProbe, rttMs = 120L)
         assertEquals(1280, dHighRtt.effectiveProfile.maxSize)
-        assertEquals(30, dHighRtt.effectiveProfile.maxFps)
-        assertEquals(3_000_000, dHighRtt.effectiveProfile.videoBitRate)
+        assertEquals(45, dHighRtt.effectiveProfile.maxFps)
+        assertEquals(3_500_000, dHighRtt.effectiveProfile.videoBitRate)
 
         val custom = autoProfile.copy(qualityPreset = ScrcpyQualityPreset.CUSTOM, maxFps = 45, videoBitRate = 5_000_000)
         val dCustom = ScrcpyAdaptivePolicy.resolve(custom, redroidProbe, rttMs = 52L)

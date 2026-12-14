@@ -6,12 +6,20 @@ using System.Linq;
 
 namespace _1RM.Service.Scrcpy.Protocol;
 
+public sealed record AdaptiveTier(
+    int MaxSize,
+    int MaxFps,
+    int BitRate,
+    string Label);
+
 public sealed record ScrcpyDeviceProbe(
     string Hardware,
     bool IsQemu,
     int CpuCount,
     IReadOnlyList<string> VideoEncoders,
-    long RttMs)
+    long RttMs,
+    bool UhidAvailable = false,
+    ScrcpyDisplayMetrics? DisplayMetrics = null)
 {
     public bool IsRedroid =>
         Hardware.Contains("redroid", StringComparison.OrdinalIgnoreCase);
@@ -33,12 +41,14 @@ public sealed record ScrcpyAdaptiveDecision(
     bool IsAdaptiveApplied,
     bool IsSoftwareOnly,
     long RttMs,
-    string NoticeText);
+    string NoticeText,
+    int TierIndex = 0,
+    int TierCount = 1,
+    ScrcpyDeviceProbe? Probe = null);
 
 /// <summary>
-/// Probes remote Android device encoder capabilities and live ADB tunnel RTT in one lightweight shell call,
-/// then selects optimal Scrcpy v5.1 stream parameters for <see cref="ScrcpyQualityPreset.Auto"/> without
-/// mutating the user's saved profile.
+/// Stage-1 device &amp; link capability probe + multi-tier quality ladder for <see cref="ScrcpyQualityPreset.Auto"/>.
+/// Probes encoder capabilities, <c>/dev/uhid</c> read/write permission, and <c>wm size/density</c> in one shell call.
 /// </summary>
 public static class ScrcpyAdaptivePolicy
 {
@@ -49,7 +59,31 @@ public static class ScrcpyAdaptivePolicy
         + "getprop ro.kernel.qemu; echo \"__SEP__\"; "
         + "nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 0; echo \"__SEP__\"; "
         + "grep -hoE '(c2|OMX)\\.[A-Za-z0-9._-]+' /vendor/etc/media_codecs*.xml /etc/media_codecs*.xml 2>/dev/null "
-        + "| grep -iE 'avc|h264|hevc|h265|enc' | sort -u | head -n 40";
+        + "| grep -iE 'avc|h264|hevc|h265|enc' | sort -u | head -n 40; echo \"__SEP__\"; "
+        + "test -r /dev/uhid -a -w /dev/uhid && echo 1 || echo 0; echo \"__SEP__\"; "
+        + "wm size 2>/dev/null; echo \"__WM__\"; wm density 2>/dev/null";
+
+    public static readonly IReadOnlyList<AdaptiveTier> SoftwareConstrainedTiers = new[]
+    {
+        new AdaptiveTier(1280, 30, 2_500_000, "软编均衡"),
+        new AdaptiveTier(960, 25, 1_600_000, "软编流畅"),
+        new AdaptiveTier(720, 20, 900_000, "软编省流"),
+    };
+
+    public static readonly IReadOnlyList<AdaptiveTier> SoftwareStandardTiers = new[]
+    {
+        new AdaptiveTier(1280, 45, 4_000_000, "软编高帧"),
+        new AdaptiveTier(1280, 30, 2_500_000, "软编均衡"),
+        new AdaptiveTier(960, 24, 1_400_000, "软编省流"),
+    };
+
+    public static readonly IReadOnlyList<AdaptiveTier> HardwareTiers = new[]
+    {
+        new AdaptiveTier(1920, 60, 10_000_000, "硬编高速"),
+        new AdaptiveTier(1920, 60, 6_000_000, "硬编均衡"),
+        new AdaptiveTier(1280, 45, 3_500_000, "硬编高延迟"),
+        new AdaptiveTier(960, 30, 1_800_000, "硬编省流"),
+    };
 
     private static readonly string[] SoftwareEncoderPrefixes =
     {
@@ -107,13 +141,15 @@ public static class ScrcpyAdaptivePolicy
     {
         var safeRtt = Math.Max(0L, rttMs);
         if (string.IsNullOrWhiteSpace(stdout))
-            return new ScrcpyDeviceProbe(string.Empty, false, 0, Array.Empty<string>(), safeRtt);
+            return new ScrcpyDeviceProbe(string.Empty, false, 0, Array.Empty<string>(), safeRtt, UhidAvailable: false, DisplayMetrics: null);
 
         var sections = stdout.Split(new[] { ProbeSeparator }, StringSplitOptions.None);
         var hardware = sections.Length > 0 ? FirstNonEmptyLine(sections[0]) : string.Empty;
         var qemuText = sections.Length > 1 ? FirstNonEmptyLine(sections[1]) : string.Empty;
         var cpuText = sections.Length > 2 ? FirstNonEmptyLine(sections[2]) : string.Empty;
         var encodersSection = sections.Length > 3 ? sections[3] : string.Empty;
+        var uhidText = sections.Length > 4 ? FirstNonEmptyLine(sections[4]) : string.Empty;
+        var wmSection = sections.Length > 5 ? sections[5] : string.Empty;
 
         var isQemu = string.Equals(qemuText, "1", StringComparison.OrdinalIgnoreCase)
                      || string.Equals(qemuText, "true", StringComparison.OrdinalIgnoreCase);
@@ -130,7 +166,35 @@ public static class ScrcpyAdaptivePolicy
                 encoders.Add(cleaned);
         }
 
-        return new ScrcpyDeviceProbe(hardware, isQemu, cpuCount, encoders, safeRtt);
+        var uhidAvailable = string.Equals(uhidText, "1", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(uhidText, "true", StringComparison.OrdinalIgnoreCase);
+        var displayMetrics = ScrcpyResolutionPlanner.ParseWmOutput(wmSection);
+
+        return new ScrcpyDeviceProbe(hardware, isQemu, cpuCount, encoders, safeRtt, uhidAvailable, displayMetrics);
+    }
+
+    public static IReadOnlyList<AdaptiveTier> GetLadder(ScrcpyDeviceProbe probe)
+    {
+        if (probe is null) throw new ArgumentNullException(nameof(probe));
+        if (!probe.IsSoftwareOnly) return HardwareTiers;
+        var isConstrained = probe.CpuCount <= 0 || probe.CpuCount <= 2;
+        return isConstrained ? SoftwareConstrainedTiers : SoftwareStandardTiers;
+    }
+
+    public static int ResolveInitialTierIndex(ScrcpyDeviceProbe probe)
+    {
+        if (probe is null) throw new ArgumentNullException(nameof(probe));
+        if (probe.IsSoftwareOnly)
+        {
+            if (probe.RttMs >= 160) return 2;
+            if (probe.RttMs >= 90) return 1;
+            return 0;
+        }
+
+        if (probe.RttMs < 25) return 0;
+        if (probe.RttMs < 80) return 1;
+        if (probe.RttMs < 160) return 2;
+        return 3;
     }
 
     public static ScrcpyAdaptiveDecision Resolve(ScrcpyProfile profile, string? probeOutput, long rttMs) =>
@@ -139,69 +203,56 @@ public static class ScrcpyAdaptivePolicy
     public static ScrcpyAdaptiveDecision Resolve(ScrcpyProfile profile, ScrcpyDeviceProbe probe)
     {
         if (profile is null) throw new ArgumentNullException(nameof(profile));
+        if (probe is null) throw new ArgumentNullException(nameof(probe));
         if (profile.QualityPreset != ScrcpyQualityPreset.Auto || profile.VideoSource != ScrcpyVideoSource.Display)
         {
-            return new ScrcpyAdaptiveDecision(profile, false, false, probe.RttMs, string.Empty);
+            return new ScrcpyAdaptiveDecision(profile, false, probe.IsSoftwareOnly, probe.RttMs, string.Empty, 0, 1, probe);
         }
 
-        if (probe.IsSoftwareOnly)
-        {
-            var constrained = (probe.CpuCount > 0 && probe.CpuCount <= 2) || probe.RttMs >= 70;
-            var maxSize = 1280;
-            var maxFps = constrained ? 30 : 45;
-            var bitRate = constrained ? 3_000_000 : 4_000_000;
-            var audioEnabled = probe.IsRedroid ? false : profile.AudioEnabled;
+        var initialIndex = ResolveInitialTierIndex(probe);
+        return ResolveTier(profile, probe, initialIndex);
+    }
 
-            var effective = profile with
+    public static ScrcpyAdaptiveDecision ResolveTier(ScrcpyProfile profile, ScrcpyDeviceProbe probe, int tierIndex)
+    {
+        if (profile is null) throw new ArgumentNullException(nameof(profile));
+        if (probe is null) throw new ArgumentNullException(nameof(probe));
+
+        var ladder = GetLadder(probe);
+        var idx = Math.Clamp(tierIndex, 0, ladder.Count - 1);
+        var tier = ladder[idx];
+
+        var effective = probe.IsSoftwareOnly
+            ? profile with
             {
                 QualityPreset = ScrcpyQualityPreset.Custom,
                 VideoCodec = ScrcpyVideoCodec.H264,
-                MaxSize = maxSize,
-                MaxFps = maxFps,
-                VideoBitRate = bitRate,
-                AudioEnabled = audioEnabled,
+                MaxSize = tier.MaxSize,
+                MaxFps = tier.MaxFps,
+                VideoBitRate = tier.BitRate,
+                AudioEnabled = probe.IsRedroid ? false : profile.AudioEnabled,
+            }
+            : profile with
+            {
+                QualityPreset = ScrcpyQualityPreset.Custom,
+                MaxSize = tier.MaxSize,
+                MaxFps = tier.MaxFps,
+                VideoBitRate = tier.BitRate,
             };
-            var notice = $"智能自适应：软编设备 · {maxFps}fps · {bitRate / 1_000_000}Mbps"
-                         + (probe.RttMs > 0 ? $" ({probe.RttMs}ms)" : string.Empty);
-            return new ScrcpyAdaptiveDecision(effective, true, true, probe.RttMs, notice);
-        }
 
-        int hwMaxSize;
-        int hwMaxFps;
-        int hwBitRate;
-        string tierLabel;
-        if (probe.RttMs < 25)
-        {
-            hwMaxSize = 1920;
-            hwMaxFps = 60;
-            hwBitRate = 10_000_000;
-            tierLabel = "硬编高速";
-        }
-        else if (probe.RttMs < 80)
-        {
-            hwMaxSize = 1920;
-            hwMaxFps = 60;
-            hwBitRate = 6_000_000;
-            tierLabel = "硬编均衡";
-        }
-        else
-        {
-            hwMaxSize = 1280;
-            hwMaxFps = 30;
-            hwBitRate = 3_000_000;
-            tierLabel = "高延迟省流";
-        }
+        var mbpsText = (tier.BitRate / 1_000_000.0).ToString("0.#", CultureInfo.InvariantCulture);
+        var notice = $"智能自适应：{tier.Label} · {tier.MaxSize}p · {tier.MaxFps}fps · {mbpsText}Mbps"
+                     + (probe.RttMs > 0 ? $" ({probe.RttMs}ms)" : string.Empty);
 
-        var hwEffective = profile with
-        {
-            QualityPreset = ScrcpyQualityPreset.Custom,
-            MaxSize = hwMaxSize,
-            MaxFps = hwMaxFps,
-            VideoBitRate = hwBitRate,
-        };
-        var hwNotice = $"智能自适应：{tierLabel} · {hwMaxFps}fps · {hwBitRate / 1_000_000}Mbps"
-                       + (probe.RttMs > 0 ? $" ({probe.RttMs}ms)" : string.Empty);
-        return new ScrcpyAdaptiveDecision(hwEffective, true, false, probe.RttMs, hwNotice);
+        return new ScrcpyAdaptiveDecision(
+            EffectiveProfile: effective,
+            IsAdaptiveApplied: true,
+            IsSoftwareOnly: probe.IsSoftwareOnly,
+            RttMs: probe.RttMs,
+            NoticeText: notice,
+            TierIndex: idx,
+            TierCount: ladder.Count,
+            Probe: probe);
     }
 
     private static string StripFilePrefix(string text)

@@ -9,29 +9,23 @@ import kotlin.math.roundToInt
 
 /**
  * Big-endian control message serializer for `scrcpy-server v5.1` (all 22 control message types).
+ * Exposes pure static `encode*` builders and `writeRawBatch` for [ScrcpyControlDispatcher].
  */
 class ScrcpyControlWriter(private val output: OutputStream) {
     private val writeLock = Any()
     private val clipboardSeq = AtomicLong(1L)
 
+    fun writeRawBatch(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        send(bytes)
+    }
+
     fun injectKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0) {
-        val buf = ByteBuffer.allocate(14).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_INJECT_KEYCODE)
-            .put(action.toByte())
-            .putInt(keycode)
-            .putInt(repeat)
-            .putInt(metastate)
-        send(buf.array())
+        send(encodeKeycode(action, keycode, repeat, metastate))
     }
 
     fun injectText(text: String) {
-        val bytes = text.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_INJECT_TEXT_BYTES) { "Text too long for INJECT_TEXT: ${bytes.size}" }
-        val buf = ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_INJECT_TEXT)
-            .putInt(bytes.size)
-            .put(bytes)
-        send(buf.array())
+        send(encodeText(text))
     }
 
     /**
@@ -58,19 +52,19 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         actionButton: Int = 0,
         buttons: Int = 0,
     ) {
-        val u16Pressure = (pressure.coerceIn(0f, 1f) * 65535f).roundToInt() and 0xFFFF
-        val buf = ByteBuffer.allocate(32).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_INJECT_TOUCH_EVENT)
-            .put(action.toByte())
-            .putLong(pointerId)
-            .putInt(x)
-            .putInt(y)
-            .putShort(screenWidth.toShort())
-            .putShort(screenHeight.toShort())
-            .putShort(u16Pressure.toShort())
-            .putInt(actionButton)
-            .putInt(buttons)
-        send(buf.array())
+        send(
+            encodeTouchEvent(
+                action = action,
+                pointerId = pointerId,
+                x = x,
+                y = y,
+                screenW = screenWidth,
+                screenH = screenHeight,
+                pressure = pressure,
+                actionButton = actionButton,
+                buttons = buttons,
+            )
+        )
     }
 
     /**
@@ -86,49 +80,30 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         vScroll: Float,
         buttons: Int = 0,
     ) {
-        val hFixed = floatToSignedFixed16((hScroll / SCROLL_UNITS_SCALE).coerceIn(-1f, 1f))
-        val vFixed = floatToSignedFixed16((vScroll / SCROLL_UNITS_SCALE).coerceIn(-1f, 1f))
-        val buf = ByteBuffer.allocate(21).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_INJECT_SCROLL_EVENT)
-            .putInt(x)
-            .putInt(y)
-            .putShort(screenWidth.toShort())
-            .putShort(screenHeight.toShort())
-            .putShort(hFixed)
-            .putShort(vFixed)
-            .putInt(buttons)
-        send(buf.array())
+        send(encodeScrollEvent(x, y, screenWidth, screenHeight, hScroll, vScroll, buttons))
     }
 
     fun backOrScreenOn(action: Int) {
-        send(byteArrayOf(TYPE_BACK_OR_SCREEN_ON, action.toByte()))
+        send(encodeBackOrScreenOn(action))
     }
 
-    fun expandNotificationPanel() = send(byteArrayOf(TYPE_EXPAND_NOTIFICATION_PANEL))
-    fun expandSettingsPanel() = send(byteArrayOf(TYPE_EXPAND_SETTINGS_PANEL))
-    fun collapsePanels() = send(byteArrayOf(TYPE_COLLAPSE_PANELS))
+    fun expandNotificationPanel() = send(encodeSimple(TYPE_EXPAND_NOTIFICATION_PANEL))
+    fun expandSettingsPanel() = send(encodeSimple(TYPE_EXPAND_SETTINGS_PANEL))
+    fun collapsePanels() = send(encodeSimple(TYPE_COLLAPSE_PANELS))
 
     fun getClipboard(copyKey: Int = COPY_KEY_NONE) {
-        send(byteArrayOf(TYPE_GET_CLIPBOARD, copyKey.toByte()))
+        send(encodeGetClipboard(copyKey))
     }
 
     fun setClipboard(sequence: Long, text: String, paste: Boolean = false) {
-        val bytes = text.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_CLIPBOARD_BYTES) { "Clipboard payload too large: ${bytes.size}" }
-        val buf = ByteBuffer.allocate(14 + bytes.size).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_SET_CLIPBOARD)
-            .putLong(sequence)
-            .put(if (paste) 1.toByte() else 0.toByte())
-            .putInt(bytes.size)
-            .put(bytes)
-        send(buf.array())
+        send(encodeSetClipboard(sequence, text, paste))
     }
 
     fun setDisplayPower(on: Boolean) {
-        send(byteArrayOf(TYPE_SET_DISPLAY_POWER, if (on) 1.toByte() else 0.toByte()))
+        send(encodeSetDisplayPower(on))
     }
 
-    fun rotateDevice() = send(byteArrayOf(TYPE_ROTATE_DEVICE))
+    fun rotateDevice() = send(encodeSimple(TYPE_ROTATE_DEVICE))
 
     fun uhidCreate(
         id: Int,
@@ -137,79 +112,39 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         name: String,
         reportDesc: ByteArray,
     ) {
-        val nameBytes = name.toByteArray(Charsets.UTF_8)
-        require(nameBytes.size <= 127) { "UHID name exceeds 127 bytes" }
-        require(reportDesc.size <= 4096) { "UHID report descriptor too large" }
-        val buf = ByteBuffer.allocate(1 + 2 + 2 + 2 + 1 + nameBytes.size + 2 + reportDesc.size)
-            .order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_UHID_CREATE)
-            .putShort(id.toShort())
-            .putShort(vendorId.toShort())
-            .putShort(productId.toShort())
-            .put(nameBytes.size.toByte())
-            .put(nameBytes)
-            .putShort(reportDesc.size.toShort())
-            .put(reportDesc)
-        send(buf.array())
+        send(encodeUhidCreate(id, vendorId, productId, name, reportDesc))
     }
 
     fun uhidInput(id: Int, data: ByteArray) {
-        require(data.size <= 4096) { "UHID input payload too large" }
-        val buf = ByteBuffer.allocate(1 + 2 + 2 + data.size)
-            .order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_UHID_INPUT)
-            .putShort(id.toShort())
-            .putShort(data.size.toShort())
-            .put(data)
-        send(buf.array())
+        send(encodeUhidInput(id, data))
     }
 
     fun uhidDestroy(id: Int) {
-        val buf = ByteBuffer.allocate(3).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_UHID_DESTROY)
-            .putShort(id.toShort())
-        send(buf.array())
+        send(encodeUhidDestroy(id))
     }
 
     fun startApp(name: String) {
-        val bytes = name.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= 255) { "App name too long: ${bytes.size}" }
-        val buf = ByteBuffer.allocate(2 + bytes.size).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_START_APP)
-            .put(bytes.size.toByte())
-            .put(bytes)
-        send(buf.array())
+        send(encodeStartApp(name))
     }
 
-    fun resetVideo() = send(byteArrayOf(TYPE_RESET_VIDEO))
+    fun resetVideo() = send(encodeSimple(TYPE_RESET_VIDEO))
 
     fun cameraSetTorch(enabled: Boolean) {
-        send(byteArrayOf(TYPE_CAMERA_SET_TORCH, if (enabled) 1.toByte() else 0.toByte()))
+        send(encodeCameraSetTorch(enabled))
     }
 
-    fun cameraZoomIn() = send(byteArrayOf(TYPE_CAMERA_ZOOM_IN))
-    fun cameraZoomOut() = send(byteArrayOf(TYPE_CAMERA_ZOOM_OUT))
+    fun cameraZoomIn() = send(encodeSimple(TYPE_CAMERA_ZOOM_IN))
+    fun cameraZoomOut() = send(encodeSimple(TYPE_CAMERA_ZOOM_OUT))
 
     /**
      * `scrcpy-server v5.1` TYPE_RESIZE_DISPLAY wire format: 5 bytes (`1B type + 2B uint16 width + 2B uint16 height`).
      */
     fun resizeDisplay(width: Int, height: Int) {
-        require(width in 1..65535 && height in 1..65535) { "Display resize requires 1..65535 dimensions" }
-        val buf = ByteBuffer.allocate(5).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_RESIZE_DISPLAY)
-            .putShort(width.toShort())
-            .putShort(height.toShort())
-        send(buf.array())
+        send(encodeResizeDisplay(width, height))
     }
 
     fun scanFile(path: String) {
-        val bytes = path.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= 4096) { "Scan file path too long" }
-        val buf = ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.BIG_ENDIAN)
-            .put(TYPE_SCAN_FILE)
-            .putInt(bytes.size)
-            .put(bytes)
-        send(buf.array())
+        send(encodeScanFile(path))
     }
 
     private fun send(bytes: ByteArray) = synchronized(writeLock) {
@@ -248,6 +183,169 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         const val MAX_INJECT_TEXT_BYTES = 300
         const val MAX_CLIPBOARD_BYTES = 256 * 1024 - 14
         const val SCROLL_UNITS_SCALE = 16f
+
+        fun encodeSimple(type: Byte): ByteArray = byteArrayOf(type)
+
+        fun encodeKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0): ByteArray =
+            ByteBuffer.allocate(14).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_INJECT_KEYCODE)
+                .put(action.toByte())
+                .putInt(keycode)
+                .putInt(repeat)
+                .putInt(metastate)
+                .array()
+
+        fun encodeText(text: String): ByteArray {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= MAX_INJECT_TEXT_BYTES) { "Text too long for INJECT_TEXT: ${bytes.size}" }
+            return ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_INJECT_TEXT)
+                .putInt(bytes.size)
+                .put(bytes)
+                .array()
+        }
+
+        fun encodeTouchEvent(
+            action: Int,
+            pointerId: Long,
+            x: Int,
+            y: Int,
+            screenW: Int,
+            screenH: Int,
+            pressure: Float = 1.0f,
+            actionButton: Int = 0,
+            buttons: Int = 0,
+        ): ByteArray {
+            val u16Pressure = (pressure.coerceIn(0f, 1f) * 65535f).roundToInt() and 0xFFFF
+            return ByteBuffer.allocate(32).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_INJECT_TOUCH_EVENT)
+                .put(action.toByte())
+                .putLong(pointerId)
+                .putInt(x)
+                .putInt(y)
+                .putShort(screenW.toShort())
+                .putShort(screenH.toShort())
+                .putShort(u16Pressure.toShort())
+                .putInt(actionButton)
+                .putInt(buttons)
+                .array()
+        }
+
+        fun encodeScrollEvent(
+            x: Int,
+            y: Int,
+            screenW: Int,
+            screenH: Int,
+            hScroll: Float,
+            vScroll: Float,
+            buttons: Int = 0,
+        ): ByteArray {
+            val hFixed = floatToSignedFixed16((hScroll / SCROLL_UNITS_SCALE).coerceIn(-1f, 1f))
+            val vFixed = floatToSignedFixed16((vScroll / SCROLL_UNITS_SCALE).coerceIn(-1f, 1f))
+            return ByteBuffer.allocate(21).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_INJECT_SCROLL_EVENT)
+                .putInt(x)
+                .putInt(y)
+                .putShort(screenW.toShort())
+                .putShort(screenH.toShort())
+                .putShort(hFixed)
+                .putShort(vFixed)
+                .putInt(buttons)
+                .array()
+        }
+
+        fun encodeBackOrScreenOn(action: Int): ByteArray =
+            byteArrayOf(TYPE_BACK_OR_SCREEN_ON, action.toByte())
+
+        fun encodeGetClipboard(copyKey: Int = COPY_KEY_NONE): ByteArray =
+            byteArrayOf(TYPE_GET_CLIPBOARD, copyKey.toByte())
+
+        fun encodeSetClipboard(sequence: Long, text: String, paste: Boolean = false): ByteArray {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= MAX_CLIPBOARD_BYTES) { "Clipboard payload too large: ${bytes.size}" }
+            return ByteBuffer.allocate(14 + bytes.size).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_SET_CLIPBOARD)
+                .putLong(sequence)
+                .put(if (paste) 1.toByte() else 0.toByte())
+                .putInt(bytes.size)
+                .put(bytes)
+                .array()
+        }
+
+        fun encodeSetDisplayPower(on: Boolean): ByteArray =
+            byteArrayOf(TYPE_SET_DISPLAY_POWER, if (on) 1.toByte() else 0.toByte())
+
+        fun encodeUhidCreate(
+            id: Int,
+            vendorId: Int,
+            productId: Int,
+            name: String,
+            reportDesc: ByteArray,
+        ): ByteArray {
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            require(nameBytes.size <= 127) { "UHID name exceeds 127 bytes" }
+            require(reportDesc.size <= 4096) { "UHID report descriptor too large" }
+            return ByteBuffer.allocate(1 + 2 + 2 + 2 + 1 + nameBytes.size + 2 + reportDesc.size)
+                .order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_UHID_CREATE)
+                .putShort(id.toShort())
+                .putShort(vendorId.toShort())
+                .putShort(productId.toShort())
+                .put(nameBytes.size.toByte())
+                .put(nameBytes)
+                .putShort(reportDesc.size.toShort())
+                .put(reportDesc)
+                .array()
+        }
+
+        fun encodeUhidInput(id: Int, data: ByteArray): ByteArray {
+            require(data.size <= 4096) { "UHID input payload too large" }
+            return ByteBuffer.allocate(1 + 2 + 2 + data.size)
+                .order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_UHID_INPUT)
+                .putShort(id.toShort())
+                .putShort(data.size.toShort())
+                .put(data)
+                .array()
+        }
+
+        fun encodeUhidDestroy(id: Int): ByteArray =
+            ByteBuffer.allocate(3).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_UHID_DESTROY)
+                .putShort(id.toShort())
+                .array()
+
+        fun encodeStartApp(name: String): ByteArray {
+            val bytes = name.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= 255) { "App name too long: ${bytes.size}" }
+            return ByteBuffer.allocate(2 + bytes.size).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_START_APP)
+                .put(bytes.size.toByte())
+                .put(bytes)
+                .array()
+        }
+
+        fun encodeCameraSetTorch(enabled: Boolean): ByteArray =
+            byteArrayOf(TYPE_CAMERA_SET_TORCH, if (enabled) 1.toByte() else 0.toByte())
+
+        fun encodeResizeDisplay(width: Int, height: Int): ByteArray {
+            require(width in 1..65535 && height in 1..65535) { "Display resize requires 1..65535 dimensions" }
+            return ByteBuffer.allocate(5).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_RESIZE_DISPLAY)
+                .putShort(width.toShort())
+                .putShort(height.toShort())
+                .array()
+        }
+
+        fun encodeScanFile(path: String): ByteArray {
+            val bytes = path.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= 4096) { "Scan file path too long" }
+            return ByteBuffer.allocate(5 + bytes.size).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_SCAN_FILE)
+                .putInt(bytes.size)
+                .put(bytes)
+                .array()
+        }
 
         internal fun isPurePrintableAscii(text: String): Boolean =
             text.isNotEmpty() && text.all { it.code in 0x20..0x7E }

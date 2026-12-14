@@ -7,7 +7,7 @@ namespace _1RM
     {
         public const uint Major = 1;
         public const uint Minor = 6;
-        public const uint Patch = 1;
+        public const uint Patch = 2;
         public const uint Build = 0;
         public const string BuildDate = "2026-12-15";
         public const string PreRelease = "";

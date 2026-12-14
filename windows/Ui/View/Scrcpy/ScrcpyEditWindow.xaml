@@ -602,6 +602,39 @@
                                     Click="OnToggleVideoAdvancedClick"/>
                         </Grid>
 
+                        <Border Margin="0,10,0,0"
+                                Padding="12,9"
+                                CornerRadius="10"
+                                Background="{DynamicResource RsSurfaceHighBrush}"
+                                BorderBrush="{DynamicResource RsBorderBrush}"
+                                BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="自适配客户端分辨率"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource RsTextPrimaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                    <TextBlock Text="类似 RDP，自动匹配本机屏幕或窗口比例，断开自动恢复"
+                                               FontSize="11.5"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource RsTextSecondaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkAdaptiveResolution"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{StaticResource EditCheckStyle}"
+                                          Margin="0"
+                                          Checked="OnAdaptiveResolutionChanged"
+                                          Unchecked="OnAdaptiveResolutionChanged"/>
+                            </Grid>
+                        </Border>
+
                         <StackPanel x:Name="PanelVideoAdvanced" Visibility="Collapsed" Margin="0,12,0,0">
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>

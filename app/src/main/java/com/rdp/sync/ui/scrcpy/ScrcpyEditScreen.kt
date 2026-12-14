@@ -42,6 +42,8 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -164,6 +166,7 @@ fun ScrcpyEditScreen(
     var bitrateMbps by remember(initial) { mutableStateOf(((initial?.videoBitRate ?: 8_000_000) / 1_000_000).toString()) }
     var displayId by remember(initial) { mutableStateOf((initial?.displayId ?: 0).toString()) }
     var newDisplaySpec by remember(initial) { mutableStateOf(initial?.newDisplaySpec.orEmpty()) }
+    var adaptiveResolution by remember(initial) { mutableStateOf(initial?.adaptiveResolution ?: false) }
 
     var sshDropdownOpen by remember { mutableStateOf(false) }
     var showPairDialog by remember { mutableStateOf(false) }
@@ -453,6 +456,38 @@ fun ScrcpyEditScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.scrcpy_toggle_adaptive_resolution),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        softWrap = true,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.scrcpy_toggle_adaptive_resolution_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        softWrap = true,
+                                    )
+                                }
+                                Switch(
+                                    checked = adaptiveResolution,
+                                    onCheckedChange = { adaptiveResolution = it },
+                                )
+                            }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
                                     .clickable { advancedExpanded = !advancedExpanded },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -686,6 +721,7 @@ fun ScrcpyEditScreen(
                                     qualityPreset = qualityPreset,
                                     displayId = parsedDisplay,
                                     newDisplaySpec = newDisplaySpec.trim().ifBlank { null },
+                                    adaptiveResolution = adaptiveResolution,
                                 )
                                 onSave(updated, sshPassword)
                             } catch (ex: Exception) {

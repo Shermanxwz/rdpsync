@@ -146,6 +146,7 @@ data class ScrcpyProfile(
     val displayId: Int = 0,
     val newDisplayEnabled: Boolean = false,
     val newDisplaySpec: String? = null,
+    val adaptiveResolution: Boolean = false,
     val cameraFacing: ScrcpyCameraFacing = ScrcpyCameraFacing.BACK,
     val cameraId: String? = null,
     val cameraSize: String? = null,
@@ -309,6 +310,7 @@ object ScrcpyProfileCodec {
         obj.put("displayId", p.displayId)
         obj.put("newDisplayEnabled", p.newDisplayEnabled)
         p.newDisplaySpec?.let { obj.put("newDisplaySpec", it) }
+        obj.put("adaptiveResolution", p.adaptiveResolution)
         obj.put("cameraFacing", p.cameraFacing.wire)
         p.cameraId?.let { obj.put("cameraId", it) }
         p.cameraSize?.let { obj.put("cameraSize", it) }
@@ -360,6 +362,7 @@ object ScrcpyProfileCodec {
             displayId = obj.optInt("displayId", 0),
             newDisplayEnabled = obj.optBoolean("newDisplayEnabled", false),
             newDisplaySpec = optStringOrNull("newDisplaySpec"),
+            adaptiveResolution = obj.optBoolean("adaptiveResolution", false),
             cameraFacing = ScrcpyCameraFacing.fromWire(obj.optString("cameraFacing", ScrcpyCameraFacing.BACK.wire)),
             cameraId = optStringOrNull("cameraId"),
             cameraSize = optStringOrNull("cameraSize"),

@@ -9,6 +9,7 @@ import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserInfo
 import java.io.Closeable
 import java.io.File
@@ -16,6 +17,7 @@ import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.IDN
+import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
@@ -138,6 +140,27 @@ internal class StrictHostKeys(
     override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
 }
 
+/**
+ * Low-latency TCP socket factory for JSch sessions (disables Nagle's algorithm and sizes
+ * send/receive buffers for real-time interactive SSH & tunneled scrcpy video/control streams).
+ */
+private class LowLatencySocketFactory : SocketFactory {
+    override fun createSocket(host: String, port: Int): Socket = Socket(host, port).apply {
+        runCatching { tcpNoDelay = true }
+        runCatching { keepAlive = true }
+        runCatching { receiveBufferSize = SOCKET_BUFFER_BYTES }
+        runCatching { sendBufferSize = SOCKET_BUFFER_BYTES }
+    }
+
+    override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+
+    override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+
+    private companion object {
+        const val SOCKET_BUFFER_BYTES = 256 * 1024
+    }
+}
+
 /** Caller owns and clears these buffers. Keystore/UI persistence is outside this transport. */
 sealed interface SshAuth {
     class Password(val bytes: ByteArray) : SshAuth
@@ -159,8 +182,11 @@ class AndroidSshTransport(private val pins: SshHostPins) {
         val session = client.getSession(username, endpoint.host, endpoint.port)
         session.setHostKeyAlias(endpoint.pinId)
         session.setHostKeyRepository(trust)
+        session.setSocketFactory(LowLatencySocketFactory())
         session.setConfig("StrictHostKeyChecking", "yes")
         session.setConfig("PreferredAuthentications", if (auth is SshAuth.Password) "password" else "publickey")
+        session.setConfig("compression.c2s", "none")
+        session.setConfig("compression.s2c", "none")
         session.setServerAliveInterval(20_000)
         session.setServerAliveCountMax(3)
         try {

@@ -67,9 +67,12 @@ object ScrcpyServerOptions {
         if (profile.maxFps > 0) args.add("max_fps=${profile.maxFps}")
 
         if (profile.videoSource == ScrcpyVideoSource.DISPLAY) {
+            args.add("downsize_on_error=true")
+            args.add("video_codec_options=i-frame-interval=2")
             if (profile.newDisplayEnabled) {
                 val spec = profile.newDisplaySpec.orEmpty()
                 args.add("new_display=$spec")
+                args.add("flex_display=true")
             } else if (profile.displayId != 0) {
                 args.add("display_id=${profile.displayId}")
             }

@@ -137,6 +137,7 @@ public partial class ScrcpyEditWindow : Window
         _suppressPresetEvent = false;
 
         TxtDisplayId.Text = p.DisplayId.ToString(CultureInfo.InvariantCulture);
+        ChkAdaptiveResolution.IsChecked = p.AdaptiveResolution;
         ChkNewDisplay.IsChecked = p.NewDisplayEnabled;
         TxtNewDisplaySpec.Text = p.NewDisplaySpec ?? string.Empty;
         TxtNewDisplaySpec.IsEnabled = p.NewDisplayEnabled;
@@ -405,6 +406,8 @@ public partial class ScrcpyEditWindow : Window
         UpdateVideoSummary();
     }
 
+    private void OnAdaptiveResolutionChanged(object sender, RoutedEventArgs e) => UpdateVideoSummary();
+
     private void OnNewDisplayChanged(object sender, RoutedEventArgs e)
     {
         if (TxtNewDisplaySpec is not null)
@@ -492,6 +495,7 @@ public partial class ScrcpyEditWindow : Window
                 MaxFps = maxFps,
                 VideoBitRate = videoBitRate,
                 DisplayId = displayId,
+                AdaptiveResolution = ChkAdaptiveResolution.IsChecked == true,
                 NewDisplayEnabled = ChkNewDisplay.IsChecked == true,
                 NewDisplaySpec = ChkNewDisplay.IsChecked == true && !string.IsNullOrWhiteSpace(TxtNewDisplaySpec.Text)
                     ? TxtNewDisplaySpec.Text.Trim()

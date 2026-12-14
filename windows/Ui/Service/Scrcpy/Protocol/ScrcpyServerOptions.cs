@@ -87,9 +87,13 @@ public static class ScrcpyServerOptions
 
         if (profile.VideoSource == ScrcpyVideoSource.Display)
         {
+            args.Add("downsize_on_error=true");
+            args.Add("video_codec_options=i-frame-interval=2");
+
             if (profile.NewDisplayEnabled)
             {
                 args.Add($"new_display={profile.NewDisplaySpec ?? string.Empty}");
+                args.Add("flex_display=true");
             }
             else if (profile.DisplayId != 0)
             {
