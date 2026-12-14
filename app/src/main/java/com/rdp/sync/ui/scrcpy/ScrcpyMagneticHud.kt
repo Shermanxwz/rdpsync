@@ -214,6 +214,7 @@ fun ScrcpyMagneticHud(
                                 color = Color(0xFFEAF3F5),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             if (isRecording) {
                                 Surface(
@@ -236,6 +237,8 @@ fun ScrcpyMagneticHud(
                                             text = formatDuration(recordingSeconds),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color(0xFFFFB4AB),
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
                                 }
