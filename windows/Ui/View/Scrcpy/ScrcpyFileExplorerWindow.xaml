@@ -120,25 +120,66 @@
                   AllowDrop="True" Drop="FileListView_Drop">
             <ListView.Resources>
                 <Style TargetType="GridViewColumnHeader">
-                    <Setter Property="Padding" Value="10,7" />
+                    <Setter Property="Padding" Value="12,8" />
                     <Setter Property="HorizontalContentAlignment" Value="Left" />
+                    <Setter Property="FontSize" Value="12" />
                     <Setter Property="FontWeight" Value="SemiBold" />
                     <Setter Property="Background" Value="{DynamicResource RsSurfaceHighBrush}" />
                     <Setter Property="Foreground" Value="{DynamicResource RsTextSecondaryBrush}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource RsBorderBrush}" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="GridViewColumnHeader">
+                                <Border Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="0,0,1,1"
+                                        Padding="{TemplateBinding Padding}"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalAlignment="Center"
+                                                      RecognizesAccessKey="True" />
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
                 </Style>
                 <Style TargetType="ListViewItem">
-                    <Setter Property="Padding" Value="6,5" />
+                    <Setter Property="Padding" Value="8,6" />
                     <Setter Property="Foreground" Value="{DynamicResource RsTextPrimaryBrush}" />
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="BorderThickness" Value="0" />
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListViewItem">
+                                <Border x:Name="RowBd"
+                                        Background="{TemplateBinding Background}"
+                                        Padding="{TemplateBinding Padding}"
+                                        BorderBrush="{DynamicResource RsBorderBrush}"
+                                        BorderThickness="0,0,0,0.5"
+                                        SnapsToDevicePixels="True">
+                                    <GridViewRowPresenter VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="RowBd" Property="Background" Value="{DynamicResource RsCardHoverBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="RowBd" Property="Background" Value="{DynamicResource RsPrimaryContainerBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource RsOnPrimaryContainerBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
                 </Style>
             </ListView.Resources>
             <ListView.View>
                 <GridView>
-                    <GridViewColumn Header="类型" Width="74" DisplayMemberBinding="{Binding TypeLabel}" />
-                    <GridViewColumn Header="名称" Width="430" DisplayMemberBinding="{Binding Name}" />
-                    <GridViewColumn Header="大小" Width="120" DisplayMemberBinding="{Binding SizeText}" />
-                    <GridViewColumn Header="修改时间" Width="180" DisplayMemberBinding="{Binding ModifiedText}" />
+                    <GridViewColumn Header="类型" Width="76" DisplayMemberBinding="{Binding TypeLabel}" />
+                    <GridViewColumn Header="名称" Width="476" DisplayMemberBinding="{Binding Name}" />
+                    <GridViewColumn Header="大小" Width="116" DisplayMemberBinding="{Binding SizeText}" />
+                    <GridViewColumn Header="修改时间" Width="186" DisplayMemberBinding="{Binding ModifiedText}" />
                 </GridView>
             </ListView.View>
         </ListView>
