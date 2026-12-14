@@ -175,7 +175,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             {
                 _decoder.ProcessMessage(MftMessageCommandFlush, IntPtr.Zero);
                 TryEnableLowLatencyLocked(_decoder);
-        ConfigureTypesLocked(_decoder);
+                ConfigureTypesLocked(_decoder);
             }
         }
     }
@@ -246,6 +246,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 $"Video codec '{ScrcpyCodecIds.NameOf(_codecId)}' is not supported by the native Windows Media Foundation decoder. Use H.264 or H.265.");
         }
 
+        TryEnableLowLatencyLocked(_decoder);
         ConfigureTypesLocked(_decoder);
         _decoder.ProcessMessage(MftMessageNotifyBeginStreaming, IntPtr.Zero);
         _decoder.ProcessMessage(MftMessageNotifyStartOfStream, IntPtr.Zero);

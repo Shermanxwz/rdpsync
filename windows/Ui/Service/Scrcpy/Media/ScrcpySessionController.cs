@@ -628,22 +628,29 @@ public sealed class ScrcpySessionController : IDisposable
         throw new InvalidOperationException("ADB client is not connected.");
     }
 
-    private void TryRestoreWmOnActiveLink()
+    private static void TryRestoreWmOnDetachedLink(
+        bool appliedWmOverride,
+        ScrcpyDisplayMetrics? origMetrics,
+        AdbClient? adbClient,
+        AdbHostBridgeClient? usbBridge,
+        string? usbSerial)
     {
-        if (!_appliedWmOverride) return;
-        _appliedWmOverride = false;
-        var restoreCmd = ScrcpyResolutionPlanner.BuildRestoreWmCommand(_deviceProbe?.DisplayMetrics);
+        if (!appliedWmOverride) return;
+        var restoreCmd = ScrcpyResolutionPlanner.BuildRestoreWmCommand(origMetrics);
         try
         {
-            if (_adbClient is not null)
+            if (adbClient is not null)
             {
-                var task = Task.Run(() => _adbClient.ExecShell(restoreCmd));
+                var task = Task.Run(() => adbClient.ExecShell(restoreCmd));
                 task.Wait(1500);
             }
-            else if (_usbBridge is not null && !string.IsNullOrWhiteSpace(_usbSerial))
+            else if (usbBridge is not null && !string.IsNullOrWhiteSpace(usbSerial))
             {
                 using var cts = new CancellationTokenSource(1500);
-                ExecShellViaActiveLinkAsync(restoreCmd, cts.Token).GetAwaiter().GetResult();
+                using var tcp = usbBridge.OpenServerServiceAsync(usbSerial, $"shell:{restoreCmd}", cts.Token)
+                    .GetAwaiter().GetResult();
+                using var sr = new StreamReader(tcp.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
+                sr.ReadToEndAsync(cts.Token).GetAwaiter().GetResult();
             }
         }
         catch { }
@@ -746,7 +753,7 @@ public sealed class ScrcpySessionController : IDisposable
     {
         lock (_gate)
         {
-            if (_protocol is null) throw new InvalidOperationException("Session is not connected.");
+            if (_protocol is null) throw new InvalidOperationException("Not connected.");
             if (_recorder is { IsRecording: true }) return _recorder.OutputPath;
             var target = outputPath ?? ScrcpyMp4Recorder.BuildDefaultRecordingPath(_protocol.DeviceName);
             var w = _videoDecoder?.Width ?? 1080;
@@ -830,42 +837,93 @@ public sealed class ScrcpySessionController : IDisposable
 
     public void Disconnect()
     {
+        CancellationTokenSource? sessionCts;
+        CancellationTokenSource? streamCts;
+        ScrcpyControlDispatcher? controlDispatcher;
+        ScrcpyMp4Recorder? recorder;
+        ScrcpyProtocolSession? protocol;
+        ScrcpyAudioPlayer? audioPlayer;
+        MediaFoundationVideoDecoder? videoDecoder;
+        AdbClient? adbClient;
+        AdbHostBridgeClient? usbBridge;
+        string? usbSerial;
+        IAdbTransport? transport;
+        AdbKeyPair? keyPair;
+        bool appliedWmOverride;
+        ScrcpyDisplayMetrics? origMetrics;
+
         lock (_gate)
         {
-            try { _sessionCts?.Cancel(); } catch { }
-            try { _streamCts?.Cancel(); } catch { }
-            try { _controlDispatcher?.Dispose(); } catch { }
+            sessionCts = _sessionCts;
+            _sessionCts = null;
+            streamCts = _streamCts;
+            _streamCts = null;
+            controlDispatcher = _controlDispatcher;
             _controlDispatcher = null;
-            try { _recorder?.Finish(); } catch { }
+            recorder = _recorder;
             _recorder = null;
-            try { _protocol?.Dispose(); } catch { }
+            protocol = _protocol;
             _protocol = null;
-            try { _audioPlayer?.Dispose(); } catch { }
+            audioPlayer = _audioPlayer;
             _audioPlayer = null;
-            try { _videoDecoder?.Dispose(); } catch { }
+            videoDecoder = _videoDecoder;
             _videoDecoder = null;
 
-            // Unconditional lossless wm size/density restore BEFORE closing ADB/USB transport
-            TryRestoreWmOnActiveLink();
+            appliedWmOverride = _appliedWmOverride;
+            _appliedWmOverride = false;
+            origMetrics = _deviceProbe?.DisplayMetrics;
 
-            try { _adbClient?.Dispose(); } catch { }
+            adbClient = _adbClient;
             _adbClient = null;
             _syncClient = null;
+            usbBridge = _usbBridge;
             _usbBridge = null;
+            usbSerial = _usbSerial;
             _usbSerial = null;
-            try { _transport?.Dispose(); } catch { }
+            transport = _transport;
             _transport = null;
-            try { _keyPair?.Dispose(); } catch { }
+            keyPair = _keyPair;
             _keyPair = null;
-            try { _streamCts?.Dispose(); } catch { }
-            _streamCts = null;
-            try { _sessionCts?.Dispose(); } catch { }
-            _sessionCts = null;
             _adaptiveMonitor = null;
             _lastAppliedResW = 0;
             _lastAppliedResH = 0;
         }
+
+        try { sessionCts?.Cancel(); } catch { }
+        try { streamCts?.Cancel(); } catch { }
         SetState(ScrcpySessionState.Disconnected, null);
+
+        var hasResources = controlDispatcher is not null ||
+            recorder is not null ||
+            protocol is not null ||
+            audioPlayer is not null ||
+            videoDecoder is not null ||
+            adbClient is not null ||
+            usbBridge is not null ||
+            transport is not null ||
+            keyPair is not null ||
+            streamCts is not null ||
+            sessionCts is not null;
+
+        if (!hasResources) return;
+
+        // Offload blocking network wm restore (1.5s bounded) and transport teardown so WPF UI never stalls
+        _ = Task.Run(() =>
+        {
+            try { controlDispatcher?.Dispose(); } catch { }
+            try { recorder?.Finish(); } catch { }
+            try { protocol?.Dispose(); } catch { }
+            try { audioPlayer?.Dispose(); } catch { }
+            try { videoDecoder?.Dispose(); } catch { }
+
+            TryRestoreWmOnDetachedLink(appliedWmOverride, origMetrics, adbClient, usbBridge, usbSerial);
+
+            try { adbClient?.Dispose(); } catch { }
+            try { transport?.Dispose(); } catch { }
+            try { keyPair?.Dispose(); } catch { }
+            try { streamCts?.Dispose(); } catch { }
+            try { sessionCts?.Dispose(); } catch { }
+        });
     }
 
     private void RunVideoLoop(CancellationToken ct)

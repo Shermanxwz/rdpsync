@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -270,10 +272,13 @@ fun ScrcpySessionRoute(
             .background(CanvasBackdrop)
             .imePadding(),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    controller.onClientViewportChanged(size.width, size.height)
+                },
         ) {
             // Invisible 1dp native direct-stream IME bridge (zero popup dialog, native phone typing speed)
             AndroidView(
@@ -297,13 +302,17 @@ fun ScrcpySessionRoute(
             } else {
                 9f / 19.5f
             }
+            val containerAspect = if (maxHeight.value > 0f) {
+                maxWidth.value / maxHeight.value
+            } else {
+                9f / 19.5f
+            }
             val surfaceModifier = if (scaleMode == ScrcpyDisplayScaleMode.FILL) {
                 Modifier.fillMaxSize()
             } else {
                 Modifier
                     .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .aspectRatio(videoAspect)
+                    .aspectRatio(videoAspect, matchHeightConstraintsFirst = containerAspect > videoAspect)
             }
 
             AndroidView(
@@ -324,7 +333,6 @@ fun ScrcpySessionRoute(
 
                             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                                 controller.attachSurface(holder.surface)
-                                controller.onClientViewportChanged(width, height)
                             }
 
                             override fun surfaceDestroyed(holder: SurfaceHolder) {

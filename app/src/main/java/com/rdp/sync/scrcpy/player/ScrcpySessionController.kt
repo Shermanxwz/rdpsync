@@ -7,6 +7,7 @@ import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Environment
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.Surface
 import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
@@ -591,47 +592,49 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         launchProfile: ScrcpyProfile,
         probe: ScrcpyDeviceProbe?,
         summaryLabel: String?,
-    ) = streamRestartMutex.withLock {
-        val client = adbClient ?: return
-        if (closed.get()) return
-        isHotRestarting.set(true)
-        try {
-            // Cancel old stream reader jobs and close old protocol/dispatcher/audio without touching ADB/SSH
-            synchronized(streamLoopJobs) {
-                streamLoopJobs.forEach { it.cancel() }
-                streamLoopJobs.clear()
-            }
-            runCatching { controlDispatcher?.close() }
-            controlDispatcher = null
-            runCatching { audioPlayer?.close() }
-            audioPlayer = null
-            runCatching { videoDecoder?.close() }
-            videoDecoder = null
-            runCatching { protocolSession?.close() }
-            protocolSession = null
-            imeUhidKeyboardRegistered = false
+    ) {
+        streamRestartMutex.withLock {
+            val client = adbClient ?: return@withLock
+            if (closed.get()) return@withLock
+            isHotRestarting.set(true)
+            try {
+                // Cancel old stream reader jobs and close old protocol/dispatcher/audio without touching ADB/SSH
+                synchronized(streamLoopJobs) {
+                    streamLoopJobs.forEach { it.cancel() }
+                    streamLoopJobs.clear()
+                }
+                runCatching { controlDispatcher?.close() }
+                controlDispatcher = null
+                runCatching { audioPlayer?.close() }
+                audioPlayer = null
+                runCatching { videoDecoder?.close() }
+                videoDecoder = null
+                runCatching { protocolSession?.close() }
+                protocolSession = null
+                imeUhidKeyboardRegistered = false
 
-            currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
-            windowFramesRendered.set(0)
-            windowMaxFrameIntervalMs.set(0L)
-            lastFrameRenderedMs.set(0L)
+                currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
+                windowFramesRendered.set(0)
+                windowMaxFrameIntervalMs.set(0L)
+                lastFrameRenderedMs.set(0L)
 
-            startProtocolAndPipelines(
-                client = client,
-                baseProfile = baseProfile,
-                launchProfile = launchProfile,
-                probe = probe,
-                summaryLabel = summaryLabel,
-            )
-        } catch (ex: Exception) {
-            if (!closed.get()) {
-                _uiState.value = _uiState.value.copy(
-                    phase = ScrcpyConnectionPhase.DISCONNECTED,
-                    errorMessage = ex.message,
+                startProtocolAndPipelines(
+                    client = client,
+                    baseProfile = baseProfile,
+                    launchProfile = launchProfile,
+                    probe = probe,
+                    summaryLabel = summaryLabel,
                 )
+            } catch (ex: Exception) {
+                if (!closed.get()) {
+                    _uiState.value = _uiState.value.copy(
+                        phase = ScrcpyConnectionPhase.DISCONNECTED,
+                        errorMessage = ex.message,
+                    )
+                }
+            } finally {
+                isHotRestarting.set(false)
             }
-        } finally {
-            isHotRestarting.set(false)
         }
     }
 
@@ -1126,47 +1129,36 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             streamLoopJobs.clear()
         }
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
-        restoreWmOverrideLocked()
-        runCatching {
-            val client = adbClient
-            val restore = savedRemoteShowImeSetting
-            if (client != null && restore != null) {
-                if (restore == "null" || restore.isBlank()) {
-                    client.execShell("settings delete secure show_ime_with_hard_keyboard")
-                } else if (restore == "0" || restore == "1") {
-                    client.execShell("settings put secure show_ime_with_hard_keyboard $restore")
-                }
-            }
-        }
+
+        val wasAppliedWm = appliedWmOverride
+        val origMetrics = originalDisplayMetrics
+        appliedWmOverride = false
+        originalDisplayMetrics = null
+        lastPlannedResolution = null
+
+        val restoreShowIme = savedRemoteShowImeSetting
         savedRemoteShowImeSetting = null
-        runCatching {
-            val dispatcher = controlDispatcher
-            if (dispatcher != null) {
-                if (_uiState.value.uhidActive) {
-                    dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID)
-                    dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.MOUSE_ID)
-                } else if (imeUhidKeyboardRegistered) {
-                    dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID)
-                }
-                dispatcher.drainForTest(150L)
-            }
-        }
+
+        val wasUhidActive = _uiState.value.uhidActive
+        val wasImeUhid = imeUhidKeyboardRegistered
         imeUhidKeyboardRegistered = false
-        runCatching { controlDispatcher?.close() }
+
+        val detachedDispatcher = controlDispatcher
         controlDispatcher = null
-        runCatching { recorder?.stopRecording() }
+        val detachedRecorder = recorder
         recorder = null
-        runCatching { audioPlayer?.close() }
+        val detachedAudio = audioPlayer
         audioPlayer = null
-        runCatching { videoDecoder?.close() }
+        val detachedVideo = videoDecoder
         videoDecoder = null
-        runCatching { protocolSession?.close() }
+        val detachedProtocol = protocolSession
         protocolSession = null
         syncClient = null
-        runCatching { adbClient?.close() }
+        val detachedClient = adbClient
         adbClient = null
-        runCatching { transport?.close() }
+        val detachedTransport = transport
         transport = null
+
         runtimeMonitor = null
         latestProbe = null
         latestDecision = null
@@ -1176,6 +1168,89 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         if (!closed.get() && _uiState.value.phase != ScrcpyConnectionPhase.IDLE) {
             _uiState.value = _uiState.value.copy(phase = ScrcpyConnectionPhase.DISCONNECTED)
         }
+
+        val hasWork = detachedClient != null ||
+            detachedTransport != null ||
+            detachedDispatcher != null ||
+            detachedRecorder != null ||
+            detachedAudio != null ||
+            detachedVideo != null ||
+            detachedProtocol != null
+        if (hasWork) {
+            val teardown = Runnable {
+                teardownResources(
+                    client = detachedClient,
+                    transport = detachedTransport,
+                    dispatcher = detachedDispatcher,
+                    recorder = detachedRecorder,
+                    audioPlayer = detachedAudio,
+                    videoDecoder = detachedVideo,
+                    protocolSession = detachedProtocol,
+                    appliedWm = wasAppliedWm,
+                    origMetrics = origMetrics,
+                    restoreShowIme = restoreShowIme,
+                    uhidActive = wasUhidActive,
+                    imeUhidRegistered = wasImeUhid,
+                )
+            }
+            val isMainThread = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(false)
+            if (isMainThread) {
+                Thread(teardown, "scrcpy-teardown").apply {
+                    isDaemon = true
+                    start()
+                }
+            } else {
+                teardown.run()
+            }
+        }
+    }
+
+    private fun teardownResources(
+        client: AdbClient?,
+        transport: AdbTransport?,
+        dispatcher: ScrcpyControlDispatcher?,
+        recorder: ScrcpyMp4Recorder?,
+        audioPlayer: ScrcpyAudioPlayer?,
+        videoDecoder: ScrcpyVideoDecoder?,
+        protocolSession: ScrcpyProtocolSession?,
+        appliedWm: Boolean,
+        origMetrics: DisplayMetricsProbe?,
+        restoreShowIme: String?,
+        uhidActive: Boolean,
+        imeUhidRegistered: Boolean,
+    ) {
+        if (appliedWm && client != null) {
+            runCatching {
+                client.execShell(ScrcpyResolutionPlanner.buildRestoreCommand(origMetrics))
+            }
+        }
+        if (client != null && restoreShowIme != null) {
+            runCatching {
+                if (restoreShowIme == "null" || restoreShowIme.isBlank()) {
+                    client.execShell("settings delete secure show_ime_with_hard_keyboard")
+                } else if (restoreShowIme == "0" || restoreShowIme == "1") {
+                    client.execShell("settings put secure show_ime_with_hard_keyboard $restoreShowIme")
+                }
+            }
+        }
+        if (dispatcher != null) {
+            runCatching {
+                if (uhidActive) {
+                    dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID)
+                    dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.MOUSE_ID)
+                } else if (imeUhidRegistered) {
+                    dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID)
+                }
+                dispatcher.drainForTest(150L)
+            }
+            runCatching { dispatcher.close() }
+        }
+        runCatching { recorder?.stopRecording() }
+        runCatching { audioPlayer?.close() }
+        runCatching { videoDecoder?.close() }
+        runCatching { protocolSession?.close() }
+        runCatching { client?.close() }
+        runCatching { transport?.close() }
     }
 
     override fun close() {
