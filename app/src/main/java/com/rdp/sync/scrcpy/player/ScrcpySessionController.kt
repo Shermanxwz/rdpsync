@@ -165,7 +165,13 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val connectionGeneration = AtomicLong()
     private var connectionJob: Job? = null
     private var tapProbeJob: Job? = null
-    private var lastTap: Pair<Long, Float>? = null
+    internal data class KeyboardAction(val tap: Long, val type: Int?, val anchor: Float)
+    private val _keyboardAction = kotlinx.coroutines.flow.MutableStateFlow<KeyboardAction?>(null)
+    internal val keyboardAction = _keyboardAction.asStateFlow()
+    private var tapNumber = 0L
+    private var previousEditor: ScrcpyEditorFocus.Sample? = null
+    private var lastShowId: String? = null
+    private var lastEditorTap: Pair<Long, Float>? = null
     private var localEditorOpen = false
     @Volatile private var keyboardSyncJob: Job? = null
     @Volatile private var keyboardSuppressed = false
@@ -854,6 +860,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     fun sendTapKey(keycode: Int) {
+        if (keycode == KeyEvent.KEYCODE_HOME || keycode == KeyEvent.KEYCODE_APP_SWITCH ||
+            keycode == KeyEvent.KEYCODE_BACK || keycode == KeyEvent.KEYCODE_POWER) cancelInputProbe()
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         dispatcher.enqueueKeycode(KeyEvent.ACTION_DOWN, keycode)
@@ -861,6 +869,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     fun sendBackOrScreenOn() {
+        cancelInputProbe()
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         dispatcher.enqueueBackOrScreenOn(KeyEvent.ACTION_DOWN)
@@ -935,7 +944,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     @Synchronized fun cancelInputProbe() {
-        lastTap = null
+        tapNumber++
+        _keyboardAction.value = null
+        lastEditorTap = null
         tapProbeJob?.cancel()
         tapProbeJob = null
     }
@@ -952,9 +963,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         if (closed.get() || state.isCameraMode || state.phase != ScrcpyConnectionPhase.CONNECTED) return false
         setLocalImeTakeover(true)
         localEditorOpen = true
-        lastTap?.let { (time, anchor) ->
-            if (SystemClock.elapsedRealtime() - time in 0..3_000L) probeAnchor(anchor)
-        }
+        val anchor = lastEditorTap?.takeIf { SystemClock.elapsedRealtime() - it.first in 0..3_000L }?.second
+        cancelInputProbe()
+        _uiState.update { it.copy(remoteInputAnchor = anchor) }
         return true
     }
 
@@ -971,30 +982,41 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Synchronized fun onRemoteScreenTapped(anchor: Float) {
         val st = _uiState.value
         if (st.phase != ScrcpyConnectionPhase.CONNECTED || st.isCameraMode) return
-        lastTap = SystemClock.elapsedRealtime() to anchor
-        if (localEditorOpen && localImeRequested) probeAnchor(anchor)
-    }
-
-    // Only used to pan an already open editor. No remote state may summon an IME
-    // or synthesize Back. Navigation and stale input history must be harmless.
-    private fun probeAnchor(anchor: Float) {
+        if (!localImeRequested) return
         val client = adbClient ?: return
-        tapProbeJob?.cancel()
+        cancelInputProbe()
+        val id = tapNumber
+        val started = SystemClock.elapsedRealtime()
         tapProbeJob = scope.launch {
-            delay(220L)
+            // One bounded query after UP, never poll navigation or block the control queue.
+            delay(145L)
             val out = runCatching {
-                client.execShell(
-                    "dumpsys input_method | sed '/StartInput History/q' | " +
-                        "grep -oE 'mInputShown=(true|false)|mShowRequested=(true|false)|inputType=0x[0-9a-fA-F]+' | head -n 8",
-                    timeoutMs = 2_500L,
-                )
+                client.execShell(ScrcpyEditorFocus.QUERY, timeoutMs = 1_300L)
             }.getOrNull() ?: return@launch
-            val valid = ScrcpyEditorFocus.hasEditor(out)
+            val age = SystemClock.elapsedRealtime() - started
+            val sample = ScrcpyEditorFocus.sample(out, (age + 120L).coerceAtMost(900L))
             synchronized(this@ScrcpySessionController) {
-                if (!isActive || client !== adbClient || !localImeRequested || !localEditorOpen) return@launch
-                _uiState.update { it.copy(remoteInputAnchor = anchor.takeIf { valid }) }
+                if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
+                    age > 1_400L || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
+                val open = sample.shouldOpen(previousEditor, lastShowId, !imeUhidKeyboardRegistered)
+                previousEditor = sample
+                lastShowId = sample.requestId ?: lastShowId
+                if (open) {
+                    lastEditorTap = started to anchor
+                    _keyboardAction.value = KeyboardAction(id, sample.inputType, anchor)
+                } else if (localEditorOpen && (sample.hidden || sample.inputType == null && sample.sequence != null)) {
+                    _keyboardAction.value = KeyboardAction(id, null, anchor)
+                }
             }
         }
+    }
+
+    @Synchronized internal fun acceptKeyboardAction(action: KeyboardAction): Boolean {
+        if (!_keyboardAction.compareAndSet(action, null) || action.tap != tapNumber ||
+            !localImeRequested || closed.get() || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return false
+        localEditorOpen = action.type != null
+        _uiState.update { it.copy(remoteInputAnchor = action.anchor.takeIf { localEditorOpen }) }
+        return true
     }
 
     // Only queue local work while holding the controller lock. Never wait for the
@@ -1224,7 +1246,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         connectionJob?.cancel()
         connectionJob = null
         activeProfile = null
-        lastTap = null
+        cancelInputProbe()
+        previousEditor = null
+        lastShowId = null
         localEditorOpen = false
         composing = false
         lastEditingMs.set(0L)

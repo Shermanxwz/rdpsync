@@ -6,6 +6,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScrcpyEditorFocusTest {
+    private val live = """
+        now=2026-04-01 12:00:00.300000000
+        mCurSeq=7
+        mCurFocusedWindow=android.os.BinderProxy@acbd
+        mInputShown=true
+        StartInput #3
+        inputType=0x0
+        StartInput #4
+        time=2026-04-01 12:00:00.121
+        reason=CHECK_FOCUS
+        inputType=0x12
+        SoftInputShowHideHistory #4
+        time=2026-04-01 12:00:00.132
+        reason=SHOW_SOFT_INPUT
+    """.trimIndent()
+
+    @Test fun consumeOnlyFreshExplicitRequestsFromTheLatestEditor() {
+        val current = ScrcpyEditorFocus.sample(live, 350)
+        assertTrue(current.inputType == 0x12)
+        assertTrue(current.shouldOpen(null, null, false))
+        assertFalse(current.shouldOpen(null, "4", false))
+        for (stale in listOf(
+            live.replace("12:00:00.300", "12:00:02.300"),
+            live.replace("SHOW_SOFT_INPUT", "SHOW_AUTO_EDITOR_FORWARD_NAV"),
+            live.replace("SHOW_SOFT_INPUT", "SHOW_SETTINGS_ON_CHANGE"),
+            live.replace("0x12", "0x0"),
+            live.replace("mInputShown=true", "mInputShown=false"),
+            live + "\nSoftInputShowHideHistory #5\nreason=HIDE_SOFT_INPUT",
+        )) assertFalse(ScrcpyEditorFocus.sample(stale, 350).shouldOpen(null, null, false))
+    }
+
+    @Test fun missingShowHistoryNeedsSameWindowAndAFreshFocusTransition() {
+        val sample = ScrcpyEditorFocus.sample(live.substringBefore("SoftInputShowHideHistory"), 350)
+        assertFalse(sample.shouldOpen(null, null, false))
+        assertFalse(sample.shouldOpen(sample, null, false))
+        val empty = sample.copy(inputType = null, sequence = "6")
+        assertTrue(sample.shouldOpen(empty, null, false))
+        assertFalse(sample.shouldOpen(empty.copy(windowId = "ab"), null, false))
+    }
+
     @Test fun staleOrIncompleteEditorMetadataNeverJustifiesPanning() {
         listOf(
             "", "mInputShown=true", "mShowRequested=true", "inputType=0x1",

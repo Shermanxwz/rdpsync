@@ -46,6 +46,9 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
         private set
     @Volatile var keyboardTransitions = 0
         private set
+    @Volatile var editorTapped = false
+    @Volatile var requestedRemote = 0
+    @Volatile var showNumber = 0
     @Volatile var focusQueries = 0
         private set
     @Volatile var touches = 0
@@ -101,7 +104,11 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     dst == "shell:settings put $key 1" -> { imePreference = 1; "" }
                                     "dumpsys input_method" in dst -> {
                                         focusQueries++
-                                        "mShowRequested=true\nmInputShown=true\ninputType=0x0\ninputType=0x1"
+                                        if (editorTapped) {
+                                            "now=2026-04-01 12:00:00.300000000\nmInputShown=true\n" +
+                                                "StartInput #4\ninputType=0x1\nSoftInputShowHideHistory #$showNumber\n" +
+                                                "time=2026-04-01 12:00:00.180\nreason=SHOW_SOFT_INPUT"
+                                        } else "mShowRequested=true\nmInputShown=true\ninputType=0x0\ninputType=0x1"
                                     }
                                     else -> "fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n__SEP__\n1\n"
                                 }

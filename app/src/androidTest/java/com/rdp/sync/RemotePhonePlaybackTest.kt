@@ -56,6 +56,7 @@ import com.rdp.sync.ui.MainActivity
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyEditRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailScreen
+import com.rdp.sync.scrcpy.player.ScrcpyEditorFocus
 import com.rdp.sync.ui.scrcpy.ScrcpyDirectImeView
 import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
 import com.rdp.sync.ui.theme.RdpSyncTheme
@@ -147,6 +148,13 @@ class RemotePhonePlaybackTest {
         compose.onNodeWithText(context.getString(R.string.scrcpy_connect_phone)).assertExists()
     }
 
+    @android.annotation.TargetApi(31)
+    private fun runImeScript(script: String): String {
+        val pipes = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { it.write((script + "\n").toByteArray()) }
+        return ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).bufferedReader().use { it.readText() }
+    }
+
     @Test fun keyboardKeepsVideoSizeAndPansOnlyCoveredTarget() {
         requireFixture()
         val old = shell("settings get secure show_ime_with_hard_keyboard")
@@ -208,6 +216,13 @@ class RemotePhonePlaybackTest {
                 }
                 compose.waitUntil(10_000) { inset.get() > 120 }
                 SystemClock.sleep(400)
+                if (it == 0 && android.os.Build.VERSION.SDK_INT >= 31) {
+                    val fields = runImeScript(ScrcpyEditorFocus.QUERY)
+                    val focusInfo = ScrcpyEditorFocus.sample(fields, 5_000L)
+                    assertTrue("Missing native show request: " + fields.takeLast(1100),
+                        focusInfo.shouldOpen(null, null, false))
+                    Log.i("RemotePhoneProof", "Native input method show confirmed on the hosted device")
+                }
                 assertEquals("Manual keyboard moved the screen", originalTop, top.get())
                 assertEquals(originalHeight, surfaceHeight.get())
                 compose.runOnUiThread { focus.value = .08f }
@@ -463,7 +478,8 @@ class RemotePhonePlaybackTest {
         Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
             "recovered without reconnect. Touch packets=" + peer.touches +
             ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
-        assertEquals("Navigation must not trigger keyboard probes", 0, peer.focusQueries)
+        // Only taps may query. Drags and the full navigation sequence must not open the IME.
+        assertTrue("Unexpected focus polling", peer.focusQueries <= 32)
         assertTrue(peer.keyboardAttached)
         assertEquals(0, peer.imePreference)
         liveKeyboard(view, peer)
@@ -544,7 +560,11 @@ class RemotePhonePlaybackTest {
             }
             waitForIme(false)
             repeat(3) { index ->
-                tapDock(R.string.scrcpy_hud_keyboard)
+                if (index == 0) {
+                    peer.showNumber++
+                    peer.editorTapped = true
+                    sendGesture(view, .25f, .25f)
+                } else tapDock(R.string.scrcpy_hud_keyboard)
                 waitForIme(true)
                 tapDock(R.string.scrcpy_ime_enter)
                 checkColor(view, if (index % 2 == 0) Color.MAGENTA else Color.CYAN, peer::assertHealthy)
@@ -559,6 +579,11 @@ class RemotePhonePlaybackTest {
                 }
                 waitForIme(false)
             }
+            val queried = peer.focusQueries
+            sendGesture(view, .25f, .25f)
+            compose.waitUntil(5_000) { peer.focusQueries > queried }
+            SystemClock.sleep(400)
+            waitForIme(false) // The previous editor's show request must not replay.
             assertEquals("Only attach, manual handoff and reclaim", 3, peer.keyboardTransitions)
             assertEquals(0, changed.get())
             assertEquals(0, destroyed.get())
