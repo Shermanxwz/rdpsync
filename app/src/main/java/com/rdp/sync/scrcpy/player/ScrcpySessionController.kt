@@ -275,9 +275,19 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 synchronized(this@ScrcpySessionController) {
                     if (!current()) return@launch
                     adbClient = client
-                    remoteImeSetting = ScrcpyRemoteImeSetting { command ->
-                        client.execShell(command, timeoutMs = 2_500L)
-                    }
+                    fun script(name: String) = appContext.assets.open("phone-input/$name.sh").bufferedReader().use { it.readText() }
+                    remoteImeSetting = ScrcpyRemoteImeSetting(
+                        acquire = {
+                            val link = client.openStream("shell:" + script("lease"), timeoutMs = 2_500L)
+                            ScrcpyImeLease(link, scope) {
+                                if (client === adbClient) keyboardSuppressed = false
+                            }
+                        },
+                        show = {
+                            val result = client.execShell(script("show"), timeoutMs = 2_500L)
+                            check(result.trim() == "OK")
+                        },
+                    ) { command -> client.execShell(command, timeoutMs = 2_500L) }
                 }
                 client.connect(
                     onAwaitingDeviceAuth = {
@@ -940,7 +950,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         localImeRequested = enabled
         if (!enabled) clearRemoteInputFocus()
         _uiState.update { it.copy(localImeTakeover = enabled) }
-        updateRemoteKeyboardLocked(controlDispatcher ?: return, latestProbe?.uhidAvailable == true)
+        updateRemoteKeyboardLocked(controlDispatcher ?: return, latestProbe?.uhidAvailable == true, reveal = !enabled)
     }
 
     @Synchronized fun cancelInputProbe() {
@@ -1024,6 +1034,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private fun updateRemoteKeyboardLocked(
         dispatcher: ScrcpyControlDispatcher,
         uhidAllowed: Boolean,
+        reveal: Boolean = false,
     ) {
         if (localImeRequested && uhidAllowed && !imeUhidKeyboardRegistered) {
             dispatcher.enqueueUhidCreate(
@@ -1040,12 +1051,17 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
         val setting = remoteImeSetting ?: return
         val session = protocolSession
-        val requested = localImeRequested && imeUhidKeyboardRegistered
-        setting.request(requested)
+        val requested = localImeRequested
+        setting.request(requested, useSoftware = !uhidAllowed, reveal = reveal)
         keyboardSyncJob = scope.launch {
             val applied = syncKeyboardSetting(setting)
-            if (isActive && session === protocolSession && requested == imeUhidKeyboardRegistered) {
+            if (isActive && session === protocolSession && requested == localImeRequested) {
                 keyboardSuppressed = requested && applied
+                if (reveal && !applied) launch(Dispatchers.Main) {
+                    if (session === protocolSession && !localImeRequested) android.widget.Toast.makeText(
+                        appContext, com.rdp.sync.R.string.scrcpy_ime_show_failed, android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
             }
         }
     }

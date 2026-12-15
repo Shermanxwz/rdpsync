@@ -152,6 +152,7 @@ def run_peer(listener, report):
         touch = bytearray()
         drags, taps, path, keys, back = [], [], [], [], []
         ime, switches, commits = [1], [], []
+        requests = []
         stat = bytearray()
 
         def send(code, client=0, buf=b""):
@@ -196,6 +197,11 @@ def run_peer(listener, report):
                     send(b"OKAY", client)
                     if dest.startswith(b"shell:"):
                         if b"app_process" in dest:
+                            continue
+                        if b"key=show_ime_with_hard_keyboard" in dest:
+                            requests.append(ime[-1])
+                            send(b"WRTE", client, b"OK")
+                            send(b"CLSE", client)
                             continue
                         if dest.startswith(b"shell:settings "):
                             key = b"secure show_ime_with_hard_keyboard"
@@ -312,11 +318,12 @@ def run_peer(listener, report):
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
-                      keyboard_switches=switches, ime_values=ime, text_types=[kind for kind, _ in commits],
+                      keyboard_switches=switches, remote_requests=requests, ime_values=ime, text_types=[kind for kind, _ in commits],
                       control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
+        assert requests == [1], "Expected one explicit remote request after restoration"
         assert switches == [12, 14, 12] and ime == [1, 0, 1, 0, 1], "Keyboard lease not restored"
         assert commits == [(9, "拼音🙂"), (1, "A4!")], "Unexpected text commits"
         assert keys == back == [0, 1] * CYCLES

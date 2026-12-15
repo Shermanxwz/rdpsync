@@ -274,11 +274,6 @@ public sealed class ScrcpySessionController : IDisposable
                 NoticeRaised?.Invoke("远端设备无 /dev/uhid 权限，已自动降级为 Inject 输入模式。");
             }
 
-            else if (LocalImeTakeover && !UhidAvailable)
-            {
-                NoticeRaised?.Invoke("本机输入已开启，当前设备可能需要手动收起软键盘。");
-            }
-
             if (_protocol.AudioDegraded)
                 NoticeRaised?.Invoke("远端设备不支持音频采集，已自动降级为纯画面模式。");
         }
@@ -297,7 +292,7 @@ public sealed class ScrcpySessionController : IDisposable
             _controlDispatcher.DispatchError += ex => StreamFailed(session, ex.Message);
             lock (_gate)
             {
-                if (_protocol == session && profile.VideoSource == ScrcpyVideoSource.Display && UhidAvailable)
+                if (_protocol == session && profile.VideoSource == ScrcpyVideoSource.Display)
                 {
                     // Capture this link, never a replacement established by a rapid reconnect.
                     var adb = _adbClient;
@@ -305,8 +300,10 @@ public sealed class ScrcpySessionController : IDisposable
                     var serial = _usbSerial;
                     _keyboard ??= new ScrcpyRemoteKeyboard(
                         command => KeyboardShellAsync(adb, usb, serial, command),
-                        () => NoticeRaised?.Invoke("无法修改被控端键盘设置，请手动收起被控端软键盘。"));
-                    _ = _keyboard.Update(LocalImeTakeover, _controlDispatcher.EnqueueControl);
+                        () => NoticeRaised?.Invoke(LocalImeTakeover ? "本机输入已开启，设备未允许隐藏远端键盘。" : "请轻点被控端输入框以显示键盘。"),
+                        () => ScrcpyImeLease.OpenAsync(adb, usb, serial,
+                            () => NoticeRaised?.Invoke("与被控端的键盘控制连接已中断。")));
+                    _ = _keyboard.Update(LocalImeTakeover, UhidAvailable ? _controlDispatcher.EnqueueControl : null);
                 }
             }
         }
@@ -679,9 +676,10 @@ public sealed class ScrcpySessionController : IDisposable
         lock (_gate)
         {
             if (_baseProfile?.VideoSource != ScrcpyVideoSource.Display || State != ScrcpySessionState.Connected) return;
+            if (LocalImeTakeover == enabled) return;
             LocalImeTakeover = enabled;
             if (_keyboard != null && _controlDispatcher is { } dispatcher)
-                _ = _keyboard.Update(enabled, dispatcher.EnqueueControl);
+                _ = _keyboard.Update(enabled, UhidAvailable ? dispatcher.EnqueueControl : null, reveal: !enabled);
         }
     }
 

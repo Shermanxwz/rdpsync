@@ -13,6 +13,27 @@ class ScrcpyRemoteImeSettingTest {
     private val put = "settings put secure show_ime_with_hard_keyboard"
     private val delete = "settings delete secure show_ime_with_hard_keyboard"
 
+    @Test fun noHardwareLeaseIsReleasedBeforeOneExplicitShowAndNeverShownOnDisconnect() {
+        val seen = mutableListOf<String>()
+        val mode = ScrcpyRemoteImeSetting(
+            acquire = { seen += "lease"; java.io.Closeable { seen += "release" } },
+            show = { seen += "reveal" },
+        ) { error("Software-only takeover should not change hard keyboard preferences") }
+        mode.request(false)
+        mode.reconcile()
+        mode.request(true, useSoftware = true)
+        mode.reconcile()
+        mode.reconcile()
+        mode.request(false, reveal = true)
+        mode.reconcile()
+        mode.reconcile()
+        mode.request(true, useSoftware = true)
+        mode.reconcile()
+        mode.retire()
+        mode.reconcile()
+        assertEquals(listOf("lease", "release", "reveal", "lease", "release"), seen)
+    }
+
     @Test fun neverWriteWhenNoChangeOrUnknownSetting() {
         for (initial in listOf("0", "", "Permission denied")) {
             val seen = mutableListOf<String>()

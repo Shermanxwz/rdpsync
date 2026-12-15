@@ -213,6 +213,8 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
             val imm = context.getSystemService(InputMethodManager::class.java)
             if (hasFocus() && imm?.isActive(editor) == true) {
                 opening = false
+                // A view served while unarmed may still have a TYPE_NULL connection.
+                imm.restartInput(editor)
                 imm.showSoftInput(editor, 0)
             } else if (checks++ < 4) {
                 // Give the input connection time to bind. Never poll an open keyboard.

@@ -343,7 +343,7 @@ public sealed class ScrcpyTabHost : HostBase
             keyboard.Visibility = _profile.VideoSource == ScrcpyVideoSource.Display
                 ? Visibility.Visible : Visibility.Collapsed;
             keyboard.IsEnabled = CanControl;
-            keyboard.Header = _controller.LocalImeTakeover ? "使用被控端键盘" : "本机键盘接管";
+            keyboard.Header = _controller.LocalImeTakeover ? "唤起被控端键盘" : "切回本机键盘";
             for (var i = cameraStart; i < cameraEnd; i++)
                 ((MenuItem)tools.Items[i]).Visibility = _profile.VideoSource == ScrcpyVideoSource.Camera
                     ? Visibility.Visible : Visibility.Collapsed;
@@ -527,9 +527,7 @@ public sealed class ScrcpyTabHost : HostBase
         if (!CanControl || _profile.VideoSource != ScrcpyVideoSource.Display) return;
         ReleaseInput();
         _controller.SetLocalImeTakeover(local);
-        ShowToast(local
-            ? (_controller.UhidAvailable ? "本机键盘已接管" : "本机输入已开启，当前设备需手动收起软键盘")
-            : "已切换到被控端键盘，轻点输入框即可输入");
+        ShowToast(local ? "本机键盘已接管" : "已请求显示被控端键盘");
         Dispatcher.BeginInvoke(() => { if (CanControl && IsVisible) FocusOnMe(); });
     }
 

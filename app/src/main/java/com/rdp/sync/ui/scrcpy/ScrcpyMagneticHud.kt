@@ -447,10 +447,10 @@ fun ScrcpyMagneticHud(
                     ) {
                         if (!isCameraMode) Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (localImeTakeover) Color(0x2B7DDBC9) else Color(0x1C9AB4BA),
+                            color = Color(0x1C9AB4BA),
                             border = BorderStroke(
                                 1.dp,
-                                if (localImeTakeover) Color(0x667DDBC9) else Color(0x339AB4BA),
+                                Color(0x339AB4BA),
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -465,7 +465,7 @@ fun ScrcpyMagneticHud(
                                 Icon(
                                     imageVector = Icons.Default.Keyboard,
                                     contentDescription = null,
-                                    tint = if (localImeTakeover) Color(0xFF7DDBC9) else Color(0xFFAABBC0),
+                                    tint = Color(0xFFAABBC0),
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
@@ -474,7 +474,7 @@ fun ScrcpyMagneticHud(
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (localImeTakeover) Color(0xFF7DDBC9) else Color(0xFFC5D6DA),
+                                    color = Color(0xFFC5D6DA),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,

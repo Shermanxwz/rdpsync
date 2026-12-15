@@ -26,6 +26,8 @@ class ScrcpyEditorFocusTest {
         val current = ScrcpyEditorFocus.sample(live, 350)
         assertTrue(current.inputType == 0x12)
         assertTrue(current.shouldOpen(null, null, false))
+        assertTrue(ScrcpyEditorFocus.sample(live.replace("ShowHideHistory", "ShowHide"), 350)
+            .shouldOpen(null, null, false))
         assertFalse(current.shouldOpen(null, "4", false))
         for (stale in listOf(
             live.replace("12:00:00.300", "12:00:02.300"),

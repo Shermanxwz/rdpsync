@@ -14,8 +14,8 @@ internal object ScrcpyEditorFocus {
         "dumpsys input_method | sed '/mImeTrackerService#History:/q' | grep -oE '" +
         "mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|" +
         "mCurSeq=[0-9]+|m(Cur)?FocusedWindow=android.os.BinderProxy@[0-9a-fA-F]+|" +
-        "StartInput #[0-9]+|SoftInputShowHideHistory #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
-        "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+|imeOptions=0x[0-9a-fA-F]+' | head -n 512"
+        "StartInput #[0-9]+|SoftInputShowHide(History)? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
+        "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+' | head -n 512"
 
     private val type = Regex("inputType=0x([0-9a-fA-F]+)")
     private val window = Regex("m(?:Cur)?FocusedWindow=android.os.BinderProxy@([0-9a-fA-F]+)")
@@ -35,12 +35,11 @@ internal object ScrcpyEditorFocus {
         val recentFocus: Boolean,
     ) {
         fun shouldOpen(before: Sample?, consumed: String?, policyHidden: Boolean): Boolean {
-            if (inputType == null || (hidden && !policyHidden)) return false
-            if (windowId != null && before?.windowId != null && before.windowId != windowId) return false
+            if (inputType == null) return false
             if (recentShow && requestId != consumed) return true
             // Some Android builds omit the visibility history or suppress requests
             // while a hard keyboard is attached. Require a new same-window focus.
-            if (hasHistory && !policyHidden) return false
+            if ((hidden || hasHistory) && !policyHidden) return false
             return recentFocus && windowId != null && windowId == before?.windowId &&
                 sequence != null && sequence != before.sequence && before.inputType == null
         }
@@ -56,7 +55,8 @@ internal object ScrcpyEditorFocus {
         return runCatching { LocalDateTime.parse(value, date) }.getOrNull()
     }
 
-    fun sample(status: String, ageLimitMs: Long): Sample {
+    fun sample(metadata: String, ageLimitMs: Long): Sample {
+        val status = metadata.replace("\r", "").replace("SoftInputShowHide #", "SoftInputShowHideHistory #")
         val header = status.substringBefore("StartInput #").substringBefore("SoftInputShowHideHistory #")
         val start = status.substringBefore("SoftInputShowHideHistory #").substringAfterLast("StartInput #", "")
         val last = request.findAll(status).lastOrNull()

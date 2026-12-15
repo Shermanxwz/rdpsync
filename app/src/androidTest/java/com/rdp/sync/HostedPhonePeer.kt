@@ -102,6 +102,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     dst == "shell:settings get $key" -> imePreference.toString()
                                     dst == "shell:settings put $key 0" -> { imePreference = 0; "" }
                                     dst == "shell:settings put $key 1" -> { imePreference = 1; "" }
+                                    "key=show_ime_with_hard_keyboard" in dst -> { requestedRemote++; "OK" }
                                     "dumpsys input_method" in dst -> {
                                         focusQueries++
                                         if (editorTapped) {
@@ -189,7 +190,9 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     }
                                     else -> error("Unexpected remote phone message $type")
                                 }
-                                if (type != 12 && type != 14) {
+                                // The editor fixture emulates a separate phone. Forwarding that tap
+                                // into our own second display would steal focus from the controller.
+                                if (type != 12 && type != 14 && !(type == 2 && editorTapped)) {
                                     control.getOutputStream().write(bytes, start, batch.position() - start)
                                 }
                             }

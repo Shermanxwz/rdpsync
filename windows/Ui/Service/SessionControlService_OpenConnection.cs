@@ -164,7 +164,7 @@ namespace _1RM.Service
                     {
                         assignTabToken = DateTime.Now.Ticks.ToString();
                     }
-                    tab = this.GetOrCreateTabWindow(assignTabToken);
+                    tab = this.GetOrCreateTabWindow(assignTabToken, protocol);
                     if (tab == null) return;
                     if (tab.IsClosing) return;
                     tab.Show();
@@ -194,7 +194,7 @@ namespace _1RM.Service
             {
                 lock (_dictLock)
                 {
-                    tab = this.GetOrCreateTabWindow(assignTabToken);
+                    tab = this.GetOrCreateTabWindow(assignTabToken, host.ProtocolServer);
                     if (tab == null || tab.IsClosing) return;
                     tab.Show();
                     tab.ShowInTaskbar = true;

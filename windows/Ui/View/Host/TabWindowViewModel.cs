@@ -45,6 +45,7 @@ namespace _1RM.View.Host
         private void ItemsOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
             RaisePropertyChanged(nameof(BtnCloseAllVisibility));
+            View.UpdateHeaderLayout();
             if (Items.Count == 0)
             {
                 View.Hide();
@@ -118,6 +119,8 @@ namespace _1RM.View.Host
                         _selectedItem.PropertyChanged += SelectedItemOnPropertyChanged;
                     if (_selectedItem != null)
                     {
+                        View.UpdateHeaderLayout();
+                        View.RestoreDeviceSize(_selectedItem.Content.ProtocolServer);
                         SetTitle();
                         _selectedItem.Content.OnCanResizeNowChanged += OnCanResizeNowChanged;
 
