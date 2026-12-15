@@ -14,3 +14,5 @@ javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jar" -cp "$tools/core
 (cd "$out"; zip -q editor.apk classes.dex)
 keytool -genkeypair -alias disposable -keystore "$out/test.jks" -storepass disposable -keypass disposable -keyalg RSA -validity 2 -dname CN=Emulator
 "$tools/apksigner" sign --ks "$out/test.jks" --ks-pass pass:disposable --out editor.apk "$out/editor.apk"
+kotlinc app/src/main/java/com/rdp/sync/scrcpy/player/ScrcpyEditorFocus.kt \
+  "$src/Check.kt" -include-runtime -d focus.jar

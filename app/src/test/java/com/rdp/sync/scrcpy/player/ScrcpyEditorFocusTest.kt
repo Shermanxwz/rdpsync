@@ -187,6 +187,31 @@ class ScrcpyEditorFocusTest {
         )) assertFalse(other, tap(other).shouldOpen(null, null, true))
     }
 
+    @Test fun mirroredSystemDismissalBelongsToTheOriginalTapOnly() {
+        val event = live.replace("mInputShown=true", "mInputShown=false") +
+            "\nSoftInputShowHideHistory #5\ntime=2026-04-01 12:00:00.196\nreason=HIDE_BUBBLES" +
+            "\nmDecorViewVisible=false\nmIsInputViewShown=true"
+        for (reason in listOf("HIDE_BUBBLES", "Unknown=19")) {
+            val input = event.replace("HIDE_BUBBLES", reason)
+            val tap = ScrcpyEditorFocus.sample(input, 340)
+            assertTrue(tap.mirrorDismissed && tap.confirmedHidden && tap.canTakeOver(tap.confirmedHidden))
+            assertTrue(tap.requestId == "4" && tap.shouldOpen(null, null, true))
+            assertFalse(tap.shouldOpen(tap, tap.requestId, true))
+            assertFalse(ScrcpyEditorFocus.sample(input, 340, true).mirrorDismissed)
+            val stillVisible = ScrcpyEditorFocus.sample(input.replace("Visible=false", "Visible=true"), 340)
+            assertFalse(stillVisible.mirrorDismissed || stillVisible.canTakeOver(true))
+            assertFalse(ScrcpyEditorFocus.sample(input, 20).mirrorDismissed)
+        }
+        for (reason in listOf("HIDE_SOFT_INPUT_BY_BACK_KEY", "HIDE_MY_SOFT_INPUT", "Unknown=190", "Unknown=18")) {
+            val other = ScrcpyEditorFocus.sample(event.replace("HIDE_BUBBLES", reason), 340)
+            assertFalse(other.mirrorDismissed || other.shouldOpen(null, null, true))
+        }
+        val navigation = ScrcpyEditorFocus.sample(event.replace("CHECK_FOCUS", "WINDOW_FOCUS_GAIN"), 340)
+        assertFalse(navigation.shouldOpen(null, null, true))
+        val late = event.replace("00.196", "01.010").replace("00.300", "01.200")
+        assertFalse(ScrcpyEditorFocus.sample(late, 1_500).mirrorDismissed)
+    }
+
     @Test fun missingShowHistoryNeedsSameWindowAndAFreshFocusTransition() {
         val sample = ScrcpyEditorFocus.sample(live.substringBefore("SoftInputShowHideHistory"), 350)
         assertFalse(sample.shouldOpen(null, null, false))

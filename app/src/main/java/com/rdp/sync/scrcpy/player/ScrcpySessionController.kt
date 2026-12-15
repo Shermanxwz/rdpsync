@@ -940,9 +940,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         return true
     }
 
-    // A virtual screen can explicitly report Android's HIDE policy even
-    // where the phone cannot register any physical keyboard device.
-    fun remoteKeyboardSuppressed() = keyboardSuppressed || localImeRequested && previousEditor?.displayPolicyHidden == true
+    // A virtual display policy or the mirrored IME's own dismissal can confirm
+    // suppression independently of the hardware keyboard registration.
+    fun remoteKeyboardSuppressed() = keyboardSuppressed || localImeRequested && previousEditor?.confirmedHidden == true
 
     suspend fun awaitLocalKeyboard(): Boolean {
         if (!remoteKeyboardSuppressed()) keyboardSyncJob?.join()
@@ -976,12 +976,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 // request that is waiting for the remote window to close.
                 val deadline = if (settlingRequest == null) 1_700L else 2_500L
                 val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline), virtual)
-                if (sample.inputType != null && !sample.displayPolicyHidden) keyboardSyncJob?.join()
+                if (sample.inputType != null && !sample.confirmedHidden) keyboardSyncJob?.join()
                 val retry = synchronized(this@ScrcpySessionController) {
                     if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
                         SystemClock.elapsedRealtime() - started > deadline ||
                         _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
-                    val suppressed = keyboardSuppressed || sample.displayPolicyHidden
+                    val suppressed = keyboardSuppressed || sample.confirmedHidden
                     val intent = sample.shouldOpen(previousEditor, lastShowId, suppressed) &&
                         (settlingRequest == null || sample.requestId == settlingRequest)
                     val open = intent && sample.canTakeOver(suppressed)

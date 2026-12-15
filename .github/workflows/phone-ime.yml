@@ -5,6 +5,8 @@ on:
       - '.github/workflows/phone-ime.yml'
       - 'scripts/scrcpy-live/**'
       - 'scripts/fixtures/phone-ime/**'
+      - 'app/src/main/java/com/rdp/sync/scrcpy/player/ScrcpyEditorFocus.kt'
+      - 'app/src/main/assets/phone-input/**'
   workflow_dispatch:
 
 permissions:
@@ -45,6 +47,7 @@ jobs:
             server.jar
             server.jar.sha256
             editor.apk
+            focus.jar
 
   keyboard:
     needs: server

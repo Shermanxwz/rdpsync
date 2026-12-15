@@ -39,6 +39,7 @@ def expect(check, label, timeout=6):
             return
         time.sleep(0.09)
     print(adb("logcat", "-d", "-v", "brief", "-s", "AndroidRuntime:E", "*:S")[-1000:])
+    print("Last events", re.findall(r"reason=(?:Unknown=\d+|[A-Z_]+)", shell("dumpsys", "input_method"))[-15:])
     raise AssertionError(f"{label}: {signals()[-20:]}")
 
 
@@ -61,11 +62,15 @@ def exercise(link):
     x, y = str(int(width) // 2), str(int(height) // 3)
     shell("input", "tap", x, y)
     expect(lambda s: visible(s) == "visible=true", "initial keyboard visible")
+    # Configuration changes during emulator startup can recreate the activity
+    # before the tap. Never accept a recreation after takeover starts.
+    destroyed = signals().count("destroyed")
     link.sendall(b"\x71")
     expect(lambda s: visible(s) == "visible=false", "takeover dismissed the visible window")
     reasons = re.findall(r"reason=(?:Unknown=\d+|[A-Z_]+)", shell("dumpsys", "input_method"))
     print("Input events", reasons[-6:])
     time.sleep(3.4)  # let the server observer go idle
+    assert visible(signals()) == "visible=false", signals()
     # Wake the control path with a Shift press and release.
     for action in [0, 1]:
         link.sendall(struct.pack(">BBIII", 0, action, 59, 0, 0))
@@ -74,6 +79,7 @@ def exercise(link):
     expect(lambda s: s.count("tap") > taps, "tapped the original editor again")
     time.sleep(0.75)
     expect(lambda s: visible(s) == "visible=false", "controller input re-armed dismissal")
+    subprocess.run(["java", "-jar", "focus.jar"], check=True, timeout=15)
     for action in [0, 1]:
         link.sendall(struct.pack(">BBIII", 0, action, 29, 0, 0))
     expect(lambda s: "edited" in s, "same editor accepted a controller key")
@@ -82,7 +88,7 @@ def exercise(link):
     shell("input", "tap", x, y)
     expect(lambda s: visible(s) == "visible=true", "manual remote keyboard")
     time.sleep(0.9)
-    assert visible(signals()) == "visible=true" and "destroyed" not in signals(), signals()
+    assert visible(signals()) == "visible=true" and signals().count("destroyed") == destroyed, signals()
     print("PASS remote keyboard stayed visible and editor never closed")
     link.sendall(b"\x71")
     expect(lambda s: visible(s) == "visible=false", "second takeover")

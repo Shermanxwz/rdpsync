@@ -168,8 +168,8 @@ public final class ImeGuard {
             return imeDisplay == null || (int) imeDisplay.invoke(wm) == 0;
         }
 
-        void dismiss(boolean opening) throws ReflectiveOperationException {
-            if (direct != null) {
+        void dismiss(boolean opening, boolean alternate) throws ReflectiveOperationException {
+            if (direct != null && (opening || !alternate || status == null)) {
                 try {
                     direct.invoke(ime);
                     return;
@@ -191,12 +191,14 @@ public final class ImeGuard {
             Mirror mirror = new Mirror();
             boolean wasPending = false;
             int count = 0;
+            long nextTry = 0;
             long previous = 0;
             while (!Thread.currentThread().isInterrupted()) {
                 synchronized (this) {
                     while (local && worker == Thread.currentThread() && SystemClock.uptimeMillis() - lastInput > 3000) {
                         wait();
                         count = 0;
+                        nextTry = 0;
                         wasPending = false;
                     }
                     if (!local || worker != Thread.currentThread()) return;
@@ -208,14 +210,22 @@ public final class ImeGuard {
                 boolean opening = requested && !wasPending && now - previous > 350;
                 wasPending = requested;
                 boolean shown = !opening && mirror.shown();
-                if (!shown && !requested) count = 0;
-                if ((opening || shown) && count < 3 && now - previous > 220 && mirror.onMirror()) {
+                if (!shown && !requested) {
+                    count = 0;
+                    nextTry = previous + 100;
+                }
+                // The first hide can race IME process startup, a deferred
+                // animation or an immediate re-show by the same editor. Keep
+                // checking the actual window and space retries across the full
+                // observation interval. A successful IPC is not confirmation.
+                if ((opening || shown) && now >= nextTry && mirror.onMirror()) {
                     synchronized (this) {
                         if (!local || worker != Thread.currentThread()) return;
-                        mirror.dismiss(opening);
+                        mirror.dismiss(opening, count % 2 == 1);
                     }
                     count++;
                     previous = now;
+                    nextTry = now + Math.min(800, count * 150);
                     Ln.d(opening ? "Dismissed pending mirrored IME" : "Dismissed visible mirrored IME");
                 }
                 Thread.sleep(now - lastInput <= 450 ? 25 : 120);

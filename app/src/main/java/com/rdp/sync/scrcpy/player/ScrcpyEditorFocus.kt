@@ -15,7 +15,7 @@ internal object ScrcpyEditorFocus {
         "mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|"
     private const val EVENTS = "mCurSeq=[0-9]+|m(Cur)?FocusedWindow([(][)])?=android.os.BinderProxy@[0-9a-fA-F]+|" +
         "StartInput #[0-9]+|SoftInputShowHide(History)? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
-        "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+"
+        "reason=(Unknown=[0-9]+|[A-Z_]+)|inputType=0x[0-9a-fA-F]+"
     const val QUERY = PREFIX +
         "sed -E '/mImeTrackerService#History:/,\$ { /m(IsInputViewShown|DecorViewVisible)=/!d; }' | " +
         "grep -oE '" + FLAGS + EVENTS + "' | head -n 512"
@@ -41,6 +41,13 @@ internal object ScrcpyEditorFocus {
     private val request = Regex("SoftInputShowHideHistory #([0-9]+)")
     private val show = Regex("""(?m)^reason=(SHOW_SOFT_INPUT|SHOW_SOFT_INPUT_BY_INSETS_API|SHOW_INSETS_API|SHOW_SOFT_INPUT_FROM_IME)$""")
 
+    // Android 11–13 can format the SystemUI HIDE_BUBBLES reason as Unknown=19.
+    // Never accept a prefix, an arbitrary hide or a Back key as a controller dismissal.
+    private val mirrorHide = setOf("reason=HIDE_BUBBLES", "reason=Unknown=19")
+    private val hideCompletion = setOf(
+        "reason=HIDE_SOFT_INPUT_BY_INSETS_API", "reason=HIDE_SOFT_INPUT_ON_ANIMATION_STATE_CHANGED",
+    )
+
     data class Sample(
         val inputType: Int?,
         val windowId: String?,
@@ -54,9 +61,11 @@ internal object ScrcpyEditorFocus {
         val focusOnNavigation: Boolean,
         val servedOnVirtualDisplay: Boolean = false,
         val displayPolicyHidden: Boolean = false,
+        val mirrorDismissed: Boolean = false,
     ) {
         // mInputShown means an IME was requested. It remains true even when
         // Android correctly hides the soft input view for a hardware keyboard.
+        val confirmedHidden get() = displayPolicyHidden || mirrorDismissed
         fun canTakeOver(verified: Boolean) = verified && inputViewVisible != true
 
         fun shouldOpen(before: Sample?, consumed: String?, policyHidden: Boolean): Boolean {
@@ -140,10 +149,25 @@ internal object ScrcpyEditorFocus {
         val endTime = instant(entry(index), "time=")
         // A recent show followed immediately by our window dismissal is one tap.
         // Consume the original show id even when more than one hide was observed.
-        if (decor != null && endTime != null) {
-            while (index > 0 && index >= history.size - 3 &&
-                entry(index).lineSequence().any { it == "reason=HIDE_SOFT_INPUT" }
-            ) index--
+        var systemDismissal = false
+        if ((decor != null || view != null) && endTime != null) {
+            var recognized = false
+            while (index > 0 && index >= history.size - 8) {
+                val reason = entry(index).lineSequence().firstOrNull { it.startsWith("reason=") } ?: break
+                when {
+                    !virtualDisplay && reason in mirrorHide -> {
+                        systemDismissal = true
+                        recognized = true
+                    }
+                    reason == "reason=HIDE_SOFT_INPUT" && decor != null -> recognized = true
+                    !virtualDisplay && reason in hideCompletion -> Unit
+                    else -> break
+                }
+                index--
+            }
+            // Insets and animation completion also follow an ordinary manual
+            // hide. Never use either as evidence of takeover on its own.
+            if (!recognized) index = history.lastIndex
         }
         val event = entry(index)
         val time = instant(event, "time=")
@@ -164,6 +188,8 @@ internal object ScrcpyEditorFocus {
         val served = if (virtualDisplay && !recent(time)) {
             servedEditor(raw, header, view, windowId, sequence, ::recent)
         } else null
+        val recentShow = paired && time != null && recent(time) && show.containsMatchIn(event) &&
+            (focusTime == null || !focusTime.isAfter(time.plusNanos(100_000_000L)))
         return Sample(
             inputType = served?.type ?: field(if (type.containsMatchIn(header)) header else start),
             windowId = windowId,
@@ -171,8 +197,8 @@ internal object ScrcpyEditorFocus {
             requestId = served?.id ?: history.getOrNull(index)?.groupValues?.get(1),
             servedOnVirtualDisplay = served != null,
             displayPolicyHidden = served != null && "mImeHiddenByDisplayPolicy=true" in header,
-            recentShow = paired && time != null && recent(time) && show.containsMatchIn(event) &&
-                (focusTime == null || !focusTime.isAfter(time.plusNanos(100_000_000L))),
+            mirrorDismissed = systemDismissal && recentShow && view == false && !shown,
+            recentShow = recentShow,
             hasHistory = last != null,
             hidden = hidden || dismissed,
             recentFocus = recent(focusTime) && "reason=CHECK_FOCUS" in start,
