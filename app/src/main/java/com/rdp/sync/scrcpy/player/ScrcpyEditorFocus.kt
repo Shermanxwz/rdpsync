@@ -70,6 +70,15 @@ internal object ScrcpyEditorFocus {
         val confirmedHidden get() = displayPolicyHidden || mirrorDismissed
         fun canTakeOver(verified: Boolean) = verified && inputViewVisible != true
 
+        // An IME may repeat the request while bringing up a cold window.
+        // A different request may supersede it only in the same live editor.
+        fun follows(pending: Sample?): Boolean {
+            if (pending == null) return true
+            if (windowId != pending.windowId || sequence != pending.sequence ||
+                inputType != pending.inputType) return false
+            return requestId == pending.requestId || (recentShow && windowId != null && sequence != null)
+        }
+
         fun shouldOpen(before: Sample?, consumed: String?, policyHidden: Boolean): Boolean {
             if (inputType == null || focusOnNavigation || (hidden && !policyHidden)) return false
             if (servedOnVirtualDisplay) {

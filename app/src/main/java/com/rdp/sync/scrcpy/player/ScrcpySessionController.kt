@@ -966,7 +966,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             // Only a completed tap can start a probe. Start it in parallel with
             // keyboard registration. A slow reply cannot reopen an old editor.
             delay(105L)
-            var settlingRequest: String? = null
+            var settlingRequest: ScrcpyEditorFocus.Sample? = null
             for (attempt in 0..4) {
                 val out = runCatching {
                     client.execShell(query, timeoutMs = 1_300L)
@@ -982,11 +982,14 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         SystemClock.elapsedRealtime() - started > deadline ||
                         _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
                     val suppressed = keyboardSuppressed || sample.confirmedHidden
-                    val intent = sample.shouldOpen(previousEditor, lastShowId, suppressed) &&
-                        (settlingRequest == null || sample.requestId == settlingRequest)
+                    // Do not give up before the first dismissal arrives on a
+                    // device without a hardware keyboard. An actual transfer
+                    // still requires independent confirmation of suppression.
+                    val intent = sample.follows(settlingRequest) &&
+                        sample.shouldOpen(previousEditor, lastShowId, policyHidden = true)
                     val open = intent && sample.canTakeOver(suppressed)
-                    if (intent && !open && keyboardSuppressed && sample.recentShow) {
-                        settlingRequest = sample.requestId
+                    if (intent && !open && sample.recentShow) {
+                        settlingRequest = sample
                     }
                     val settling = intent && !open && settlingRequest != null && age < 2_100L
                     val transition = attempt == 0 && !open && age < 850L && sample.inputType != null &&

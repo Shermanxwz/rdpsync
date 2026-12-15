@@ -134,9 +134,16 @@ with Path("server.log").open("w") as log:
     try:
         with connect(port) as video, socket.create_connection(("127.0.0.1", int(port)), 4) as stream:
             video.settimeout(20)
-            header = video.recv(12, socket.MSG_WAITALL)
-            assert header[:4] == b"h264"
-            size = struct.unpack(">II", header[4:])
+            # v5.1 sends a codec ID and then a separate 12-byte session
+            # packet. A timed socket can return short reads at any boundary.
+            header = b""
+            while len(header) < 16:
+                block = video.recv(16 - len(header))
+                assert block, "Video ended before the session header"
+                header += block
+            codec, flags, width, height = struct.unpack(">4sIII", header)
+            assert codec == b"h264" and flags & 0x80000000 and width > 0 and height > 0
+            size = width, height
             print("Encoded display", size, flush=True)
             threading.Thread(target=consume, args=(video,), daemon=True).start()
             exercise(stream, size)
