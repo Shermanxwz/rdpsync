@@ -51,7 +51,7 @@ namespace _1RM.View.Host
             }));
         }
 
-        private void OpenTabList(object sender, RoutedEventArgs args)
+        internal void OpenTabList(object? sender)
         {
             if (sender is not Button button) return;
             var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
@@ -75,8 +75,6 @@ namespace _1RM.View.Host
 
 
         private string? _activeSizeKey;
-        private string? _dragKey;
-        private Size _dragStart;
         private bool _restoreAfterMaximize;
 
         public TabWindowView() : this(null) { }
@@ -91,6 +89,7 @@ namespace _1RM.View.Host
             this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             this.WindowStyle = WindowStyle.SingleBorderWindow;
 
+            SessionWindowSizes.Track(this, () => _activeSizeKey);
             SizeChanged += (_, _) => UpdateHeaderLayout();
             Focusable = true;
             this.Loaded += (_, _) =>
@@ -179,20 +178,6 @@ namespace _1RM.View.Host
 
         private IntPtr AdditionalWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            const int WM_ENTERSIZEMOVE = 0x0231, WM_EXITSIZEMOVE = 0x0232;
-            if (msg == WM_ENTERSIZEMOVE)
-            {
-                _dragKey = WindowState == WindowState.Normal ? _activeSizeKey : null;
-                _dragStart = RenderSize;
-            }
-            if (msg == WM_EXITSIZEMOVE)
-            {
-                // Ignore moves, maximize/restore, display changes, programmatic resizes and tab swaps.
-                if (_dragKey != null && _dragKey == _activeSizeKey && WindowState == WindowState.Normal &&
-                    _dragStart != RenderSize)
-                    IoC.Get<LocalityService>().RememberSessionWindow(_dragKey, RenderSize);
-                _dragKey = null;
-            }
             const int WM_GETICON = 0x007F;
             const int ICON_BIG = 1;
             const int ICON_SMALL = 0;
@@ -224,7 +209,7 @@ namespace _1RM.View.Host
             var key = SessionWindowSizes.Key(device);
             if (!initial && key == _activeSizeKey && !_restoreAfterMaximize) return;
             _activeSizeKey = key;
-            _dragKey = null;
+
             _restoreAfterMaximize = WindowState != WindowState.Normal;
             if (_restoreAfterMaximize || (!initial && key == null)) return;
 

@@ -262,6 +262,9 @@ namespace _1RM.View.Host
             }
         }
 
+        private RelayCommand? _cmdOpenTabList;
+        public RelayCommand CmdOpenTabList => _cmdOpenTabList ??= new RelayCommand(o => View.OpenTabList(o));
+
         private RelayCommand? _cmdInvokeLauncher;
         public RelayCommand CmdInvokeLauncher
         {

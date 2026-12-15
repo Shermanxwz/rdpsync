@@ -159,9 +159,9 @@ class RemotePhonePlaybackTest {
     private fun verifyKeyboardLease() {
         fun script(name: String) = instrumentation.targetContext.assets.open("phone-input/$name.sh")
             .bufferedReader().use { it.readText() }
-        val keyboard = "secure accessibility_soft_keyboard_mode"
+        val keyboard = "secure show_ime_with_hard_keyboard"
         val before = shell("settings get $keyboard")
-        assertTrue("Unexpected emulator keyboard policy", before in setOf("null", "0"))
+        assertEquals("1", before)
         try {
             val command = "exec sh -c '" + script("lease").replace("'", "'\\''") + "'\n"
             for (clean in listOf(true, false)) {
@@ -170,7 +170,8 @@ class RemotePhonePlaybackTest {
                     ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { output ->
                         output.write(command.toByteArray())
                         assertEquals("Lease start", 'R'.code, input.read())
-                        assertEquals("1", shell("settings get $keyboard"))
+                        assertEquals("0", shell("settings get $keyboard"))
+                        assertTrue(shell("dumpsys input | grep -Fc RdpSync-Keyboard-").toInt() > 0)
                         output.write("keep\n".toByteArray())
                         assertEquals("Heartbeat", 'R'.code, input.read())
                         if (clean) output.write("stop\n".toByteArray())
@@ -178,6 +179,7 @@ class RemotePhonePlaybackTest {
                     assertEquals("Lease release", 'D'.code, input.read())
                 }
                 assertEquals(before, shell("settings get $keyboard"))
+                compose.waitUntil(3_000) { shell("dumpsys input | grep -Fc RdpSync-Keyboard-") == "0" }
             }
             shell("settings put secure show_ime_with_hard_keyboard 0")
             assertEquals("OK", runImeScript(script("show")).trim())
@@ -227,7 +229,6 @@ class RemotePhonePlaybackTest {
         val inset = AtomicInteger()
         lateinit var editor: ScrcpyDirectImeView
         try {
-            if (android.os.Build.VERSION.SDK_INT >= 31) verifyKeyboardLease()
             shell("settings put secure show_ime_with_hard_keyboard 1")
             compose.runOnUiThread {
                 compose.activity.setContent {
@@ -304,7 +305,10 @@ class RemotePhonePlaybackTest {
             }
             assertEquals("IME caused remote viewport changes: $sizes", initialCount, sizes.size)
             Log.i("RemotePhoneProof", "IME cycles=3 unchanged viewport=$sizes covered target panned")
-            if (android.os.Build.VERSION.SDK_INT >= 31) verifyRemoteEditor()
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                verifyRemoteEditor()
+                verifyKeyboardLease()
+            }
         } finally {
             if (old == "null") shell("settings delete secure show_ime_with_hard_keyboard")
             else if (old in listOf("0", "1")) shell("settings put secure show_ime_with_hard_keyboard $old")

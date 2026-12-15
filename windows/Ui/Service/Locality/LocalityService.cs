@@ -180,6 +180,9 @@ namespace _1RM.Service.Locality
         internal Size SessionWindowSize(string? key, Size work, bool phone)
             => SessionWindowSizes.Resolve(_localitySettings.SessionWindows ??= new(), key, work, phone);
 
+        internal Size StandaloneWindowSize(string key, Size work, Size fallback)
+            => SessionWindowSizes.Resolve(_localitySettings.SessionWindows ??= new(), key, work, fallback);
+
         internal void RememberSessionWindow(string? key, Size size)
         {
             if (SessionWindowSizes.Remember(_localitySettings.SessionWindows ??= new(), key, size)) Save();

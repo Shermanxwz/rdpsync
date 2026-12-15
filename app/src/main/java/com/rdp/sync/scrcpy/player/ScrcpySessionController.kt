@@ -278,7 +278,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     fun script(name: String) = appContext.assets.open("phone-input/$name.sh").bufferedReader().use { it.readText() }
                     remoteImeSetting = ScrcpyRemoteImeSetting(
                         acquire = {
-                            val link = client.openStream("shell:" + script("lease"), timeoutMs = 2_500L)
+                            val link = client.openStream("shell:" + script("lease"), timeoutMs = 4_000L)
                             ScrcpyImeLease(link, scope) {
                                 if (client === adbClient) keyboardSuppressed = false
                             }
@@ -1008,7 +1008,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             synchronized(this@ScrcpySessionController) {
                 if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
                     age > 1_400L || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
-                val open = sample.shouldOpen(previousEditor, lastShowId, !imeUhidKeyboardRegistered)
+                val open = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed && !imeUhidKeyboardRegistered)
                 previousEditor = sample
                 lastShowId = sample.requestId ?: lastShowId
                 if (open) {

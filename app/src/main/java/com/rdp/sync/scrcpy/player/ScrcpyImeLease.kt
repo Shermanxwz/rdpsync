@@ -20,7 +20,7 @@ internal class ScrcpyImeLease(
     private val heartbeat: Job
 
     init {
-        stream.readTimeoutMs = 2_500L
+        stream.readTimeoutMs = 4_000L
         try {
             if (stream.inputStream.read() != 'R'.code) throw IOException("Soft keyboard control unavailable")
         } catch (e: Exception) {

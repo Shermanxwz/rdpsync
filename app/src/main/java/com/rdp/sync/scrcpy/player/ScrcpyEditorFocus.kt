@@ -35,11 +35,11 @@ internal object ScrcpyEditorFocus {
         val recentFocus: Boolean,
     ) {
         fun shouldOpen(before: Sample?, consumed: String?, policyHidden: Boolean): Boolean {
-            if (inputType == null) return false
+            if (inputType == null || (hidden && !policyHidden)) return false
             if (recentShow && requestId != consumed) return true
             // Some Android builds omit the visibility history or suppress requests
             // while a hard keyboard is attached. Require a new same-window focus.
-            if ((hidden || hasHistory) && !policyHidden) return false
+            if (hasHistory && !policyHidden) return false
             return recentFocus && windowId != null && windowId == before?.windowId &&
                 sequence != null && sequence != before.sequence && before.inputType == null
         }
@@ -73,8 +73,8 @@ internal object ScrcpyEditorFocus {
             windowId = window.find(header)?.groupValues?.get(1),
             sequence = seq.find(header)?.groupValues?.get(1),
             requestId = last?.groupValues?.get(1),
-            recentShow = recent(time) && show.containsMatchIn(event) &&
-                (focusTime == null || !focusTime.isAfter(time!!.plusNanos(100_000_000L))),
+            recentShow = time != null && recent(time) && show.containsMatchIn(event) &&
+                (focusTime == null || !focusTime.isAfter(time.plusNanos(100_000_000L))),
             hasHistory = last != null,
             hidden = hidden,
             recentFocus = recent(focusTime) && "reason=CHECK_FOCUS" in start,

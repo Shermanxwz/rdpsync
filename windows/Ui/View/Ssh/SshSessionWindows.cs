@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using _1RM.Model.Protocol;
 using _1RM.Service;
+using _1RM.Service.Locality;
 using _1RM.Service.Ssh;
 using _1RM.Service.Sync;
 using _1RM.View.Host.ProtocolHosts;
@@ -115,6 +116,7 @@ internal static class SshSessionWindows
                 Width = listing ? 880 : 940, Height = 600, MinWidth = 440, MinHeight = 250,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
+            SessionWindowSizes.AttachStandalone(window, listing ? "SFTP" : "SSH", legacy?.Id ?? row.Id);
             window.SetResourceReference(Control.BackgroundProperty, "RsBackgroundBrush");
             window.SetResourceReference(Control.ForegroundProperty, "RsTextPrimaryBrush");
             var native = new VerifiedNativeSsh(new SshTrustCoordinator(new SshLocalHostPins()), window, row,

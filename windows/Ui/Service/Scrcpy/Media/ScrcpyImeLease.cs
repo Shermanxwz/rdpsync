@@ -31,14 +31,14 @@ internal sealed class ScrcpyImeLease : IDisposable
         var service = "shell:" + Script("lease");
         if (adb != null)
         {
-            var stream = adb.OpenStream(service, 2500);
-            stream.ReadTimeoutMs = 2500;
+            var stream = adb.OpenStream(service, 4000);
+            stream.ReadTimeoutMs = 4000;
             return new ScrcpyImeLease(stream, stream.InputStream, stream.OutputStream, lost);
         }
         if (usb == null || string.IsNullOrWhiteSpace(serial)) throw new IOException("Keyboard link closed.");
-        using var timeout = new CancellationTokenSource(2500);
+        using var timeout = new CancellationTokenSource(4000);
         var socket = await usb.OpenServerServiceAsync(serial, service, timeout.Token).ConfigureAwait(false);
-        socket.ReceiveTimeout = socket.SendTimeout = 2500;
+        socket.ReceiveTimeout = socket.SendTimeout = 4000;
         return new ScrcpyImeLease(socket, socket.GetStream(), socket.GetStream(), lost);
     }
 

@@ -29,6 +29,8 @@ class ScrcpyEditorFocusTest {
         assertTrue(ScrcpyEditorFocus.sample(live.replace("ShowHideHistory", "ShowHide"), 350)
             .shouldOpen(null, null, false))
         assertFalse(current.shouldOpen(null, "4", false))
+        assertTrue(current.copy(hidden = true).shouldOpen(null, null, true))
+        assertFalse(current.copy(hidden = true).shouldOpen(null, "4", true))
         for (stale in listOf(
             live.replace("12:00:00.300", "12:00:02.300"),
             live.replace("SHOW_SOFT_INPUT", "SHOW_AUTO_EDITOR_FORWARD_NAV"),
@@ -36,7 +38,7 @@ class ScrcpyEditorFocusTest {
             live.replace("0x12", "0x0"),
             live.replace("mInputShown=true", "mInputShown=false"),
             live + "\nSoftInputShowHideHistory #5\nreason=HIDE_SOFT_INPUT",
-        )) assertFalse(ScrcpyEditorFocus.sample(stale, 350).shouldOpen(null, null, false))
+        )) assertFalse(stale, ScrcpyEditorFocus.sample(stale, 350).shouldOpen(null, null, false))
     }
 
     @Test fun missingShowHistoryNeedsSameWindowAndAFreshFocusTransition() {

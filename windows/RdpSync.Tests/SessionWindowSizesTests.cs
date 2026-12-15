@@ -36,6 +36,18 @@ public sealed class SessionWindowSizesTests
     }
 
     [TestMethod]
+    public void StandaloneViewsDoNotOverwriteTheTerminalOrDesktop()
+    {
+        var state = new Dictionary<string, SessionSize>();
+        var key = SessionWindowSizes.Key("SSH", "device-1");
+        var work = new Size(1920, 1080);
+        var original = new Size(880, 600);
+        Assert.IsTrue(SessionWindowSizes.Remember(state, key, new Size(514, 258)));
+        Assert.AreEqual(new Size(514, 258), SessionWindowSizes.Resolve(state, key, work, original));
+        Assert.AreEqual(original, SessionWindowSizes.Resolve(state, SessionWindowSizes.Key("SFTP", "device-1"), work, original));
+    }
+
+    [TestMethod]
     public void IgnoreFixedTemporaryAndInvalidDimensions()
     {
         Assert.IsNull(SessionWindowSizes.Key(new RDP { Id = "TMP_SESSION_1" }));

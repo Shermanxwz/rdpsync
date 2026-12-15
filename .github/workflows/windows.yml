@@ -120,6 +120,24 @@ jobs:
           "$hash  $zipName" | Set-Content -LiteralPath $shaPath -Encoding ascii -NoNewline
           Write-Host ("Packaged {0} ({1} bytes) sha256={2}" -f $zipName, (Get-Item $zipPath).Length, $hash)
 
+      - name: Check narrow WPF tabs and per-device window restore
+        env:
+          RDPSYNC_TEST_WINDOWS_ONLY: '1'
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'rdpsync-e2e-report'
+          $data = Join-Path $env:RUNNER_TEMP 'window-test-data'
+          New-Item -Type Directory -Force -Path $data, $report | Out-Null
+          $exe = Join-Path $env:RUNNER_TEMP 'publish\RdpSync-win-x64\RdpSync.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList @('--data-dir', $data, '--ui-self-test', $report) -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Window test timed out' }
+          if ($p.ExitCode -ne 0) {
+            Get-Content (Join-Path $report 'ui-acceptance-report.json') -ErrorAction SilentlyContinue
+            throw 'Window test failed'
+          }
+          $check = Get-Content (Join-Path $report 'windows-report.json') -Raw | ConvertFrom-Json
+          if (!$check.perDeviceWindowSizes) { throw 'Missing per-device test' }
+
       - name: Ensure the disposable Windows runner has the WebView2 Runtime
         shell: pwsh
         run: |
@@ -268,6 +286,7 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/24a-scrcpy-add-modal-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/25-scrcpy-session-live-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/25a-scrcpy-playback-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/windows-report.json
             ${{ runner.temp }}/rdpsync-e2e-report/25b-narrow-window.png
             ${{ runner.temp }}/rdpsync-e2e-report/25c-narrow-tabs.png
             ${{ runner.temp }}/rdpsync-e2e-report/26-scrcpy-file-explorer-dark.png

@@ -62,8 +62,26 @@ namespace _1RM.Service.SelfTest
             try
             {
                 Ensure(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
-                    && Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows"
-                    && Guid.TryParseExact(Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD"), "N", out _),
+                    && Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows",
+                    "The UI fixture requires a hosted Windows runner.");
+                if (Environment.GetEnvironmentVariable("RDPSYNC_TEST_WINDOWS_ONLY") == "1")
+                {
+                    report["stage"] = "per-device-sizes";
+                    await WaitUiSettledAsync(300);
+                    var profile = new ScrcpyProfile
+                    {
+                        Id = Guid.NewGuid().ToString("D"), Name = "Test A",
+                        ConnectionMode = ScrcpyConnectionMode.Tcp, AdbHost = "127.0.0.1", AdbPort = 5555
+                    };
+                    await VerifySessionWindowsAsync(profile,
+                        profile with { Id = Guid.NewGuid().ToString("D"), Name = "Test B" }, fullReportDir);
+                    report["perDeviceWindowSizes"] = true;
+                    report["ok"] = true;
+                    File.WriteAllText(Path.Combine(fullReportDir, "windows-report.json"), report.ToString(), Encoding.UTF8);
+                    App.Close(0);
+                    return;
+                }
+                Ensure(Guid.TryParseExact(Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD"), "N", out _),
                     "A disposable Windows desktop fixture is required.");
                 webDavServer.Start();
 
@@ -729,10 +747,6 @@ namespace _1RM.Service.SelfTest
                     scrcpyAddWin.Close();
                 }
 
-                report["stage"] = "per-device-sizes";
-                await VerifySessionWindowsAsync(seededScrcpy[0], seededScrcpy[1], fullReportDir);
-                report["perDeviceWindowSizes"] = true;
-
                 // 25: Scrcpy Live Session Host (Obsidian canvas + WriteableBitmap phone frame + auto-hide toolbar + recording pill)
                 var scrcpySessionHost = new ScrcpyTabHost(seededScrcpy[0], previewMode: true);
                 var scrcpySessionWin = new Window
@@ -878,6 +892,14 @@ namespace _1RM.Service.SelfTest
                 report["error"] = ex.GetType().Name;
                 report["location"] = ex.TargetSite?.Name;
                 report["inner"] = ex.GetBaseException().GetType().Name;
+                if ((string?)report["stage"] == "per-device-sizes")
+                {
+                    // This fixture uses synthetic profiles and never opens the network.
+                    report["windowFailure"] = ex.GetBaseException().Message;
+                    report["methods"] = new JArray(new System.Diagnostics.StackTrace(ex.GetBaseException(), true)
+                        .GetFrames().Take(12).Select(f => f.GetMethod()?.DeclaringType?.Name + "." +
+                            f.GetMethod()?.Name + "@" + f.GetFileLineNumber()));
+                }
                 report["completedSteps"] = steps.Count;
                 report["completedAtUtc"] = DateTime.UtcNow.ToString("O");
                 File.WriteAllText(Path.Combine(fullReportDir, "ui-acceptance-report.json"), report.ToString(Formatting.Indented), Encoding.UTF8);
