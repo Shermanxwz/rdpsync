@@ -936,6 +936,23 @@ namespace _1RM.Service.SelfTest
                     $"Unexpected window bounds {win.ActualWidth} x {win.ActualHeight}, expected {width} x {height}");
             }
 
+            static void CheckHeader(TabWindowView win)
+            {
+                var tabs = win.TabablzControl;
+                var headers = (System.Windows.Controls.ItemsControl)tabs.Template.FindName("PART_HeaderItemsControl", tabs);
+                var buttons = win.CaptionCommands;
+                var x = headers.TranslatePoint(new Point(0, 0), win).X;
+                var b = buttons.TranslatePoint(new Point(0, 0), win).X;
+                Ensure(headers.ActualWidth > 0 && headers.ActualWidth <= win.HeaderViewportLimit + 1 &&
+                    (x + headers.ActualWidth <= b + 1 || b + buttons.ActualWidth <= x + 1),
+                    $"Tab strip {x} + {headers.ActualWidth} overlaps caption {b} + {buttons.ActualWidth}.");
+                var selected = headers.ItemContainerGenerator.ContainerFromItem(win.GetViewModel().SelectedItem) as FrameworkElement;
+                Ensure(selected != null && selected.ActualWidth > 0, "Missing selected tab header.");
+                var left = selected!.TranslatePoint(new Point(), headers).X;
+                Ensure(left >= -1 && left + selected.ActualWidth <= headers.ActualWidth + 1,
+                    $"Selected title clipped at {left} + {selected.ActualWidth} of {headers.ActualWidth}.");
+            }
+
             static async Task<(TabWindowView view, ScrcpyTabHost host)> Open(ScrcpyProfile p)
             {
                 var host = new ScrcpyTabHost(p, previewMode: true);
@@ -972,6 +989,7 @@ namespace _1RM.Service.SelfTest
             try
             {
                 Check(restored, 388, 572);
+                CheckHeader(restored);
                 CaptureWindowPng(restored, Path.Combine(output, "25b-narrow-window.png"));
                 var model = restored.GetViewModel();
                 var tabA = model.SelectedItem!;
@@ -979,9 +997,11 @@ namespace _1RM.Service.SelfTest
                 hostB.RenderSyntheticPhoneFrameForPreview();
                 await WaitUiSettledAsync(200);
                 Check(restored, 688, 464);
+                CheckHeader(restored);
                 model.SelectedItem = tabA;
                 await WaitUiSettledAsync(200);
                 Check(restored, 388, 572);
+                CheckHeader(restored);
                 CaptureWindowPng(restored, Path.Combine(output, "25c-narrow-tabs.png"));
                 var disk = new LocalityService();
                 var work = new Size(1920, 1080);

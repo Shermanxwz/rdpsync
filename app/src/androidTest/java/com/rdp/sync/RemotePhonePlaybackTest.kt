@@ -159,6 +159,11 @@ class RemotePhonePlaybackTest {
     private fun verifyKeyboardLease() {
         fun script(name: String) = instrumentation.targetContext.assets.open("phone-input/$name.sh")
             .bufferedReader().use { it.readText() }
+        fun attached() = android.view.InputDevice.getDeviceIds().any { id ->
+            val device = android.view.InputDevice.getDevice(id)
+            device?.name?.startsWith("RdpSync-Keyboard-") == true &&
+                device.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        }
         val keyboard = "secure show_ime_with_hard_keyboard"
         val before = shell("settings get $keyboard")
         assertEquals("1", before)
@@ -171,7 +176,7 @@ class RemotePhonePlaybackTest {
                         output.write(command.toByteArray())
                         assertEquals("Lease start", 'R'.code, input.read())
                         assertEquals("0", shell("settings get $keyboard"))
-                        assertTrue(shell("dumpsys input | grep -Fc RdpSync-Keyboard-").toInt() > 0)
+                        compose.waitUntil(3_000) { attached() }
                         output.write("keep\n".toByteArray())
                         assertEquals("Heartbeat", 'R'.code, input.read())
                         if (clean) output.write("stop\n".toByteArray())
@@ -179,7 +184,7 @@ class RemotePhonePlaybackTest {
                     assertEquals("Lease release", 'D'.code, input.read())
                 }
                 assertEquals(before, shell("settings get $keyboard"))
-                compose.waitUntil(3_000) { shell("dumpsys input | grep -Fc RdpSync-Keyboard-") == "0" }
+                compose.waitUntil(3_000) { !attached() }
             }
             shell("settings put secure show_ime_with_hard_keyboard 0")
             assertEquals("OK", runImeScript(script("show")).trim())

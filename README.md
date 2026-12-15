@@ -31,7 +31,7 @@ Open Tools on Android or More on Windows to view connection details, switch fit/
 
 **Use local keyboard on connect** starts each session with the controller in charge of typing. On Android, tap a remote text field to open the local keyboard. If the phone does not report a fresh editor request, tap **Keys**. On Windows, click the field and type with your usual input method. To request the phone's keyboard for the focused field, use **Show remote** on the typing strip or in Tools, or choose the remote keyboard in the Windows session menu. Switch back at any time. This choice lasts for the current connection. Clear the saved checkbox to start with the phone's own keyboard.
 
-The controller temporarily attaches a virtual keyboard where supported. Without UHID, it requests a temporary soft keyboard policy that expires if the link stops responding. Custom Android builds may restrict these settings. The Android controller checks input type and request timing after taps without retrieving field contents.
+During takeover the controller temporarily attaches a virtual hardware keyboard. If UHID is unavailable, it tries Android’s built-in uinput tool and releases the keyboard when the connection ends or stops responding. Some Android builds restrict both mechanisms and may still show the phone keyboard. The Android controller checks input type and request timing after taps without retrieving field contents.
 
 Windows remembers the normal window size after you resize a saved session. Each device has its own size on this computer. Maximizing and entering full screen preserve it. Use the arrow beside the app icon to switch tabs in a narrow window.
 

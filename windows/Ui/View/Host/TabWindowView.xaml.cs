@@ -22,6 +22,9 @@ namespace _1RM.View.Host
             nameof(CaptionButtonWidth), typeof(double), typeof(TabWindowView), new PropertyMetadata(45d));
         public static readonly DependencyProperty CaptionGroupWidthProperty = DependencyProperty.Register(
             nameof(CaptionGroupWidth), typeof(double), typeof(TabWindowView), new PropertyMetadata(140d));
+        public static readonly DependencyProperty HeaderViewportLimitProperty = DependencyProperty.Register(
+            nameof(HeaderViewportLimit), typeof(double), typeof(TabWindowView), new PropertyMetadata(300d));
+        public double HeaderViewportLimit => (double)GetValue(HeaderViewportLimitProperty);
         public static readonly DependencyProperty TabWidthLimitProperty = DependencyProperty.Register(
             nameof(TabWidthLimit), typeof(double), typeof(TabWindowView), new PropertyMetadata(300d));
         public double CaptionButtonWidth => (double)GetValue(CaptionButtonWidthProperty);
@@ -38,7 +41,11 @@ namespace _1RM.View.Host
             SetValue(CaptionButtonWidthProperty, button);
             SetValue(CaptionGroupWidthProperty, button * 3 + 5);
             var available = ActualWidth - (many ? 5 : 4) * button - 5 - 30 - 25 - (many ? 24 : 0) - 12;
-            SetValue(TabWidthLimitProperty, Math.Clamp(Math.Floor(available), 70, 320));
+            // Reserve real space for both button groups even if the tab canvas
+            // reports the sum of every item's width while the window is shrinking.
+            var viewport = Math.Max(70, Math.Floor(available));
+            SetValue(HeaderViewportLimitProperty, viewport);
+            SetValue(TabWidthLimitProperty, Math.Min(viewport, 320));
             if (_revealQueued) return;
             _revealQueued = true;
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>

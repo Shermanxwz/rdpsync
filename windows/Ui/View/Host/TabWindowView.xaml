@@ -257,7 +257,6 @@
                                 <Grid Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Bottom">
                                     <ScrollViewer x:Name="HeaderViewport" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                                   CanContentScroll="False" ClipToBounds="True"
-                                                  Width="{TemplateBinding ActualWidth}"
                                                   Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}"
                                                   VerticalAlignment="Bottom"
                                                   VerticalContentAlignment="Bottom"
@@ -405,20 +404,9 @@
                                                                    ItemsOrganiser="{TemplateBinding HeaderItemsOrganiser}"
                                                                    KeyboardNavigation.TabIndex="1" Panel.ZIndex="1"
                                                                    ItemTemplate="{TemplateBinding HeaderItemTemplate}"
-                                                                   FixedItemCount="{TemplateBinding FixedHeaderCount}">
-                                        <dragablz:DragablzItemsControl.MaxWidth>
-                                            <MultiBinding>
-                                                <MultiBinding.Converter>
-                                                    <dragablz:TabablzHeaderSizeConverter Orientation="Horizontal" />
-                                                </MultiBinding.Converter>
-                                                <Binding RelativeSource="{RelativeSource TemplatedParent}" Path="ActualWidth" />
-                                                <Binding RelativeSource="{RelativeSource Self}" Path="ItemsPresenterWidth" />
-                                                <Binding ElementName="PrefixContentControl" Path="ActualWidth" />
-                                                <Binding ElementName="DefaultAddButton" Path="DesiredSize.Width" />
-                                                <Binding ElementName="SuffixContentControl" Path="DesiredSize.Width" />
-                                            </MultiBinding>
-                                        </dragablz:DragablzItemsControl.MaxWidth>
-                                    </dragablz:DragablzItemsControl>
+                                                                   FixedItemCount="{TemplateBinding FixedHeaderCount}"
+                                                                   ClipToBounds="True"
+                                                                   MaxWidth="{Binding HeaderViewportLimit, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" />
                                     <Button Content="Add"
                                             x:Name="DefaultAddButton"
                                             Grid.Column="2"
@@ -468,7 +456,7 @@
 
 
         <!-- Function buttons -->
-        <StackPanel VerticalAlignment="Top">
+        <StackPanel x:Name="CaptionCommands" VerticalAlignment="Top">
             <StackPanel.Style>
                 <Style TargetType="StackPanel">
                     <Setter Property="Orientation" Value="Horizontal" />
