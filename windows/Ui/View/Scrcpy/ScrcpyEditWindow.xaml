@@ -569,6 +569,10 @@
                                 <ComboBoxItem Content="自定义虚拟屏" Tag="virtual"/>
                             </ComboBox>
                         </Grid>
+                        <StackPanel x:Name="PanelDisplaySpec" Visibility="Collapsed" Margin="0,0,0,14">
+                            <TextBlock Text="虚拟屏尺寸 · 例如 1080x1920/320，留空使用默认尺寸" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox x:Name="TxtNewDisplaySpec" Style="{StaticResource EditTextBoxStyle}"/>
+                        </StackPanel>
                         <Border Height="1" Background="{DynamicResource RsBorderBrush}" Margin="0,0,0,14"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -667,10 +671,6 @@
                                 <StackPanel x:Name="PanelDisplayId">
                                     <TextBlock Text="显示器 ID" Style="{StaticResource FieldLabelStyle}"/>
                                     <TextBox x:Name="TxtDisplayId" Text="0" Style="{StaticResource EditTextBoxStyle}"/>
-                                </StackPanel>
-                                <StackPanel x:Name="PanelDisplaySpec" Grid.ColumnSpan="3" Visibility="Collapsed">
-                                    <TextBlock Text="虚拟屏尺寸 · 例如 1080x1920/320，留空跟随窗口" Style="{StaticResource FieldLabelStyle}"/>
-                                    <TextBox x:Name="TxtNewDisplaySpec" Style="{StaticResource EditTextBoxStyle}"/>
                                 </StackPanel>
                             </Grid>
                             <!-- Camera Options -->

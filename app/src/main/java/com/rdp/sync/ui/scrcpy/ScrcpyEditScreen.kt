@@ -4,6 +4,7 @@ package com.rdp.sync.ui.scrcpy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -326,7 +328,7 @@ fun ScrcpyEditScreen(
                                     ) {
                                         OutlinedTextField(
                                             value = linkedName,
-                                            singleLine = true,
+                                            maxLines = 2,
                                             onValueChange = {},
                                             readOnly = true,
                                             label = { Text(stringResource(R.string.scrcpy_field_linked_ssh)) },
@@ -368,23 +370,8 @@ fun ScrcpyEditScreen(
                                     }
                                 }
                                 if (standalone) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        OutlinedTextField(
-                                            value = sshHost,
-                                            onValueChange = { sshHost = it },
-                                            label = { Text(stringResource(R.string.scrcpy_field_ssh_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        OutlinedTextField(
-                                            value = sshPort,
-                                            onValueChange = { sshPort = it.filter(Char::isDigit).take(5) },
-                                            label = { Text(stringResource(R.string.scrcpy_field_adb_port), maxLines = 1, softWrap = false) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
+                                    HostAndPort(R.string.scrcpy_field_ssh_host, sshHost, sshPort,
+                                        { sshHost = it }, { sshPort = it })
                                     OutlinedTextField(
                                         value = sshUsername,
                                         onValueChange = { sshUsername = it },
@@ -407,23 +394,8 @@ fun ScrcpyEditScreen(
                                     )
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedTextField(
-                                        value = adbHost,
-                                        onValueChange = { adbHost = it },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    OutlinedTextField(
-                                        value = adbPort,
-                                        onValueChange = { adbPort = it.filter(Char::isDigit).take(5) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_port), maxLines = 1, softWrap = false) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true,
-                                        modifier = Modifier.width(90.dp),
-                                    )
-                                }
+                                HostAndPort(R.string.scrcpy_field_adb_host, adbHost, adbPort,
+                                    { adbHost = it }, { adbPort = it })
                             }
                         }
                     }
@@ -441,23 +413,8 @@ fun ScrcpyEditScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedTextField(
-                                        value = adbHost,
-                                        onValueChange = { adbHost = it },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_host), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    OutlinedTextField(
-                                        value = adbPort,
-                                        onValueChange = { adbPort = it.filter(Char::isDigit).take(5) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_adb_port), maxLines = 1, softWrap = false) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true,
-                                        modifier = Modifier.width(90.dp),
-                                    )
-                                }
+                                HostAndPort(R.string.scrcpy_field_adb_host, adbHost, adbPort,
+                                    { adbHost = it }, { adbPort = it })
                                 OutlinedButton(
                                     onClick = { showPairDialog = true },
                                     shape = CircleShape,
@@ -563,5 +520,43 @@ fun ScrcpyEditScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun HostAndPort(
+    label: Int, host: String, port: String, onHost: (String) -> Unit, onPort: (String) -> Unit,
+) {
+    @Composable fun Address(modifier: Modifier) {
+        OutlinedTextField(
+            value = host, onValueChange = onHost,
+            label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true, modifier = modifier,
+        )
+    }
+    @Composable fun Port(modifier: Modifier) {
+        OutlinedTextField(
+            value = port, onValueChange = { onPort(it.filter(Char::isDigit).take(5)) },
+            label = { Text(stringResource(R.string.scrcpy_field_adb_port), maxLines = 1) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true, modifier = modifier,
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // Keep 127.0.0.1 and all five port digits readable. Base the layout on
+        // available space, never on the value being typed, so focus stays put.
+        val portWidth = (38 + 54 * scale).dp
+        if (maxWidth < portWidth + (42 + 116 * scale).dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Address(Modifier.fillMaxWidth())
+                Port(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Address(Modifier.weight(1f))
+                Port(Modifier.width(portWidth))
+            }
+        }
     }
 }

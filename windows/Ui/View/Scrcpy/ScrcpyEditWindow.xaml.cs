@@ -339,9 +339,9 @@ public partial class ScrcpyEditWindow : Window
         var isCamera = SelectedTag(CmbVideoSource) == "camera";
         var mode = SelectedTag(CmbDisplayMode);
         DisplayModeRow.Visibility = isCamera ? Visibility.Collapsed : Visibility.Visible;
-        PanelDisplayOptions.Visibility = isCamera || mode == "fit" ? Visibility.Collapsed : Visibility.Visible;
+        PanelDisplayOptions.Visibility = isCamera || mode != "mirror" ? Visibility.Collapsed : Visibility.Visible;
         PanelDisplayId.Visibility = mode == "mirror" ? Visibility.Visible : Visibility.Collapsed;
-        PanelDisplaySpec.Visibility = mode == "virtual" ? Visibility.Visible : Visibility.Collapsed;
+        PanelDisplaySpec.Visibility = !isCamera && mode == "virtual" ? Visibility.Visible : Visibility.Collapsed;
         PanelCameraOptions.Visibility = isCamera ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -403,7 +403,6 @@ public partial class ScrcpyEditWindow : Window
     private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateVideoSourceVisibility();
-        if (IsLoaded && SelectedTag(CmbDisplayMode) == "virtual") SetVideoAdvancedExpanded(true);
     }
 
     private void OnAudioChanged(object sender, RoutedEventArgs e) => UpdateAudioVisibility();

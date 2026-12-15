@@ -138,7 +138,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Volatile private var pendingSurface: Surface? = null
     @Volatile private var activeProfile: ScrcpyProfile? = null
     @Volatile private var lastRemoteClipboard: String? = null
-    @Volatile private var savedRemoteShowImeSetting: String? = null
+    private var remoteImeSetting: ScrcpyRemoteImeSetting? = null
+    private var localImeRequested = false
     @Volatile private var imeUhidKeyboardRegistered: Boolean = false
 
     // UHID & Adaptive state
@@ -232,6 +233,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             _uiState.update { if (current()) it.copy(phase = phase) else it }
         }
         activeProfile = profile
+        localImeRequested = profile.localImeTakeover && profile.videoSource == ScrcpyVideoSource.DISPLAY
         _uiState.value = ScrcpySessionUiState(
             phase = ScrcpyConnectionPhase.CONNECTING_TRANSPORT,
             isCameraMode = profile.videoSource == ScrcpyVideoSource.CAMERA,
@@ -255,6 +257,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 synchronized(this@ScrcpySessionController) {
                     if (!current()) return@launch
                     adbClient = client
+                    remoteImeSetting = ScrcpyRemoteImeSetting { command ->
+                        client.execShell(command, timeoutMs = 2_500L)
+                    }
                 }
                 client.connect(
                     onAwaitingDeviceAuth = {
@@ -470,15 +475,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     uhidDegraded = true
                 }
             }
-            if (baseProfile.localImeTakeover) {
-                applyRemoteImeSuppressionLocked(
-                    client = client,
-                    dispatcher = dispatcher,
-                    enabled = true,
-                    isUhidMode = uhidActive,
-                    uhidAllowed = uhidAllowed,
-                )
-            }
         }
 
         synchronized(this) {
@@ -489,7 +485,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 audioDegraded = session.audioDegraded,
                 uhidActive = uhidActive,
                 uhidDegraded = uhidDegraded,
-                localImeTakeover = baseProfile.localImeTakeover && baseProfile.videoSource == ScrcpyVideoSource.DISPLAY,
+                localImeTakeover = localImeRequested,
                 remoteInputFocused = false,
                 remoteInputAnchor = null,
                 adaptiveSummary = summaryLabel ?: _uiState.value.adaptiveSummary,
@@ -497,6 +493,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             )
 
             startSessionLoops(session, decoder, audio, health)
+            if (dispatcher != null && baseProfile.videoSource == ScrcpyVideoSource.DISPLAY) {
+                updateRemoteKeyboardLocked(dispatcher, uhidActive, uhidAllowed)
+            }
             if (baseProfile.adaptiveResolution && clientViewportWidthPx > 0 && clientViewportHeightPx > 0) {
                 onClientViewportChanged(clientViewportWidthPx, clientViewportHeightPx)
             }
@@ -885,25 +884,17 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         sendTextOrUnicode(text)
     }
 
-    fun setLocalImeTakeover(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(
-            localImeTakeover = enabled,
-            remoteInputFocused = if (enabled) _uiState.value.remoteInputFocused else false,
-            remoteInputAnchor = if (enabled) _uiState.value.remoteInputAnchor else null,
-        )
-        val client = adbClient ?: return
-        val dispatcher = controlDispatcher ?: return
-        val isUhidMode = _uiState.value.uhidActive
-        val uhidAllowed = latestProbe?.uhidAvailable == true
-        scope.launch {
-            applyRemoteImeSuppressionLocked(
-                client = client,
-                dispatcher = dispatcher,
-                enabled = enabled,
-                isUhidMode = isUhidMode,
-                uhidAllowed = uhidAllowed,
-            )
+    @Synchronized fun setLocalImeTakeover(enabled: Boolean) {
+        if (closed.get() || _uiState.value.isCameraMode) return
+        localImeRequested = enabled
+        if (!enabled) cancelInputProbe()
+        _uiState.update {
+            it.copy(localImeTakeover = enabled,
+                remoteInputFocused = enabled && it.remoteInputFocused,
+                remoteInputAnchor = if (enabled) it.remoteInputAnchor else null)
         }
+        updateRemoteKeyboardLocked(controlDispatcher ?: return, _uiState.value.uhidActive,
+            latestProbe?.uhidAvailable == true)
     }
 
     fun cancelInputProbe() {
@@ -962,45 +953,37 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
-    private fun applyRemoteImeSuppressionLocked(
-        client: AdbClient,
+    // Only queue local work while holding the controller lock. Never wait for the
+    // settings service before starting video, or on the UI thread during a toggle.
+    private fun updateRemoteKeyboardLocked(
         dispatcher: ScrcpyControlDispatcher,
-        enabled: Boolean,
         isUhidMode: Boolean,
         uhidAllowed: Boolean,
     ) {
-        if (enabled) {
-            runCatching {
-                if (savedRemoteShowImeSetting == null) {
-                    savedRemoteShowImeSetting = client.execShell("settings get secure show_ime_with_hard_keyboard", timeoutMs = 2_500L).trim()
-                }
-                client.execShell("settings put secure show_ime_with_hard_keyboard 0", timeoutMs = 2_500L)
-            }
-            if (uhidAllowed && !isUhidMode && !imeUhidKeyboardRegistered) {
-                runCatching {
-                    dispatcher.enqueueUhidCreate(
-                        ScrcpyUhidHelper.KEYBOARD_ID,
-                        ScrcpyUhidHelper.VENDOR_ID,
-                        ScrcpyUhidHelper.PRODUCT_ID_KEYBOARD,
-                        "RdpSync UHID Keyboard",
-                        ScrcpyUhidHelper.KEYBOARD_REPORT_DESC,
-                    )
-                    imeUhidKeyboardRegistered = true
-                }
-            }
-        } else {
-            if (imeUhidKeyboardRegistered && !isUhidMode) {
-                runCatching { dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID) }
-                imeUhidKeyboardRegistered = false
-            }
-            runCatching {
-                val restore = savedRemoteShowImeSetting
-                when (restore) {
-                    "", "null" -> client.execShell("settings delete secure show_ime_with_hard_keyboard", timeoutMs = 2_500L)
-                    "0", "1" -> client.execShell("settings put secure show_ime_with_hard_keyboard $restore", timeoutMs = 2_500L)
-                }
-                savedRemoteShowImeSetting = null
-            }
+        if (localImeRequested && uhidAllowed && !isUhidMode && !imeUhidKeyboardRegistered) {
+            dispatcher.enqueueUhidCreate(
+                ScrcpyUhidHelper.KEYBOARD_ID,
+                ScrcpyUhidHelper.VENDOR_ID,
+                ScrcpyUhidHelper.PRODUCT_ID_KEYBOARD,
+                "RdpSync UHID Keyboard",
+                ScrcpyUhidHelper.KEYBOARD_REPORT_DESC,
+            )
+            imeUhidKeyboardRegistered = true
+        } else if (!localImeRequested && imeUhidKeyboardRegistered && !isUhidMode) {
+            dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID)
+            imeUhidKeyboardRegistered = false
+        }
+        val setting = remoteImeSetting ?: return
+        setting.request(localImeRequested && (isUhidMode || imeUhidKeyboardRegistered))
+        scope.launch { syncKeyboardSetting(setting) }
+    }
+
+    private fun syncKeyboardSetting(setting: ScrcpyRemoteImeSetting) {
+        try {
+            setting.reconcile()
+        } catch (_: Exception) {
+            // The ADB client may already be closed. Do not abort teardown or playback.
+            android.util.Log.w("Scrcpy", "Remote keyboard preference unavailable")
         }
     }
 
@@ -1204,8 +1187,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
         lastPlannedResolution = null
 
-        val restoreShowIme = savedRemoteShowImeSetting
-        savedRemoteShowImeSetting = null
+        val detachedIme = remoteImeSetting
+        detachedIme?.retire()
+        remoteImeSetting = null
 
         val wasUhidActive = _uiState.value.uhidActive
         val wasImeUhid = imeUhidKeyboardRegistered
@@ -1258,7 +1242,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     audioPlayer = detachedAudio,
                     videoDecoder = detachedVideo,
                     protocolSession = detachedProtocol,
-                    restoreShowIme = restoreShowIme,
+                    imeSetting = detachedIme,
                     uhidActive = wasUhidActive,
                     imeUhidRegistered = wasImeUhid,
                 )
@@ -1283,19 +1267,11 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         audioPlayer: ScrcpyAudioPlayer?,
         videoDecoder: ScrcpyVideoDecoder?,
         protocolSession: ScrcpyProtocolSession?,
-        restoreShowIme: String?,
+        imeSetting: ScrcpyRemoteImeSetting?,
         uhidActive: Boolean,
         imeUhidRegistered: Boolean,
     ) {
-        if (client != null && restoreShowIme != null) {
-            runCatching {
-                if (restoreShowIme == "null" || restoreShowIme.isBlank()) {
-                    client.execShell("settings delete secure show_ime_with_hard_keyboard", timeoutMs = 2_500L)
-                } else if (restoreShowIme == "0" || restoreShowIme == "1") {
-                    client.execShell("settings put secure show_ime_with_hard_keyboard $restoreShowIme", timeoutMs = 2_500L)
-                }
-            }
-        }
+        imeSetting?.let { syncKeyboardSetting(it) }
         if (dispatcher != null) {
             runCatching {
                 if (uhidActive) {

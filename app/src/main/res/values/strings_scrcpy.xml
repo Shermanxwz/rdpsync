@@ -47,13 +47,13 @@
     <string name="scrcpy_field_name">Name</string>
     <string name="scrcpy_field_mode">Connection mode</string>
     <string name="scrcpy_field_linked_ssh">Linked SSH host</string>
-    <string name="scrcpy_field_standalone_ssh">Standalone SSH credentials</string>
+    <string name="scrcpy_field_standalone_ssh">Enter manually</string>
     <string name="scrcpy_field_ssh_host">SSH host</string>
     <string name="scrcpy_field_ssh_port">SSH port</string>
     <string name="scrcpy_field_ssh_user">SSH username</string>
     <string name="scrcpy_field_ssh_password">SSH password</string>
     <string name="scrcpy_field_ssh_password_hint">Leave blank to keep existing password</string>
-    <string name="scrcpy_field_adb_host">Remote ADB host</string>
+    <string name="scrcpy_field_adb_host">ADB address</string>
     <string name="scrcpy_field_adb_port">Port</string>
     <string name="scrcpy_field_usb_serial">USB serial (optional)</string>
     <string name="scrcpy_advanced_section">Advanced video &amp; display</string>
@@ -72,8 +72,8 @@
     <string name="scrcpy_delete_confirm_body">Remove %1$s and its local SSH tunnel credentials from this device.</string>
 
     <!-- Detail Screen -->
-    <string name="scrcpy_connect_phone">Connect Remote Phone</string>
-    <string name="scrcpy_connect_camera">Open Remote Camera</string>
+    <string name="scrcpy_connect_phone">Connect</string>
+    <string name="scrcpy_connect_camera">Open camera</string>
     <string name="scrcpy_card_av_control">Display, Audio &amp; Control</string>
     <string name="scrcpy_label_video_source">Video source</string>
     <string name="scrcpy_source_display">Screen</string>
@@ -181,7 +181,7 @@
     <string name="scrcpy_input_section">Input and device</string>
     <string name="scrcpy_keyboard_local">Local keyboard</string>
     <string name="scrcpy_keyboard_remote">Device keyboard</string>
-    <string name="scrcpy_linked_ssh_select">Select an SSH host</string>
+    <string name="scrcpy_linked_ssh_select">Select host</string>
     <string name="scrcpy_ssh_missing">Choose a host or enter SSH details.</string>
     <string name="scrcpy_display_spec_short">Virtual display size</string>
     <string name="scrcpy_display_spec_format">Width × height / DPI, e.g. 1080x1920/320</string>
