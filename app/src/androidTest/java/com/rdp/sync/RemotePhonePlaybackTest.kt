@@ -467,6 +467,28 @@ class RemotePhonePlaybackTest {
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) { destroyed.incrementAndGet() }
         }
+        fun tapDock(label: Int) {
+            // The remote activity runs on another display of this same emulator.
+            // A semantics-only click cannot return system window focus from that
+            // display. Inject a real touch at the production control on display 0.
+            val node = compose.onNodeWithContentDescription(ctx.getString(label)).fetchSemanticsNode()
+            val center = node.boundsInWindow.center
+            val origin = IntArray(2)
+            instrumentation.runOnMainSync {
+                check(view.display?.displayId == 0 && view.isShown)
+                view.rootView.getLocationOnScreen(origin)
+            }
+            val x = origin[0] + center.x.toInt()
+            val y = origin[1] + center.y.toInt()
+            Log.i("RemotePhoneProof", "Dock tap ($x,$y) window focus=" + view.hasWindowFocus())
+            val result = shell("input -d 0 tap $x $y")
+            check(result.isEmpty()) { "Could not tap the primary display: $result" }
+            compose.waitForIdle()
+            instrumentation.runOnMainSync {
+                val focus = view.rootView.findFocus()?.javaClass?.simpleName
+                Log.i("RemotePhoneProof", "Dock touched. Focus=" + view.hasWindowFocus() + " editor=" + focus)
+            }
+        }
         fun waitForIme(show: Boolean) {
             var since = 0L
             compose.waitUntil(10_000) {
@@ -480,6 +502,7 @@ class RemotePhonePlaybackTest {
                 matches && now - since > 400
             }
             compose.waitForIdle()
+            Log.i("RemotePhoneProof", "IME visible=$show window focus=" + view.hasWindowFocus())
             compose.runOnIdle {
                 val at = IntArray(2)
                 view.getLocationInWindow(at)
@@ -497,12 +520,12 @@ class RemotePhonePlaybackTest {
                 view.holder.addCallback(callback)
             }
             repeat(3) { index ->
-                compose.onNodeWithContentDescription(ctx.getString(R.string.scrcpy_hud_keyboard)).performClick()
+                tapDock(R.string.scrcpy_hud_keyboard)
                 waitForIme(true)
-                compose.onNodeWithContentDescription(ctx.getString(R.string.scrcpy_ime_enter)).performClick()
+                tapDock(R.string.scrcpy_ime_enter)
                 checkColor(view, if (index % 2 == 0) Color.MAGENTA else Color.CYAN, peer::assertHealthy)
                 assertEquals((index + 1) * 2, peer.keyEvents)
-                compose.onNodeWithContentDescription(ctx.getString(R.string.scrcpy_ime_hide)).performClick()
+                tapDock(R.string.scrcpy_ime_hide)
                 waitForIme(false)
             }
             assertEquals(0, changed.get())

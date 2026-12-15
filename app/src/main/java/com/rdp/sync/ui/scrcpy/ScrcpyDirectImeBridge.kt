@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.SoftwareKeyboardControllerCompat
 import com.rdp.sync.R
 
 /**
@@ -152,19 +153,55 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
         }
     }
 
-    private val showIme = Runnable {
-        if (isAttachedToWindow && hasFocus()) {
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+    // A focused view is not necessarily the editor served by the IME yet.
+    // A request may cross a window transition, including a return from a dialog.
+    private var opening = false
+    private var checks = 0
+    private val showIme = object : Runnable {
+        override fun run() {
+            val editor = this@ScrcpyDirectImeView
+            if (!opening || !isAttachedToWindow || !hasWindowFocus()) return
+            val imm = context.getSystemService(InputMethodManager::class.java)
+            if (hasFocus() && imm?.isActive(editor) == true) {
+                opening = false
+                SoftwareKeyboardControllerCompat(editor).show()
+            } else if (checks++ < 4) {
+                // Give the input connection time to bind. Never poll an open keyboard.
+                requestFocus()
+                postDelayed(this, checks * 32L)
+            } else {
+                opening = false
+                if (hasFocus()) SoftwareKeyboardControllerCompat(editor).show()
+            }
         }
     }
 
-    fun showSoftKeyboard() {
+    private fun tryOpen() {
         removeCallbacks(showIme)
-        if (requestFocus()) post(showIme)
+        if (!opening || !isAttachedToWindow || !hasWindowFocus()) return
+        requestFocus()
+        post(showIme)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) tryOpen() else removeCallbacks(showIme)
+    }
+
+    override fun onDetachedFromWindow() {
+        opening = false
+        removeCallbacks(showIme)
+        super.onDetachedFromWindow()
+    }
+
+    fun showSoftKeyboard() {
+        checks = 0
+        opening = true
+        tryOpen()
     }
 
     fun hideSoftKeyboard() {
+        opening = false
         removeCallbacks(showIme)
         composingText = ""
         onComposingTextChanged("")
