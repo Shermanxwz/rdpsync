@@ -51,6 +51,8 @@ class ScrcpyVideoDecoder(
     private var requestedBufferSize = 1024 * 1024
     private var preferLowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     private var pendingOutput = -1
+    private var startingSession: ScrcpyPacket.Session? = null
+    private var firstPictureTimerArmed = false
     private var needsKeyAfterResume = false
 
     // Read and written only on the socket reader, before the bounded display queue.
@@ -119,6 +121,13 @@ class ScrcpyVideoDecoder(
         if (closed.get()) return
         // Do not starve output callbacks if the network delivers a burst.
         repeat(6) {
+            val startup = startingSession
+            if (startup != null && !firstPictureTimerArmed && inbox.canRetryStartup(startup)) {
+                // Start timing only once the key frame has arrived, even when
+                // the codec never hands out its first input slot.
+                firstPictureTimerArmed = true
+                handler.postDelayed(checkFirstPicture, 400L)
+            }
             val packet = inbox.poll(inputIds.isNotEmpty()) ?: return
             try {
                 when (packet) {
@@ -139,6 +148,9 @@ class ScrcpyVideoDecoder(
                                 configure(target)
                             }
                         }
+                        handler.removeCallbacks(checkFirstPicture)
+                        startingSession = packet
+                        firstPictureTimerArmed = false
                     }
                     is ScrcpyPacket.Config -> submit(packet.data, 0L, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
                     is ScrcpyPacket.Frame -> submit(packet.data, packet.ptsUs,
@@ -150,6 +162,19 @@ class ScrcpyVideoDecoder(
             }
         }
         requestPump()
+    }
+
+    // Some codecs start after a rotation but never give us input slots or a
+    // first picture. Replay only an intact prefix, once, on this handler. The
+    // reader, recorder and control streams continue independently throughout.
+    private val checkFirstPicture = Runnable {
+        val session = startingSession ?: return@Runnable
+        if (closed.get() || surface?.isValid != true || pendingOutput >= 0) return@Runnable
+        if (inbox.retryStartup(session)) {
+            releaseCodec()
+            preferLowLatency = false
+            pump()
+        }
     }
 
     private var configuredWidth = 0
@@ -224,6 +249,11 @@ class ScrcpyVideoDecoder(
             val valid = surface?.isValid == true
             decoder.releaseOutputBuffer(index, valid)
             if (valid) {
+                startingSession?.let {
+                    handler.removeCallbacks(checkFirstPicture)
+                    inbox.presented(it)
+                    startingSession = null
+                }
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 onFrameRendered?.invoke(nowMs, width, height)
                 recordOutputTelemetry()
@@ -257,6 +287,8 @@ class ScrcpyVideoDecoder(
     }
 
     private fun releaseCodec() {
+        handler.removeCallbacks(checkFirstPicture)
+        startingSession = null
         handler.removeCallbacks(presentLatest)
         pendingOutput = -1
         inputIds.clear()

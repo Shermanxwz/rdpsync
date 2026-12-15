@@ -71,6 +71,77 @@ class ScrcpyPlaybackTest {
         assertNull(inbox.poll(true))
     }
 
+    @Test fun stalledRotationReplaysTheWholePrefixOnceEvenWithoutAnInputSlot() {
+        val session = ScrcpyPacket.Session(0, true, 960, 480)
+        val config = ScrcpyPacket.Config(byteArrayOf(1))
+        val idr = ScrcpyPacket.Frame(7, true, byteArrayOf(2))
+        val delta = ScrcpyPacket.Frame(8, false, byteArrayOf(3))
+        val chain = listOf(session, config, idr, delta)
+        for (consumed in 1..chain.size) {
+            val inbox = ScrcpyVideoInbox()
+            inbox.offer(session)
+            assertSame(session, inbox.poll(false))
+            inbox.offer(config)
+            assertFalse(inbox.canRetryStartup(session))
+            inbox.offer(idr)
+            inbox.offer(delta)
+            repeat(consumed - 1) { assertSame(chain[it + 1], inbox.poll(true)) }
+            assertTrue(inbox.retryStartup(session))
+            for (packet in chain) assertSame(packet, inbox.poll(true))
+            assertFalse(inbox.retryStartup(session))
+            assertNull(inbox.poll(true))
+        }
+    }
+
+    @Test fun firstPictureOrSupersedingHeaderDisarmsStartupRecovery() {
+        val inbox = ScrcpyVideoInbox()
+        val old = ScrcpyPacket.Session(0, true, 960, 480)
+        val fresh = old.copy() // Same dimensions, different session.
+        val idr = ScrcpyPacket.Frame(1, true, byteArrayOf(2))
+        for (session in listOf(old, fresh)) {
+            inbox.offer(session)
+            inbox.offer(idr)
+            assertSame(session, inbox.poll(false))
+            assertTrue(inbox.canRetryStartup(session))
+        }
+        inbox.presented(old)
+        assertFalse(inbox.retryStartup(old))
+        assertTrue(inbox.canRetryStartup(fresh))
+        inbox.presented(fresh)
+        assertFalse(inbox.retryStartup(fresh))
+        assertSame(idr, inbox.poll(true))
+    }
+
+    @Test fun newKeyFrameReplacesBacklogWithoutDiscardingCodecData() {
+        val inbox = ScrcpyVideoInbox()
+        val header = ScrcpyPacket.Session(0, false, 480, 960)
+        val config = ScrcpyPacket.Config(byteArrayOf(7))
+        val key = ScrcpyPacket.Frame(1, true, byteArrayOf(2))
+        val next = key.copy(ptsUs = 25)
+        inbox.offer(header)
+        inbox.offer(config)
+        inbox.offer(key)
+        repeat(18) { assertFalse(inbox.offer(key.copy(ptsUs = 2L + it, isKeyFrame = false))) }
+        assertFalse(inbox.offer(next))
+        assertSame(header, inbox.poll(false))
+        assertSame(config, inbox.poll(true))
+        assertSame(next, inbox.poll(true))
+        assertNull(inbox.poll(true))
+    }
+
+    @Test fun startupReplayNeverTakesCapacityFromLiveVideo() {
+        val inbox = ScrcpyVideoInbox()
+        val session = ScrcpyPacket.Session(0, true, 960, 480)
+        val key = ScrcpyPacket.Frame(1, true, byteArrayOf(2))
+        inbox.offer(session)
+        inbox.offer(key)
+        assertSame(session, inbox.poll(false))
+        assertSame(key, inbox.poll(true))
+        repeat(32) { assertFalse(inbox.offer(key.copy(ptsUs = 2L + it, isKeyFrame = false))) }
+        assertFalse(inbox.retryStartup(session))
+        repeat(32) { assertEquals(2L + it, (inbox.poll(true) as ScrcpyPacket.Frame).ptsUs) }
+    }
+
     @Test fun missingAcksAreNotRepeatedSamples() {
         val monitor = ScrcpyRuntimeAdaptiveMonitor(ScrcpyAdaptivePolicy.SW_CONSTRAINED_LADDER, 1)
         repeat(80) { i ->
