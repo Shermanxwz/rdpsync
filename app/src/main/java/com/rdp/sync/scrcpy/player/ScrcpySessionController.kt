@@ -166,7 +166,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val _keyboardAction = kotlinx.coroutines.flow.MutableStateFlow<KeyboardAction?>(null)
     internal val keyboardAction = _keyboardAction.asStateFlow()
     private var tapNumber = 0L
-    private var previousEditor: ScrcpyEditorFocus.Sample? = null
+    @Volatile private var previousEditor: ScrcpyEditorFocus.Sample? = null
     private var lastShowId: String? = null
     private var lastEditorTap: Pair<Long, Float>? = null
     private var localEditorOpen = false
@@ -908,6 +908,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Synchronized fun setLocalImeTakeover(enabled: Boolean) {
         if (closed.get() || _uiState.value.isCameraMode || enabled == localImeRequested) return
         localImeRequested = enabled
+        previousEditor = null
         if (!enabled) clearRemoteInputFocus()
         _uiState.update { it.copy(localImeTakeover = enabled) }
         updateRemoteKeyboardLocked(controlDispatcher ?: return, latestProbe?.uhidAvailable == true, reveal = !enabled)
@@ -939,10 +940,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         return true
     }
 
-    fun remoteKeyboardSuppressed() = keyboardSuppressed
+    // A virtual screen can explicitly report Android's HIDE policy even
+    // where the phone cannot register any physical keyboard device.
+    fun remoteKeyboardSuppressed() = keyboardSuppressed || localImeRequested && previousEditor?.displayPolicyHidden == true
 
     suspend fun awaitLocalKeyboard(): Boolean {
-        keyboardSyncJob?.join()
+        if (!remoteKeyboardSuppressed()) keyboardSyncJob?.join()
         return synchronized(this) {
             !closed.get() && localEditorOpen && localImeRequested &&
                 _uiState.value.phase == ScrcpyConnectionPhase.CONNECTED
@@ -956,6 +959,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val client = adbClient ?: return
         cancelInputProbe()
         val id = tapNumber
+        val virtual = activeProfile?.let { it.newDisplayEnabled || it.adaptiveResolution } == true
+        val query = if (virtual) ScrcpyEditorFocus.VIRTUAL_QUERY else ScrcpyEditorFocus.QUERY
         val started = SystemClock.elapsedRealtime()
         tapProbeJob = scope.launch {
             // Only a completed tap can start a probe. Start it in parallel with
@@ -964,21 +969,22 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             var settlingRequest: String? = null
             for (attempt in 0..4) {
                 val out = runCatching {
-                    client.execShell(ScrcpyEditorFocus.QUERY, timeoutMs = 1_300L)
+                    client.execShell(query, timeoutMs = 1_300L)
                 }.getOrNull() ?: return@launch
                 val age = SystemClock.elapsedRealtime() - started
                 // Only wait longer if this tap has already produced an explicit
                 // request that is waiting for the remote window to close.
                 val deadline = if (settlingRequest == null) 1_700L else 2_500L
-                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline))
-                if (sample.inputType != null) keyboardSyncJob?.join()
+                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline), virtual)
+                if (sample.inputType != null && !sample.displayPolicyHidden) keyboardSyncJob?.join()
                 val retry = synchronized(this@ScrcpySessionController) {
                     if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
                         SystemClock.elapsedRealtime() - started > deadline ||
                         _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
-                    val intent = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed) &&
+                    val suppressed = keyboardSuppressed || sample.displayPolicyHidden
+                    val intent = sample.shouldOpen(previousEditor, lastShowId, suppressed) &&
                         (settlingRequest == null || sample.requestId == settlingRequest)
-                    val open = intent && sample.canTakeOver(keyboardSuppressed)
+                    val open = intent && sample.canTakeOver(suppressed)
                     if (intent && !open && keyboardSuppressed && sample.recentShow) {
                         settlingRequest = sample.requestId
                     }
@@ -1012,7 +1018,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Synchronized internal fun acceptKeyboardAction(action: KeyboardAction): Boolean {
         if (!_keyboardAction.compareAndSet(action, null) || action.tap != tapNumber ||
             !localImeRequested || closed.get() || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return false
-        if (action.type != null && !keyboardSuppressed) return false
+        if (action.type != null && !remoteKeyboardSuppressed()) return false
         localEditorOpen = action.type != null
         _uiState.update { it.copy(remoteInputAnchor = action.anchor.takeIf { localEditorOpen }) }
         return true

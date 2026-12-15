@@ -731,6 +731,17 @@ class RemotePhonePlaybackTest {
             compose.waitUntil(5_000) { peer.focusQueries > queried }
             SystemClock.sleep(400)
             waitForIme(false) // The previous editor's show request must not replay.
+            peer.servedOnHiddenDisplay = true
+            tapField()
+            waitForIme(true)
+            tapDock(R.string.scrcpy_ime_hide)
+            waitForIme(false)
+            val servedQueries = peer.focusQueries
+            tapField()
+            compose.waitUntil(5_000) { peer.focusQueries > servedQueries }
+            waitForIme(false)
+            peer.servedOnHiddenDisplay = false
+            Log.i("RemotePhoneProof", "Hidden virtual editor opened once without a visibility history")
             // Simulate an OEM keyboard ignoring the hardware preference.
             peer.remoteKeyboardVisible = true
             peer.showNumber++
@@ -738,7 +749,12 @@ class RemotePhonePlaybackTest {
             tapField()
             compose.waitUntil(5_000) { peer.focusQueries >= queries + 2 }
             waitForIme(false)
+            // A new tap or navigation cancels any pending handoff retry.
+            peer.editorTapped = false
+            tapField()
+            compose.waitUntil(5_000) { peer.focusQueries >= queries + 3 }
             peer.remoteKeyboardVisible = false
+            waitForIme(false)
             assertEquals(listOf(0x71, 0x72, 0x71), peer.keyboardPolicies.toList())
             assertEquals("Only attach, manual handoff and reclaim", 3, peer.keyboardTransitions)
             assertEquals(0, changed.get())
@@ -753,6 +769,35 @@ class RemotePhonePlaybackTest {
             if (previousSetting == "null") shell("settings delete secure show_ime_with_hard_keyboard")
             else if (previousSetting in listOf("0", "1")) shell("settings put secure show_ime_with_hard_keyboard $previousSetting")
         }
+    }
+
+    /** Real remote app on a separate display. No mock editor metadata on this path. */
+    private fun verifyHiddenVirtualEditor(
+        display: Int, pkg: String, dispatcher: ScrcpyControlDispatcher, size: Pair<Int, Int>,
+    ) {
+        if (android.os.Build.VERSION.SDK_INT < 35) return
+        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeKeyboardPolicy(true))
+        SystemClock.sleep(300)
+        shell("am start -W --display $display -f 0x18000000 -n $pkg/com.rdp.sync.RemoteTouchTarget --ez editor true")
+        SystemClock.sleep(900)
+        fun status() = ScrcpyEditorFocus.sample(runImeScript(ScrcpyEditorFocus.VIRTUAL_QUERY), 2_500, true)
+        var previous = status()
+        val (width, height) = size
+        repeat(2) {
+            dispatcher.enqueueTouch(MotionEvent.ACTION_DOWN, 0, width / 2, height / 2, width, height, 1f)
+            SystemClock.sleep(60)
+            dispatcher.enqueueTouch(MotionEvent.ACTION_UP, 0, width / 2, height / 2, width, height, 0f)
+            SystemClock.sleep(375)
+            val sample = status()
+            Log.i("RemotePhoneProof", "Virtual editor #$it on $display $previous -> $sample")
+            assertTrue("Virtual numeric field was not detected: $sample",
+                sample.inputType?.and(15) == android.text.InputType.TYPE_CLASS_NUMBER)
+            assertTrue("A virtual field tap must map to exactly one local keyboard action",
+                sample.canTakeOver(true) && sample.shouldOpen(previous, previous.requestId, true) &&
+                    !sample.shouldOpen(sample, sample.requestId, true))
+            previous = sample
+        }
+        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeKeyboardPolicy(false))
     }
 
     @Test fun sshDetailToLiveSessionSurvivesVideoPause() {
@@ -900,6 +945,7 @@ class RemotePhonePlaybackTest {
                         assertTrue(outputs.get() >= 16)
                         assertNull(errors.get())
                         Log.i("RemotePhoneProof", "13 drags, 3 taps, refresh, rotation: $sessions outputs=" + outputs.get())
+                        verifyHiddenVirtualEditor(display.get(), pkg, dispatcher, sessions.last())
                     } finally {
                         dispatcher.close()
                         video.close()

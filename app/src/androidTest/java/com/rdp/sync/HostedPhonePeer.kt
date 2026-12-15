@@ -42,6 +42,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
         private set
     @Volatile var imePreference = 1
         private set
+    @Volatile var servedOnHiddenDisplay = false
     @Volatile var remoteKeyboardVisible = false
     @Volatile var keyboardAttached = false
         private set
@@ -112,7 +113,14 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     "key=show_ime_with_hard_keyboard" in dst -> { requestedRemote++; "OK" }
                                     "dumpsys input_method" in dst -> {
                                         focusQueries++
-                                        if (editorTapped) {
+                                        if (servedOnHiddenDisplay) {
+                                            check("mServedInputConnection" in dst)
+                                            "now=2026-04-01 12:00:04.300\nmInputShown=false\nmShowRequested=true\n" +
+                                                "mCurTokenDisplayId=8\nmCurSeq=7\nmCurFocusedWindow=android.os.BinderProxy@ab\n" +
+                                                "StartInput #6\ntime=2026-04-01 12:00:01.000\nreason=WINDOW_FOCUS_GAIN\n" +
+                                                "inputType=0x0\nmCurrentTextBoxAttribute\ninputType=0x12\n" +
+                                                "mServedInputConnection=RemoteInputConnectionImpl\nmDecorViewVisible=false"
+                                        } else if (editorTapped) {
                                             "now=2026-04-01 12:00:00.300000000\nmInputShown=true\n" +
                                                 "StartInput #4\ninputType=0x1\nSoftInputShowHideHistory #$showNumber\n" +
                                                 "time=2026-04-01 12:00:00.180\nreason=SHOW_SOFT_INPUT\n" +

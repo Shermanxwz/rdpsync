@@ -10,15 +10,32 @@ import java.util.Locale
 internal object ScrcpyEditorFocus {
     // Old ROMs dump the live EditorInfo. AOSP also keeps start/show rings, oldest first.
     // Filter on device before crossing the transport. Both clocks below are the phone's.
-    const val QUERY = "date '+now=%Y-%m-%d %H:%M:%S.%N'; " +
-        "dumpsys input_method | sed -E '/mImeTrackerService#History:/,\$ { /m(IsInputViewShown|DecorViewVisible)=/!d; }' | grep -oE '" +
-        "mDecorViewVisible=(true|false)|mIsInputViewShown=(true|false)|mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|" +
-        "mCurSeq=[0-9]+|m(Cur)?FocusedWindow=android.os.BinderProxy@[0-9a-fA-F]+|" +
+    private const val PREFIX = "date '+now=%Y-%m-%d %H:%M:%S.%N'; dumpsys input_method | "
+    private const val FLAGS = "mDecorViewVisible=(true|false)|mIsInputViewShown=(true|false)|" +
+        "mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|"
+    private const val EVENTS = "mCurSeq=[0-9]+|m(Cur)?FocusedWindow([(][)])?=android.os.BinderProxy@[0-9a-fA-F]+|" +
         "StartInput #[0-9]+|SoftInputShowHide(History)? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
-        "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+' | head -n 512"
+        "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+"
+    const val QUERY = PREFIX +
+        "sed -E '/mImeTrackerService#History:/,\$ { /m(IsInputViewShown|DecorViewVisible)=/!d; }' | " +
+        "grep -oE '" + FLAGS + EVENTS + "' | head -n 512"
+    // An owned virtual display can hide its IME before a show event is
+    // recorded. Only this path also needs tracker and served-client metadata.
+    private const val TRACKER = "mImeTrackerService#History"
+    const val VIRTUAL_QUERY = PREFIX + "grep -oE '" + FLAGS +
+        "mImeHiddenByDisplayPolicy=(true|false)|mCurTokenDisplayId=-?[0-9]+|" +
+        "mFocusedWindowClient|mSelfReportedDisplayId=[0-9]+|" +
+        "mCurrent(EditorInfo|TextBoxAttribute)|mServedInputConnection=(null|[a-zA-Z0-9.]+)|" +
+        TRACKER + "|#[0-9]+ TYPE_(SHOW|HIDE)|startTime=[0-9-]+ [0-9:.]+|" +
+        EVENTS + "' | head -n 700"
 
     private val type = Regex("inputType=0x([0-9a-fA-F]+)")
-    private val window = Regex("m(?:Cur)?FocusedWindow=android.os.BinderProxy@([0-9a-fA-F]+)")
+    private val window = Regex("m(?:Cur)?FocusedWindow(?:[(][)])?=android.os.BinderProxy@([0-9a-fA-F]+)")
+    private val display = Regex("mCurTokenDisplayId=([0-9]+)")
+    private val focusedDisplay = Regex("mFocusedWindowClient\nmSelfReportedDisplayId=([0-9]+)")
+    private val clientAttribute = Regex("(?m)^mCurrent(?:EditorInfo|TextBoxAttribute)$")
+    private val trackerRequest = Regex("""(?m)^#([0-9]+) TYPE_(SHOW|HIDE)\nstartTime=([0-9.: -]+)\nreason=([A-Z_]+)$""")
+    private val connected = Regex("(?m)^mServedInputConnection=(?:[a-zA-Z0-9.]+[.])?(RemoteInputConnectionImpl|ControlledInputConnectionWrapper|InputConnectionWrapper)$")
     private val seq = Regex("mCurSeq=([0-9]+)")
     private val date = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private val request = Regex("SoftInputShowHideHistory #([0-9]+)")
@@ -35,6 +52,8 @@ internal object ScrcpyEditorFocus {
         val recentFocus: Boolean,
         val inputViewVisible: Boolean?,
         val focusOnNavigation: Boolean,
+        val servedOnVirtualDisplay: Boolean = false,
+        val displayPolicyHidden: Boolean = false,
     ) {
         // mInputShown means an IME was requested. It remains true even when
         // Android correctly hides the soft input view for a hardware keyboard.
@@ -42,6 +61,11 @@ internal object ScrcpyEditorFocus {
 
         fun shouldOpen(before: Sample?, consumed: String?, policyHidden: Boolean): Boolean {
             if (inputType == null || focusOnNavigation || (hidden && !policyHidden)) return false
+            if (servedOnVirtualDisplay) {
+                // No visibility event exists in this case. Only consume the edge
+                // into a connected editor, never an unchanged served connection.
+                return policyHidden && requestId != consumed && before?.requestId != requestId
+            }
             if (recentShow && requestId != consumed) return true
             // Some Android builds omit the visibility history or suppress requests
             // while a hard keyboard is attached. Require a new same-window focus.
@@ -61,11 +85,47 @@ internal object ScrcpyEditorFocus {
         return runCatching { LocalDateTime.parse(value, date) }.getOrNull()
     }
 
-    fun sample(metadata: String, ageLimitMs: Long): Sample {
-        val status = metadata.replace("\r", "").replace("SoftInputShowHide #", "SoftInputShowHideHistory #")
+    private data class Served(val type: Int, val id: String, val time: LocalDateTime? = null)
+
+    private fun servedEditor(
+        raw: String, header: String, view: Boolean?, window: String?, sequence: String?,
+        recent: (LocalDateTime?) -> Boolean,
+    ): Served? {
+        if (view == true || sequence == null || "mInputShown=false" !in header) return null
+        val screen = (focusedDisplay.find(header) ?: display.find(header))?.groupValues?.get(1)?.toIntOrNull()
+        if (screen == null || screen <= 0) return null
+
+        // Client and IME processes can report different editors. Only accept a
+        // single client with a live input connection and its own editor type.
+        val editor = raw.split(clientAttribute).drop(1).mapNotNull { client ->
+            if (connected.containsMatchIn(client)) field(client.substringBefore("mServedInputConnection="))
+            else null
+        }.singleOrNull() ?: return null
+
+        // On Android 15 the display can have no IME token at all. The tracker
+        // lists live requests before completed ones, so order by sequence.
+        if (TRACKER in raw) {
+            if ("mImeHiddenByDisplayPolicy=true" !in header) return null
+            val latest = trackerRequest.findAll(raw.substringAfter(TRACKER))
+                .filterNot { it.groupValues[4] == "HIDE_DISPLAY_IME_POLICY_HIDE" }
+                .maxByOrNull { it.groupValues[1].toLongOrNull() ?: -1L } ?: return null
+            val whenShown = instant(latest.value, "startTime=")
+            if (latest.groupValues[2] != "SHOW" || !show.containsMatchIn(latest.value) ||
+                !recent(whenShown)) return null
+            return Served(editor, "tracker-$screen-" + latest.groupValues[1], whenShown)
+        }
+        // On Android 13 the only observed transition can be a new served
+        // connection with mShowRequested set. Do not reopen that same field.
+        if (view != false || window == null || "mShowRequested=true" !in header) return null
+        return Served(editor, "display-$screen-$window-$sequence-$editor")
+    }
+
+    fun sample(metadata: String, ageLimitMs: Long, virtualDisplay: Boolean = false): Sample {
+        val raw = metadata.replace("\r", "").replace("SoftInputShowHide #", "SoftInputShowHideHistory #")
+        val status = raw.substringBefore(TRACKER)
         val header = status.substringBefore("StartInput #").substringBefore("SoftInputShowHideHistory #")
         val start = status.substringBefore("SoftInputShowHideHistory #").substringAfterLast("StartInput #", "")
-        fun flag(key: String) = status.substringAfterLast(key, "")
+        fun flag(key: String) = raw.substringAfterLast(key, "")
             .substringBefore('\n').trim().toBooleanStrictOrNull()
         // An IME may keep its view inflated after Android has hidden the entire window.
         val decor = flag("mDecorViewVisible=")
@@ -99,11 +159,18 @@ internal object ScrcpyEditorFocus {
             Duration.between(t, now).toMillis() in -100L..ageLimitMs
         val shown = header.lineSequence().any { it.trim() == "mShowRequested=true" || it.trim() == "mInputShown=true" }
         val hidden = !shown && ("mShowRequested=false" in header || "mInputShown=false" in header)
+        val windowId = window.find(header)?.groupValues?.get(1)
+        val sequence = seq.find(header)?.groupValues?.get(1)
+        val served = if (virtualDisplay && !recent(time)) {
+            servedEditor(raw, header, view, windowId, sequence, ::recent)
+        } else null
         return Sample(
-            inputType = field(if (type.containsMatchIn(header)) header else start),
-            windowId = window.find(header)?.groupValues?.get(1),
-            sequence = seq.find(header)?.groupValues?.get(1),
-            requestId = history.getOrNull(index)?.groupValues?.get(1),
+            inputType = served?.type ?: field(if (type.containsMatchIn(header)) header else start),
+            windowId = windowId,
+            sequence = sequence,
+            requestId = served?.id ?: history.getOrNull(index)?.groupValues?.get(1),
+            servedOnVirtualDisplay = served != null,
+            displayPolicyHidden = served != null && "mImeHiddenByDisplayPolicy=true" in header,
             recentShow = paired && time != null && recent(time) && show.containsMatchIn(event) &&
                 (focusTime == null || !focusTime.isAfter(time.plusNanos(100_000_000L))),
             hasHistory = last != null,
@@ -112,8 +179,13 @@ internal object ScrcpyEditorFocus {
             inputViewVisible = view,
             // A new screen may request its first field without an editor tap.
             // A later explicit tap in the same editor still has a fresh show time.
-            focusOnNavigation = recent(focusTime) && "reason=WINDOW_FOCUS_GAIN" in start &&
-                (time == null || Duration.between(focusTime, time).toMillis() < 100L),
+            focusOnNavigation = recent(focusTime) && if (served != null) {
+                ("reason=WINDOW_FOCUS_GAIN" in start || "reason=SESSION_CREATED_BY_IME" in start) &&
+                    (served.time == null || Duration.between(focusTime, served.time).toMillis() < 100L)
+            } else {
+                "reason=WINDOW_FOCUS_GAIN" in start &&
+                    (time == null || Duration.between(focusTime, time).toMillis() < 100L)
+            },
         )
     }
 
