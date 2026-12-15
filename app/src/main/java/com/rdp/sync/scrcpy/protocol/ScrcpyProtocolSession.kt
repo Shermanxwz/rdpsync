@@ -307,7 +307,8 @@ class ScrcpyProtocolSession private constructor(
 
                 // 2. Connect Audio socket (if enabled) before reading device/codec metadata
                 if (profile.audioEnabled) {
-                    val audioCredit = if (profile.audioCodec == ScrcpyAudioCodec.RAW) 96 * 1024 else 32 * 1024
+                    val audioCredit = if (profile.audioCodec == ScrcpyAudioCodec.RAW) 96 * 1024
+                        else ScrcpyStreamPressure.audioCredit(profile.audioBitRate, adbClient.lastOpenRttMs)
                     audioStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, receiveCredit = audioCredit)
                 }
 

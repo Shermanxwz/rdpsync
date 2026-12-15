@@ -210,11 +210,19 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus && armed) {
+        // Candidate windows and a second display can borrow focus mid-composition.
+        // Never dismiss an open keyboard or replay an old show request on that signal.
+        if (!hasWindowFocus) {
+            removeCallbacks(showIme)
+            opening = false
+        } else tryOpen()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE && armed) {
             hideSoftKeyboard()
             onDismissed()
-        } else if (hasWindowFocus) {
-            tryOpen()
         }
     }
 

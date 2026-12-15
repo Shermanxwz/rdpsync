@@ -63,9 +63,15 @@ class ScrcpyStreamPressure {
     }
 
     companion object {
-        // Budget two RTTs, with room for a burst and a bound on head-of-line blocking.
+        // Budget two RTTs. On a 1.5 Mbit/s path, even 64 KiB of video ahead
+        // of an input receipt takes 350 ms to drain. Scale down with the tier.
+        private fun budget(bitRate: Int, openRttMs: Long) =
+            bitRate.toLong() * openRttMs.coerceIn(40L, 200L) / 4000L
+
         fun videoCredit(bitRate: Int, openRttMs: Long): Int =
-            (bitRate.toLong() * openRttMs.coerceIn(40L, 200L) / 4000L)
-                .coerceIn(64L * 1024, 256L * 1024).toInt()
+            budget(bitRate, openRttMs).coerceIn(24L * 1024, 256L * 1024).toInt()
+
+        fun audioCredit(bitRate: Int, openRttMs: Long): Int =
+            budget(bitRate, openRttMs).coerceIn(12L * 1024, 96L * 1024).toInt()
     }
 }

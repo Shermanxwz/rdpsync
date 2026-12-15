@@ -122,8 +122,9 @@
     <string name="scrcpy_hud_scale_fill">铺满</string>
     <string name="scrcpy_hud_stats">帧率</string>
     <string name="scrcpy_hud_disconnect">断开连接</string>
-    <string name="scrcpy_hud_local_ime_on">本机键盘</string>
-    <string name="scrcpy_hud_local_ime_off">远端键盘</string>
+    <string name="scrcpy_ime_fallback">这台设备可能同时显示远端键盘，可手动收起。</string>
+    <string name="scrcpy_hud_local_ime_on">用远端键盘</string>
+    <string name="scrcpy_hud_local_ime_off">用本机键盘</string>
     <string name="scrcpy_ime_direct_active">本机键盘</string>
     <string name="scrcpy_ime_paste">粘贴</string>
     <string name="scrcpy_ime_enter">回车</string>

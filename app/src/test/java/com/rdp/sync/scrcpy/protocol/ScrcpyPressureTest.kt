@@ -101,7 +101,11 @@ class ScrcpyPressureTest {
         assertFalse(p.controlTimedOut(13_000, 13_000, 1))
         assertTrue(p.controlTimedOut(16_000, 16_000, 2))
         assertFalse(p.controlTimedOut(60_000, 0, 2))
-        assertEquals(64 * 1024, ScrcpyStreamPressure.videoCredit(500_000, 50))
+        assertEquals(24 * 1024, ScrcpyStreamPressure.videoCredit(500_000, 50))
+        assertEquals(24 * 1024, ScrcpyStreamPressure.videoCredit(900_000, 90))
+        assertEquals(40_500, ScrcpyStreamPressure.videoCredit(1_800_000, 90))
+        assertEquals(12 * 1024, ScrcpyStreamPressure.audioCredit(128_000, 90))
+        assertEquals(76_800, ScrcpyStreamPressure.audioCredit(1_536_000, 200))
         assertEquals(150_000, ScrcpyStreamPressure.videoCredit(6_000_000, 100))
         assertEquals(256 * 1024, ScrcpyStreamPressure.videoCredit(100_000_000, 9999))
     }

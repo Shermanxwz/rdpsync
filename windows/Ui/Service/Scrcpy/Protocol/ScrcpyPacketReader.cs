@@ -340,7 +340,8 @@ public sealed class ScrcpyProtocolSession : IDisposable
             // 2. Connect Audio socket (if enabled) before reading device/codec metadata
             if (profile.AudioEnabled)
             {
-                var audioCredit = profile.AudioCodec == ScrcpyAudioCodec.Raw ? 96 * 1024 : 32 * 1024;
+                var audioCredit = profile.AudioCodec == ScrcpyAudioCodec.Raw ? 96 * 1024
+                    : ScrcpyStreamPressure.AudioCredit(profile.AudioBitRate, adbClient.LastOpenRttMs);
                 audioStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs,
                     receiveCredit: audioCredit), socketName, connectTimeoutMs);
             }

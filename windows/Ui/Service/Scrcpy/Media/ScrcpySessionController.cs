@@ -73,6 +73,8 @@ public sealed class ScrcpySessionController : IDisposable
     private int _lastAppliedResH;
     private readonly HashSet<long> _activePointers = new();
     private long _videoFramesInWindow;
+    private volatile bool _composing;
+    private long _lastEditingTicks;
     private long _lastUserInteractionTicks;
     private int _hotRestartInProgress;
 
@@ -270,6 +272,11 @@ public sealed class ScrcpySessionController : IDisposable
             {
                 UhidDegraded = true;
                 NoticeRaised?.Invoke("远端设备无 /dev/uhid 权限，已自动降级为 Inject 输入模式。");
+            }
+
+            else if (LocalImeTakeover && !UhidAvailable)
+            {
+                NoticeRaised?.Invoke("本机输入已开启，当前设备可能需要手动收起软键盘。");
             }
 
             if (_protocol.AudioDegraded)
@@ -513,7 +520,7 @@ public sealed class ScrcpySessionController : IDisposable
                     DecodeLatencyMs: decodeLatencyMs,
                     BytesPerSec: traffic.ReceivedBps / 8,
                     IsStaticScreen: traffic.Frames == 0,
-                    IsInteractiveActive: Volatile.Read(ref _touching) != 0 || sinceInput < 180,
+                    IsInteractiveActive: Volatile.Read(ref _touching) != 0 || sinceInput < 180 || Editing,
                     RecentInput: sinceInput < InteractiveActiveWindowMs,
                     PendingMs: stream?.OldestPendingWriteMs ?? 0,
                     Traffic: traffic,
@@ -552,7 +559,7 @@ public sealed class ScrcpySessionController : IDisposable
             lock (_gate)
             {
                 if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol is null ||
-                    IsRecording || Volatile.Read(ref _touching) != 0 || effectiveProfile.NewDisplayEnabled ||
+                    IsRecording || Volatile.Read(ref _touching) != 0 || Editing || effectiveProfile.NewDisplayEnabled ||
                     effectiveProfile.AdaptiveResolution) return;
                 adb = _adbClient;
                 bridge = _usbBridge;
@@ -704,6 +711,16 @@ public sealed class ScrcpySessionController : IDisposable
         throw new InvalidOperationException("ADB client is not connected.");
     }
 
+    // Never replace the control socket in the middle of a candidate selection.
+    internal void SetImeComposing(bool active)
+    {
+        if (active || _composing) Interlocked.Exchange(ref _lastEditingTicks, Stopwatch.GetTimestamp());
+        _composing = active;
+    }
+
+    private bool Editing => _composing ||
+        Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastEditingTicks)).TotalMilliseconds < 1200;
+
     private void MarkUserInteraction() =>
         Interlocked.Exchange(ref _lastUserInteractionTicks, Stopwatch.GetTimestamp());
 
@@ -754,6 +771,7 @@ public sealed class ScrcpySessionController : IDisposable
 
     public bool SendTextOrUnicode(string text)
     {
+        Interlocked.Exchange(ref _lastEditingTicks, Stopwatch.GetTimestamp());
         MarkUserInteraction();
         if (ScrcpyControlWriter.CanInjectText(text))
         {
@@ -957,6 +975,8 @@ public sealed class ScrcpySessionController : IDisposable
             lock (_activePointers) _activePointers.Clear();
             Volatile.Write(ref _touching, 0);
             Interlocked.Exchange(ref _lastUserInteractionTicks, 0L);
+            _composing = false;
+            Interlocked.Exchange(ref _lastEditingTicks, 0L);
             _lastAppliedResW = 0;
             _lastAppliedResH = 0;
         }

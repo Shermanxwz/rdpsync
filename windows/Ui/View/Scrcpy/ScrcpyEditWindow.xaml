@@ -776,6 +776,7 @@
                                 </StackPanel>
                             </Grid>
                             <WrapPanel>
+                                <CheckBox x:Name="ChkLocalIme" Content="连接时由本机键盘接管" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                                 <CheckBox x:Name="ChkClipboard" Content="双向剪贴板同步" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                                 <CheckBox x:Name="ChkStayAwake" Content="连接期间保持常亮" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                                 <CheckBox x:Name="ChkTurnScreenOff" Content="连接后关闭实体屏" Style="{StaticResource EditCheckStyle}"/>

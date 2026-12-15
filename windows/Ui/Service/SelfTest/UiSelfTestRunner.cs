@@ -638,6 +638,9 @@ namespace _1RM.Service.SelfTest
                             var dialog = Application.Current.Windows.OfType<ScrcpyEditWindow>().SingleOrDefault();
                             if (dialog == null) return;
                             shownName = dialog.TxtName.Text;
+                            Ensure(dialog.ChkLocalIme.IsChecked == (save && phoneBefore.LocalImeTakeover),
+                                "Editor must load the saved phone keyboard preference.");
+                            dialog.ChkLocalIme.IsChecked = !save;
                             dialog.TxtName.Text = save ? "Saved via tab" : "Discarded via tab";
                             if (save) dialog.BtnSave.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                             if (dialog.IsVisible) dialog.Close();
@@ -646,12 +649,12 @@ namespace _1RM.Service.SelfTest
                         Ensure(shownName == (save ? "Synced before edit" : "Saved via tab"),
                             "Phone tab must open the latest saved profile.");
                         var after = phoneStore.LoadAll().Single(p => p.Id == phoneBefore.Id);
-                        Ensure(after.Name == "Saved via tab" && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
+                        Ensure(after.Name == "Saved via tab" && !after.LocalImeTakeover && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
                             "Tab edit must persist once, retain the SSH link and respect Cancel.");
                     }
                     Ensure(editedHost.Profile.Name == phoneBefore.Name, "Editing must not mutate the current transport.");
                     editedHost.ReloadSavedProfile();
-                    Ensure(editedHost.Profile.Name == "Saved via tab" && phoneTab.DisplayName == "Saved via tab",
+                    Ensure(editedHost.Profile.Name == "Saved via tab" && !editedHost.Profile.LocalImeTakeover && phoneTab.DisplayName == "Saved via tab",
                         "Reconnecting must load the latest profile into the same tab.");
                     phoneStore.Delete(phoneBefore.Id);
                     Ensure(phoneStore.Find(phoneBefore.Id) == null, "Deleted phone must not resolve from stale tab metadata.");

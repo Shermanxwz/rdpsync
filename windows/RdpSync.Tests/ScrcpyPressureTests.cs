@@ -116,7 +116,11 @@ public sealed class ScrcpyPressureTests
         Assert.IsFalse(p.ControlTimedOut(13_000, 13_000, 1));
         Assert.IsTrue(p.ControlTimedOut(16_000, 16_000, 2));
         Assert.IsFalse(p.ControlTimedOut(60_000, 0, 2));
-        Assert.AreEqual(64 * 1024, ScrcpyStreamPressure.VideoCredit(500_000, 50));
+        Assert.AreEqual(24 * 1024, ScrcpyStreamPressure.VideoCredit(500_000, 50));
+        Assert.AreEqual(24 * 1024, ScrcpyStreamPressure.VideoCredit(900_000, 90));
+        Assert.AreEqual(40_500, ScrcpyStreamPressure.VideoCredit(1_800_000, 90));
+        Assert.AreEqual(12 * 1024, ScrcpyStreamPressure.AudioCredit(128_000, 90));
+        Assert.AreEqual(76_800, ScrcpyStreamPressure.AudioCredit(1_536_000, 200));
         Assert.AreEqual(150_000, ScrcpyStreamPressure.VideoCredit(6_000_000, 100));
         Assert.AreEqual(256 * 1024, ScrcpyStreamPressure.VideoCredit(100_000_000, 9999));
     }

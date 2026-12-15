@@ -122,8 +122,9 @@
     <string name="scrcpy_hud_scale_fill">Fill</string>
     <string name="scrcpy_hud_stats">Stats</string>
     <string name="scrcpy_hud_disconnect">Disconnect</string>
-    <string name="scrcpy_hud_local_ime_on">Local keyboard</string>
-    <string name="scrcpy_hud_local_ime_off">Remote keyboard</string>
+    <string name="scrcpy_ime_fallback">This device may also show its own keyboard. Hide it manually if needed.</string>
+    <string name="scrcpy_hud_local_ime_on">Use remote</string>
+    <string name="scrcpy_hud_local_ime_off">Use local</string>
     <string name="scrcpy_ime_direct_active">Local keyboard</string>
     <string name="scrcpy_ime_paste">Paste</string>
     <string name="scrcpy_ime_enter">Enter</string>

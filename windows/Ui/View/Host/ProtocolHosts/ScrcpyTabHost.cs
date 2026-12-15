@@ -487,8 +487,8 @@ public sealed class ScrcpyTabHost : HostBase
         _rootGrid.MouseMove += OnRootMouseMove;
         PreviewKeyDown += OnHostPreviewKeyDown;
         PreviewKeyUp += OnHostPreviewKeyUp;
-        TextCompositionManager.AddPreviewTextInputStartHandler(_imeEditor, (_, _) => _composing = true);
-        TextCompositionManager.AddPreviewTextInputUpdateHandler(_imeEditor, (_, _) => _composing = true);
+        TextCompositionManager.AddPreviewTextInputStartHandler(_imeEditor, (_, _) => SetComposing(true));
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(_imeEditor, (_, _) => SetComposing(true));
         TextCompositionManager.AddPreviewTextInputHandler(_imeEditor, OnHostTextInput);
         _imeEditor.LostKeyboardFocus += (_, _) => ResetComposition();
         _imeEditor.GotKeyboardFocus += (_, _) => _acceptText = _controller.LocalImeTakeover;
@@ -509,10 +509,16 @@ public sealed class ScrcpyTabHost : HostBase
         else Keyboard.Focus(this);
     }
 
+    private void SetComposing(bool value)
+    {
+        _controller.SetImeComposing(value);
+        _composing = value;
+    }
+
     private void ResetComposition()
     {
         _acceptText = false;
-        _composing = false;
+        SetComposing(false);
         if (_imeEditor.Text.Length != 0) _imeEditor.Clear();
     }
 
@@ -1081,11 +1087,10 @@ public sealed class ScrcpyTabHost : HostBase
             _composing || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
 
-        // Ctrl+V bidirectional clipboard paste
+        // An explicit paste is independent of automatic clipboard synchronization.
         if (Keyboard.Modifiers == ModifierKeys.Control && key == Key.V)
         {
             e.Handled = true;
-            if (!_profile.ClipboardAutosync) return;
             try
             {
                 if (Clipboard.ContainsText())
@@ -1123,7 +1128,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostTextInput(object sender, TextCompositionEventArgs e)
     {
-        _composing = false;
+        SetComposing(false);
         if (!_acceptText || !_controller.LocalImeTakeover || !CanControl || !_imeEditor.IsKeyboardFocused) return;
         if (string.IsNullOrEmpty(e.Text)) return;
         if (e.Text.Length == 1 && char.IsControl(e.Text[0])) return;

@@ -103,6 +103,7 @@ fun ScrcpySessionRoute(
 
     var profile by remember(loaded) { mutableStateOf(loaded) }
     var hudExpanded by remember { mutableStateOf(false) }
+    var keyboardHintShown by remember(controller) { mutableStateOf(false) }
     var localKeyboardOpen by remember { mutableStateOf(false) }
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
@@ -261,6 +262,10 @@ fun ScrcpySessionRoute(
     LaunchedEffect(localKeyboardOpen, state.phase) {
         if (!localKeyboardOpen) return@LaunchedEffect
         if (state.phase == ScrcpyConnectionPhase.CONNECTED && controller.awaitLocalKeyboard()) {
+            if (!keyboardHintShown && !controller.remoteKeyboardSuppressed()) {
+                keyboardHintShown = true
+                Toast.makeText(context, R.string.scrcpy_ime_fallback, Toast.LENGTH_SHORT).show()
+            }
             directImeViewRef?.showSoftKeyboard()
             val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
             if (kotlinx.coroutines.withTimeoutOrNull(3_000L) { shown.first { it } } == true) {
@@ -327,7 +332,10 @@ fun ScrcpySessionRoute(
             factory = { ctx ->
                 ScrcpyDirectImeView(ctx).apply {
                     onCommitText = { text -> controller.sendTextOrUnicode(text) }
-                    onComposingTextChanged = { preview -> imeComposingText = preview }
+                    onComposingTextChanged = { preview ->
+                        imeComposingText = preview
+                        controller.setImeComposing(preview.isNotEmpty())
+                    }
                     onDeleteBack = { count ->
                         repeat(count) { controller.sendTapKey(KeyEvent.KEYCODE_DEL) }
                     }

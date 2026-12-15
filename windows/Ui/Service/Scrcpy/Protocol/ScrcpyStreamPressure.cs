@@ -71,6 +71,13 @@ public sealed class ScrcpyStreamPressure
     }
 
     // Two RTTs of compressed video, not a whole file-transfer window.
+    // A 64 KiB floor alone would queue 350 ms ahead of input at 1.5 Mbit/s.
+    private static long Budget(int bitRate, long openRttMs) =>
+        bitRate * Math.Clamp(openRttMs, 40L, 200L) / 4000L;
+
     public static int VideoCredit(int bitRate, long openRttMs) =>
-        (int)Math.Clamp(bitRate * Math.Clamp(openRttMs, 40L, 200L) / 4000L, 64L * 1024, 256L * 1024);
+        (int)Math.Clamp(Budget(bitRate, openRttMs), 24L * 1024, 256L * 1024);
+
+    public static int AudioCredit(int bitRate, long openRttMs) =>
+        (int)Math.Clamp(Budget(bitRate, openRttMs), 12L * 1024, 96L * 1024);
 }

@@ -148,6 +148,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Volatile private var runtimeMonitor: ScrcpyRuntimeAdaptiveMonitor? = null
     @Volatile private var currentTargetFps: Int = 60
     private val touching = AtomicInteger(0)
+    @Volatile private var composing = false
+    private val lastEditingMs = AtomicLong(0L)
     private val lastUserInteractionMs = AtomicLong(0L)
     private val windowFramesRendered = AtomicInteger(0)
     private val lastFrameRenderedMs = AtomicLong(0L)
@@ -166,6 +168,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private var lastTap: Pair<Long, Float>? = null
     private var localEditorOpen = false
     @Volatile private var keyboardSyncJob: Job? = null
+    @Volatile private var keyboardSuppressed = false
     private var teardownPending: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private var adaptiveMonitorJob: Job? = null
     private var viewportResizeJob: Job? = null
@@ -573,7 +576,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         renderedFps = renderedFps,
                         targetFps = currentTargetFps,
                         maxFrameIntervalMs = maxInterval,
-                        isInteractiveActive = touching.get() != 0 || sinceInput < 180,
+                        isInteractiveActive = touching.get() != 0 || sinceInput < 180 || editing(nowMs),
                         recentInput = sinceInput <= INTERACTIVE_ACTIVE_WINDOW_MS,
                         pendingMs = stream.oldestPendingWriteMs,
                         traffic = traffic,
@@ -632,7 +635,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 if (closed.get() || client !== adbClient || runtimeMonitor !== monitor ||
                     launchProfile.newDisplayEnabled || launchProfile.adaptiveResolution) return@withLock
                 val now = SystemClock.elapsedRealtime()
-                if (recorder != null || touching.get() != 0 || now - lastUserInteractionMs.get() < 180) {
+                if (recorder != null || touching.get() != 0 || editing(now) || now - lastUserInteractionMs.get() < 180) {
                     monitor.reset(latestDecision?.tierIndex ?: 0, now)
                     return@withLock
                 }
@@ -888,8 +891,18 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         dispatcher.enqueueScroll(x, y, screenWidth, screenHeight, hScroll, vScroll)
     }
 
+    // A retune replaces the control socket too. Keep it alive through native IME
+    // composition and the following commit. No pre-edit text is kept here.
+    fun setImeComposing(active: Boolean) {
+        if (active || composing) lastEditingMs.set(SystemClock.elapsedRealtime())
+        composing = active
+    }
+
+    private fun editing(now: Long) = composing || now - lastEditingMs.get() < 1_200L
+
     fun sendTextOrUnicode(text: String) {
         if (text.isEmpty()) return
+        lastEditingMs.set(SystemClock.elapsedRealtime())
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         if (!ScrcpyControlWriter.fitsClipboard(text)) {
@@ -929,6 +942,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     @Synchronized fun clearRemoteInputFocus() {
         localEditorOpen = false
+        composing = false
         cancelInputProbe()
         _uiState.update { it.copy(remoteInputAnchor = null) }
     }
@@ -943,6 +957,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
         return true
     }
+
+    fun remoteKeyboardSuppressed() = keyboardSuppressed
 
     suspend fun awaitLocalKeyboard(): Boolean {
         keyboardSyncJob?.join()
@@ -1001,16 +1017,25 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             imeUhidKeyboardRegistered = false
         }
         val setting = remoteImeSetting ?: return
-        setting.request(localImeRequested && imeUhidKeyboardRegistered)
-        keyboardSyncJob = scope.launch { syncKeyboardSetting(setting) }
+        val session = protocolSession
+        val requested = localImeRequested && imeUhidKeyboardRegistered
+        setting.request(requested)
+        keyboardSyncJob = scope.launch {
+            val applied = syncKeyboardSetting(setting)
+            if (isActive && session === protocolSession && requested == imeUhidKeyboardRegistered) {
+                keyboardSuppressed = requested && applied
+            }
+        }
     }
 
-    private fun syncKeyboardSetting(setting: ScrcpyRemoteImeSetting) {
-        try {
+    private fun syncKeyboardSetting(setting: ScrcpyRemoteImeSetting): Boolean {
+        return try {
             setting.reconcile()
+            true
         } catch (_: Exception) {
             // The ADB client may already be closed. Do not abort teardown or playback.
             android.util.Log.w("Scrcpy", "Remote keyboard preference unavailable")
+            false
         }
     }
 
@@ -1201,7 +1226,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         activeProfile = null
         lastTap = null
         localEditorOpen = false
+        composing = false
+        lastEditingMs.set(0L)
         keyboardSyncJob = null
+        keyboardSuppressed = false
         lastRemoteClipboard = null
         tapProbeJob?.cancel()
         tapProbeJob = null

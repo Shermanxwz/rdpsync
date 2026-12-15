@@ -439,13 +439,13 @@ fun ScrcpyMagneticHud(
 
                     HorizontalDivider(color = Color(0x209AB4BA))
 
-                    // Bottom bar: Global Local IME Takeover pill + Unambiguous Disconnect pill
+                    // Name the keyboard the action switches to.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(
+                        if (!isCameraMode) Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (localImeTakeover) Color(0x2B7DDBC9) else Color(0x1C9AB4BA),
                             border = BorderStroke(
