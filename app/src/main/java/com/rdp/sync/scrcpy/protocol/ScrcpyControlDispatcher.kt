@@ -45,6 +45,7 @@ class ScrcpyControlDispatcher(
     private val effectiveMoveIntervalMs = moveMinIntervalMs.coerceAtLeast(0L)
     private val lock = Object()
     private val queue = ArrayDeque<QueueEntry>()
+    private var writing = false
     private val closed = AtomicBoolean(false)
 
     private val ewmaRttInternal = AtomicLong(-1L)
@@ -170,8 +171,7 @@ class ScrcpyControlDispatcher(
 
     fun enqueueTextOrUnicode(text: String, sequence: Long = System.nanoTime()): Boolean {
         if (text.isEmpty()) return false
-        val asciiOnly = text.all { it.code in 0x20..0x7E }
-        return if (asciiOnly) {
+        return if (ScrcpyControlWriter.canInjectText(text)) {
             enqueueText(text)
             false
         } else {
@@ -231,16 +231,17 @@ class ScrcpyControlDispatcher(
     /**
      * Waits until all currently queued packets have been written (used in tests or graceful teardown).
      */
-    fun drainForTest(timeoutMs: Long = 2_000L): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
+    fun flush(timeoutMs: Long = 2_000L): Boolean {
+        val budget = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        val start = System.nanoTime()
         synchronized(lock) {
-            while (queue.isNotEmpty() && !closed.get()) {
-                val rem = deadline - System.currentTimeMillis()
-                if (rem <= 0L) return false
-                lock.wait(rem.coerceAtMost(20L))
+            while ((queue.isNotEmpty() || writing) && !closed.get()) {
+                val remaining = budget - (System.nanoTime() - start)
+                if (remaining <= 0L) return false
+                java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(lock, remaining)
             }
+            return !closed.get()
         }
-        return true
     }
 
     private fun hasBarrierLocked(): Boolean {
@@ -298,7 +299,7 @@ class ScrcpyControlDispatcher(
                     batchBuf.write(next.bytes)
                     if (batchBuf.size() >= effectiveMaxBatch) break
                 }
-                lock.notifyAll()
+                writing = batchBuf.size() > 0
                 batchBuf.toByteArray()
             }
 
@@ -321,10 +322,19 @@ class ScrcpyControlDispatcher(
                 ewmaRttInternal.set(updated)
                 onRttSample?.invoke(updated)
             } catch (t: Throwable) {
-                if (!closed.get()) {
+                if (closed.compareAndSet(false, true)) {
+                    synchronized(lock) {
+                        queue.clear()
+                        lock.notifyAll()
+                    }
                     onError?.invoke(t)
                 }
                 return
+            } finally {
+                synchronized(lock) {
+                    writing = false
+                    if (queue.isEmpty()) lock.notifyAll()
+                }
             }
         }
     }

@@ -198,12 +198,12 @@ class ProductUiInstrumentedTest {
         val prefix = "$language-${if (dark) "dark" else "light"}-${constrainedWidth ?: config.screenWidthDp}dp-${fontScale}x"
         activePrefix = prefix
         capturePlan = when {
-            constrainedWidth == 320 -> setOf("profiles", "editor-validation", "error", "save-busy-action", "settings-options", "session-menu-open", "session-menu-shortcuts", "locked", "drive-stop-confirmation", "plaintext-warning", "previous-fingerprint")
-            constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
-            language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
-            language == "en" -> setOf("profiles", "editor", "detail", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
-            !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
-            else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            constrainedWidth == 320 -> setOf("profiles", "editor-validation", "error", "save-busy-action", "settings-options", "session-menu-open", "session-menu-shortcuts", "locked", "drive-stop-confirmation", "plaintext-warning", "previous-fingerprint", "scrcpy-add", "scrcpy-edit", "scrcpy-detail")
+            constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            language == "en" -> setOf("profiles", "editor", "detail", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
+            else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
         }
         val methodName = when {
             constrainedWidth == 320 -> "narrowLargeText"
@@ -309,6 +309,12 @@ class ProductUiInstrumentedTest {
                                                 onOpenSync = {},
                                                 onOpenWirelessPair = {},
                                             )
+                                            "scrcpy_add" -> ScrcpyEditScreen(
+                                                initial = null,
+                                                sshHosts = syntheticSshHosts,
+                                                onBack = {},
+                                                onSave = { _, _ -> },
+                                            )
                                             "scrcpy_edit" -> ScrcpyEditScreen(
                                                 initial = syntheticScrcpyProfiles[0],
                                                 sshHosts = syntheticSshHosts,
@@ -375,6 +381,7 @@ class ProductUiInstrumentedTest {
                     "ssh_terminal" -> hasTestTag("ssh_select_toggle")
                     "sftp_browser" -> hasText("docker-compose.yml")
                     "scrcpy_list" -> hasText(syntheticScrcpyProfiles[0].name)
+                    "scrcpy_add" -> hasText(label(R.string.scrcpy_new_device))
                     "scrcpy_edit" -> hasText(label(R.string.scrcpy_edit_device))
                     "scrcpy_detail" -> hasText(label(R.string.scrcpy_card_av_control))
                     "scrcpy_session" -> hasText(label(R.string.scrcpy_hud_files))
@@ -544,9 +551,16 @@ class ProductUiInstrumentedTest {
                 compose.onNodeWithText(syntheticScrcpyProfiles[0].name).assertIsDisplayed()
                 screenshot("$prefix-scrcpy-list")
             }
+            if ("scrcpy-add" in capturePlan) {
+                show("scrcpy_add", capture = false)
+                compose.onNodeWithText(label(R.string.scrcpy_new_device)).assertIsDisplayed()
+                compose.onNodeWithText(label(R.string.scrcpy_save)).assertIsDisplayed()
+                screenshot("$prefix-scrcpy-add")
+            }
             if ("scrcpy-edit" in capturePlan) {
                 show("scrcpy_edit", capture = false)
                 compose.onNodeWithText(label(R.string.scrcpy_edit_device)).assertIsDisplayed()
+                compose.onNodeWithText(label(R.string.scrcpy_save)).assertIsDisplayed()
                 screenshot("$prefix-scrcpy-edit")
             }
             if ("scrcpy-detail" in capturePlan) {

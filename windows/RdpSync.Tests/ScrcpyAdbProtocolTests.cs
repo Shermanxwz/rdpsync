@@ -64,6 +64,7 @@ public sealed class ScrcpyAdbProtocolTests
         var banner = client.Connect();
         Assert.AreEqual("device::ro.product.model=Pixel9", banner);
 
+        Assert.ThrowsException<TimeoutException>(() => client.ExecShell("stall-for-timeout-test", 350));
         var output = client.ExecShell("echo hello");
         Assert.AreEqual("hello\n", output);
     }
@@ -114,6 +115,7 @@ public sealed class ScrcpyAdbProtocolTests
                     var localId = message.Arg0;
                     const int remoteId = 42;
                     _serverToClient.Add(new AdbMessage(AdbProtocol.A_OKAY, remoteId, localId));
+                if (Encoding.UTF8.GetString(message.Data).Contains("stall-for-timeout-test")) break;
                     _serverToClient.Add(new AdbMessage(AdbProtocol.A_WRTE, remoteId, localId, Encoding.UTF8.GetBytes("hello\n")));
                     _serverToClient.Add(new AdbMessage(AdbProtocol.A_CLSE, remoteId, localId));
                     break;

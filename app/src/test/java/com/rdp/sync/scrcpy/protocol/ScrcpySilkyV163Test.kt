@@ -94,6 +94,56 @@ class ScrcpySilkyV163Test {
     }
 
     @Test(timeout = 15_000)
+    fun stalledVideoConsumerCannotBlockAnotherStreamsAckOrClose() {
+        val transport = InMemoryAdbTransport("device::features=shell_v2,delayed_ack", 31)
+        AdbClient(transport, AdbKeyPair.generate("stream@test")).use { client ->
+            client.connect()
+            val video = client.openLocalAbstract("video")
+            val control = client.openLocalAbstract("control", pipelinedWrites = true)
+            // Within the negotiated byte window, but more than 512 WRTE messages.
+            repeat(640) { index ->
+                transport.inbound.put(AdbMessage(AdbProtocol.A_WRTE, video.remoteId, video.localId,
+                    ByteArray(1024) { index.toByte() }))
+            }
+            control.outputStream.write(ByteArray(85))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (control.acknowledgedWrites < 3 && System.nanoTime() < deadline) Thread.sleep(5)
+            assertEquals(3L, control.acknowledgedWrites)
+            assertEquals(listOf(31, 31, 23), transport.outbound.filter {
+                it.command == AdbProtocol.A_WRTE && it.arg0 == control.localId
+            }.map { it.data.size })
+            fun credit() = transport.outbound.filter {
+                it.command == AdbProtocol.A_OKAY && it.arg0 == video.localId
+            }.sumOf { AdbProtocol.decodeInt32LE(it.data) }
+            assertTrue(credit() in 1 until 640 * 1024)
+            val block = ByteArray(1024)
+            repeat(640) { index ->
+                video.readFully(block)
+                assertTrue(block.all { it == index.toByte() })
+            }
+            assertEquals(640 * 1024, credit())
+            transport.inbound.put(AdbMessage(AdbProtocol.A_CLSE, video.remoteId, video.localId))
+            assertEquals(-1, video.inputStream.read())
+        }
+    }
+
+    @Test(timeout = 10_000)
+    fun legacyReaderWithholdsOnlyOneStreamsCreditAndPreservesEof() {
+        val transport = InMemoryAdbTransport("device::features=shell_v2", null)
+        AdbClient(transport, AdbKeyPair.generate("stream@test")).use { client ->
+            client.connect()
+            val video = client.openLocalAbstract("video")
+            transport.inbound.put(AdbMessage(AdbProtocol.A_WRTE, video.remoteId, video.localId, ByteArray(600_000)))
+            val other = client.openLocalAbstract("other")
+            assertFalse(transport.outbound.any { it.command == AdbProtocol.A_OKAY })
+            video.readFully(ByteArray(600_000))
+            assertEquals(1, transport.outbound.count { it.command == AdbProtocol.A_OKAY && it.data.isEmpty() })
+            transport.inbound.put(AdbMessage(AdbProtocol.A_CLSE, other.remoteId, other.localId))
+            assertEquals(-1, other.inputStream.read())
+        }
+    }
+
+    @Test(timeout = 15_000)
     fun adbDelayedAckNegotiationAndLegacyFallback() {
         val keyPair = AdbKeyPair.generate("v163@rdpsync")
 
@@ -193,7 +243,7 @@ class ScrcpySilkyV163Test {
         ScrcpyControlDispatcher(writer, maxBatchBytes = 4096, moveMinIntervalMs = 60L).use { dispatcher ->
             // Send first MOVE so pacing timer starts
             dispatcher.enqueueTouch(action = 2, pointerId = 1L, x = 10, y = 10, screenW = 720, screenH = 1280, pressure = 1f)
-            assertTrue(dispatcher.drainForTest(1_000L))
+            assertTrue(dispatcher.flush(1_000L))
 
             // Enqueue a second MOVE (would be paced for ~60ms), then immediately enqueue ACTION_UP barrier
             dispatcher.enqueueTouch(action = 2, pointerId = 1L, x = 50, y = 50, screenW = 720, screenH = 1280, pressure = 1f)

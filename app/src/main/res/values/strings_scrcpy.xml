@@ -45,26 +45,20 @@
 
     <!-- Edit Screen -->
     <string name="scrcpy_field_name">Name</string>
-    <string name="scrcpy_field_mode">Connection mode</string>
     <string name="scrcpy_field_linked_ssh">Linked SSH host</string>
-    <string name="scrcpy_field_standalone_ssh">Standalone SSH credentials</string>
+    <string name="scrcpy_field_standalone_ssh">Enter manually</string>
     <string name="scrcpy_field_ssh_host">SSH host</string>
-    <string name="scrcpy_field_ssh_port">SSH port</string>
     <string name="scrcpy_field_ssh_user">SSH username</string>
     <string name="scrcpy_field_ssh_password">SSH password</string>
     <string name="scrcpy_field_ssh_password_hint">Leave blank to keep existing password</string>
-    <string name="scrcpy_field_adb_host">Remote ADB host</string>
+    <string name="scrcpy_field_adb_host">ADB address</string>
     <string name="scrcpy_field_adb_port">Port</string>
     <string name="scrcpy_field_usb_serial">USB serial (optional)</string>
-    <string name="scrcpy_advanced_section">Advanced video &amp; display</string>
-    <string name="scrcpy_advanced_auto_summary">Smart Auto · adapts encoder, FPS &amp; bitrate</string>
-    <string name="scrcpy_advanced_custom_summary">%1$s · %2$dfps · %3$dMbps</string>
     <string name="scrcpy_field_codec">Video codec</string>
     <string name="scrcpy_field_max_size">Max size (0=raw)</string>
-    <string name="scrcpy_field_max_fps">Max FPS</string>
+    <string name="scrcpy_field_max_fps">Max FPS (0 = uncapped)</string>
     <string name="scrcpy_field_bitrate_mbps">Bitrate (Mbps)</string>
     <string name="scrcpy_field_display_id">Display ID</string>
-    <string name="scrcpy_field_new_display_spec">Virtual display spec (e.g. 1080x1920/320)</string>
     <string name="scrcpy_save">Save</string>
     <string name="scrcpy_delete">Delete</string>
     <string name="scrcpy_cancel">Cancel</string>
@@ -72,10 +66,9 @@
     <string name="scrcpy_delete_confirm_body">Remove %1$s and its local SSH tunnel credentials from this device.</string>
 
     <!-- Detail Screen -->
-    <string name="scrcpy_connect_phone">Connect Remote Phone</string>
-    <string name="scrcpy_connect_camera">Open Remote Camera</string>
+    <string name="scrcpy_connect_phone">Connect</string>
+    <string name="scrcpy_connect_camera">Open camera</string>
     <string name="scrcpy_card_av_control">Display, Audio &amp; Control</string>
-    <string name="scrcpy_label_video_source">Video source</string>
     <string name="scrcpy_source_display">Screen</string>
     <string name="scrcpy_source_camera">Camera</string>
     <string name="scrcpy_label_quality">Quality</string>
@@ -83,7 +76,8 @@
     <string name="scrcpy_quality_720p">Fast 720p</string>
     <string name="scrcpy_quality_1080p">HD 1080p</string>
     <string name="scrcpy_quality_original">Original</string>
-    <string name="scrcpy_quality_custom_summary">Custom · %1$dfps · %2$dMbps</string>
+    <string name="scrcpy_unlimited_fps">Uncapped</string>
+    <string name="scrcpy_quality_custom_summary">Custom · %1$s · %2$s Mbps</string>
     <string name="scrcpy_label_audio">Audio</string>
     <string name="scrcpy_audio_output">Device audio</string>
     <string name="scrcpy_audio_dup">Dual output</string>
@@ -93,23 +87,18 @@
     <string name="scrcpy_toggle_clipboard">Two-way clipboard</string>
     <string name="scrcpy_toggle_stay_awake">Keep screen awake</string>
     <string name="scrcpy_toggle_turn_screen_off">Blank physical screen on connect</string>
-    <string name="scrcpy_toggle_virtual_display">Independent virtual display</string>
-    <string name="scrcpy_toggle_adaptive_resolution">Adaptive client resolution</string>
     <string name="scrcpy_toggle_adaptive_resolution_desc">Creates a native virtual display matching your window ratio without altering the physical screen</string>
     <string name="scrcpy_toggle_uhid">UHID hardware keyboard &amp; mouse</string>
     <string name="scrcpy_toggle_show_touches">Show touch indicator</string>
     <string name="scrcpy_toggle_power_off_close">Lock screen on disconnect</string>
-    <string name="scrcpy_tools_section">Remote files &amp; tools</string>
-    <string name="scrcpy_tools_desc">Open the session to browse files, push media, install APKs, or launch remote apps.</string>
-    <string name="scrcpy_camera_facing_label">Camera facing</string>
     <string name="scrcpy_camera_back">Rear</string>
     <string name="scrcpy_camera_front">Front</string>
 
     <!-- Session & HUD -->
     <string name="scrcpy_phase_connecting">Connecting transport…</string>
     <string name="scrcpy_phase_auth">Allow USB/ADB debugging on the target phone…</string>
-    <string name="scrcpy_phase_deploying">Preparing scrcpy-server v5.1…</string>
-    <string name="scrcpy_phase_starting">Starting video &amp; control streams…</string>
+    <string name="scrcpy_phase_deploying">Preparing remote device…</string>
+    <string name="scrcpy_phase_starting">Waiting for video…</string>
     <string name="scrcpy_phase_disconnected">Session disconnected</string>
     <string name="scrcpy_retry">Reconnect</string>
     <string name="scrcpy_hud_back">Back</string>
@@ -133,9 +122,9 @@
     <string name="scrcpy_hud_scale_fill">Fill</string>
     <string name="scrcpy_hud_stats">Stats</string>
     <string name="scrcpy_hud_disconnect">Disconnect</string>
-    <string name="scrcpy_hud_local_ime_on">Local IME · On</string>
-    <string name="scrcpy_hud_local_ime_off">Remote IME</string>
-    <string name="scrcpy_ime_direct_active">Direct local IME</string>
+    <string name="scrcpy_hud_local_ime_on">Local keyboard</string>
+    <string name="scrcpy_hud_local_ime_off">Remote keyboard</string>
+    <string name="scrcpy_ime_direct_active">Local keyboard</string>
     <string name="scrcpy_ime_paste">Paste</string>
     <string name="scrcpy_ime_enter">Enter</string>
     <string name="scrcpy_ime_switch_remote">Remote</string>
@@ -143,12 +132,9 @@
     <string name="scrcpy_hud_zoom_in">Zoom +</string>
     <string name="scrcpy_hud_zoom_out">Zoom -</string>
     <string name="scrcpy_hud_to_screen">Screen</string>
-    <string name="scrcpy_ime_placeholder">Type Chinese, Emoji, or text to send…</string>
-    <string name="scrcpy_ime_send">Send</string>
     <string name="scrcpy_back_press_again">Press back again to disconnect</string>
     <string name="scrcpy_screenshot_saved">Screenshot saved to Pictures/RdpSync/%1$s</string>
     <string name="scrcpy_recording_saved">Recording saved to Movies/RdpSync/%1$s</string>
-    <string name="scrcpy_audio_degraded_notice">Audio unavailable on target; running video-only.</string>
 
     <!-- File Manager & App Launcher -->
     <string name="scrcpy_files_title">Remote Files</string>
@@ -170,4 +156,29 @@
     <string name="scrcpy_apps_search">Search apps…</string>
     <string name="scrcpy_apps_empty">No apps found</string>
     <string name="scrcpy_apps_system">System</string>
+    <string name="scrcpy_display_mirror">Mirror device screen</string>
+    <string name="scrcpy_display_fit">Fit to this window</string>
+    <string name="scrcpy_display_virtual">Custom virtual display</string>
+    <string name="scrcpy_display_mirror_hint">Use the current phone screen and its apps.</string>
+    <string name="scrcpy_display_virtual_hint">Run apps on a separate screen. Leave the size blank to use the default.</string>
+    <string name="scrcpy_quality_manual">Custom</string>
+    <string name="scrcpy_display_mode">Display</string>
+    <string name="scrcpy_input_section">Input and device</string>
+    <string name="scrcpy_keyboard_local">Local keyboard</string>
+    <string name="scrcpy_keyboard_remote">Device keyboard</string>
+    <string name="scrcpy_linked_ssh_select">Select host</string>
+    <string name="scrcpy_display_spec_short">Virtual display size</string>
+    <string name="scrcpy_display_spec_format">Width × height / DPI, e.g. 1080x1920/320</string>
+    <string name="scrcpy_profile_invalid">Check the addresses, ports and display size.</string>
+    <string name="scrcpy_profile_missing">This phone is no longer in the device list.</string>
+    <string name="scrcpy_profile_unavailable">Could not load this phone.</string>
+    <string name="scrcpy_profile_reload">Try again</string>
+    <string name="scrcpy_profile_save_failed">Could not save changes. Try again.</string>
+    <string name="scrcpy_camera_external">External</string>
+    <string name="scrcpy_session_refresh_video">Refresh video</string>
+    <string name="scrcpy_advanced_title">Advanced</string>
+    <string name="scrcpy_phone_source">Screen or camera</string>
+    <string name="scrcpy_ime_hide">Hide keyboard</string>
+    <string name="scrcpy_waiting_ack">Waiting for ACK %1$d ms</string>
+    <string name="scrcpy_clipboard_too_large">Text exceeds the 256 KB clipboard limit. Paste in smaller sections.</string>
 </resources>

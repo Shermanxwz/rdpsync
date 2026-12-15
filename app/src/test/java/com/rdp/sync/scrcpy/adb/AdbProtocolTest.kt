@@ -50,6 +50,10 @@ class AdbProtocolTest {
                     assertTrue(prompted)
                     assertEquals(256 * 1024, client.peerMaxData)
 
+                    // A hung focus query must not hold the ADB reader or other channels.
+                    org.junit.Assert.assertThrows(java.net.SocketTimeoutException::class.java) {
+                        client.execShell("stall-for-timeout-test", timeoutMs = 350L)
+                    }
                     // Shell command
                     assertEquals("hello-adb\n", client.execShell("echo hello-adb"))
 
@@ -91,7 +95,7 @@ class AdbProtocolTest {
  */
 internal class MockAdbServer(
     private val requirePublicKeyFallback: Boolean = false,
-    private val localAbstractHandler: ((socketName: String, send: (ByteArray) -> Unit, receive: () -> ByteArray?) -> Unit)? = null,
+    private val localAbstractHandler: ((openOrder: Int, socketName: String, send: (ByteArray) -> Unit, receive: () -> ByteArray?) -> Unit)? = null,
 ) : AutoCloseable {
     private val serverSocket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = serverSocket.localPort
@@ -147,6 +151,7 @@ internal class MockAdbServer(
             val remoteIdSeq = AtomicInteger(100)
             val streamQueues = ConcurrentHashMap<Int, java.util.concurrent.LinkedBlockingQueue<ByteArray>>()
             val eof = ByteArray(0)
+            var nextSocketOrder = 0
 
             while (running && !s.isClosed) {
                 val msg = try { readMsg() } catch (_: Exception) { break }
@@ -158,8 +163,10 @@ internal class MockAdbServer(
                         val q = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
                         streamQueues[remoteId] = q
                         writeMsg(AdbProtocol.A_OKAY, remoteId, localId)
+                        // Assign roles in A_OPEN wire order, before scheduling handlers.
+                        val order = if (dest.startsWith("localabstract:")) nextSocketOrder++ else -1
                         executor.submit {
-                            handleStream(dest, remoteId, localId, q, eof, ::writeMsg)
+                            handleStream(dest, order, remoteId, localId, q, eof, ::writeMsg)
                         }
                     }
                     AdbProtocol.A_WRTE -> {
@@ -179,6 +186,7 @@ internal class MockAdbServer(
 
     private fun handleStream(
         dest: String,
+        openOrder: Int,
         remoteId: Int,
         localId: Int,
         incoming: java.util.concurrent.LinkedBlockingQueue<ByteArray>,
@@ -195,6 +203,7 @@ internal class MockAdbServer(
         when {
             dest.startsWith("shell:") -> {
                 val cmd = dest.removePrefix("shell:")
+                if (cmd == "stall-for-timeout-test") return
                 val out = when {
                     cmd.startsWith("echo ") -> cmd.removePrefix("echo ") + "\n"
                     cmd.startsWith("pm install ") -> "Success\n"
@@ -214,7 +223,7 @@ internal class MockAdbServer(
             }
             dest.startsWith("localabstract:") && localAbstractHandler != null -> {
                 val sockName = dest.removePrefix("localabstract:")
-                localAbstractHandler.invoke(sockName, ::send) {
+                localAbstractHandler.invoke(openOrder, sockName, ::send) {
                     val item = incoming.take()
                     if (item === eof) null else item
                 }

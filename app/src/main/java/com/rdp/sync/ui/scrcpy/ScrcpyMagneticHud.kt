@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
@@ -82,6 +84,7 @@ data class ScrcpyHudActions(
     val onRotate: () -> Unit = {},
     val onToggleMute: () -> Unit = {},
     val onToggleScaleMode: () -> Unit = {},
+    val onRefreshVideo: () -> Unit = {},
     val onToggleStats: () -> Unit = {},
     val onDisconnect: () -> Unit = {},
     val onToggleTorch: () -> Unit = {},
@@ -237,7 +240,7 @@ fun ScrcpyMagneticHud(
         ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = Color(0xEB141E22),
+                color = Color(0xFC141E22),
                 contentColor = Color(0xFFEAF3F5),
                 border = BorderStroke(1.dp, Color(0x389AB4BA)),
                 shadowElevation = 14.dp,
@@ -246,91 +249,44 @@ fun ScrcpyMagneticHud(
                     .fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    // Header row: device name + clickable recording timer chip + stats + close
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                Icons.Default.Smartphone,
-                                contentDescription = null,
-                                tint = Color(0xFF7DDBC9),
-                                modifier = Modifier.size(16.dp),
-                            )
+                        Column(modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
                             Text(
                                 text = deviceName,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color(0xFFEAF3F5),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
                             )
                             if (isRecording) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(0x33F59E0B),
-                                    border = BorderStroke(1.dp, Color(0x99F59E0B)),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable(onClick = actions.onToggleRecord),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFFF5449)),
-                                        )
-                                        Text(
-                                            text = formatDuration(recordingSeconds),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFFDE68A),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
+                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFF655A)))
+                                    Text(formatDuration(recordingSeconds), style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFDE68A), maxLines = 1)
                                 }
                             }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            IconButton(
-                                onClick = actions.onToggleStats,
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Speed,
-                                    contentDescription = stringResource(R.string.scrcpy_hud_stats),
-                                    tint = if (showStats) Color(0xFF7DDBC9) else Color(0xFFAABBC0),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { onExpandedChange(false) },
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = null,
-                                    tint = Color(0xFFAABBC0),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                        IconButton(onClick = actions.onRefreshVideo, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.Refresh, stringResource(R.string.scrcpy_session_refresh_video),
+                                tint = Color(0xFFAABBC0), modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = actions.onToggleStats, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.Speed, stringResource(R.string.scrcpy_hud_stats),
+                                tint = if (showStats) Color(0xFF7DDBC9) else Color(0xFFAABBC0),
+                                modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { onExpandedChange(false) }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.Close, stringResource(R.string.scrcpy_cancel),
+                                tint = Color(0xFFAABBC0), modifier = Modifier.size(20.dp))
                         }
                     }
 

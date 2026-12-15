@@ -94,6 +94,7 @@ public static class ScrcpyServerOptions
             {
                 args.Add($"new_display={profile.NewDisplaySpec ?? string.Empty}");
                 args.Add("flex_display=true");
+                args.Add("display_ime_policy=local");
             }
             else if (profile.DisplayId != 0)
             {

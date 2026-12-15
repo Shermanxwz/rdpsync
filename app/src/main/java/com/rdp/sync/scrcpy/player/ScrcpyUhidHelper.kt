@@ -65,12 +65,16 @@ object ScrcpyUhidHelper {
     }
 
     fun sendKeyPress(writer: ScrcpyControlWriter, androidKeyCode: Int, metaState: Int, down: Boolean) {
-        val hidUsage = androidKeyCodeToHidUsage(androidKeyCode) ?: return
+        keyReport(androidKeyCode, metaState, down)?.let { writer.uhidInput(KEYBOARD_ID, it) }
+    }
+
+    fun keyReport(androidKeyCode: Int, metaState: Int, down: Boolean): ByteArray? {
+        val hidUsage = androidKeyCodeToHidUsage(androidKeyCode) ?: return null
         val mods = metaStateToHidModifiers(metaState)
         val report = ByteArray(8)
         report[0] = mods.toByte()
         if (down) report[2] = hidUsage.toByte()
-        writer.uhidInput(KEYBOARD_ID, report)
+        return report
     }
 
     private fun metaStateToHidModifiers(meta: Int): Int {

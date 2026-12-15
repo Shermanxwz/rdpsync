@@ -56,6 +56,12 @@ class ScrcpyRuntimeAdaptiveMonitor(
     fun evaluate(sample: AdaptiveTelemetrySample): AdaptiveMonitorAction {
         if (ladder.size <= 1) return AdaptiveMonitorAction.Hold
 
+        // No new ACK in this interval is neither congestion nor an upgrade signal.
+        if (sample.controlRttMs <= 0) {
+            healthyStreak = 0
+            congestedStreak = 0
+            return AdaptiveMonitorAction.Hold
+        }
         val current = ladder[currentTierIndex]
         val rttThreshold = if (current.maxControlRttMs == Long.MAX_VALUE) {
             Long.MAX_VALUE
@@ -97,8 +103,7 @@ class ScrcpyRuntimeAdaptiveMonitor(
                 return AdaptiveMonitorAction.Hold
             }
             val targetHigher = ladder[currentTierIndex - 1]
-            val rttSafeForUpgrade = sample.controlRttMs <= 0L ||
-                sample.controlRttMs <= (targetHigher.maxControlRttMs * 0.85).toLong()
+            val rttSafeForUpgrade = sample.controlRttMs <= (targetHigher.maxControlRttMs * 0.85).toLong()
             if (rttSafeForUpgrade) {
                 val nextIndex = currentTierIndex - 1
                 currentTierIndex = nextIndex

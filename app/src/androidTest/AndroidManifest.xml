@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <activity android:name="com.rdp.sync.RemoteTouchTarget"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:process=":touchfixture" android:exported="true"
+            android:resizeableActivity="true" android:excludeFromRecents="true" />
         <!-- Test APK only: disposable synthetic documents, protected by the platform picker permission. -->
         <provider android:name="com.rdp.sync.transfer.TransferFixtureDocumentsProvider"
             android:authorities="${applicationId}.transferfixture.documents"

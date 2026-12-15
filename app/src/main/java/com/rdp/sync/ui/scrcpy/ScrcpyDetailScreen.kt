@@ -1,71 +1,66 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.ui.scrcpy
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.network.scrcpy.LocalScrcpyProfiles
 import com.rdp.sync.network.scrcpy.ScrcpyAudioSource
 import com.rdp.sync.network.scrcpy.ScrcpyCameraFacing
+import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyInputMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyProfileCodec
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,22 +74,46 @@ fun ScrcpyDetailRoute(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember(context) { LocalScrcpyProfiles(context) }
-    var profile by remember { mutableStateOf<ScrcpyProfile?>(null) }
-
-    LaunchedEffect(profileId) {
-        profile = withContext(Dispatchers.IO) { store.getById(profileId) }
+    val loaded = rememberPhoneRecord(profileId, onBack) { store.getById(profileId) } ?: return
+    var profile by remember(loaded) { mutableStateOf(loaded) }
+    var pending by remember(profileId) { mutableStateOf<Job?>(null) }
+    var leaving by remember(profileId) { mutableStateOf(false) }
+    var writeFailed by remember(profileId) { mutableStateOf(false) }
+    fun finish(action: () -> Unit, allowUnsaved: Boolean = false) {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            pending?.join()
+            if (!writeFailed || allowUnsaved) action()
+            leaving = false
+        }
     }
-
-    val current = profile ?: return
+    BackHandler { finish(onBack, allowUnsaved = true) }
     ScrcpyDetailScreen(
-        profile = current,
-        onBack = onBack,
-        onEdit = onEdit,
-        onConnect = onConnect,
-        onUpdateProfile = { updated ->
+        profile = profile,
+        onBack = { finish(onBack, allowUnsaved = true) },
+        onEdit = { finish(onEdit) },
+        onConnect = { finish(onConnect) },
+        onUpdateProfile = update@{ updated ->
+            if (leaving) return@update
             profile = updated
-            scope.launch(Dispatchers.IO) {
-                store.saveProfile(updated)
+            // The session reads the saved profile. Order rapid choices and finish
+            // the last write before navigating so Connect never uses stale options.
+            val previous = pending
+            pending = scope.launch {
+                previous?.join()
+                writeFailed = try {
+                    val saved = withContext(Dispatchers.IO) { store.updateProfile(profileId) { updated } }
+                    if (saved == null) {
+                        android.widget.Toast.makeText(context, R.string.scrcpy_profile_missing, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    saved == null
+                } catch (ex: java.util.concurrent.CancellationException) {
+                    throw ex
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(context, R.string.scrcpy_profile_save_failed, android.widget.Toast.LENGTH_SHORT).show()
+                    true
+                }
             }
         },
     )
@@ -110,372 +129,202 @@ fun ScrcpyDetailScreen(
     onUpdateProfile: (ScrcpyProfile) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var toolsExpanded by remember { mutableStateOf(false) }
+    var open by remember(profile.id) { mutableStateOf<String?>(null) }
+    fun toggle(key: String) { open = key.takeUnless { open == it } }
+    var editQuality by remember(profile.id) { mutableStateOf(false) }
+    var editSize by remember(profile.id) { mutableStateOf(false) }
+    if (editQuality) {
+        var fields by remember(profile.id) { mutableStateOf(VideoFields(profile)) }
+        VideoSettingsDialog(R.string.scrcpy_quality_manual, fields.valid, { editQuality = false }, {
+            onUpdateProfile(fields.applyTo(profile, ScrcpyQualityPreset.CUSTOM))
+            editQuality = false
+            open = null
+        }) {
+            VideoQualityFields(fields, custom = true) { fields = it }
+        }
+    }
+    if (editSize) {
+        var spec by remember(profile.id) { mutableStateOf(profile.newDisplaySpec.orEmpty()) }
+        VideoSettingsDialog(R.string.scrcpy_display_virtual, ScrcpyProfileCodec.validDisplaySpec(spec.trim()),
+            { editSize = false }, {
+                onUpdateProfile(profile.copy(newDisplaySpec = spec.trim().ifBlank { null }))
+                editSize = false
+                open = null
+            }) { DisplaySizeField(spec) { spec = it } }
+    }
+    val camera = profile.videoSource == ScrcpyVideoSource.CAMERA
+    val display = displayMode(profile.adaptiveResolution, profile.newDisplayEnabled)
+    val audio = when {
+        !profile.audioEnabled -> 3
+        profile.audioSource in listOf(ScrcpyAudioSource.MIC, ScrcpyAudioSource.MIC_UNPROCESSED,
+            ScrcpyAudioSource.MIC_VOICE_COMMUNICATION) -> 2
+        profile.audioDup -> 1
+        else -> 0
+    }
+    val audioOptions = listOf(0 to R.string.scrcpy_audio_output, 1 to R.string.scrcpy_audio_dup,
+        2 to R.string.scrcpy_audio_mic, 3 to R.string.scrcpy_audio_mute)
+    val facing = listOf(
+        ScrcpyCameraFacing.BACK to R.string.scrcpy_camera_back,
+        ScrcpyCameraFacing.FRONT to R.string.scrcpy_camera_front,
+        ScrcpyCameraFacing.EXTERNAL to R.string.scrcpy_camera_external,
+    )
+    val mode = stringResource(when (profile.connectionMode) {
+        ScrcpyConnectionMode.SSH_TUNNEL -> R.string.scrcpy_badge_ssh
+        ScrcpyConnectionMode.TCP -> R.string.scrcpy_badge_tcp
+        ScrcpyConnectionMode.USB -> R.string.scrcpy_badge_usb
+    })
+    val endpoint = when (profile.connectionMode) {
+        ScrcpyConnectionMode.SSH_TUNNEL -> profile.sshHost ?: profile.adbHost
+        ScrcpyConnectionMode.TCP -> profile.adbHost + ":" + profile.adbPort
+        ScrcpyConnectionMode.USB -> profile.usbSerial
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
                 },
-                title = {
-                    Text(
-                        text = profile.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
+                title = { Text(stringResource(R.string.scrcpy_hosts_title)) },
                 actions = {
                     IconButton(onClick = onEdit) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.scrcpy_edit_device),
-                        )
+                        Icon(Icons.Default.Edit, stringResource(R.string.scrcpy_edit_device))
                     }
                 },
             )
         },
+        bottomBar = {
+            ScrcpyActionDock(
+                label = stringResource(if (camera) R.string.scrcpy_connect_camera else R.string.scrcpy_connect_phone),
+                onClick = onConnect,
+                icon = if (camera) Icons.Default.Videocam else Icons.Default.PlayArrow,
+            )
+        },
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 720.dp)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "connect-primary") {
-                    val isCamera = profile.videoSource == ScrcpyVideoSource.CAMERA
-                    Button(
-                        onClick = onConnect,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
+                item(key = "identity") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = if (isCamera) Icons.Default.Videocam else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(if (isCamera) R.string.scrcpy_connect_camera else R.string.scrcpy_connect_phone),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-
-                item(key = "av-control-card") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.scrcpy_card_av_control),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-
-                            // Video source: Screen / Camera
-                            SegmentedRowSection(label = stringResource(R.string.scrcpy_label_video_source)) {
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    SegmentedButton(
-                                        selected = profile.videoSource == ScrcpyVideoSource.DISPLAY,
-                                        onClick = { onUpdateProfile(profile.copy(videoSource = ScrcpyVideoSource.DISPLAY)) },
-                                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                                    ) { Text(stringResource(R.string.scrcpy_source_display)) }
-                                    SegmentedButton(
-                                        selected = profile.videoSource == ScrcpyVideoSource.CAMERA,
-                                        onClick = { onUpdateProfile(profile.copy(videoSource = ScrcpyVideoSource.CAMERA)) },
-                                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                                    ) { Text(stringResource(R.string.scrcpy_source_camera)) }
-                                }
+                        Surface(Modifier.size(50.dp), shape = RoundedCornerShape(17.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(if (camera) Icons.Default.Videocam else Icons.Default.Smartphone, null)
                             }
-
-                            if (profile.videoSource == ScrcpyVideoSource.CAMERA) {
-                                SegmentedRowSection(label = stringResource(R.string.scrcpy_camera_facing_label)) {
-                                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                        SegmentedButton(
-                                            selected = profile.cameraFacing == ScrcpyCameraFacing.BACK,
-                                            onClick = { onUpdateProfile(profile.copy(cameraFacing = ScrcpyCameraFacing.BACK)) },
-                                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                                        ) { Text(stringResource(R.string.scrcpy_camera_back)) }
-                                        SegmentedButton(
-                                            selected = profile.cameraFacing == ScrcpyCameraFacing.FRONT,
-                                            onClick = { onUpdateProfile(profile.copy(cameraFacing = ScrcpyCameraFacing.FRONT)) },
-                                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                                        ) { Text(stringResource(R.string.scrcpy_camera_front)) }
-                                    }
-                                }
-                            }
-
-                            // Quality preset: 2x2 capsule grid (Smart Auto / Fast 720p / Balanced 1080p / Original)
-                            SegmentedRowSection(label = stringResource(R.string.scrcpy_label_quality)) {
-                                val qualityRows = listOf(
-                                    listOf(
-                                        ScrcpyQualityPreset.AUTO to R.string.scrcpy_quality_auto,
-                                        ScrcpyQualityPreset.FAST_720P to R.string.scrcpy_quality_720p,
-                                    ),
-                                    listOf(
-                                        ScrcpyQualityPreset.BALANCED_1080P to R.string.scrcpy_quality_1080p,
-                                        ScrcpyQualityPreset.ORIGINAL to R.string.scrcpy_quality_original,
-                                    ),
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    qualityRows.forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            rowItems.forEach { (preset, labelRes) ->
-                                                val selected = profile.qualityPreset == preset
-                                                Surface(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    color = if (selected) {
-                                                        MaterialTheme.colorScheme.primaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    },
-                                                    border = BorderStroke(
-                                                        1.dp,
-                                                        if (selected) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                                        },
-                                                    ),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clickable { onUpdateProfile(profile.copy(qualityPreset = preset)) },
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(horizontal = 10.dp, vertical = 11.dp),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(labelRes),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                            color = if (selected) {
-                                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            },
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (profile.qualityPreset == ScrcpyQualityPreset.CUSTOM) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.scrcpy_quality_custom_summary,
-                                                profile.maxFps,
-                                                (profile.videoBitRate / 1_000_000).coerceAtLeast(1),
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Audio: 2x2 capsule grid (Device audio / Dual output / Device mic / Muted)
-                            SegmentedRowSection(label = stringResource(R.string.scrcpy_label_audio)) {
-                                val currentAudioIdx = when {
-                                    !profile.audioEnabled -> 3
-                                    profile.audioSource == ScrcpyAudioSource.MIC -> 2
-                                    profile.audioDup -> 1
-                                    else -> 0
-                                }
-                                val audioRows = listOf(
-                                    listOf(0 to R.string.scrcpy_audio_output, 1 to R.string.scrcpy_audio_dup),
-                                    listOf(2 to R.string.scrcpy_audio_mic, 3 to R.string.scrcpy_audio_mute),
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    audioRows.forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            rowItems.forEach { (idx, labelRes) ->
-                                                val selected = currentAudioIdx == idx
-                                                Surface(
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    color = if (selected) {
-                                                        MaterialTheme.colorScheme.primaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    },
-                                                    border = BorderStroke(
-                                                        1.dp,
-                                                        if (selected) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                                        },
-                                                    ),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clickable {
-                                                            val updated = when (idx) {
-                                                                0 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.OUTPUT, audioDup = false)
-                                                                1 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.PLAYBACK, audioDup = true)
-                                                                2 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.MIC, audioDup = false)
-                                                                else -> profile.copy(audioEnabled = false, audioDup = false)
-                                                            }
-                                                            onUpdateProfile(updated)
-                                                        },
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(horizontal = 10.dp, vertical = 11.dp),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(labelRes),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                            color = if (selected) {
-                                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            },
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (profile.videoSource == ScrcpyVideoSource.DISPLAY) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_local_ime),
-                                    checked = profile.localImeTakeover,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(localImeTakeover = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_clipboard),
-                                    checked = profile.clipboardAutosync,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(clipboardAutosync = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_stay_awake),
-                                    checked = profile.stayAwake,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(stayAwake = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_turn_screen_off),
-                                    checked = profile.turnScreenOff,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(turnScreenOff = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_adaptive_resolution),
-                                    checked = profile.adaptiveResolution,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(adaptiveResolution = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_virtual_display),
-                                    checked = profile.newDisplayEnabled,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(newDisplayEnabled = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_uhid),
-                                    checked = profile.inputMode == ScrcpyInputMode.UHID,
-                                    onCheckedChange = { enabled ->
-                                        onUpdateProfile(
-                                            profile.copy(inputMode = if (enabled) ScrcpyInputMode.UHID else ScrcpyInputMode.INJECT)
-                                        )
-                                    },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_show_touches),
-                                    checked = profile.showTouches,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(showTouches = it)) },
-                                )
-                                DetailSwitchRow(
-                                    label = stringResource(R.string.scrcpy_toggle_power_off_close),
-                                    checked = profile.powerOffOnClose,
-                                    onCheckedChange = { onUpdateProfile(profile.copy(powerOffOnClose = it)) },
-                                )
-                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(listOfNotNull(mode, endpoint).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-
-                item(key = "tools-section") {
+                item(key = "options") {
+                    Text(stringResource(R.string.scrcpy_card_av_control), style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+                }
+                item(key = "controls") {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f)),
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { toolsExpanded = !toolsExpanded },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.FolderOpen,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.scrcpy_tools_section),
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
+                        Column {
+                            val source = if (camera) stringResource(R.string.scrcpy_source_camera) + " · " +
+                                stringResource(facing.first { it.first == profile.cameraFacing }.second)
+                            else if (display == PhoneDisplay.VIRTUAL && !profile.newDisplaySpec.isNullOrBlank())
+                                stringResource(display.label) + " · " + profile.newDisplaySpec
+                            else stringResource(display.label)
+                            ScrcpyOptionRow(stringResource(R.string.scrcpy_phone_source), source,
+                                Icons.Default.AspectRatio, open == "source", { toggle("source") }) {
+                                ScrcpyChoices(listOf(ScrcpyVideoSource.DISPLAY to R.string.scrcpy_source_display,
+                                    ScrcpyVideoSource.CAMERA to R.string.scrcpy_source_camera), profile.videoSource) {
+                                    onUpdateProfile(profile.copy(videoSource = it))
                                 }
-                                Icon(
-                                    if (toolsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null,
-                                )
+                                HorizontalDivider()
+                                if (camera) {
+                                    ScrcpyChoices(facing, profile.cameraFacing) {
+                                        onUpdateProfile(profile.copy(cameraFacing = it, cameraId = null))
+                                    }
+                                } else {
+                                    DisplayOptions(display) {
+                                        onUpdateProfile(profile.copy(adaptiveResolution = it == PhoneDisplay.FIT,
+                                            newDisplayEnabled = it == PhoneDisplay.VIRTUAL))
+                                    }
+                                    if (display == PhoneDisplay.VIRTUAL) {
+                                        TextButton(onClick = { editSize = true }) {
+                                            Text(stringResource(R.string.scrcpy_display_spec_short))
+                                        }
+                                    }
+                                }
                             }
-                            AnimatedVisibility(visible = toolsExpanded) {
-                                Text(
-                                    text = stringResource(R.string.scrcpy_tools_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 10.dp),
-                                )
+                            OptionDivider()
+                            val quality = if (profile.qualityPreset == ScrcpyQualityPreset.CUSTOM)
+                                stringResource(R.string.scrcpy_quality_custom_summary,
+                                    if (profile.maxFps == 0) stringResource(R.string.scrcpy_unlimited_fps)
+                                    else profile.maxFps.toString() + " fps", formatMbps(profile.videoBitRate))
+                            else stringResource(qualityOptions.first { it.first == profile.qualityPreset }.second)
+                            ScrcpyOptionRow(stringResource(R.string.scrcpy_label_quality), quality, Icons.Default.Tune,
+                                open == "quality", { toggle("quality") }) {
+                                ScrcpyChoices(qualityOptions, profile.qualityPreset) {
+                                    if (it == ScrcpyQualityPreset.CUSTOM) editQuality = true else {
+                                        onUpdateProfile(VideoFields(profile).applyTo(profile, it))
+                                        open = null
+                                    }
+                                }
+                            }
+                            OptionDivider()
+                            ScrcpyOptionRow(stringResource(R.string.scrcpy_label_audio), stringResource(audioOptions[audio].second),
+                                Icons.Default.GraphicEq, open == "audio", { toggle("audio") }) {
+                                ScrcpyChoices(audioOptions, audio) {
+                                    onUpdateProfile(when (it) {
+                                        0 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.OUTPUT, audioDup = false)
+                                        1 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.PLAYBACK, audioDup = true)
+                                        2 -> profile.copy(audioEnabled = true, audioSource = ScrcpyAudioSource.MIC, audioDup = false)
+                                        else -> profile.copy(audioEnabled = false, audioDup = false)
+                                    })
+                                    open = null
+                                }
+                            }
+                            if (!camera) {
+                                OptionDivider()
+                                val keyboard = stringResource(if (profile.localImeTakeover) R.string.scrcpy_keyboard_local
+                                    else R.string.scrcpy_keyboard_remote)
+                                ScrcpyOptionRow(stringResource(R.string.scrcpy_input_section), keyboard, Icons.Default.Keyboard,
+                                    open == "input", { toggle("input") }) {
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_local_ime), profile.localImeTakeover) {
+                                        onUpdateProfile(profile.copy(localImeTakeover = it))
+                                    }
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_clipboard), profile.clipboardAutosync) {
+                                        onUpdateProfile(profile.copy(clipboardAutosync = it))
+                                    }
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_uhid), profile.inputMode == ScrcpyInputMode.UHID) {
+                                        onUpdateProfile(profile.copy(inputMode = if (it) ScrcpyInputMode.UHID else ScrcpyInputMode.INJECT))
+                                    }
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_show_touches), profile.showTouches) {
+                                        onUpdateProfile(profile.copy(showTouches = it))
+                                    }
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_stay_awake), profile.stayAwake) {
+                                        onUpdateProfile(profile.copy(stayAwake = it))
+                                    }
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_turn_screen_off), profile.turnScreenOff) {
+                                        onUpdateProfile(profile.copy(turnScreenOff = it))
+                                    }
+                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_power_off_close), profile.powerOffOnClose) {
+                                        onUpdateProfile(profile.copy(powerOffOnClose = it))
+                                    }
+                                }
                             }
                         }
                     }
@@ -486,18 +335,8 @@ fun ScrcpyDetailScreen(
 }
 
 @Composable
-private fun SegmentedRowSection(
-    label: String,
-    content: @Composable () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        content()
-    }
+internal fun OptionDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
 }
 
 @Composable

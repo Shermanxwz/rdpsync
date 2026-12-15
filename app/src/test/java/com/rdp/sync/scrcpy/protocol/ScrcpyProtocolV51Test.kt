@@ -21,7 +21,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicInteger
 
 class ScrcpyProtocolV51Test {
     @Test
@@ -74,6 +73,28 @@ class ScrcpyProtocolV51Test {
         assertArrayEquals(pFrame, p4.data)
 
         assertNull(reader.readNext())
+    }
+
+    @Test
+    fun longerTextUsesOnePasteAndClipboardAccountsForUtf8Bytes() {
+        val out = ByteArrayOutputStream()
+        val writer = ScrcpyControlWriter(out)
+        val short = "a".repeat(ScrcpyControlWriter.MAX_INJECT_TEXT_BYTES)
+        assertFalse(writer.injectTextOrUnicode(short))
+        assertEquals(ScrcpyControlWriter.TYPE_INJECT_TEXT, out.toByteArray()[0])
+        out.reset()
+        val long = short + "Z"
+        ScrcpyControlDispatcher(writer).use { dispatch ->
+            assertTrue(dispatch.enqueueTextOrUnicode(long))
+            assertTrue(dispatch.flush())
+        }
+        val paste = out.toByteArray()
+        assertEquals(ScrcpyControlWriter.TYPE_SET_CLIPBOARD, paste[0])
+        assertEquals(1, paste[9].toInt())
+        assertEquals(long, paste.decodeToString(14))
+        val boundary = "中😊" + "a".repeat(ScrcpyControlWriter.MAX_CLIPBOARD_BYTES - 7)
+        assertTrue(ScrcpyControlWriter.fitsClipboard(boundary))
+        assertFalse(ScrcpyControlWriter.fitsClipboard(boundary + "a"))
     }
 
     @Test
@@ -201,9 +222,8 @@ class ScrcpyProtocolV51Test {
 
     @Test(timeout = 20_000)
     fun protocolSessionHandlesHandshakeAndGracefulAudioDegradation() {
-        val connIndex = AtomicInteger(0)
-        val mockAdb = MockAdbServer(localAbstractHandler = { _, send, _ ->
-            when (connIndex.getAndIncrement()) {
+        val mockAdb = MockAdbServer(localAbstractHandler = { openOrder, _, send, _ ->
+            when (openOrder) {
                 0 -> {
                     // Video socket: 1B dummy + 64B device name + 4B H264 codecId + 12B v5.1 SESSION
                     val meta = ByteArray(1 + 64 + 4 + 12)

@@ -45,26 +45,20 @@
 
     <!-- Edit Screen -->
     <string name="scrcpy_field_name">名称</string>
-    <string name="scrcpy_field_mode">连接方式</string>
     <string name="scrcpy_field_linked_ssh">关联 SSH 主机</string>
     <string name="scrcpy_field_standalone_ssh">独立填写 SSH 凭据</string>
     <string name="scrcpy_field_ssh_host">SSH 主机</string>
-    <string name="scrcpy_field_ssh_port">SSH 端口</string>
     <string name="scrcpy_field_ssh_user">SSH 用户名</string>
     <string name="scrcpy_field_ssh_password">SSH 密码</string>
     <string name="scrcpy_field_ssh_password_hint">留空则保持已保存密码不变</string>
     <string name="scrcpy_field_adb_host">远端 ADB 地址</string>
     <string name="scrcpy_field_adb_port">端口</string>
     <string name="scrcpy_field_usb_serial">USB 序列号（可选）</string>
-    <string name="scrcpy_advanced_section">高级编码与显示参数</string>
-    <string name="scrcpy_advanced_auto_summary">智能自适应 · 自动匹配硬件/软编与延迟</string>
-    <string name="scrcpy_advanced_custom_summary">%1$s · %2$dfps · %3$dMbps</string>
     <string name="scrcpy_field_codec">视频编码</string>
     <string name="scrcpy_field_max_size">最大边长（0=原画）</string>
-    <string name="scrcpy_field_max_fps">最大帧率</string>
+    <string name="scrcpy_field_max_fps">最大帧率（0 为不限）</string>
     <string name="scrcpy_field_bitrate_mbps">码率（Mbps）</string>
     <string name="scrcpy_field_display_id">显示器 ID</string>
-    <string name="scrcpy_field_new_display_spec">虚拟桌面规格（如 1080x1920/320）</string>
     <string name="scrcpy_save">保存</string>
     <string name="scrcpy_delete">删除</string>
     <string name="scrcpy_cancel">取消</string>
@@ -75,7 +69,6 @@
     <string name="scrcpy_connect_phone">连接远程手机</string>
     <string name="scrcpy_connect_camera">开启远端摄像头</string>
     <string name="scrcpy_card_av_control">画面、声音与控制</string>
-    <string name="scrcpy_label_video_source">视频源</string>
     <string name="scrcpy_source_display">屏幕</string>
     <string name="scrcpy_source_camera">摄像头</string>
     <string name="scrcpy_label_quality">清晰度</string>
@@ -83,7 +76,8 @@
     <string name="scrcpy_quality_720p">极速 720p</string>
     <string name="scrcpy_quality_1080p">均衡 1080p</string>
     <string name="scrcpy_quality_original">原画无缩放</string>
-    <string name="scrcpy_quality_custom_summary">自定义 · %1$dfps · %2$dMbps</string>
+    <string name="scrcpy_unlimited_fps">不限帧率</string>
+    <string name="scrcpy_quality_custom_summary">自定义 · %1$s · %2$s Mbps</string>
     <string name="scrcpy_label_audio">音频</string>
     <string name="scrcpy_audio_output">远端系统声</string>
     <string name="scrcpy_audio_dup">双端同时发声</string>
@@ -93,23 +87,18 @@
     <string name="scrcpy_toggle_clipboard">双向剪贴板</string>
     <string name="scrcpy_toggle_stay_awake">保持唤醒</string>
     <string name="scrcpy_toggle_turn_screen_off">连接时关闭实体屏</string>
-    <string name="scrcpy_toggle_virtual_display">独立虚拟桌面</string>
-    <string name="scrcpy_toggle_adaptive_resolution">自适配客户端分辨率</string>
     <string name="scrcpy_toggle_adaptive_resolution_desc">自动创建适配本机窗口比例的虚拟屏，不改动远端实体屏</string>
     <string name="scrcpy_toggle_uhid">UHID 硬件键鼠</string>
     <string name="scrcpy_toggle_show_touches">显示触摸点</string>
     <string name="scrcpy_toggle_power_off_close">断开自动息屏</string>
-    <string name="scrcpy_tools_section">远端文件与工具</string>
-    <string name="scrcpy_tools_desc">连接会话后可浏览远端文件、推送图片并刷新相册、安装 APK 或快速启动应用。</string>
-    <string name="scrcpy_camera_facing_label">镜头方向</string>
     <string name="scrcpy_camera_back">后置</string>
     <string name="scrcpy_camera_front">前置</string>
 
     <!-- Session & HUD -->
     <string name="scrcpy_phase_connecting">正在建立连接…</string>
     <string name="scrcpy_phase_auth">请在目标手机上点击「允许 USB 调试」…</string>
-    <string name="scrcpy_phase_deploying">正在部署 scrcpy-server v5.1…</string>
-    <string name="scrcpy_phase_starting">正在启动音视频与控制通道…</string>
+    <string name="scrcpy_phase_deploying">正在准备远端服务…</string>
+    <string name="scrcpy_phase_starting">正在接收画面…</string>
     <string name="scrcpy_phase_disconnected">会话已断开</string>
     <string name="scrcpy_retry">重新连接</string>
     <string name="scrcpy_hud_back">返回</string>
@@ -133,9 +122,9 @@
     <string name="scrcpy_hud_scale_fill">铺满</string>
     <string name="scrcpy_hud_stats">帧率</string>
     <string name="scrcpy_hud_disconnect">断开连接</string>
-    <string name="scrcpy_hud_local_ime_on">主控输入法 · 开</string>
-    <string name="scrcpy_hud_local_ime_off">远端原生输入法</string>
-    <string name="scrcpy_ime_direct_active">主控输入法直输中</string>
+    <string name="scrcpy_hud_local_ime_on">本机键盘</string>
+    <string name="scrcpy_hud_local_ime_off">远端键盘</string>
+    <string name="scrcpy_ime_direct_active">本机键盘</string>
     <string name="scrcpy_ime_paste">粘贴</string>
     <string name="scrcpy_ime_enter">回车</string>
     <string name="scrcpy_ime_switch_remote">远端键盘</string>
@@ -143,12 +132,9 @@
     <string name="scrcpy_hud_zoom_in">放大</string>
     <string name="scrcpy_hud_zoom_out">缩小</string>
     <string name="scrcpy_hud_to_screen">切回屏幕</string>
-    <string name="scrcpy_ime_placeholder">输入中文、Emoji 或文本并发送…</string>
-    <string name="scrcpy_ime_send">发送</string>
     <string name="scrcpy_back_press_again">再按一次返回将断开远程手机</string>
     <string name="scrcpy_screenshot_saved">截图已保存到 Pictures/RdpSync/%1$s</string>
     <string name="scrcpy_recording_saved">录屏已保存到 Movies/RdpSync/%1$s</string>
-    <string name="scrcpy_audio_degraded_notice">目标设备暂不支持音频，已自动降级为纯画面。</string>
 
     <!-- File Manager & App Launcher -->
     <string name="scrcpy_files_title">远端文件管理</string>
@@ -170,4 +156,29 @@
     <string name="scrcpy_apps_search">搜索应用名称或包名…</string>
     <string name="scrcpy_apps_empty">未找到匹配的应用</string>
     <string name="scrcpy_apps_system">系统</string>
+    <string name="scrcpy_display_mirror">镜像原屏</string>
+    <string name="scrcpy_display_fit">适配本机窗口</string>
+    <string name="scrcpy_display_virtual">自定义虚拟屏</string>
+    <string name="scrcpy_display_mirror_hint">显示远端手机当前的屏幕和应用。</string>
+    <string name="scrcpy_display_virtual_hint">在独立屏幕运行应用。尺寸留空时使用默认值。</string>
+    <string name="scrcpy_quality_manual">自定义</string>
+    <string name="scrcpy_display_mode">显示方式</string>
+    <string name="scrcpy_input_section">输入与设备</string>
+    <string name="scrcpy_keyboard_local">本机键盘</string>
+    <string name="scrcpy_keyboard_remote">远端键盘</string>
+    <string name="scrcpy_linked_ssh_select">选择 SSH 主机</string>
+    <string name="scrcpy_display_spec_short">虚拟屏尺寸</string>
+    <string name="scrcpy_display_spec_format">宽×高 / DPI，例如 1080x1920/320</string>
+    <string name="scrcpy_profile_invalid">请检查主机地址、端口和屏幕尺寸。</string>
+    <string name="scrcpy_profile_missing">这台远程手机已从设备列表中移除。</string>
+    <string name="scrcpy_profile_unavailable">暂时无法读取远程手机配置。</string>
+    <string name="scrcpy_profile_reload">重新加载</string>
+    <string name="scrcpy_profile_save_failed">保存失败，请重试。</string>
+    <string name="scrcpy_camera_external">外接摄像头</string>
+    <string name="scrcpy_session_refresh_video">刷新画面</string>
+    <string name="scrcpy_advanced_title">高级选项</string>
+    <string name="scrcpy_phone_source">画面来源</string>
+    <string name="scrcpy_ime_hide">收起键盘</string>
+    <string name="scrcpy_waiting_ack">等待回执 %1$d ms</string>
+    <string name="scrcpy_clipboard_too_large">内容超出 256 KB 剪贴板上限，请分段粘贴。</string>
 </resources>

@@ -27,6 +27,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+// Android Emulator alias for 127.0.0.1 on the disposable GitHub runner.
+internal const val FIXTURE_HOST_LOOPBACK = "10.0.2.2"
+
+internal fun fixturePort(name: String): Int =
+    requireNotNull(InstrumentationRegistry.getArguments().getString(name)?.toIntOrNull()?.takeIf { it in 1..65535 }) {
+        "Missing disposable emulator port $name"
+    }
+
 /** Real Android crypto, known-host persistence, PTY grid, resize and read-only directory listing. */
 @RunWith(AndroidJUnit4::class)
 class SshDeviceLoopbackTest {
@@ -65,7 +73,7 @@ class SshDeviceLoopbackTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("disposableSsh") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val profileId = UUID.randomUUID()
-        val endpoint = SshEndpoint.of("127.0.0.1", 49213)
+        val endpoint = SshEndpoint.of("127.0.0.1", fixturePort("sshTestPort"))
         val pins = LocalSshHostPins(context)
         val secrets = LocalSshCredentialStore(context)
         val transport = AndroidSshTransport(pins)
@@ -75,7 +83,7 @@ class SshDeviceLoopbackTest {
         runBlocking(Dispatchers.IO) {
             val (expected, login) = Socket().use { socket ->
                 socket.soTimeout = 5_000
-                socket.connect(InetSocketAddress("127.0.0.1", 49212), 5_000)
+                socket.connect(InetSocketAddress(FIXTURE_HOST_LOOPBACK, fixturePort("loginTestPort")), 5_000)
                 DataInputStream(socket.getInputStream()).use { it.readUTF() to it.readUTF().toByteArray() }
             }
             val auth = SshAuth.Password(login)

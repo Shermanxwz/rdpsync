@@ -12,6 +12,9 @@ import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.digest.BuiltinDigests;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
+import org.apache.sshd.common.session.Session;
+import org.apache.sshd.common.util.net.SshdSocketAddress;
+import org.apache.sshd.server.forward.StaticDecisionForwardingFilter;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.ExitCallback;
 import org.apache.sshd.server.Signal;
@@ -79,6 +82,9 @@ public class WindowsSshFixture {
         var key = generator.generateKeyPair();
         String secret = UUID.randomUUID().toString();
         var attempts = new AtomicInteger();
+        var phoneSessions = new AtomicInteger();
+        int phonePort = Integer.parseInt(System.getenv(android ? "RDPSYNC_PHONE_FORWARD_PORT" : "RDPSYNC_TEST_PHONE_PORT"));
+        require(phonePort > 0 && phonePort <= 65535, "local phone fixture port");
         var receipt = new CompletableFuture<Boolean>();
         Path root = Files.createTempDirectory("rdpsync-home-");
         Path sample = Files.writeString(root.resolve("roundtrip.txt"), "hello", StandardCharsets.UTF_8);
@@ -89,14 +95,25 @@ public class WindowsSshFixture {
             peer.setFileSystemFactory(new VirtualFileSystemFactory(root));
             peer.setSubsystemFactories(List.of(new SftpSubsystemFactory.Builder().build()));
             peer.setPasswordAuthenticator((user, password, session) -> {
+                if (user.equals("phone") && secret.equals(password)) {
+                    phoneSessions.incrementAndGet();
+                    return true;
+                }
                 attempts.incrementAndGet();
                 return user.equals("fixture") && secret.equals(password);
+            });
+            peer.setForwardingFilter(new StaticDecisionForwardingFilter(false) {
+                @Override public boolean canConnect(Type type, SshdSocketAddress address, Session session) {
+                    return type == Type.Direct && "phone".equals(session.getUsername())
+                            && "127.0.0.1".equals(address.getHostName()) && address.getPort() == phonePort;
+                }
             });
             peer.setShellFactory(channel -> new Probe(receipt));
             peer.start();
             String pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.getPublic());
             if (android) {
                 runEmulator(peer.getPort(), pin, secret, args);
+                require(phoneSessions.get() == 1, "one phone SSH connection");
                 checkPeer(receipt, attempts, root, sample);
                 return;
             }
@@ -110,6 +127,7 @@ public class WindowsSshFixture {
             try {
                 require(process.waitFor(180, TimeUnit.SECONDS), "desktop timeout");
                 require(process.exitValue() == 0, "desktop report");
+                require(phoneSessions.get() == 1, "one desktop phone SSH connection");
                 checkPeer(receipt, attempts, root, sample);
             } finally {
                 if (process.isAlive()) process.destroyForcibly().waitFor();
@@ -131,41 +149,56 @@ public class WindowsSshFixture {
         System.out.println("Verified two logins, terminal size, resize, input and unchanged SFTP fixture.");
     }
 
-    private static void adb(String... args) throws Exception {
+    private static String adb(String... args) throws Exception {
         var cmd = new ArrayList<>(List.of("adb", "-s", "emulator-5554", "reverse"));
         cmd.addAll(Arrays.asList(args));
-        var command = new ProcessBuilder(cmd).inheritIO().start();
+        var command = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try {
             require(command.waitFor(12, TimeUnit.SECONDS) && command.exitValue() == 0, "emulator loopback");
+            return new String(command.getInputStream().readAllBytes(), StandardCharsets.US_ASCII).trim();
         } finally {
             if (command.isAlive()) command.destroyForcibly().waitFor();
         }
     }
 
-    // A single-use control socket carries the generated login and expected host
-    // fingerprint without persisting them in Gradle arguments, XML or logcat.
+    // The known-host test needs a different endpoint from the pre-pinned phone.
+    // Keep just this listener on the emulator and verify the mapping before Gradle.
+    private record Reverse(int port) implements AutoCloseable {
+        static Reverse open(int local) throws Exception {
+            int port = Integer.parseInt(adb("--no-rebind", "tcp:0", "tcp:" + local));
+            require(port > 0 && port <= 65535, "assigned loopback port");
+            require(adb("--list").contains("tcp:" + port + " tcp:" + local), "reverse listener registration");
+            return new Reverse(port);
+        }
+        @Override public void close() throws Exception { adb("--remove", "tcp:" + port); }
+    }
+
+    // Android Emulator's host loopback alias reaches the two ephemeral listeners
+    // directly. Never put the generated login or pin in Gradle arguments or XML.
     private static void runEmulator(int port, String pin, String secret, String[] args) throws Exception {
-        try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            adb("--no-rebind", "tcp:49213", "tcp:" + port);
+        try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+             var ssh = Reverse.open(port)) {
+            var sent = CompletableFuture.runAsync(() -> {
+                for (int i = 0; i < 2; ++i) {
+                    try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
+                        out.writeUTF(pin);
+                        out.writeUTF(secret);
+                        out.flush();
+                    } catch (IOException failure) { throw new UncheckedIOException(failure); }
+                }
+            });
+            var gradle = new ArrayList<>(Arrays.asList(args).subList(1, args.length));
+            String option = "-Pandroid.testInstrumentationRunnerArguments.";
+            gradle.add(option + "sshTestPort=" + ssh.port());
+            gradle.add(option + "phoneSshPort=" + port);
+            gradle.add(option + "loginTestPort=" + control.getLocalPort());
+            var tests = new ProcessBuilder(gradle).inheritIO().start();
             try {
-                adb("--no-rebind", "tcp:49212", "tcp:" + control.getLocalPort());
-                try {
-                    var sent = CompletableFuture.runAsync(() -> {
-                        try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
-                            out.writeUTF(pin);
-                            out.writeUTF(secret);
-                            out.flush();
-                        } catch (IOException failure) { throw new UncheckedIOException(failure); }
-                    });
-                    var tests = new ProcessBuilder(Arrays.copyOfRange(args, 1, args.length)).inheritIO().start();
-                    try {
-                        require(tests.waitFor(900, TimeUnit.SECONDS) && tests.exitValue() == 0, "emulator instrumentation");
-                        sent.get(3, TimeUnit.SECONDS);
-                    } finally {
-                        if (tests.isAlive()) tests.destroyForcibly().waitFor();
-                    }
-                } finally { adb("--remove", "tcp:49212"); }
-            } finally { adb("--remove", "tcp:49213"); }
+                require(tests.waitFor(900, TimeUnit.SECONDS) && tests.exitValue() == 0, "emulator instrumentation");
+                sent.get(3, TimeUnit.SECONDS);
+            } finally {
+                if (tests.isAlive()) tests.destroyForcibly().waitFor();
+            }
         }
     }
 }

@@ -10,7 +10,6 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.ArrayDeque
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -220,7 +219,8 @@ class AdbClient(
     fun openShell(command: String): AdbStream = openStream("shell:$command")
 
     fun execShell(command: String, timeoutMs: Long = connectTimeoutMs): String {
-        openShell(command).use { stream ->
+        openStream("shell:$command", timeoutMs = timeoutMs).use { stream ->
+            stream.readTimeoutMs = timeoutMs
             val out = ByteArrayOutputStream()
             val buf = ByteArray(16 * 1024)
             while (true) {
@@ -288,12 +288,6 @@ class AdbClient(
                 val stream = streams[localId]
                 if (stream != null) {
                     stream.onWrite(msg.data)
-                    val ackPayload = if (stream.delayedAckActive) {
-                        AdbProtocol.encodeInt32LE(msg.data.size)
-                    } else {
-                        ByteArray(0)
-                    }
-                    sendOkay(localId, remoteId, ackPayload)
                 } else {
                     runCatching { transport.writeMessage(AdbMessage(AdbProtocol.A_CLSE, 0, remoteId)) }
                 }
@@ -351,11 +345,32 @@ class AdbStream internal constructor(
     private var inFlightBytes: Int = 0
     private val pendingWrites = ArrayDeque<PendingWrite>()
 
-    private val readQueue = ArrayBlockingQueue<ByteArray>(512)
+    @Volatile
+    var acknowledgedWrites: Long = 0
+        private set
+
+    val oldestPendingWriteMs: Long
+        get() = synchronized(writeLock) {
+            val first = pendingWrites.peekFirst() ?: return@synchronized 0L
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - first.sentNs)
+        }
+
+    private val readQueue = ArrayDeque<ByteArray>()
+    private val readLock = Object()
+    private var bufferedBytes = 0
+    private var pendingAckBytes = 0
+    private var pendingAckPackets = 0
     private val remoteClosed = AtomicBoolean(false)
     private val localClosed = AtomicBoolean(false)
 
-    private val eofSentinel = ByteArray(0)
+    private companion object {
+        const val HIGH_WATER_BYTES = 512 * 1024
+        const val HIGH_WATER_PACKETS = 128
+        // A delayed-ack peer may already have sent its entire OPEN window.
+        const val MAX_BUFFERED_BYTES = HIGH_WATER_BYTES + AdbProtocol.INITIAL_DELAYED_ACK_BYTES +
+            AdbProtocol.MAX_ACCEPTED_PAYLOAD
+        const val MAX_BUFFERED_PACKETS = 8192
+    }
 
     val inputStream: InputStream = object : InputStream() {
         private var current: ByteArray? = null
@@ -370,18 +385,7 @@ class AdbStream internal constructor(
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (len == 0) return 0
             while (current == null || offset >= current!!.size) {
-                val next = try {
-                    readQueue.take()
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return -1
-                }
-                if (next === eofSentinel) {
-                    // Put back so subsequent reads also observe EOF immediately.
-                    readQueue.offer(eofSentinel)
-                    return -1
-                }
-                current = next
+                current = readChunk() ?: return -1
                 offset = 0
             }
             val avail = current!!.size - offset
@@ -403,9 +407,8 @@ class AdbStream internal constructor(
             val maxChunk = client.peerMaxData
             var pos = 0
             while (pos < len) {
-                val chunkSize = minOf(len - pos, maxChunk)
+                val chunkSize = acquireSendCredit(minOf(len - pos, maxChunk))
                 val chunk = b.copyOfRange(off + pos, off + pos + chunkSize)
-                acquireSendCredit(chunkSize)
                 client.sendWrite(localId, remoteId, chunk)
                 pos += chunkSize
             }
@@ -416,12 +419,13 @@ class AdbStream internal constructor(
         }
     }
 
-    private fun acquireSendCredit(chunkSize: Int) {
-        val deadlineMs = System.currentTimeMillis() + 30_000L
+    private fun acquireSendCredit(requested: Int): Int {
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (pipelinedWrites) 8L else 30L)
         synchronized(writeLock) {
             while (!localClosed.get() && !remoteClosed.get()) {
+                val chunkSize = if (delayedAckActive) minOf(requested.toLong(), availableSendBytes).toInt() else requested
                 val canSend = if (delayedAckActive) {
-                    availableSendBytes >= chunkSize.toLong()
+                    chunkSize > 0
                 } else if (pipelinedWrites) {
                     inFlightPackets < AdbProtocol.MAX_PIPELINED_WRITES &&
                         (inFlightPackets == 0 || inFlightBytes + chunkSize <= AdbProtocol.MAX_PIPELINED_BYTES)
@@ -436,9 +440,9 @@ class AdbStream internal constructor(
                         inFlightBytes += chunkSize
                     }
                     pendingWrites.addLast(PendingWrite(System.nanoTime(), chunkSize))
-                    return
+                    return chunkSize
                 }
-                val remMs = deadlineMs - System.currentTimeMillis()
+                val remMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
                 if (remMs <= 0L) {
                     throw IOException("Timed out waiting for ADB OKAY credit")
                 }
@@ -508,6 +512,7 @@ class AdbStream internal constructor(
                         lastWriteRttMs = latestRtt
                         val prev = ewmaWriteRttMs
                         ewmaWriteRttMs = if (prev < 0L) latestRtt else ((prev * 3L + latestRtt) / 4L)
+                        acknowledgedWrites++
                     }
                 }
             } else {
@@ -517,6 +522,7 @@ class AdbStream internal constructor(
                     lastWriteRttMs = rttMs
                     val prev = ewmaWriteRttMs
                     ewmaWriteRttMs = if (prev < 0L) rttMs else ((prev * 3L + rttMs) / 4L)
+                    acknowledgedWrites++
                     inFlightBytes = (inFlightBytes - pending.remainingBytes).coerceAtLeast(0)
                 }
                 if (inFlightPackets > 0) {
@@ -527,12 +533,75 @@ class AdbStream internal constructor(
         }
     }
 
+    // This runs on the ONE transport reader. Never wait for a media consumer here:
+    // it can be stalled while a control ACK or the close of another stream is behind it.
     internal fun onWrite(data: ByteArray) {
-        if (data.isEmpty()) return
-        try {
-            readQueue.put(data)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+        var overflow = false
+        synchronized(readLock) {
+            if (localClosed.get() || remoteClosed.get()) return
+            if (data.isNotEmpty()) {
+                overflow = readQueue.size >= MAX_BUFFERED_PACKETS || bufferedBytes + data.size > MAX_BUFFERED_BYTES
+                if (!overflow) {
+                    readQueue.addLast(data)
+                    bufferedBytes += data.size
+                    readLock.notifyAll()
+                    if (bufferedBytes >= HIGH_WATER_BYTES || readQueue.size >= HIGH_WATER_PACKETS) {
+                        pendingAckBytes += data.size
+                        pendingAckPackets++
+                        return
+                    }
+                }
+            }
+        }
+        // Fail only the offending stream if a peer ignores credit. Never truncate a NAL.
+        if (overflow) close() else acknowledge(data.size, 1)
+    }
+
+    // Only the short command / metadata stream has a deadline. VFR video can be idle indefinitely.
+    internal var readTimeoutMs = 0L
+
+    private fun readChunk(): ByteArray? {
+        val budget = TimeUnit.MILLISECONDS.toNanos(readTimeoutMs)
+        val started = if (budget > 0L) System.nanoTime() else 0L
+        var bytes = 0
+        var packets = 0
+        val next = synchronized(readLock) {
+            while (readQueue.isEmpty()) {
+                if (remoteClosed.get() || localClosed.get()) return null
+                try {
+                    if (budget > 0L) {
+                        val remaining = budget - (System.nanoTime() - started)
+                        if (remaining <= 0L) throw java.net.SocketTimeoutException("ADB stream read timed out")
+                        TimeUnit.NANOSECONDS.timedWait(readLock, remaining)
+                    } else {
+                        readLock.wait()
+                    }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                }
+            }
+            val data = readQueue.removeFirst()
+            bufferedBytes -= data.size
+            if (pendingAckPackets > 0 && bufferedBytes <= HIGH_WATER_BYTES / 2 &&
+                readQueue.size <= HIGH_WATER_PACKETS / 2) {
+                bytes = pendingAckBytes
+                packets = pendingAckPackets
+                pendingAckBytes = 0
+                pendingAckPackets = 0
+            }
+            data
+        }
+        if (packets > 0) acknowledge(bytes, packets)
+        return next
+    }
+
+    private fun acknowledge(bytes: Int, packets: Int) {
+        if (localClosed.get() || remoteClosed.get()) return
+        if (delayedAckActive) {
+            client.sendOkay(localId, remoteId, AdbProtocol.encodeInt32LE(bytes))
+        } else {
+            repeat(packets) { client.sendOkay(localId, remoteId) }
         }
     }
 
@@ -544,7 +613,7 @@ class AdbStream internal constructor(
         synchronized(writeLock) {
             writeLock.notifyAll()
         }
-        readQueue.offer(eofSentinel)
+        synchronized(readLock) { readLock.notifyAll() }
     }
 
     internal fun markClosedLocally() {
@@ -552,7 +621,7 @@ class AdbStream internal constructor(
         synchronized(writeLock) {
             writeLock.notifyAll()
         }
-        readQueue.offer(eofSentinel)
+        synchronized(readLock) { readLock.notifyAll() }
     }
 
     override fun close() {
@@ -561,7 +630,7 @@ class AdbStream internal constructor(
         synchronized(writeLock) {
             writeLock.notifyAll()
         }
-        readQueue.offer(eofSentinel)
+        synchronized(readLock) { readLock.notifyAll() }
         client.sendClose(localId, rid)
     }
 }

@@ -2,15 +2,30 @@
 
 # RdpSync for Android and Windows
 
-**RdpSync** is a cross-platform, open-source remote workspace combining native **RDP remote desktops**, **modern SSH terminals**, **SFTP file management**, and **private HTTPS WebDAV cross-device sync** across **Android** and **Windows** — with zero vendor cloud lock-in and zero telemetry.
+**RdpSync** is a cross-platform, open-source remote workspace combining native **RDP remote desktops**, **remote Android control**, **modern SSH terminals**, **SFTP file management**, and **private HTTPS WebDAV cross-device sync** across **Android** and **Windows** — with zero vendor cloud lock-in and zero telemetry.
 
-- **Latest Release**: See [GitHub Releases](https://github.com/Shermanxwz/rdpsync/releases) for officially signed Android APKs (`v1.5.7`) and Windows portable packages (`v1.5.6`).
+Download the signed Android APK or the Windows x64 portable package from the [latest release](https://github.com/Shermanxwz/rdpsync/releases/latest).
+
 - **Unified Brand Identity**: Shared emerald-teal + obsidian display + luminous mint `>_` icon (`assets/rdpsync_icon.svg`) across Windows desktop and Android adaptive/monochrome launchers.
 - **Dual-License Structure**: Android client is licensed under [MIT](LICENSE); Windows client is licensed under [GPL-3.0](windows/LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
 ## Core Features
+
+### Remote phones
+
+Use the built-in scrcpy 5.1 client over an SSH tunnel, TCP or USB. For a tunnel, select a saved SSH host and enter the ADB address and port as seen from that host.
+
+| Goal | Display mode |
+| --- | --- |
+| Control apps already open on the phone | Mirror device screen |
+| Run apps on a separate display that follows the local window | Fit to this window |
+| Specify the resolution and density of a separate display | Custom virtual display |
+
+Smart Auto is the default for new devices. To set a frame rate or bit rate, expand the quality section on the Android device details page or open advanced options in the Windows editor.
+
+On Android, opening the local keyboard keeps the video at its current size. The image shifts up temporarily if the keyboard covers the tapped remote input position. To refresh a stuck image manually, choose **Refresh video** in Android Tools or the Windows overflow menu. This keeps the connection and virtual display open.
 
 ### Android Client (`com.rdp.sync`)
 - **Native FreeRDP 3.32.2 Engine**: Built from pinned upstream FreeRDP 3.32.2 + OpenSSL 3.5.9 LTS with hardware-accelerated MediaCodec H.264 / AVC444 decoding (persisted per user preference) and RDPEI native direct-touch input.
@@ -44,6 +59,8 @@
 | `rdpsync_devices.json` | Legacy RDP profiles with **plaintext passwords** | Explicit opt-in with upload warning |
 | `rdpsync_ssh_profiles.json` | SSH host metadata, groups, tags & order | Default SSH manual sync |
 | `rdpsync_ssh_devices.json` | SSH profiles + **plaintext login passwords** | Explicit opt-in (requires v1.5.1+ on both sides) |
+| `rdpsync_scrcpy_profiles.json` | Remote phone connections and display settings | Default metadata sync |
+| `rdpsync_scrcpy_devices.json` | Remote phone profiles and available plaintext SSH passwords | Opt-in password sync |
 
 > **Security Note**: Private keys, passphrases, and trusted host/certificate fingerprints **always remain device-local** and are never uploaded to WebDAV. HTTPS protects data in transit, while anyone with read access to your WebDAV server or its backups can read files stored there.
 

@@ -103,6 +103,8 @@ public sealed class ScrcpyTabHost : HostBase
     private int _lastViewportPxW;
     private int _lastViewportPxH;
     private bool _pointerDown;
+    private bool _backDown;
+    private readonly HashSet<int> _heldKeys = new();
     private int _lastMoveX = -1;
     private int _lastMoveY = -1;
     private bool _screenPowerOn = true;
@@ -112,6 +114,7 @@ public sealed class ScrcpyTabHost : HostBase
     private DateTime _recordingStartedUtc;
     private string _lastRemoteClipboard = string.Empty;
     private long _clipboardSeq = 1;
+    private readonly SemaphoreSlim _connectGate = new(1, 1);
     private CancellationTokenSource? _connectCts;
     private bool _disposed;
 
@@ -149,13 +152,16 @@ public sealed class ScrcpyTabHost : HostBase
             VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
-        RenderOptions.SetBitmapScalingMode(_videoImage, BitmapScalingMode.HighQuality);
+        RenderOptions.SetBitmapScalingMode(_videoImage, BitmapScalingMode.Linear);
         _rootGrid.Children.Add(_videoImage);
 
         // 2. Status Overlay (only visible while connecting / awaiting auth / error)
         _statusTitle = new TextBlock
         {
-            Text = $"正在连接 {profile.Name}",
+            Text = profile.Name,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 440,
             FontSize = 17,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F1F5F9")),
@@ -163,7 +169,7 @@ public sealed class ScrcpyTabHost : HostBase
         };
         _statusDetail = new TextBlock
         {
-            Text = profile.EndpointSummary(),
+            Text = "正在建立连接…",
             FontSize = 12.5,
             Margin = new Thickness(0, 6, 0, 0),
             Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8")),
@@ -257,45 +263,62 @@ public sealed class ScrcpyTabHost : HostBase
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        toolStack.Children.Add(MakeToolBtn("⌂", "主屏幕 (Home)", () => SendAndroidKey(KeyHome)));
-        toolStack.Children.Add(MakeToolBtn("◁", "返回 / 唤醒 (Back)", () =>
+        toolStack.Children.Add(MakeToolBtn("\uE72B", "返回 / 唤醒", () =>
         {
             _controller.BackOrScreenOn(ActionDown);
             _controller.BackOrScreenOn(ActionUp);
         }));
-        toolStack.Children.Add(MakeToolBtn("▢", "最近任务 (Recents)", () => SendAndroidKey(KeyAppSwitch)));
+        toolStack.Children.Add(MakeToolBtn("\uE80F", "主屏幕", () => SendAndroidKey(KeyHome)));
+        toolStack.Children.Add(MakeToolBtn("\uE7C4", "最近任务", () => SendAndroidKey(KeyAppSwitch)));
         toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("⏻", "锁屏 / 唤醒（电源键）", () => SendAndroidKey(KeyPower)));
-        toolStack.Children.Add(MakeToolBtn("☾", "关闭 / 亮起实体屏", ToggleDisplayPower));
-        toolStack.Children.Add(MakeToolBtn("↻", "旋转屏幕", () => _controller.RotateDevice()));
-        toolStack.Children.Add(MakeToolBtn("▾", "展开通知栏", () => _controller.ExpandNotificationPanel()));
-        toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("🔊", "音量加", () => SendAndroidKey(KeyVolumeUp)));
-        toolStack.Children.Add(MakeToolBtn("🔉", "音量减", () => SendAndroidKey(KeyVolumeDown)));
-        _btnMute = MakeToolBtn("🔇", "静音 / 取消静音", ToggleMute);
+        _btnMute = MakeToolBtn("\uE74F", "静音 / 取消静音", ToggleMute);
         toolStack.Children.Add(_btnMute);
-        toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("📷", "无损 PNG 截图", CaptureLosslessScreenshot));
-        _btnRecord = MakeToolBtn("⏺", "开始 / 停止 MP4 录屏", ToggleRecording);
+        _btnRecord = MakeToolBtn("\uE7C8", "开始 / 停止录屏", ToggleRecording);
         toolStack.Children.Add(_btnRecord);
-        toolStack.Children.Add(MakeToolBtn("⊞", "应用启动器", OpenAppLauncher));
-        toolStack.Children.Add(MakeToolBtn("📁", "远程文件管理", OpenFileExplorer));
+        toolStack.Children.Add(MakeToolBtn("\uE8B7", "远程文件", OpenFileExplorer));
 
+        var tools = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Left };
+        void AddCommand(string label, Action invoke)
+        {
+            var item = new MenuItem { Header = label, MinWidth = 152, Padding = new Thickness(8, 6, 12, 6) };
+            item.Click += (_, _) => invoke();
+            tools.Items.Add(item);
+        }
+        AddCommand("保存截图", CaptureLosslessScreenshot);
+        AddCommand("刷新画面", () => _controller.ResetVideo());
+        AddCommand("连接信息", () =>
+        {
+            if (_controller.Telemetry is not { } video) return;
+            var waiting = _controller.WaitingForAckMs;
+            var rtt = _controller.ControlRttMs;
+            var timing = waiting >= 1000 ? $" · 等待回执 {waiting} ms" : rtt > 0 ? $" · RTT {rtt} ms" : "";
+            ShowToast($"{video.Width}×{video.Height} · {video.CodecName.ToUpperInvariant()} · {video.Fps:F0} FPS{timing}");
+        });
         if (profile.VideoSource == ScrcpyVideoSource.Camera)
         {
-            toolStack.Children.Add(MakeToolDivider());
-            toolStack.Children.Add(MakeToolBtn("⚡", "闪光灯开关", () =>
+            AddCommand("闪光灯开关", () =>
             {
                 _torchOn = !_torchOn;
                 _controller.CameraSetTorch(_torchOn);
                 ShowToast(_torchOn ? "已开启闪光灯" : "已关闭闪光灯");
-            }));
-            toolStack.Children.Add(MakeToolBtn("+", "镜头放大", () => _controller.CameraZoomIn()));
-            toolStack.Children.Add(MakeToolBtn("−", "镜头缩小", () => _controller.CameraZoomOut()));
+            });
+            AddCommand("镜头放大", () => _controller.CameraZoomIn());
+            AddCommand("镜头缩小", () => _controller.CameraZoomOut());
         }
-
+        AddCommand("旋转屏幕", () => _controller.RotateDevice());
+        AddCommand("打开应用", OpenAppLauncher);
+        AddCommand("展开通知栏", () => _controller.ExpandNotificationPanel());
+        tools.Items.Add(new Separator());
+        AddCommand("提高音量", () => SendAndroidKey(KeyVolumeUp));
+        AddCommand("降低音量", () => SendAndroidKey(KeyVolumeDown));
+        AddCommand("锁屏 / 唤醒", () => SendAndroidKey(KeyPower));
+        AddCommand("关闭 / 亮起实体屏", ToggleDisplayPower);
+        var more = MakeToolBtn("\uE712", "更多操作", () => tools.IsOpen = true);
+        tools.PlacementTarget = more;
+        tools.Closed += (_, _) => ScheduleHideToolbar();
+        toolStack.Children.Add(more);
         toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("⛶", "全屏无边框模式", () =>
+        toolStack.Children.Add(MakeToolBtn("\uE740", "进入 / 退出全屏", () =>
         {
             if (ParentWindow is FullScreenWindowView)
                 IoC.TryGet<SessionControlService>()?.MoveSessionToTabWindow(ConnectionId);
@@ -341,7 +364,7 @@ public sealed class ScrcpyTabHost : HostBase
         _toolbarHideTimer.Tick += (_, _) =>
         {
             _toolbarHideTimer.Stop();
-            if (!_toolbarPinned && !_toolbarBorder.IsMouseOver)
+            if (!_toolbarPinned && !_toolbarBorder.IsMouseOver && !tools.IsOpen)
             {
                 _toolbarBorder.Opacity = 0.0;
                 _toolbarBorder.IsHitTestVisible = false;
@@ -370,7 +393,7 @@ public sealed class ScrcpyTabHost : HostBase
         };
         _rootGrid.SizeChanged += (_, _) =>
         {
-            if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
+            if (_rootGrid.IsVisible && _rootGrid.ActualWidth >= 120 && _rootGrid.ActualHeight >= 120)
             {
                 var dpi = VisualTreeHelper.GetDpi(this);
                 var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
@@ -394,6 +417,24 @@ public sealed class ScrcpyTabHost : HostBase
         // Input events
         _videoImage.MouseLeftButtonDown += OnVideoMouseDown;
         _videoImage.MouseMove += OnVideoMouseMove;
+        _videoImage.LostMouseCapture += (_, _) =>
+        {
+            FinishDrag();
+            FinishBack();
+        };
+        IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            if (!IsKeyboardFocusWithin) ReleaseInput();
+        };
+        _rootGrid.IsVisibleChanged += (_, _) =>
+        {
+            if (!_rootGrid.IsVisible)
+            {
+                _virtualResizeTimer.Stop();
+                ReleaseInput();
+            }
+            else if (!_disposed && !_previewMode) _virtualResizeTimer.Start();
+        };
         _videoImage.MouseLeftButtonUp += OnVideoMouseUp;
         _videoImage.MouseRightButtonDown += OnVideoRightButtonDown;
         _videoImage.MouseRightButtonUp += OnVideoRightButtonUp;
@@ -450,14 +491,32 @@ public sealed class ScrcpyTabHost : HostBase
         _connectCts?.Dispose();
         _connectCts = new CancellationTokenSource();
         var ct = _connectCts.Token;
+        await _connectGate.WaitAsync();
+        try
+        {
+            if (!ct.IsCancellationRequested && !_disposed)
+                await OpenSessionAsync(ct);
+        }
+        finally
+        {
+            _connectGate.Release();
+        }
+    }
+
+    private async Task OpenSessionAsync(CancellationToken ct)
+    {
 
         Dispatcher.Invoke(() =>
         {
+            ReleaseInput();
             Status = ProtocolHostStatus.Connecting;
             _statusOverlay.Visibility = Visibility.Visible;
             _retryButton.Visibility = Visibility.Collapsed;
-            _statusTitle.Text = $"正在连接 {_profile.Name}…";
-            _statusDetail.Text = _profile.EndpointSummary();
+            _statusTitle.Text = _profile.Name;
+            _statusDetail.Text = "正在建立连接…";
+            Interlocked.Exchange(ref _pendingFrame, null);
+            _videoImage.Source = _bitmap = null;
+            _videoWidth = _videoHeight = 0;
             var dpi = VisualTreeHelper.GetDpi(this);
             int pxW, pxH;
             if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
@@ -482,6 +541,8 @@ public sealed class ScrcpyTabHost : HostBase
 
         try
         {
+            using var abort = ct.Register(_controller.Disconnect);
+            ct.ThrowIfCancellationRequested();
             if (_profile.ConnectionMode == ScrcpyConnectionMode.Usb)
             {
                 await _controller.ConnectUsbAsync(_profile, ct: ct).ConfigureAwait(false);
@@ -507,6 +568,7 @@ public sealed class ScrcpyTabHost : HostBase
         {
             Dispatcher.BeginInvoke(() =>
             {
+                if (ct.IsCancellationRequested || _disposed) return;
                 Status = ProtocolHostStatus.Disconnected;
                 _statusOverlay.Visibility = Visibility.Visible;
                 _statusTitle.Text = "连接失败";
@@ -520,6 +582,7 @@ public sealed class ScrcpyTabHost : HostBase
     {
         Dispatcher.BeginInvoke(() =>
         {
+            if (_disposed || _controller.State != state) return;
             switch (state)
             {
                 case ScrcpySessionState.Connecting:
@@ -527,18 +590,21 @@ public sealed class ScrcpyTabHost : HostBase
                     Status = ProtocolHostStatus.Connecting;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _retryButton.Visibility = Visibility.Collapsed;
-                    _statusTitle.Text = detail ?? "正在连接…";
+                    _statusTitle.Text = _profile.Name;
+                    _statusDetail.Text = state == ScrcpySessionState.Connecting ? "正在建立连接…" : "正在准备远端服务…";
                     break;
                 case ScrcpySessionState.AwaitingDeviceAuth:
                     Status = ProtocolHostStatus.Connecting;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _retryButton.Visibility = Visibility.Collapsed;
-                    _statusTitle.Text = "等待手机端 USB 调试授权";
+                    _statusTitle.Text = _profile.Name;
                     _statusDetail.Text = detail ?? "请在 Android 屏幕上点击允许调试。";
                     break;
                 case ScrcpySessionState.Connected:
                     Status = ProtocolHostStatus.Connected;
-                    _statusOverlay.Visibility = Visibility.Collapsed;
+                    _statusTitle.Text = _profile.Name;
+                    _statusDetail.Text = "正在接收画面…";
+                    _statusOverlay.Visibility = _bitmap == null ? Visibility.Visible : Visibility.Collapsed;
                     FocusOnMe();
                     if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && _rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
                     {
@@ -553,6 +619,8 @@ public sealed class ScrcpyTabHost : HostBase
                     }
                     break;
                 case ScrcpySessionState.Error:
+                    Interlocked.Exchange(ref _pendingFrame, null);
+                    ReleaseInput();
                     Status = ProtocolHostStatus.Disconnected;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _statusTitle.Text = "会话已中断";
@@ -560,6 +628,8 @@ public sealed class ScrcpyTabHost : HostBase
                     _retryButton.Visibility = Visibility.Visible;
                     break;
                 case ScrcpySessionState.Disconnected:
+                    Interlocked.Exchange(ref _pendingFrame, null);
+                    ReleaseInput();
                     Status = ProtocolHostStatus.Disconnected;
                     break;
             }
@@ -572,7 +642,7 @@ public sealed class ScrcpyTabHost : HostBase
         Interlocked.Exchange(ref _pendingFrame, frame);
         if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) == 0)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, RenderLatestPendingFrame);
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, RenderLatestPendingFrame);
         }
     }
 
@@ -586,9 +656,22 @@ public sealed class ScrcpyTabHost : HostBase
         EnsureBitmap(frame.Width, frame.Height);
         if (_bitmap is null) return;
 
-        _bitmap.Lock();
+        // Do not block input on the compositor or a decoder reusing its BGRA
+        // buffers. Keep the newest pending frame, even on a static screen.
+        if (!Monitor.TryEnter(frame.Bgra32Buffer))
+        {
+            RetryPresentation(frame);
+            return;
+        }
+        var locked = false;
         try
         {
+            locked = _bitmap.TryLock(new Duration(TimeSpan.Zero));
+            if (!locked)
+            {
+                RetryPresentation(frame);
+                return;
+            }
             var rowBytes = frame.Width * 4;
             if (frame.Stride == rowBytes && frame.Stride == _bitmap.BackBufferStride)
             {
@@ -608,17 +691,26 @@ public sealed class ScrcpyTabHost : HostBase
         }
         finally
         {
-            _bitmap.Unlock();
+            if (locked) _bitmap.Unlock();
+            Monitor.Exit(frame.Bgra32Buffer);
         }
 
-        if (_statusOverlay.Visibility == Visibility.Visible)
+        if (_statusOverlay.Visibility == Visibility.Visible && Status == ProtocolHostStatus.Connected)
             _statusOverlay.Visibility = Visibility.Collapsed;
 
         // If another frame arrived while blitting, schedule one follow-up pass immediately
         if (Volatile.Read(ref _pendingFrame) is not null && Interlocked.CompareExchange(ref _renderScheduled, 1, 0) == 0)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, RenderLatestPendingFrame);
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, RenderLatestPendingFrame);
         }
+    }
+
+    private async void RetryPresentation(DecodedVideoFrame frame)
+    {
+        Interlocked.CompareExchange(ref _pendingFrame, frame, null);
+        if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) != 0) return;
+        await Task.Delay(12);
+        if (!_disposed) RenderLatestPendingFrame();
     }
 
     private void EnsureBitmap(int width, int height)
@@ -626,6 +718,7 @@ public sealed class ScrcpyTabHost : HostBase
         if (width <= 0 || height <= 0) return;
         if (_bitmap is not null && _videoWidth == width && _videoHeight == height)
             return;
+        FinishDrag();
         _videoWidth = width;
         _videoHeight = height;
         _bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
@@ -736,14 +829,18 @@ public sealed class ScrcpyTabHost : HostBase
         return true;
     }
 
+    private bool CanControl => !_disposed && _controller.State == ScrcpySessionState.Connected &&
+                               _statusOverlay.Visibility != Visibility.Visible;
+
     private void OnVideoMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (!CanControl || _pointerDown) return;
         FocusOnMe();
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
+        if (!_videoImage.CaptureMouse()) return;
         _pointerDown = true;
         _lastMoveX = x;
         _lastMoveY = y;
-        _videoImage.CaptureMouse();
         _controller.SendTouch(ActionDown, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 1.0f, actionButton: 1, buttons: 1);
         e.Handled = true;
     }
@@ -751,6 +848,11 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnVideoMouseMove(object sender, MouseEventArgs e)
     {
         if (!_pointerDown) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            FinishDrag();
+            return;
+        }
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
         if (x == _lastMoveX && y == _lastMoveY) return;
         _lastMoveX = x;
@@ -761,20 +863,37 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnVideoMouseUp(object sender, MouseButtonEventArgs e)
     {
         if (!_pointerDown) return;
-        _pointerDown = false;
-        _lastMoveX = -1;
-        _lastMoveY = -1;
-        if (_videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
         if (TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y))
-            _controller.SendTouch(ActionUp, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);
+        {
+            _lastMoveX = x;
+            _lastMoveY = y;
+        }
+        FinishDrag();
         e.Handled = true;
+    }
+
+    private void FinishDrag()
+    {
+        if (!_pointerDown) return;
+        _pointerDown = false;
+        if (!_backDown && _videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
+        if (_lastMoveX >= 0 && _lastMoveY >= 0 && _controller.State == ScrcpySessionState.Connected)
+            _controller.SendTouch(ActionUp, MousePointerId, _lastMoveX, _lastMoveY,
+                _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);
+        _lastMoveX = _lastMoveY = -1;
     }
 
     private void TrySendAdaptiveViewportResize()
     {
         if ((!_profile.NewDisplayEnabled && !_profile.AdaptiveResolution) || _previewMode || Status != ProtocolHostStatus.Connected)
             return;
-        if (_rootGrid.ActualWidth <= 0 || _rootGrid.ActualHeight <= 0) return;
+        if (!_rootGrid.IsVisible || _rootGrid.ActualWidth < 120 || _rootGrid.ActualHeight < 120 ||
+            Window.GetWindow(this)?.WindowState == WindowState.Minimized) return;
+        if (_pointerDown)
+        {
+            _virtualResizeTimer.Start();
+            return;
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
         var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);
@@ -787,15 +906,38 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnVideoRightButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (!CanControl || _backDown) return;
         FocusOnMe();
+        if (!_videoImage.CaptureMouse()) return;
+        _backDown = true;
         _controller.BackOrScreenOn(ActionDown);
         e.Handled = true;
     }
 
     private void OnVideoRightButtonUp(object sender, MouseButtonEventArgs e)
     {
-        _controller.BackOrScreenOn(ActionUp);
+        if (!_backDown) return;
+        FinishBack();
         e.Handled = true;
+    }
+
+    private void FinishBack()
+    {
+        if (!_backDown) return;
+        _backDown = false;
+        if (!_pointerDown && _videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
+        if (_controller.State == ScrcpySessionState.Connected) _controller.BackOrScreenOn(ActionUp);
+    }
+
+    private void ReleaseInput()
+    {
+        FinishDrag();
+        FinishBack();
+        if (_controller.State == ScrcpySessionState.Connected)
+        {
+            foreach (var key in _heldKeys) _controller.SendKeycode(ActionUp, key);
+        }
+        _heldKeys.Clear();
     }
 
     private void OnVideoMiddleButtonDown(object sender, MouseButtonEventArgs e)
@@ -842,6 +984,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (!CanControl) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
 
         // Ctrl+V bidirectional clipboard paste
@@ -865,7 +1008,9 @@ public sealed class ScrcpyTabHost : HostBase
 
         if (TryMapSpecialKey(key, out var androidKey))
         {
-            _controller.SendKeycode(ActionDown, androidKey, e.IsRepeat ? 1 : 0, GetAndroidMetaState());
+            var first = _heldKeys.Add(androidKey);
+            if (first || e.IsRepeat)
+                _controller.SendKeycode(ActionDown, androidKey, first ? 0 : 1, GetAndroidMetaState());
             e.Handled = true;
         }
     }
@@ -873,7 +1018,7 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnHostPreviewKeyUp(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (TryMapSpecialKey(key, out var androidKey))
+        if (TryMapSpecialKey(key, out var androidKey) && _heldKeys.Remove(androidKey))
         {
             _controller.SendKeycode(ActionUp, androidKey, 0, GetAndroidMetaState());
             e.Handled = true;
@@ -882,7 +1027,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.Text)) return;
+        if (!CanControl || string.IsNullOrEmpty(e.Text)) return;
         if (e.Text.Length == 1 && char.IsControl(e.Text[0])) return;
         try
         {
@@ -990,6 +1135,7 @@ public sealed class ScrcpyTabHost : HostBase
         {
             Content = glyph,
             ToolTip = tooltip,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
             Width = 34,
             Height = 32,
             Margin = new Thickness(0, 2, 0, 2),
@@ -1013,6 +1159,7 @@ public sealed class ScrcpyTabHost : HostBase
         hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263447")), "Bd"));
         tpl.Triggers.Add(hover);
         btn.Template = tpl;
+        System.Windows.Automation.AutomationProperties.SetName(btn, tooltip);
         btn.Click += (_, _) => onClick();
         return btn;
     }

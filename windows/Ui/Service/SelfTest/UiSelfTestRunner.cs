@@ -53,6 +53,8 @@ namespace _1RM.Service.SelfTest
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             var testLogin = Guid.NewGuid().ToString("N");
+            // The terminal test consumes the same short-lived fixture login from the environment.
+            var phoneLogin = Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_LOGIN");
             using var webDavServer = new LocalWebDavTestServer("devuser", testLogin);
             const int rdpFixturePort = 33939;
 
@@ -646,6 +648,39 @@ namespace _1RM.Service.SelfTest
                     scrcpyEditWin.Close();
                 }
 
+                var scrcpyAddWin = new ScrcpyEditWindow(null, seededSsh)
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    scrcpyAddWin.Show();
+                    await WaitUiSettledAsync(300);
+                    Ensure(scrcpyAddWin.PanelVideoAdvanced.Visibility == Visibility.Collapsed &&
+                           scrcpyAddWin.PanelManualSsh.Visibility == Visibility.Collapsed,
+                           "New phone should start with a compact SSH selector and collapsed advanced options.");
+                    CaptureWindowPng(scrcpyAddWin, Path.Combine(fullReportDir, "24a-scrcpy-add-modal-dark.png"));
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 1;
+                    Ensure(scrcpyAddWin.TxtName.Text == seededSsh[0].Name, "Missing suggested name.");
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 2;
+                    Ensure(scrcpyAddWin.TxtName.Text == seededSsh[1].Name, "Stale suggested name.");
+                    scrcpyAddWin.TxtName.Text = "My phone";
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 3;
+                    Ensure(scrcpyAddWin.TxtName.Text == "My phone", "Manually entered name changed.");
+                    scrcpyAddWin.CmbDisplayMode.SelectedIndex = 2;
+                    Ensure(scrcpyAddWin.PanelDisplaySpec.IsVisible && !scrcpyAddWin.PanelVideoAdvanced.IsVisible,
+                           "Custom virtual display must reveal only its dimensions.");
+                    scrcpyAddWin.CmbDisplayMode.SelectedIndex = 1;
+                    Ensure(!scrcpyAddWin.PanelDisplaySpec.IsVisible, "Fit mode must hide the fixed display size.");
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 0;
+                    Ensure(scrcpyAddWin.PanelManualSsh.IsVisible, "Manual SSH must remain accessible.");
+                }
+                finally
+                {
+                    scrcpyAddWin.Close();
+                }
+
                 // 25: Scrcpy Live Session Host (Obsidian canvas + WriteableBitmap phone frame + auto-hide toolbar + recording pill)
                 var scrcpySessionHost = new ScrcpyTabHost(seededScrcpy[0], previewMode: true);
                 var scrcpySessionWin = new Window
@@ -671,6 +706,35 @@ namespace _1RM.Service.SelfTest
                     scrcpySessionHost.Close();
                     scrcpySessionWin.Close();
                 }
+
+                // The hosted peer sends bursty H.264 and checks mouse packets from this exact executable.
+                Ensure(int.TryParse(Environment.GetEnvironmentVariable("RDPSYNC_TEST_PHONE_PORT"), out int phonePort)
+                       && phonePort > 0 && phonePort <= 65535, "Missing disposable video peer.");
+                if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+                    !int.TryParse(Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_PORT"), out var sshPort) ||
+                    !Guid.TryParseExact(phoneLogin, "D", out _) ||
+                    Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_PIN") is not { Length: > 0 } phonePin)
+                    throw new InvalidDataException("Missing loopback phone tunnel.");
+                var livePhone = seededScrcpy[1] with
+                {
+                    Name = "Loopback screen",
+                    ConnectionMode = ScrcpyConnectionMode.SshTunnel,
+                    SshHost = "127.0.0.1",
+                    SshPort = sshPort,
+                    SshUsername = "phone",
+                    AdbHost = "127.0.0.1",
+                    AdbPort = phonePort,
+                    RemoteAdbHost = "127.0.0.1",
+                    RemoteAdbPort = phonePort,
+                    VideoCodec = ScrcpyVideoCodec.H264,
+                    NewDisplayEnabled = false,
+                    NewDisplaySpec = null,
+                    ClipboardAutosync = false,
+                    AudioEnabled = false,
+                    AdaptiveResolution = false,
+                };
+                steps.Add(await ExercisePhoneAsync(livePhone, fullReportDir, phoneLogin, phonePin));
+                phoneLogin = null;
 
                 // 26: Scrcpy Remote File Explorer (Dark)
                 using var previewController = new ScrcpySessionController();
@@ -773,6 +837,82 @@ namespace _1RM.Service.SelfTest
         {
             if (!condition)
                 throw new InvalidOperationException("UI Self-Test Assertion Failed: " + message);
+        }
+
+        private static async Task<JObject> ExercisePhoneAsync(ScrcpyProfile phone, string output,
+            string? login, string pin)
+        {
+            var host = new ScrcpyTabHost(phone, async token =>
+                await SshTunneledAdbTransport.ConnectAsync(
+                    "127.0.0.1", phone.SshPort, phone.SshUsername, login, null, null, pin,
+                    "127.0.0.1", phone.EffectiveAdbPort, ct: token).ConfigureAwait(false));
+            var window = new Window
+            {
+                Title = "RdpSync - hosted mobile display",
+                Width = 800,
+                Height = 580,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                ShowInTaskbar = false,
+                Content = host
+            };
+            var rendered = new HashSet<int>();
+            var segments = new List<HashSet<int>>();
+            var sizes = new List<int>();
+            long first = 0;
+            string? failure = null;
+            host.Controller.StateChanged += (status, detail) =>
+            {
+                if (status == ScrcpySessionState.Error) Volatile.Write(ref failure, detail ?? "Disconnected");
+            };
+            try
+            {
+                window.Show();
+                window.Activate();
+                await WaitUiSettledAsync(150);
+                var grid = (System.Windows.Controls.Grid)host.Content;
+                var image = grid.Children.OfType<System.Windows.Controls.Image>().Single();
+                var until = Environment.TickCount64 + 45_000;
+                host.Conn();
+                while (Environment.TickCount64 < until)
+                {
+                    await Task.Delay(45);
+                    if (Volatile.Read(ref failure) is { } error) throw new IOException(error);
+                    if (image.Source is not WriteableBitmap bmp) continue;
+                    if (first == 0) first = Environment.TickCount64;
+                    if (sizes.Count == 0 || sizes[^1] != bmp.PixelWidth)
+                    {
+                        sizes.Add(bmp.PixelWidth);
+                        segments.Add(new HashSet<int>());
+                    }
+                    // Read from the bitmap actually bound to the WPF image, after UI presentation.
+                    var rect = new Int32Rect(0, 0, bmp.PixelWidth, 120);
+                    var pixels = new byte[rect.Width * rect.Height * 4];
+                    bmp.CopyPixels(rect, pixels, rect.Width * 4, 0);
+                    int hash = 1;
+                    for (int i = 0; i < pixels.Length; i += 101)
+                        hash = unchecked(hash * 31 + pixels[i]);
+                    rendered.Add(hash);
+                    segments[^1].Add(hash);
+                    if (Environment.TickCount64 - first > 25_500) break;
+                }
+                CaptureWindowPng(window, Path.Combine(output, "25a-scrcpy-playback-dark.png"));
+                Ensure(sizes.SequenceEqual(new[] { 480, 816, 480, 816, 480, 816, 480 }), "Missing display change: " + string.Join(",", sizes));
+                Ensure(segments.All(x => x.Count >= 6), "Missing WPF motion after a display change.");
+                var measuredAckMs = host.Controller.ControlRttMs;
+                Ensure(measuredAckMs >= 70 && measuredAckMs < 2000, $"Missing or late input receipt ({measuredAckMs} ms).");
+                Ensure(rendered.Count >= 32, $"Insufficient WPF motion ({rendered.Count} distinct images).");
+                return new JObject
+                {
+                    ["step"] = "25a-remote-phone-playback", ["ok"] = true,
+                    ["transport"] = "SSH", ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
+                    ["controlRttMs"] = measuredAckMs, ["imagesPerOrientation"] = new JArray(segments.Select(x => x.Count)),
+                };
+            }
+            finally
+            {
+                host.Close();
+                window.Close();
+            }
         }
 
         private static async Task WaitUiSettledAsync(int delayMs)

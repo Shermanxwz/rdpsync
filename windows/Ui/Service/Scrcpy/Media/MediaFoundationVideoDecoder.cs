@@ -59,6 +59,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private const uint MftMessageCommandFlush = 0x00000000;
     private const uint MftMessageNotifyBeginStreaming = 0x10000000;
     private const uint MftMessageNotifyStartOfStream = 0x10000003;
+    private const int MfENotAccepting = unchecked((int)0xC00D36B5);
     private const int MfETransformNeedMoreInput = unchecked((int)0xC00D6D72);
     private const int MfETransformStreamChange = unchecked((int)0xC00D6D61);
 
@@ -79,6 +80,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
 
     // Telemetry
     private long _framesDecoded;
+    private long _lastDecodedTicks;
     private long _fpsWindowStartTicks = Stopwatch.GetTimestamp();
     private int _fpsWindowFrames;
     private double _currentFps;
@@ -92,7 +94,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     public ScrcpyMediaTelemetry Telemetry => new(
         Width: _width,
         Height: _height,
-        Fps: _currentFps,
+        Fps: Stopwatch.GetTimestamp() - System.Threading.Interlocked.Read(ref _lastDecodedTicks) >
+            Stopwatch.Frequency * 1.5 ? 0 : _currentFps,
         FramesDecoded: _framesDecoded,
         LastDecodeLatencyMs: _lastDecodeLatencyMs,
         CodecName: ScrcpyCodecIds.NameOf(_codecId),
@@ -148,13 +151,14 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         }
     }
 
-    public void Initialize(int codecId, int width = 1080, int height = 1920)
+    public void Initialize(int codecId, int width = 1080, int height = 1920, bool awaitSession = false)
     {
         lock (_gate)
         {
             _codecId = codecId;
             _width = Math.Max(16, width);
             _height = Math.Max(16, height);
+            _lastConfig = null;
             _hasAuthoritativeSessionSize = false;
             _codedWidth = _width;
             _codedHeight = _height;
@@ -169,7 +173,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 _mfStarted = true;
             }
 
-            RebuildTransformLocked();
+            if (!awaitSession) RebuildTransformLocked();
         }
     }
 
@@ -179,20 +183,29 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
+            var changed = width != _width || height != _height;
+            _lastConfig = null;
             _width = width;
             _height = height;
             _hasAuthoritativeSessionSize = true;
-            _codedWidth = width;
-            _codedHeight = height;
-            _nv12Stride = width;
-            if (_decoder is not null)
+            if (changed || _decoder is null || _rebuildOnSession)
             {
-                _decoder.ProcessMessage(MftMessageCommandFlush, IntPtr.Zero);
-                TryEnableLowLatencyLocked(_decoder);
-                ConfigureTypesLocked(_decoder);
+                _codedWidth = width;
+                _codedHeight = height;
+                _nv12Stride = width;
+                _rebuildOnSession = false;
+                RebuildTransformLocked();
+            }
+            else
+            {
+                Marshal.ThrowExceptionForHR(_decoder.ProcessMessage(MftMessageCommandFlush, IntPtr.Zero));
+                Marshal.ThrowExceptionForHR(_decoder.ProcessMessage(MftMessageNotifyStartOfStream, IntPtr.Zero));
             }
         }
     }
+
+    private volatile bool _rebuildOnSession;
+    public void InvalidateDecoder() => _rebuildOnSession = true;
 
     public void HandleConfig(byte[] configData)
     {
@@ -200,11 +213,9 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
+            // SPS/PPS belongs in the first complete access unit. A separate,
+            // timestamp-zero sample may be mistaken for another picture.
             _lastConfig = (byte[])configData.Clone();
-            if (_decoder is not null)
-            {
-                FeedSampleLocked(_lastConfig, 0, isKeyFrame: true);
-            }
         }
     }
 
@@ -221,11 +232,11 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 var combined = new byte[_lastConfig.Length + frame.Data.Length];
                 Buffer.BlockCopy(_lastConfig, 0, combined, 0, _lastConfig.Length);
                 Buffer.BlockCopy(frame.Data, 0, combined, _lastConfig.Length, frame.Data.Length);
-                FeedSampleLocked(combined, frame.PtsUs, isKeyFrame: true);
+                FeedSampleLocked(combined, frame.PtsUs, sw);
             }
             else
             {
-                FeedSampleLocked(frame.Data, frame.PtsUs, frame.IsKeyFrame);
+                FeedSampleLocked(frame.Data, frame.PtsUs, sw);
             }
 
             var produced = DrainOutputLocked(frame.PtsUs, sw);
@@ -403,9 +414,10 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 Marshal.ReleaseComObject(outType);
             }
         }
+        throw new NotSupportedException("The decoder did not offer NV12 video output.");
     }
 
-    private void FeedSampleLocked(byte[] payload, long ptsUs, bool isKeyFrame)
+    private void FeedSampleLocked(byte[] payload, long ptsUs, Stopwatch sw)
     {
         if (_decoder is null) return;
         Marshal.ThrowExceptionForHR(MFCreateSample(out var sample));
@@ -425,8 +437,16 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 }
                 Marshal.ThrowExceptionForHR(buffer.SetCurrentLength((uint)payload.Length));
                 Marshal.ThrowExceptionForHR(sample.AddBuffer(buffer));
-                sample.SetSampleTime(ptsUs * 10L); // 100ns units
-                _decoder.ProcessInput(0, sample, 0);
+                Marshal.ThrowExceptionForHR(sample.SetSampleTime(ptsUs * 10L)); // 100ns units
+                var hr = _decoder.ProcessInput(0, sample, 0);
+                if (hr == MfENotAccepting)
+                {
+                    // Drain before retrying the SAME compressed sample. Dropping even
+                    // one reference here corrupts every following dependent frame.
+                    DrainOutputLocked(ptsUs, sw);
+                    hr = _decoder.ProcessInput(0, sample, 0);
+                }
+                Marshal.ThrowExceptionForHR(hr);
             }
             finally
             {
@@ -466,20 +486,16 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 }
             }
 
-            var outputBuffers = new[]
+            // IMFTransform takes a native MFT_OUTPUT_DATA_BUFFER*, never a COM
+            // SAFEARRAY. We negotiate one output stream and pass one struct by ref.
+            var output = new MftOutputDataBuffer
             {
-                new MftOutputDataBuffer
-                {
-                    dwStreamID = 0,
-                    pSample = outSample is null ? IntPtr.Zero : Marshal.GetIUnknownForObject(outSample),
-                    dwStatus = 0,
-                    pEvents = IntPtr.Zero,
-                },
+                dwStreamID = 0,
+                pSample = outSample is null ? IntPtr.Zero : Marshal.GetComInterfaceForObject(outSample, typeof(IMFSample)),
             };
-
             try
             {
-                var hr = _decoder.ProcessOutput(0, 1, outputBuffers, out _);
+                var hr = _decoder.ProcessOutput(0, 1, ref output, out _);
                 if (hr == MfETransformNeedMoreInput)
                     break;
                 if (hr == MfETransformStreamChange)
@@ -487,11 +503,15 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                     ConfigureOutputNv12Locked(_decoder);
                     continue;
                 }
-                if (hr != 0)
-                    break;
+                Marshal.ThrowExceptionForHR(hr);
 
-                var samplePtr = outputBuffers[0].pSample;
-                if (samplePtr != IntPtr.Zero)
+                var samplePtr = output.pSample;
+                if (outSample is not null)
+                {
+                    EmitNv12SampleLocked(outSample, ptsUs, sw);
+                    produced = true;
+                }
+                else if (samplePtr != IntPtr.Zero)
                 {
                     var sampleObj = (IMFSample)Marshal.GetObjectForIUnknown(samplePtr);
                     try
@@ -507,8 +527,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             }
             finally
             {
-                if (outputBuffers[0].pSample != IntPtr.Zero) Marshal.Release(outputBuffers[0].pSample);
-                if (outputBuffers[0].pEvents != IntPtr.Zero) Marshal.Release(outputBuffers[0].pEvents);
+                if (output.pSample != IntPtr.Zero) Marshal.Release(output.pSample);
+                if (output.pEvents != IntPtr.Zero) Marshal.Release(output.pEvents);
                 if (outSample is not null) Marshal.ReleaseComObject(outSample);
             }
         }
@@ -523,7 +543,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             Marshal.ThrowExceptionForHR(mediaBuffer.Lock(out var srcPtr, out _, out var currentLen));
             try
             {
-                var requiredBgra = _width * _height * 4;
+                var requiredBgra = checked(_width * _height * 4);
                 _bgraBufferIndex ^= 1;
                 var targetBgra = _bgraBuffers[_bgraBufferIndex];
                 if (targetBgra.Length != requiredBgra)
@@ -548,7 +568,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 unsafe
                 {
                     var nv12Span = new ReadOnlySpan<byte>(srcPtr.ToPointer(), (int)currentLen);
-                    ConvertNv12ToBgra32(nv12Span, _width, _height, yStride, targetBgra, uvPlaneHeight);
+                    lock (targetBgra)
+                        ConvertNv12ToBgra32(nv12Span, _width, _height, yStride, targetBgra, uvPlaneHeight);
                 }
 
                 sw.Stop();
@@ -556,6 +577,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 _fpsWindowFrames++;
                 _lastDecodeLatencyMs = sw.Elapsed.TotalMilliseconds;
                 var nowTicks = Stopwatch.GetTimestamp();
+                System.Threading.Interlocked.Exchange(ref _lastDecodedTicks, nowTicks);
                 var elapsedSec = (nowTicks - _fpsWindowStartTicks) / (double)Stopwatch.Frequency;
                 if (elapsedSec >= 1.0)
                 {
@@ -564,6 +586,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                     _fpsWindowStartTicks = nowTicks;
                 }
 
+                if (sample.GetSampleTime(out var sampleTime) == 0) ptsUs = sampleTime / 10L;
                 FrameDecoded?.Invoke(new DecodedVideoFrame(_width, _height, _width * 4, ptsUs, targetBgra));
             }
             finally
@@ -591,14 +614,14 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     {
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width), "Frame dimensions must be positive.");
-        if (yStride < width)
+        if (yStride < width + (width & 1))
             throw new ArgumentOutOfRangeException(nameof(yStride), "Y stride must be >= width.");
         var effectivePlaneHeight = uvPlaneHeight > 0 ? Math.Max(uvPlaneHeight, height) : height;
-        var uvOffset = yStride * effectivePlaneHeight;
-        var minNv12Bytes = uvOffset + yStride * ((height + 1) / 2);
+        var uvOffset = checked(yStride * effectivePlaneHeight);
+        var minNv12Bytes = checked(uvOffset + yStride * ((height + 1) / 2));
         if (nv12.Length < minNv12Bytes)
             throw new ArgumentException($"NV12 buffer too small: need {minNv12Bytes}, got {nv12.Length}.", nameof(nv12));
-        if (bgra32.Length < width * height * 4)
+        if (bgra32.Length < checked(width * height * 4))
             throw new ArgumentException($"BGRA32 buffer too small: need {width * height * 4}, got {bgra32.Length}.", nameof(bgra32));
 
         fixed (byte* srcBase = nv12)
@@ -718,106 +741,106 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("2CD2D921-C447-44A7-A13C-4ADABFC247E3")]
     private interface IMFAttributes
     {
-        int GetItem(Guid guidKey, IntPtr pValue);
-        int GetItemType(Guid guidKey, out int pType);
-        int CompareItem(Guid guidKey, IntPtr value, out bool pbResult);
-        int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
-        int GetUINT32(Guid guidKey, out uint punValue);
-        int GetUINT64(Guid guidKey, out ulong punValue);
-        int GetDouble(Guid guidKey, out double pfValue);
-        int GetGUID(Guid guidKey, out Guid pguidValue);
-        int GetStringLength(Guid guidKey, out uint pcchLength);
-        int GetString(Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
-        int GetAllocatedString(Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
-        int GetBlobSize(Guid guidKey, out uint pcbBlobSize);
-        int GetBlob(Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
-        int GetAllocatedBlob(Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
-        int GetUnknown(Guid guidKey, ref Guid riid, out IntPtr ppv);
-        int SetItem(Guid guidKey, IntPtr value);
-        int DeleteItem(Guid guidKey);
-        int DeleteAllItems();
-        int SetUINT32(Guid guidKey, uint unValue);
-        int SetUINT64(Guid guidKey, ulong unValue);
-        int SetDouble(Guid guidKey, double fValue);
-        int SetGUID(Guid guidKey, Guid guidValue);
-        int SetString(Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
-        int SetBlob(Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
-        int SetUnknown(Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
-        int LockStore();
-        int UnlockStore();
-        int GetCount(out uint pcItems);
-        int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
-        int CopyAllItems(IMFAttributes pDest);
+        [PreserveSig] int GetItem(in Guid guidKey, IntPtr pValue);
+        [PreserveSig] int GetItemType(in Guid guidKey, out int pType);
+        [PreserveSig] int CompareItem(in Guid guidKey, IntPtr value, out bool pbResult);
+        [PreserveSig] int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
+        [PreserveSig] int GetUINT32(in Guid guidKey, out uint punValue);
+        [PreserveSig] int GetUINT64(in Guid guidKey, out ulong punValue);
+        [PreserveSig] int GetDouble(in Guid guidKey, out double pfValue);
+        [PreserveSig] int GetGUID(in Guid guidKey, out Guid pguidValue);
+        [PreserveSig] int GetStringLength(in Guid guidKey, out uint pcchLength);
+        [PreserveSig] int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] int SetItem(in Guid guidKey, IntPtr value);
+        [PreserveSig] int DeleteItem(in Guid guidKey);
+        [PreserveSig] int DeleteAllItems();
+        [PreserveSig] int SetUINT32(in Guid guidKey, uint unValue);
+        [PreserveSig] int SetUINT64(in Guid guidKey, ulong unValue);
+        [PreserveSig] int SetDouble(in Guid guidKey, double fValue);
+        [PreserveSig] int SetGUID(in Guid guidKey, in Guid guidValue);
+        [PreserveSig] int SetString(in Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] int SetBlob(in Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
+        [PreserveSig] int SetUnknown(in Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] int LockStore();
+        [PreserveSig] int UnlockStore();
+        [PreserveSig] int GetCount(out uint pcItems);
+        [PreserveSig] int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] int CopyAllItems(IMFAttributes pDest);
     }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("44AE0FA8-EA31-4109-8D2E-4CAE4997C555")]
     private interface IMFMediaType : IMFAttributes
     {
-        new int GetItem(Guid guidKey, IntPtr pValue);
-        new int GetItemType(Guid guidKey, out int pType);
-        new int CompareItem(Guid guidKey, IntPtr value, out bool pbResult);
-        new int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
-        new int GetUINT32(Guid guidKey, out uint punValue);
-        new int GetUINT64(Guid guidKey, out ulong punValue);
-        new int GetDouble(Guid guidKey, out double pfValue);
-        new int GetGUID(Guid guidKey, out Guid pguidValue);
-        new int GetStringLength(Guid guidKey, out uint pcchLength);
-        new int GetString(Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
-        new int GetAllocatedString(Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
-        new int GetBlobSize(Guid guidKey, out uint pcbBlobSize);
-        new int GetBlob(Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
-        new int GetAllocatedBlob(Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
-        new int GetUnknown(Guid guidKey, ref Guid riid, out IntPtr ppv);
-        new int SetItem(Guid guidKey, IntPtr value);
-        new int DeleteItem(Guid guidKey);
-        new int DeleteAllItems();
-        new int SetUINT32(Guid guidKey, uint unValue);
-        new int SetUINT64(Guid guidKey, ulong unValue);
-        new int SetDouble(Guid guidKey, double fValue);
-        new int SetGUID(Guid guidKey, Guid guidValue);
-        new int SetString(Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
-        new int SetBlob(Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
-        new int SetUnknown(Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
-        new int LockStore();
-        new int UnlockStore();
-        new int GetCount(out uint pcItems);
-        new int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
-        new int CopyAllItems(IMFAttributes pDest);
+        [PreserveSig] new int GetItem(in Guid guidKey, IntPtr pValue);
+        [PreserveSig] new int GetItemType(in Guid guidKey, out int pType);
+        [PreserveSig] new int CompareItem(in Guid guidKey, IntPtr value, out bool pbResult);
+        [PreserveSig] new int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
+        [PreserveSig] new int GetUINT32(in Guid guidKey, out uint punValue);
+        [PreserveSig] new int GetUINT64(in Guid guidKey, out ulong punValue);
+        [PreserveSig] new int GetDouble(in Guid guidKey, out double pfValue);
+        [PreserveSig] new int GetGUID(in Guid guidKey, out Guid pguidValue);
+        [PreserveSig] new int GetStringLength(in Guid guidKey, out uint pcchLength);
+        [PreserveSig] new int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] new int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] new int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] new int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] new int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] new int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] new int SetItem(in Guid guidKey, IntPtr value);
+        [PreserveSig] new int DeleteItem(in Guid guidKey);
+        [PreserveSig] new int DeleteAllItems();
+        [PreserveSig] new int SetUINT32(in Guid guidKey, uint unValue);
+        [PreserveSig] new int SetUINT64(in Guid guidKey, ulong unValue);
+        [PreserveSig] new int SetDouble(in Guid guidKey, double fValue);
+        [PreserveSig] new int SetGUID(in Guid guidKey, in Guid guidValue);
+        [PreserveSig] new int SetString(in Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] new int SetBlob(in Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
+        [PreserveSig] new int SetUnknown(in Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] new int LockStore();
+        [PreserveSig] new int UnlockStore();
+        [PreserveSig] new int GetCount(out uint pcItems);
+        [PreserveSig] new int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] new int CopyAllItems(IMFAttributes pDest);
     }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("7FEE9E9A-4A89-47A6-899C-B6A53A70FB67")]
     private interface IMFActivate : IMFAttributes
     {
-        new int GetItem(Guid guidKey, IntPtr pValue);
-        new int GetItemType(Guid guidKey, out int pType);
-        new int CompareItem(Guid guidKey, IntPtr value, out bool pbResult);
-        new int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
-        new int GetUINT32(Guid guidKey, out uint punValue);
-        new int GetUINT64(Guid guidKey, out ulong punValue);
-        new int GetDouble(Guid guidKey, out double pfValue);
-        new int GetGUID(Guid guidKey, out Guid pguidValue);
-        new int GetStringLength(Guid guidKey, out uint pcchLength);
-        new int GetString(Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
-        new int GetAllocatedString(Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
-        new int GetBlobSize(Guid guidKey, out uint pcbBlobSize);
-        new int GetBlob(Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
-        new int GetAllocatedBlob(Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
-        new int GetUnknown(Guid guidKey, ref Guid riid, out IntPtr ppv);
-        new int SetItem(Guid guidKey, IntPtr value);
-        new int DeleteItem(Guid guidKey);
-        new int DeleteAllItems();
-        new int SetUINT32(Guid guidKey, uint unValue);
-        new int SetUINT64(Guid guidKey, ulong unValue);
-        new int SetDouble(Guid guidKey, double fValue);
-        new int SetGUID(Guid guidKey, Guid guidValue);
-        new int SetString(Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
-        new int SetBlob(Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
-        new int SetUnknown(Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
-        new int LockStore();
-        new int UnlockStore();
-        new int GetCount(out uint pcItems);
-        new int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
-        new int CopyAllItems(IMFAttributes pDest);
+        [PreserveSig] new int GetItem(in Guid guidKey, IntPtr pValue);
+        [PreserveSig] new int GetItemType(in Guid guidKey, out int pType);
+        [PreserveSig] new int CompareItem(in Guid guidKey, IntPtr value, out bool pbResult);
+        [PreserveSig] new int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
+        [PreserveSig] new int GetUINT32(in Guid guidKey, out uint punValue);
+        [PreserveSig] new int GetUINT64(in Guid guidKey, out ulong punValue);
+        [PreserveSig] new int GetDouble(in Guid guidKey, out double pfValue);
+        [PreserveSig] new int GetGUID(in Guid guidKey, out Guid pguidValue);
+        [PreserveSig] new int GetStringLength(in Guid guidKey, out uint pcchLength);
+        [PreserveSig] new int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] new int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] new int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] new int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] new int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] new int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] new int SetItem(in Guid guidKey, IntPtr value);
+        [PreserveSig] new int DeleteItem(in Guid guidKey);
+        [PreserveSig] new int DeleteAllItems();
+        [PreserveSig] new int SetUINT32(in Guid guidKey, uint unValue);
+        [PreserveSig] new int SetUINT64(in Guid guidKey, ulong unValue);
+        [PreserveSig] new int SetDouble(in Guid guidKey, double fValue);
+        [PreserveSig] new int SetGUID(in Guid guidKey, in Guid guidValue);
+        [PreserveSig] new int SetString(in Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] new int SetBlob(in Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
+        [PreserveSig] new int SetUnknown(in Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] new int LockStore();
+        [PreserveSig] new int UnlockStore();
+        [PreserveSig] new int GetCount(out uint pcItems);
+        [PreserveSig] new int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] new int CopyAllItems(IMFAttributes pDest);
         [PreserveSig] int ActivateObject(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
         [PreserveSig] int ShutdownObject();
         [PreserveSig] int DetachObject();
@@ -836,36 +859,36 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("C40A00F2-B93A-4D80-AE8C-5A1C634F58E4")]
     private interface IMFSample : IMFAttributes
     {
-        new int GetItem(Guid guidKey, IntPtr pValue);
-        new int GetItemType(Guid guidKey, out int pType);
-        new int CompareItem(Guid guidKey, IntPtr value, out bool pbResult);
-        new int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
-        new int GetUINT32(Guid guidKey, out uint punValue);
-        new int GetUINT64(Guid guidKey, out ulong punValue);
-        new int GetDouble(Guid guidKey, out double pfValue);
-        new int GetGUID(Guid guidKey, out Guid pguidValue);
-        new int GetStringLength(Guid guidKey, out uint pcchLength);
-        new int GetString(Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
-        new int GetAllocatedString(Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
-        new int GetBlobSize(Guid guidKey, out uint pcbBlobSize);
-        new int GetBlob(Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
-        new int GetAllocatedBlob(Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
-        new int GetUnknown(Guid guidKey, ref Guid riid, out IntPtr ppv);
-        new int SetItem(Guid guidKey, IntPtr value);
-        new int DeleteItem(Guid guidKey);
-        new int DeleteAllItems();
-        new int SetUINT32(Guid guidKey, uint unValue);
-        new int SetUINT64(Guid guidKey, ulong unValue);
-        new int SetDouble(Guid guidKey, double fValue);
-        new int SetGUID(Guid guidKey, Guid guidValue);
-        new int SetString(Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
-        new int SetBlob(Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
-        new int SetUnknown(Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
-        new int LockStore();
-        new int UnlockStore();
-        new int GetCount(out uint pcItems);
-        new int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
-        new int CopyAllItems(IMFAttributes pDest);
+        [PreserveSig] new int GetItem(in Guid guidKey, IntPtr pValue);
+        [PreserveSig] new int GetItemType(in Guid guidKey, out int pType);
+        [PreserveSig] new int CompareItem(in Guid guidKey, IntPtr value, out bool pbResult);
+        [PreserveSig] new int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
+        [PreserveSig] new int GetUINT32(in Guid guidKey, out uint punValue);
+        [PreserveSig] new int GetUINT64(in Guid guidKey, out ulong punValue);
+        [PreserveSig] new int GetDouble(in Guid guidKey, out double pfValue);
+        [PreserveSig] new int GetGUID(in Guid guidKey, out Guid pguidValue);
+        [PreserveSig] new int GetStringLength(in Guid guidKey, out uint pcchLength);
+        [PreserveSig] new int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] new int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] new int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] new int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] new int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] new int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] new int SetItem(in Guid guidKey, IntPtr value);
+        [PreserveSig] new int DeleteItem(in Guid guidKey);
+        [PreserveSig] new int DeleteAllItems();
+        [PreserveSig] new int SetUINT32(in Guid guidKey, uint unValue);
+        [PreserveSig] new int SetUINT64(in Guid guidKey, ulong unValue);
+        [PreserveSig] new int SetDouble(in Guid guidKey, double fValue);
+        [PreserveSig] new int SetGUID(in Guid guidKey, in Guid guidValue);
+        [PreserveSig] new int SetString(in Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] new int SetBlob(in Guid guidKey, [In] byte[] pBuf, uint cbBufSize);
+        [PreserveSig] new int SetUnknown(in Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] new int LockStore();
+        [PreserveSig] new int UnlockStore();
+        [PreserveSig] new int GetCount(out uint pcItems);
+        [PreserveSig] new int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] new int CopyAllItems(IMFAttributes pDest);
         [PreserveSig] int GetSampleFlags(out uint pdwSampleFlags);
         [PreserveSig] int SetSampleFlags(uint dwSampleFlags);
         [PreserveSig] int GetSampleTime(out long phnsSampleTime);
@@ -907,7 +930,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         [PreserveSig] int ProcessEvent(uint dwInputStreamID, IntPtr pEvent);
         [PreserveSig] int ProcessMessage(uint eMessage, IntPtr ulParam);
         [PreserveSig] int ProcessInput(uint dwInputStreamID, IMFSample pSample, uint dwFlags);
-        [PreserveSig] int ProcessOutput(uint dwFlags, uint cOutputBufferCount, [In, Out] MftOutputDataBuffer[] pOutputSamples, out uint pdwStatus);
+        [PreserveSig] int ProcessOutput(uint dwFlags, uint cOutputBufferCount, ref MftOutputDataBuffer pOutputSamples, out uint pdwStatus);
     }
 
     #endregion
