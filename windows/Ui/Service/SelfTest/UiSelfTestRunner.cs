@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -914,6 +915,13 @@ namespace _1RM.Service.SelfTest
                 window.Activate();
                 await WaitUiSettledAsync(150);
                 var grid = (System.Windows.Controls.Grid)host.Content;
+                var editor = grid.Children.OfType<System.Windows.Controls.TextBox>().Single();
+                void Compose(RoutedEvent routed, string text)
+                {
+                    var input = new TextComposition(InputManager.Current, editor, text);
+                    editor.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, input)
+                        { RoutedEvent = routed });
+                }
                 var image = grid.Children.OfType<System.Windows.Controls.Image>().Single();
                 var until = Environment.TickCount64 + 45_000;
                 host.Conn();
@@ -939,6 +947,24 @@ namespace _1RM.Service.SelfTest
                     segments[^1].Add(hash);
                     if (Environment.TickCount64 - first > 25_500) break;
                 }
+                // Drive the native editor while the transport is still live. The peer
+                // checks exact commit count, device attach/detach and restoration.
+                Ensure(host.Controller.LocalImeTakeover && host.Controller.UhidAvailable, "Missing keyboard lease");
+                host.FocusOnMe();
+                Ensure(editor.IsKeyboardFocused, "Phone editor missing keyboard focus");
+                Compose(TextCompositionManager.PreviewTextInputStartEvent, "pin");
+                Compose(TextCompositionManager.PreviewTextInputUpdateEvent, "pinyin");
+                Compose(TextCompositionManager.PreviewTextInputEvent, "拼音🙂");
+                await Task.Delay(200);
+                host.SwitchKeyboard(false);
+                await Task.Delay(350);
+                Ensure(!editor.IsKeyboardFocused && !host.Controller.LocalImeTakeover, "Remote keyboard did not take over");
+                Compose(TextCompositionManager.PreviewTextInputEvent, "stale");
+                host.SwitchKeyboard(true);
+                await Task.Delay(350);
+                Ensure(editor.IsKeyboardFocused && host.Controller.LocalImeTakeover, "Local keyboard did not resume");
+                Compose(TextCompositionManager.PreviewTextInputEvent, "A4!");
+                await Task.Delay(300);
                 CaptureWindowPng(window, Path.Combine(output, "25a-scrcpy-playback-dark.png"));
                 Ensure(sizes.SequenceEqual(new[] { 480, 816, 480, 816, 480, 816, 480 }), "Missing display change: " + string.Join(",", sizes));
                 Ensure(segments.All(x => x.Count >= 6), "Missing WPF motion after a display change.");
@@ -947,7 +973,7 @@ namespace _1RM.Service.SelfTest
                 Ensure(rendered.Count >= 32, $"Insufficient WPF motion ({rendered.Count} distinct images).");
                 return new JObject
                 {
-                    ["step"] = "25a-remote-phone-playback", ["ok"] = true,
+                    ["step"] = "25a-remote-phone-playback", ["ok"] = true, ["keyboardHandoff"] = true,
                     ["transport"] = "SSH", ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
                     ["controlRttMs"] = measuredAckMs, ["imagesPerOrientation"] = new JArray(segments.Select(x => x.Count)),
                 };

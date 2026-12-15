@@ -40,6 +40,14 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
         private set
     @Volatile var resets = 0
         private set
+    @Volatile var imePreference = 1
+        private set
+    @Volatile var keyboardAttached = false
+        private set
+    @Volatile var keyboardTransitions = 0
+        private set
+    @Volatile var focusQueries = 0
+        private set
     @Volatile var touches = 0
         private set
 
@@ -85,9 +93,19 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                             dst == "sync:" -> syncId = id
                             dst.startsWith("shell:") -> {
                                 if ("app_process" in dst) continue
-                                val reply = if ("sha256sum" in dst) ScrcpyServerOptions.SERVER_SHA256
-                                else "fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n__SEP__\n0\n"
-                                send(AdbProtocol.A_WRTE, id, reply.toByteArray())
+                                val key = "secure show_ime_with_hard_keyboard"
+                                val reply = when {
+                                    "sha256sum" in dst -> ScrcpyServerOptions.SERVER_SHA256
+                                    dst == "shell:settings get $key" -> imePreference.toString()
+                                    dst == "shell:settings put $key 0" -> { imePreference = 0; "" }
+                                    dst == "shell:settings put $key 1" -> { imePreference = 1; "" }
+                                    "dumpsys input_method" in dst -> {
+                                        focusQueries++
+                                        "mShowRequested=true\nmInputShown=true\ninputType=0x0\ninputType=0x1"
+                                    }
+                                    else -> "fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n__SEP__\n1\n"
+                                }
+                                if (reply.isNotEmpty()) send(AdbProtocol.A_WRTE, id, reply.toByteArray())
                                 send(AdbProtocol.A_CLSE, id)
                             }
                             dst.startsWith("localabstract:scrcpy_") -> {
@@ -118,11 +136,30 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                     }
                     AdbProtocol.A_WRTE -> {
                         if (id == controlId) {
-                            control.getOutputStream().write(bytes)
                             // Check real gesture, Enter and refresh packets in wire order.
                             val batch = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
                             while (batch.hasRemaining()) {
-                                when (val type = batch.get().toInt()) {
+                                val start = batch.position()
+                                val type = batch.get().toInt()
+                                when (type) {
+                                    // The fixture's "remote" and controller share one OS.
+                                    // Emulate only UHID to avoid attaching a keyboard to both.
+                                    12 -> {
+                                        check(!keyboardAttached && batch.short.toInt() == 1)
+                                        batch.position(batch.position() + 4)
+                                        val nameLength = batch.get().toInt() and 255
+                                        batch.position(batch.position() + nameLength)
+                                        val descLength = batch.short.toInt() and 65535
+                                        val desc = ByteArray(descLength).also { batch.get(it) }
+                                        check(desc.take(4) == listOf<Byte>(5, 1, 9, 6))
+                                        keyboardAttached = true
+                                        keyboardTransitions++
+                                    }
+                                    14 -> {
+                                        check(keyboardAttached && batch.short.toInt() == 1)
+                                        keyboardAttached = false
+                                        keyboardTransitions++
+                                    }
                                     0 -> {
                                         check(batch.get().toInt() == keyEvents % 2)
                                         check(batch.int == android.view.KeyEvent.KEYCODE_ENTER)
@@ -144,6 +181,9 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                         Log.i("RemotePhoneProof", "video reset")
                                     }
                                     else -> error("Unexpected remote phone message $type")
+                                }
+                                if (type != 12 && type != 14) {
+                                    control.getOutputStream().write(bytes, start, batch.position() - start)
                                 }
                             }
                             // Delay OKAYs, not the reader. Pipelined packets must be

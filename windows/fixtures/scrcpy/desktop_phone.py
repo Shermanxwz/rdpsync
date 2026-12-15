@@ -151,6 +151,7 @@ def run_peer(listener, report):
         video = control = None
         touch = bytearray()
         drags, taps, path, keys, back = [], [], [], [], []
+        ime, switches, commits = [1], [], []
         stat = bytearray()
 
         def send(code, client=0, buf=b""):
@@ -196,9 +197,18 @@ def run_peer(listener, report):
                     if dest.startswith(b"shell:"):
                         if b"app_process" in dest:
                             continue
+                        if dest.startswith(b"shell:settings "):
+                            key = b"secure show_ime_with_hard_keyboard"
+                            if dest == b"shell:settings get " + key:
+                                send(b"WRTE", client, str(ime[-1]).encode())
+                            else:
+                                assert dest in (b"shell:settings put " + key + b" 0", b"shell:settings put " + key + b" 1")
+                                ime.append(int(dest[-1:]))
+                            send(b"CLSE", client)
+                            continue
                         response = SHA + b"\n" if b"sha256sum" in dest else (
                             b"fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n"
-                            b"__SEP__\n0\n__SEP__\nPhysical size: 480x968\n__WM__\nPhysical density: 240\n")
+                            b"__SEP__\n1\n__SEP__\nPhysical size: 480x968\n__WM__\nPhysical density: 240\n")
                         send(b"WRTE", client, response)
                         send(b"CLSE", client)
                     elif dest.startswith(b"localabstract:scrcpy_"):
@@ -227,6 +237,30 @@ def run_peer(listener, report):
                     elif client == control:
                         touch.extend(data)
                         while touch:
+                            if touch[0] in (12, 14):
+                                size = 3
+                                if touch[0] == 12:
+                                    if len(touch) < 8 or len(touch) < 10 + touch[7]:
+                                        break
+                                    size = 10 + touch[7] + struct.unpack_from(">H", touch, 8 + touch[7])[0]
+                                if len(touch) < size:
+                                    break
+                                assert struct.unpack_from(">H", touch, 1)[0] == 1
+                                if touch[0] == 12:
+                                    assert touch[10 + touch[7]:size].startswith(bytes.fromhex("05 01 09 06"))
+                                switches.append(touch[0])
+                                del touch[:size]
+                                continue
+                            if touch[0] in (1, 9):
+                                start = 5 if touch[0] == 1 else 14
+                                if len(touch) < start:
+                                    break
+                                end = start + struct.unpack_from(">I", touch, start - 4)[0]
+                                if len(touch) < end:
+                                    break
+                                commits.append((touch[0], touch[start:end].decode()))
+                                del touch[:end]
+                                continue
                             if touch[0] == 4:
                                 if len(touch) < 2:
                                     break
@@ -278,10 +312,13 @@ def run_peer(listener, report):
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
+                      keyboard_switches=switches, ime_values=ime, text_types=[kind for kind, _ in commits],
                       control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
+        assert switches == [12, 14, 12] and ime == [1, 0, 1, 0, 1], "Keyboard lease not restored"
+        assert commits == [(9, "拼音🙂"), (1, "A4!")], "Unexpected text commits"
         assert keys == back == [0, 1] * CYCLES
         assert len(drags) == len(taps) == 4 * CYCLES
         assert [d[:2] for d in drags] == taps == [[480, 968], [480, 968], [816, 544], [480, 968]] * CYCLES

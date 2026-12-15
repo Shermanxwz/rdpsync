@@ -41,6 +41,9 @@ public sealed class ScrcpySessionController : IDisposable
 
     private IAdbTransport? _transport;
     private AdbKeyPair? _keyPair;
+    private ScrcpyRemoteKeyboard? _keyboard;
+    private Task _restored = Task.CompletedTask;
+    public bool LocalImeTakeover { get; private set; } = true;
     private AdbClient? _adbClient;
     private AdbSyncClient? _syncClient;
     private AdbHostBridgeClient? _usbBridge;
@@ -128,6 +131,8 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
+        await _restored.WaitAsync(ct).ConfigureAwait(false);
+        LocalImeTakeover = profile.LocalImeTakeover && profile.VideoSource == ScrcpyVideoSource.Display;
         _baseProfile = profile;
         _enableVideoDecoder = enableVideoDecoder;
         _enableAudioPlayer = enableAudioPlayer;
@@ -186,6 +191,8 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
+        await _restored.WaitAsync(ct).ConfigureAwait(false);
+        LocalImeTakeover = profile.LocalImeTakeover && profile.VideoSource == ScrcpyVideoSource.Display;
         _baseProfile = profile;
         _enableVideoDecoder = enableVideoDecoder;
         _enableAudioPlayer = enableAudioPlayer;
@@ -281,6 +288,20 @@ public sealed class ScrcpySessionController : IDisposable
                 ScrcpyControlDispatcher.DefaultMoveMinIntervalMs,
                 rttProvider);
             _controlDispatcher.DispatchError += ex => StreamFailed(session, ex.Message);
+            lock (_gate)
+            {
+                if (_protocol == session && profile.VideoSource == ScrcpyVideoSource.Display && UhidAvailable)
+                {
+                    // Capture this link, never a replacement established by a rapid reconnect.
+                    var adb = _adbClient;
+                    var usb = _usbBridge;
+                    var serial = _usbSerial;
+                    _keyboard ??= new ScrcpyRemoteKeyboard(
+                        command => KeyboardShellAsync(adb, usb, serial, command),
+                        () => NoticeRaised?.Invoke("无法修改被控端键盘设置，请手动收起被控端软键盘。"));
+                    _ = _keyboard.Update(LocalImeTakeover, _controlDispatcher.EnqueueControl);
+                }
+            }
         }
 
         if (enableVideoDecoder)
@@ -646,6 +667,28 @@ public sealed class ScrcpySessionController : IDisposable
             throw new IOException($"USB adb push failed (exit {proc.ExitCode}): {stderr.Trim()}");
     }
 
+    public void SetLocalImeTakeover(bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_baseProfile?.VideoSource != ScrcpyVideoSource.Display || State != ScrcpySessionState.Connected) return;
+            LocalImeTakeover = enabled;
+            if (_keyboard != null && _controlDispatcher is { } dispatcher)
+                _ = _keyboard.Update(enabled, dispatcher.EnqueueControl);
+        }
+    }
+
+    private static async Task<string> KeyboardShellAsync(AdbClient? adb, AdbHostBridgeClient? bridge,
+        string? serial, string command)
+    {
+        if (adb != null) return adb.ExecShell(command, 2500);
+        if (bridge == null || string.IsNullOrWhiteSpace(serial)) throw new IOException("Keyboard link closed.");
+        using var timeout = new CancellationTokenSource(2500);
+        using var socket = await bridge.OpenServerServiceAsync(serial, $"shell:{command}", timeout.Token).ConfigureAwait(false);
+        using var reader = new StreamReader(socket.GetStream());
+        return await reader.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
+    }
+
     private async Task<string> ExecShellViaActiveLinkAsync(string command, CancellationToken ct)
     {
         if (_adbClient is not null)
@@ -872,9 +915,16 @@ public sealed class ScrcpySessionController : IDisposable
         string? usbSerial;
         IAdbTransport? transport;
         AdbKeyPair? keyPair;
+        Task restored;
 
         lock (_gate)
         {
+            if (_keyboard != null)
+            {
+                _restored = _keyboard.Retire();
+                _keyboard = null;
+            }
+            restored = _restored;
             sessionCts = _sessionCts;
             _sessionCts = null;
             streamCts = _streamCts;
@@ -930,8 +980,9 @@ public sealed class ScrcpySessionController : IDisposable
         if (!hasResources) return;
 
         // Offload blocking transport and decoder teardown so WPF UI never stalls
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
+            try { await restored.ConfigureAwait(false); } catch { }
             try { controlDispatcher?.Dispose(); } catch { }
             try { recorder?.Finish(); } catch { }
             try { protocol?.Dispose(); } catch { }

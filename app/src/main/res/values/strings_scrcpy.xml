@@ -83,7 +83,7 @@
     <string name="scrcpy_audio_dup">Dual output</string>
     <string name="scrcpy_audio_mic">Device mic</string>
     <string name="scrcpy_audio_mute">Muted</string>
-    <string name="scrcpy_toggle_local_ime">Global local keyboard takeover</string>
+    <string name="scrcpy_toggle_local_ime">Use local keyboard on connect</string>
     <string name="scrcpy_toggle_clipboard">Two-way clipboard</string>
     <string name="scrcpy_toggle_stay_awake">Keep screen awake</string>
     <string name="scrcpy_toggle_turn_screen_off">Blank physical screen on connect</string>

@@ -83,6 +83,9 @@ public sealed class ScrcpyTabHost : HostBase
     private Func<CancellationToken, Task<IAdbTransport>>? _openTransport;
     private readonly ScrcpySessionController _controller;
 
+    private readonly TextBox _imeEditor;
+    private bool _composing;
+    private bool _acceptText;
     private readonly Grid _rootGrid;
     private readonly Image _videoImage;
     private readonly Border _statusOverlay;
@@ -120,7 +123,6 @@ public sealed class ScrcpyTabHost : HostBase
     private bool _torchOn;
     private DateTime _recordingStartedUtc;
     private string _lastRemoteClipboard = string.Empty;
-    private long _clipboardSeq = 1;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private CancellationTokenSource? _connectCts;
     private bool _disposed;
@@ -163,6 +165,19 @@ public sealed class ScrcpyTabHost : HostBase
         };
         RenderOptions.SetBitmapScalingMode(_videoImage, BitmapScalingMode.Linear);
         _rootGrid.Children.Add(_videoImage);
+
+        // A real TSF editor gives the desktop IME a caret and a candidate window.
+        // Keep only the local pre-edit, never a history of committed text.
+        _imeEditor = new TextBox
+        {
+            Width = 10, Height = 24, Opacity = 0, BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            IsTabStop = false, IsHitTestVisible = false, IsUndoEnabled = false,
+            ContextMenu = null, FocusVisualStyle = null, AllowDrop = false,
+        };
+        InputMethod.SetIsInputMethodEnabled(_imeEditor, true);
+        InputMethod.SetIsInputMethodEnabled(this, false);
+        _rootGrid.Children.Add(_imeEditor);
 
         // 2. Status Overlay (only visible while connecting / awaiting auth / error)
         _statusTitle = new TextBlock
@@ -310,6 +325,9 @@ public sealed class ScrcpyTabHost : HostBase
             if (backlog >= 250) timing += $" · 画面积压 +{backlog} ms";
             ShowToast($"{video.Width}×{video.Height} · {video.CodecName.ToUpperInvariant()} · {video.Fps:F0} FPS{timing}");
         });
+        var keyboard = new MenuItem { MinWidth = 152, Padding = new Thickness(8, 6, 12, 6) };
+        keyboard.Click += (_, _) => SwitchKeyboard(!_controller.LocalImeTakeover);
+        tools.Items.Add(keyboard);
         var cameraStart = tools.Items.Count;
         AddCommand("闪光灯开关", () =>
         {
@@ -322,6 +340,10 @@ public sealed class ScrcpyTabHost : HostBase
         var cameraEnd = tools.Items.Count;
         tools.Opened += (_, _) =>
         {
+            keyboard.Visibility = _profile.VideoSource == ScrcpyVideoSource.Display
+                ? Visibility.Visible : Visibility.Collapsed;
+            keyboard.IsEnabled = CanControl;
+            keyboard.Header = _controller.LocalImeTakeover ? "使用被控端键盘" : "本机键盘接管";
             for (var i = cameraStart; i < cameraEnd; i++)
                 ((MenuItem)tools.Items[i]).Visibility = _profile.VideoSource == ScrcpyVideoSource.Camera
                     ? Visibility.Visible : Visibility.Collapsed;
@@ -465,7 +487,11 @@ public sealed class ScrcpyTabHost : HostBase
         _rootGrid.MouseMove += OnRootMouseMove;
         PreviewKeyDown += OnHostPreviewKeyDown;
         PreviewKeyUp += OnHostPreviewKeyUp;
-        TextCompositionManager.AddTextInputHandler(this, OnHostTextInput);
+        TextCompositionManager.AddPreviewTextInputStartHandler(_imeEditor, (_, _) => _composing = true);
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(_imeEditor, (_, _) => _composing = true);
+        TextCompositionManager.AddPreviewTextInputHandler(_imeEditor, OnHostTextInput);
+        _imeEditor.LostKeyboardFocus += (_, _) => ResetComposition();
+        _imeEditor.GotKeyboardFocus += (_, _) => _acceptText = _controller.LocalImeTakeover;
         DragOver += OnHostDragOver;
         Drop += OnHostDrop;
     }
@@ -475,8 +501,30 @@ public sealed class ScrcpyTabHost : HostBase
 
     public override void FocusOnMe()
     {
-        Focus();
-        Keyboard.Focus(this);
+        if (_controller.LocalImeTakeover && _profile.VideoSource == ScrcpyVideoSource.Display)
+        {
+            Keyboard.Focus(_imeEditor);
+            _acceptText = _imeEditor.IsKeyboardFocused;
+        }
+        else Keyboard.Focus(this);
+    }
+
+    private void ResetComposition()
+    {
+        _acceptText = false;
+        _composing = false;
+        if (_imeEditor.Text.Length != 0) _imeEditor.Clear();
+    }
+
+    internal void SwitchKeyboard(bool local)
+    {
+        if (!CanControl || _profile.VideoSource != ScrcpyVideoSource.Display) return;
+        ReleaseInput();
+        _controller.SetLocalImeTakeover(local);
+        ShowToast(local
+            ? (_controller.UhidAvailable ? "本机键盘已接管" : "本机输入已开启，当前设备需手动收起软键盘")
+            : "已切换到被控端键盘，轻点输入框即可输入");
+        Dispatcher.BeginInvoke(() => { if (CanControl && IsVisible) FocusOnMe(); });
     }
 
     public override void Conn()
@@ -875,8 +923,12 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnVideoMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (!CanControl || _pointerDown) return;
-        FocusOnMe();
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
+        var point = e.GetPosition(_rootGrid);
+        _imeEditor.RenderTransform = new TranslateTransform(
+            Math.Clamp(point.X, 0, Math.Max(0, _rootGrid.ActualWidth - 10)),
+            Math.Clamp(point.Y, 0, Math.Max(0, _rootGrid.ActualHeight - 24)));
+        FocusOnMe();
         if (!_videoImage.CaptureMouse()) return;
         _pointerDown = true;
         _lastMoveX = x;
@@ -971,6 +1023,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void ReleaseInput()
     {
+        ResetComposition();
         FinishDrag();
         FinishBack();
         if (_controller.State == ScrcpySessionState.Connected)
@@ -1024,12 +1077,15 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (!CanControl) return;
+        if (!CanControl || !_controller.LocalImeTakeover || !_imeEditor.IsKeyboardFocused ||
+            _composing || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
 
         // Ctrl+V bidirectional clipboard paste
-        if (Keyboard.Modifiers == ModifierKeys.Control && key == Key.V && _profile.ClipboardAutosync)
+        if (Keyboard.Modifiers == ModifierKeys.Control && key == Key.V)
         {
+            e.Handled = true;
+            if (!_profile.ClipboardAutosync) return;
             try
             {
                 if (Clipboard.ContainsText())
@@ -1037,7 +1093,7 @@ public sealed class ScrcpyTabHost : HostBase
                     var text = Clipboard.GetText();
                     if (!string.IsNullOrEmpty(text))
                     {
-                        _controller.SetClipboard(Interlocked.Increment(ref _clipboardSeq), text, paste: true);
+                        _controller.SendTextOrUnicode(text);
                         e.Handled = true;
                         return;
                     }
@@ -1067,12 +1123,19 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (!CanControl || string.IsNullOrEmpty(e.Text)) return;
+        _composing = false;
+        if (!_acceptText || !_controller.LocalImeTakeover || !CanControl || !_imeEditor.IsKeyboardFocused) return;
+        if (string.IsNullOrEmpty(e.Text)) return;
         if (e.Text.Length == 1 && char.IsControl(e.Text[0])) return;
         try
         {
-            _controller.SendTextOrUnicode(e.Text);
             e.Handled = true;
+            _controller.SendTextOrUnicode(e.Text);
+            // Let the native IME complete its composition before clearing pre-edit state.
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_composing && _imeEditor.Text.Length != 0) _imeEditor.Clear();
+            });
         }
         catch { }
     }

@@ -42,7 +42,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.SoftwareKeyboardControllerCompat
 import com.rdp.sync.R
 
 /**
@@ -57,30 +56,50 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
     var onDeleteBack: (Int) -> Unit = {}
     var onEnterAction: () -> Unit = {}
 
+    var onDismissed: () -> Unit = {}
     private var composingText: String = ""
+    private var armed = false
+    private var generation = 0L
 
     init {
-        isFocusable = true
-        isFocusableInTouchMode = true
+        isFocusable = false
+        isFocusableInTouchMode = false
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
 
-    override fun onCheckIsTextEditor(): Boolean = true
+    override fun onCheckIsTextEditor(): Boolean = armed
 
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if (!armed) return null
+        val epoch = ++generation
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
             EditorInfo.IME_ACTION_NONE
         return object : BaseInputConnection(this, false) {
+            private fun current() = armed && generation == epoch
+
+            override fun closeConnection() {
+                if (current()) {
+                    generation++
+                    composingText = ""
+                    onComposingTextChanged("")
+                }
+                super.closeConnection()
+            }
+
             override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (!current()) return false
                 composingText = text?.toString().orEmpty()
                 onComposingTextChanged(composingText)
                 return true
             }
 
             override fun finishComposingText(): Boolean {
+                if (!current()) return false
                 if (composingText.isNotEmpty()) {
                     val flush = composingText
                     composingText = ""
@@ -91,6 +110,7 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
             }
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (!current()) return false
                 composingText = ""
                 onComposingTextChanged("")
                 val str = text?.toString().orEmpty()
@@ -100,47 +120,52 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
                 return true
             }
 
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                if (composingText.isNotEmpty()) {
-                    val drop = beforeLength.coerceAtMost(composingText.length)
-                    composingText = composingText.dropLast(drop)
+            private fun deleteBack(count: Int, codePoints: Boolean): Boolean {
+                if (!current()) return false
+                if (count <= 0) return true
+                if (composingText.isEmpty()) {
+                    onDeleteBack(count.coerceAtMost(256))
+                } else {
+                    val end = composingText.length
+                    var keep = if (codePoints) {
+                        composingText.offsetByCodePoints(end, -minOf(count, composingText.codePointCount(0, end)))
+                    } else (end - count).coerceAtLeast(0)
+                    if (keep in 1 until end && composingText[keep].isLowSurrogate()) keep--
+                    composingText = composingText.take(keep)
                     onComposingTextChanged(composingText)
-                    return true
-                }
-                if (beforeLength > 0) {
-                    onDeleteBack(beforeLength.coerceIn(1, 8))
                 }
                 return true
             }
 
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
+                deleteBack(beforeLength, codePoints = false)
+
+            override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =
+                deleteBack(beforeLength, codePoints = true)
+
             override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    when (event.keyCode) {
-                        KeyEvent.KEYCODE_DEL -> {
-                            if (composingText.isNotEmpty()) {
-                                composingText = composingText.dropLast(1)
-                                onComposingTextChanged(composingText)
-                            } else {
-                                onDeleteBack(1)
-                            }
-                            return true
-                        }
-                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            if (composingText.isNotEmpty()) {
-                                val flush = composingText
-                                composingText = ""
-                                onComposingTextChanged("")
-                                onCommitText(flush)
-                            }
-                            onEnterAction()
-                            return true
-                        }
+                if (!current()) return false
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DEL -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) deleteBack(1, codePoints = true)
+                        return true
                     }
+                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) performEditorAction(EditorInfo.IME_ACTION_DONE)
+                        return true
+                    }
+                }
+                if (event.unicodeChar >= 32 && event.unicodeChar <= Character.MAX_CODE_POINT) {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        commitText(String(Character.toChars(event.unicodeChar)), 1)
+                    }
+                    return true
                 }
                 return super.sendKeyEvent(event)
             }
 
             override fun performEditorAction(editorAction: Int): Boolean {
+                if (!current()) return false
                 if (composingText.isNotEmpty()) {
                     val flush = composingText
                     composingText = ""
@@ -164,14 +189,14 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
             val imm = context.getSystemService(InputMethodManager::class.java)
             if (hasFocus() && imm?.isActive(editor) == true) {
                 opening = false
-                SoftwareKeyboardControllerCompat(editor).show()
+                imm.showSoftInput(editor, 0)
             } else if (checks++ < 4) {
                 // Give the input connection time to bind. Never poll an open keyboard.
                 requestFocus()
                 postDelayed(this, checks * 32L)
             } else {
                 opening = false
-                if (hasFocus()) SoftwareKeyboardControllerCompat(editor).show()
+                if (hasFocus()) imm?.showSoftInput(editor, 0)
             }
         }
     }
@@ -185,28 +210,40 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) tryOpen() else removeCallbacks(showIme)
+        if (!hasWindowFocus && armed) {
+            hideSoftKeyboard()
+            onDismissed()
+        } else if (hasWindowFocus) {
+            tryOpen()
+        }
     }
 
     override fun onDetachedFromWindow() {
-        opening = false
-        removeCallbacks(showIme)
+        if (armed) hideSoftKeyboard()
         super.onDetachedFromWindow()
     }
 
     fun showSoftKeyboard() {
+        armed = true
+        isFocusableInTouchMode = true
+        isFocusable = true
         checks = 0
         opening = true
         tryOpen()
     }
 
     fun hideSoftKeyboard() {
+        if (!armed) return
+        armed = false
+        generation++
         opening = false
         removeCallbacks(showIme)
         composingText = ""
         onComposingTextChanged("")
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(windowToken, 0)
+        isFocusableInTouchMode = false
+        isFocusable = false
         clearFocus()
     }
 }

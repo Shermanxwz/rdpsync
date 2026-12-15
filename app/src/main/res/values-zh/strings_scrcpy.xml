@@ -83,7 +83,7 @@
     <string name="scrcpy_audio_dup">双端同时发声</string>
     <string name="scrcpy_audio_mic">远端麦克风</string>
     <string name="scrcpy_audio_mute">静音关闭</string>
-    <string name="scrcpy_toggle_local_ime">主控端输入法全局接替</string>
+    <string name="scrcpy_toggle_local_ime">连接时由本机键盘接管</string>
     <string name="scrcpy_toggle_clipboard">双向剪贴板</string>
     <string name="scrcpy_toggle_stay_awake">保持唤醒</string>
     <string name="scrcpy_toggle_turn_screen_off">连接时关闭实体屏</string>

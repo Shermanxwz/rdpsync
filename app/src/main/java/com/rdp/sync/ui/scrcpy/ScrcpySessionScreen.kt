@@ -113,8 +113,8 @@ fun ScrcpySessionRoute(
 
     fun openLocalKeyboard() {
         hudExpanded = false
+        if (!controller.requestLocalKeyboard()) return
         localKeyboardOpen = true
-        directImeViewRef?.showSoftKeyboard()
     }
 
     fun closeLocalKeyboard() {
@@ -143,11 +143,10 @@ fun ScrcpySessionRoute(
     }
 
     fun updateLocalImeTakeover(enabled: Boolean) {
+        // A temporary handoff must not change the saved startup preference or sync to other hosts.
+        if (!enabled) closeLocalKeyboard()
         controller.setLocalImeTakeover(enabled)
-        if (!enabled) {
-            closeLocalKeyboard()
-        }
-        changeProfile { it.copy(localImeTakeover = enabled) }
+        hudExpanded = false
     }
 
     // File manager sheet state
@@ -247,15 +246,11 @@ fun ScrcpySessionRoute(
         }
     }
 
-    // Auto-summon / auto-dismiss native local soft keyboard when Global Local IME Takeover is active
-    LaunchedEffect(state.remoteInputFocused, state.localImeTakeover, state.phase) {
-        if (state.phase != ScrcpyConnectionPhase.CONNECTED) return@LaunchedEffect
-        if (state.localImeTakeover) {
-            if (state.remoteInputFocused && !localKeyboardOpen) {
-                openLocalKeyboard()
-            } else if (!state.remoteInputFocused && localKeyboardOpen) {
-                closeLocalKeyboard()
-            }
+    // Only the keyboard action can open the editor. Remote focus is not a request
+    // for a local keyboard (navigation and application autofocus also change it).
+    LaunchedEffect(state.localImeTakeover, state.phase) {
+        if (localKeyboardOpen && (!state.localImeTakeover || state.phase != ScrcpyConnectionPhase.CONNECTED)) {
+            closeLocalKeyboard()
         }
     }
 
@@ -265,10 +260,12 @@ fun ScrcpySessionRoute(
     val density = LocalDensity.current
     LaunchedEffect(localKeyboardOpen, state.phase) {
         if (!localKeyboardOpen) return@LaunchedEffect
-        if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
+        if (state.phase == ScrcpyConnectionPhase.CONNECTED && controller.awaitLocalKeyboard()) {
+            directImeViewRef?.showSoftKeyboard()
             val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
-            shown.first { it }
-            shown.first { !it }
+            if (kotlinx.coroutines.withTimeoutOrNull(3_000L) { shown.first { it } } == true) {
+                shown.first { !it }
+            }
         }
         closeLocalKeyboard()
     }
@@ -335,6 +332,7 @@ fun ScrcpySessionRoute(
                         repeat(count) { controller.sendTapKey(KeyEvent.KEYCODE_DEL) }
                     }
                     onEnterAction = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
+                    onDismissed = { if (localKeyboardOpen) closeLocalKeyboard() }
                     directImeViewRef = this
                 }
             },
