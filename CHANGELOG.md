@@ -6,6 +6,7 @@
 - Keep keyboard input on the controlling device by default. Open the Android keyboard only on request and switch to the remote keyboard from either client.
 - Fix editing a saved phone from its Windows session tab. Reconnect to apply saved changes.
 - Retry a stalled first picture on Android using the buffered key frame after a rotation or refresh.
+- Use the Windows executable version for the About page, diagnostics and update checks.
 - Add Opus playback on Windows and expose scaling, volume and connection diagnostics in both clients.
 
 ## 1.6.4 - 2026-12-15
