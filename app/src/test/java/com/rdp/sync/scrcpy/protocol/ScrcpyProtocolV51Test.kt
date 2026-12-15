@@ -21,7 +21,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicInteger
 
 class ScrcpyProtocolV51Test {
     @Test
@@ -201,9 +200,8 @@ class ScrcpyProtocolV51Test {
 
     @Test(timeout = 20_000)
     fun protocolSessionHandlesHandshakeAndGracefulAudioDegradation() {
-        val connIndex = AtomicInteger(0)
-        val mockAdb = MockAdbServer(localAbstractHandler = { _, send, _ ->
-            when (connIndex.getAndIncrement()) {
+        val mockAdb = MockAdbServer(localAbstractHandler = { openOrder, _, send, _ ->
+            when (openOrder) {
                 0 -> {
                     // Video socket: 1B dummy + 64B device name + 4B H264 codecId + 12B v5.1 SESSION
                     val meta = ByteArray(1 + 64 + 4 + 12)

@@ -646,6 +646,31 @@ namespace _1RM.Service.SelfTest
                     scrcpyEditWin.Close();
                 }
 
+                var scrcpyAddWin = new ScrcpyEditWindow(null, seededSsh)
+                {
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    scrcpyAddWin.Show();
+                    await WaitUiSettledAsync(300);
+                    Ensure(scrcpyAddWin.PanelVideoAdvanced.Visibility == Visibility.Collapsed &&
+                           scrcpyAddWin.PanelManualSsh.Visibility == Visibility.Collapsed,
+                           "New phone should start with a compact SSH selector and collapsed advanced options.");
+                    CaptureWindowPng(scrcpyAddWin, Path.Combine(fullReportDir, "24a-scrcpy-add-modal-dark.png"));
+                    scrcpyAddWin.CmbDisplayMode.SelectedIndex = 2;
+                    Ensure(scrcpyAddWin.PanelDisplaySpec.IsVisible, "Custom virtual display must reveal its dimensions.");
+                    scrcpyAddWin.CmbDisplayMode.SelectedIndex = 1;
+                    Ensure(!scrcpyAddWin.PanelDisplaySpec.IsVisible, "Fit mode must hide the fixed display size.");
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 0;
+                    Ensure(scrcpyAddWin.PanelManualSsh.IsVisible, "Manual SSH must remain accessible.");
+                }
+                finally
+                {
+                    scrcpyAddWin.Close();
+                }
+
                 // 25: Scrcpy Live Session Host (Obsidian canvas + WriteableBitmap phone frame + auto-hide toolbar + recording pill)
                 var scrcpySessionHost = new ScrcpyTabHost(seededScrcpy[0], previewMode: true);
                 var scrcpySessionWin = new Window

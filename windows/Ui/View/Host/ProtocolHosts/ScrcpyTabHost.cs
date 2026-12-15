@@ -257,45 +257,54 @@ public sealed class ScrcpyTabHost : HostBase
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        toolStack.Children.Add(MakeToolBtn("⌂", "主屏幕 (Home)", () => SendAndroidKey(KeyHome)));
-        toolStack.Children.Add(MakeToolBtn("◁", "返回 / 唤醒 (Back)", () =>
+        toolStack.Children.Add(MakeToolBtn("\uE72B", "返回 / 唤醒", () =>
         {
             _controller.BackOrScreenOn(ActionDown);
             _controller.BackOrScreenOn(ActionUp);
         }));
-        toolStack.Children.Add(MakeToolBtn("▢", "最近任务 (Recents)", () => SendAndroidKey(KeyAppSwitch)));
+        toolStack.Children.Add(MakeToolBtn("\uE80F", "主屏幕", () => SendAndroidKey(KeyHome)));
+        toolStack.Children.Add(MakeToolBtn("\uE7C4", "最近任务", () => SendAndroidKey(KeyAppSwitch)));
         toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("⏻", "锁屏 / 唤醒（电源键）", () => SendAndroidKey(KeyPower)));
-        toolStack.Children.Add(MakeToolBtn("☾", "关闭 / 亮起实体屏", ToggleDisplayPower));
-        toolStack.Children.Add(MakeToolBtn("↻", "旋转屏幕", () => _controller.RotateDevice()));
-        toolStack.Children.Add(MakeToolBtn("▾", "展开通知栏", () => _controller.ExpandNotificationPanel()));
-        toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("🔊", "音量加", () => SendAndroidKey(KeyVolumeUp)));
-        toolStack.Children.Add(MakeToolBtn("🔉", "音量减", () => SendAndroidKey(KeyVolumeDown)));
-        _btnMute = MakeToolBtn("🔇", "静音 / 取消静音", ToggleMute);
+        _btnMute = MakeToolBtn("\uE74F", "静音 / 取消静音", ToggleMute);
         toolStack.Children.Add(_btnMute);
-        toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("📷", "无损 PNG 截图", CaptureLosslessScreenshot));
-        _btnRecord = MakeToolBtn("⏺", "开始 / 停止 MP4 录屏", ToggleRecording);
+        _btnRecord = MakeToolBtn("\uE7C8", "开始 / 停止录屏", ToggleRecording);
         toolStack.Children.Add(_btnRecord);
-        toolStack.Children.Add(MakeToolBtn("⊞", "应用启动器", OpenAppLauncher));
-        toolStack.Children.Add(MakeToolBtn("📁", "远程文件管理", OpenFileExplorer));
+        toolStack.Children.Add(MakeToolBtn("\uE838", "远程文件", OpenFileExplorer));
 
+        var tools = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Left };
+        void AddCommand(string label, Action invoke)
+        {
+            var item = new MenuItem { Header = label, MinWidth = 152, Padding = new Thickness(8, 6, 12, 6) };
+            item.Click += (_, _) => invoke();
+            tools.Items.Add(item);
+        }
+        AddCommand("保存截图", CaptureLosslessScreenshot);
+        AddCommand("刷新画面", () => _controller.ResetVideo());
         if (profile.VideoSource == ScrcpyVideoSource.Camera)
         {
-            toolStack.Children.Add(MakeToolDivider());
-            toolStack.Children.Add(MakeToolBtn("⚡", "闪光灯开关", () =>
+            AddCommand("闪光灯开关", () =>
             {
                 _torchOn = !_torchOn;
                 _controller.CameraSetTorch(_torchOn);
                 ShowToast(_torchOn ? "已开启闪光灯" : "已关闭闪光灯");
-            }));
-            toolStack.Children.Add(MakeToolBtn("+", "镜头放大", () => _controller.CameraZoomIn()));
-            toolStack.Children.Add(MakeToolBtn("−", "镜头缩小", () => _controller.CameraZoomOut()));
+            });
+            AddCommand("镜头放大", () => _controller.CameraZoomIn());
+            AddCommand("镜头缩小", () => _controller.CameraZoomOut());
         }
-
+        AddCommand("旋转屏幕", () => _controller.RotateDevice());
+        AddCommand("打开应用", OpenAppLauncher);
+        AddCommand("展开通知栏", () => _controller.ExpandNotificationPanel());
+        tools.Items.Add(new Separator());
+        AddCommand("提高音量", () => SendAndroidKey(KeyVolumeUp));
+        AddCommand("降低音量", () => SendAndroidKey(KeyVolumeDown));
+        AddCommand("锁屏 / 唤醒", () => SendAndroidKey(KeyPower));
+        AddCommand("关闭 / 亮起实体屏", ToggleDisplayPower);
+        var more = MakeToolBtn("\uE712", "更多操作", () => tools.IsOpen = true);
+        tools.PlacementTarget = more;
+        tools.Closed += (_, _) => ScheduleHideToolbar();
+        toolStack.Children.Add(more);
         toolStack.Children.Add(MakeToolDivider());
-        toolStack.Children.Add(MakeToolBtn("⛶", "全屏无边框模式", () =>
+        toolStack.Children.Add(MakeToolBtn("\uE740", "进入 / 退出全屏", () =>
         {
             if (ParentWindow is FullScreenWindowView)
                 IoC.TryGet<SessionControlService>()?.MoveSessionToTabWindow(ConnectionId);
@@ -341,7 +350,7 @@ public sealed class ScrcpyTabHost : HostBase
         _toolbarHideTimer.Tick += (_, _) =>
         {
             _toolbarHideTimer.Stop();
-            if (!_toolbarPinned && !_toolbarBorder.IsMouseOver)
+            if (!_toolbarPinned && !_toolbarBorder.IsMouseOver && !tools.IsOpen)
             {
                 _toolbarBorder.Opacity = 0.0;
                 _toolbarBorder.IsHitTestVisible = false;
@@ -1049,6 +1058,7 @@ public sealed class ScrcpyTabHost : HostBase
         {
             Content = glyph,
             ToolTip = tooltip,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
             Width = 34,
             Height = 32,
             Margin = new Thickness(0, 2, 0, 2),
@@ -1072,6 +1082,7 @@ public sealed class ScrcpyTabHost : HostBase
         hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263447")), "Bd"));
         tpl.Triggers.Add(hover);
         btn.Template = tpl;
+        System.Windows.Automation.AutomationProperties.SetName(btn, tooltip);
         btn.Click += (_, _) => onClick();
         return btn;
     }

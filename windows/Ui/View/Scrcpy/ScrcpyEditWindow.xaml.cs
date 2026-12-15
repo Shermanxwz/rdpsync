@@ -67,9 +67,9 @@ public partial class ScrcpyEditWindow : Window
         _sshProfiles = availableSshProfiles ?? Array.Empty<SshProfileWire>();
 
         Title = _isNew ? "新建远程手机" : $"编辑远程手机 · {_original.Name}";
-        TxtHeaderTitle.Text = _isNew ? "新建远程手机" : $"编辑远程手机 · {_original.Name}";
+        TxtHeaderTitle.Text = _isNew ? "新建远程手机" : "编辑远程手机";
         if (hasSavedPassword)
-            TxtSshPasswordLabel.Text = "SSH 密码（已在本机 DPAPI 加密保存，留空保持不变）";
+            TxtSshPasswordLabel.Text = "SSH 密码（留空保留原密码）";
 
         PopulateLinkedSshChoices();
         LoadFromProfile(_original);
@@ -78,16 +78,18 @@ public partial class ScrcpyEditWindow : Window
     private void PopulateLinkedSshChoices()
     {
         CmbLinkedSsh.Items.Clear();
-        CmbLinkedSsh.Items.Add(new SshChoice { ProfileId = null, Label = "手动填写 SSH 隧道主机与凭据" });
+        CmbLinkedSsh.Items.Add(new SshChoice { ProfileId = null, Label = "手动填写 SSH 信息" });
         foreach (var ssh in _sshProfiles)
         {
             CmbLinkedSsh.Items.Add(new SshChoice
             {
                 ProfileId = ssh.Id,
                 Profile = ssh,
-                Label = $"{ssh.Name}  ({ssh.Username}@{ssh.Host}:{ssh.Port})",
+                Label = $"{ssh.Name}  ·  {ssh.Host}:{ssh.Port}",
             });
         }
+        if (_isNew && _sshProfiles.Count > 0)
+            CmbLinkedSsh.Items.Add(new SshChoice { Label = "请选择 SSH 主机" });
         CmbLinkedSsh.SelectedIndex = 0;
     }
 
@@ -114,7 +116,7 @@ public partial class ScrcpyEditWindow : Window
                 }
             }
         }
-        CmbLinkedSsh.SelectedIndex = linkedIdx;
+        CmbLinkedSsh.SelectedIndex = _isNew && _sshProfiles.Count > 0 ? CmbLinkedSsh.Items.Count - 1 : linkedIdx;
 
         TxtSshHost.Text = p.SshHost;
         TxtSshPort.Text = p.SshPort.ToString(CultureInfo.InvariantCulture);
@@ -133,14 +135,12 @@ public partial class ScrcpyEditWindow : Window
         SelectByTag(CmbVideoCodec, p.VideoCodec.ToWire());
         TxtMaxSize.Text = p.MaxSize.ToString(CultureInfo.InvariantCulture);
         TxtMaxFps.Text = p.MaxFps.ToString(CultureInfo.InvariantCulture);
-        TxtBitRateMbps.Text = Math.Max(1, p.VideoBitRate / 1_000_000).ToString(CultureInfo.InvariantCulture);
+        TxtBitRateMbps.Text = (p.VideoBitRate / 1_000_000m).ToString("0.######", CultureInfo.InvariantCulture);
         _suppressPresetEvent = false;
 
         TxtDisplayId.Text = p.DisplayId.ToString(CultureInfo.InvariantCulture);
-        ChkAdaptiveResolution.IsChecked = p.AdaptiveResolution;
-        ChkNewDisplay.IsChecked = p.NewDisplayEnabled;
+        SelectByTag(CmbDisplayMode, p.AdaptiveResolution ? "fit" : p.NewDisplayEnabled ? "virtual" : "mirror");
         TxtNewDisplaySpec.Text = p.NewDisplaySpec ?? string.Empty;
-        TxtNewDisplaySpec.IsEnabled = p.NewDisplayEnabled;
 
         SelectByTag(CmbCameraFacing, p.CameraFacing.ToWire());
         TxtCameraSize.Text = p.CameraSize ?? string.Empty;
@@ -167,12 +167,7 @@ public partial class ScrcpyEditWindow : Window
         UpdateVideoSourceVisibility();
         UpdateAudioVisibility();
 
-        // Keep advanced video/virtual-display/camera collapsed by default (RDP-style effortless setup)
-        var hasCustomVideo = p.VideoSource == ScrcpyVideoSource.Camera
-                             || p.NewDisplayEnabled
-                             || p.QualityPreset == ScrcpyQualityPreset.Custom
-                             || p.DisplayId != 0;
-        SetVideoAdvancedExpanded(hasCustomVideo);
+        SetVideoAdvancedExpanded(false);
         UpdateVideoSummary();
     }
 
@@ -191,26 +186,26 @@ public partial class ScrcpyEditWindow : Window
         PanelUsb.Visibility = mode == ScrcpyConnectionMode.Usb ? Visibility.Visible : Visibility.Collapsed;
         TxtTransportSectionTitle.Text = mode switch
         {
-            ScrcpyConnectionMode.SshTunnel => "SSH 隧道与远端 ADB 端点",
-            ScrcpyConnectionMode.Tcp => "TCP / 无线调试直连端点",
-            ScrcpyConnectionMode.Usb => "本机 USB 设备绑定",
+            ScrcpyConnectionMode.SshTunnel => "SSH 主机",
+            ScrcpyConnectionMode.Tcp => "ADB 直连",
+            ScrcpyConnectionMode.Usb => "USB 设备",
             _ => "连接传输设置",
         };
     }
 
-    private void OnLinkedSshChanged(object sender, SelectionChangedEventArgs e) => UpdateLinkedSshVisibility();
+    private void OnLinkedSshChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateLinkedSshVisibility();
+        if (IsLoaded && string.IsNullOrWhiteSpace(TxtName.Text) &&
+            CmbLinkedSsh.SelectedItem is SshChoice { Profile: { } ssh })
+            TxtName.Text = ssh.Name;
+    }
 
     private void UpdateLinkedSshVisibility()
     {
         if (PanelManualSsh is null) return;
-        var choice = CmbLinkedSsh.SelectedItem as SshChoice;
-        var linked = choice?.Profile is not null;
-        PanelManualSsh.Visibility = linked ? Visibility.Collapsed : Visibility.Visible;
-        PanelLinkedSummary.Visibility = linked ? Visibility.Visible : Visibility.Collapsed;
-        if (choice?.Profile is { } ssh)
-        {
-            TxtLinkedSummary.Text = $"已关联 SSH 主机：{ssh.Name} · {ssh.Username}@{ssh.Host}:{ssh.Port}。连接时自动通过本机 DPAPI 凭据与指纹校验建立本地加密端口转发。";
-        }
+        PanelManualSsh.Visibility = CmbLinkedSsh.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+        CmbLinkedSsh.Visibility = _sshProfiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnSshAuthChanged(object sender, SelectionChangedEventArgs e) => UpdateSshAuthVisibility();
@@ -280,7 +275,7 @@ public partial class ScrcpyEditWindow : Window
     {
         if (PanelVideoAdvanced is null || BtnToggleVideoAdvanced is null) return;
         PanelVideoAdvanced.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        BtnToggleVideoAdvanced.Content = expanded ? "收起高级 ▴" : "高级参数 ▾";
+        BtnToggleVideoAdvanced.Content = expanded ? "收起选项 ▴" : "高级选项 ▾";
     }
 
     private void OnVideoMetaChanged(object sender, SelectionChangedEventArgs e) => UpdateVideoSummary();
@@ -292,7 +287,6 @@ public partial class ScrcpyEditWindow : Window
             || TxtMaxFps is null || TxtBitRateMbps is null)
             return;
         var isCamera = SelectedTag(CmbVideoSource) == "camera";
-        var isVirtual = ChkNewDisplay?.IsChecked == true;
         var codecLabel = SelectedTag(CmbVideoCodec) switch
         {
             "h265" => "H.265",
@@ -317,24 +311,16 @@ public partial class ScrcpyEditWindow : Window
                 "external" => "外置",
                 _ => "后置",
             };
-            TxtVideoModeBadge.Text = $"摄像头 · {facing}";
-            TxtVideoSummary.Text = $"远程{facing}摄像头直采 · {codecLabel}（支持手电筒与变焦）";
+            TxtVideoModeBadge.Text = "摄像头";
+            TxtVideoSummary.Text = $"{facing} · {qualityLabel} · {codecLabel}";
+            return;
         }
-        else if (isVirtual)
-        {
-            TxtVideoModeBadge.Text = "虚拟屏自适应";
-            TxtVideoSummary.Text = $"独立虚拟屏（拉伸窗口自动调整分辨率） · {qualityLabel} · {codecLabel}";
-        }
-        else if (qualityTag == "auto")
-        {
-            TxtVideoModeBadge.Text = "智能自适应";
-            TxtVideoSummary.Text = "自动识别硬件/软编与链路延迟，自适应原屏画质、帧率与码率（点右侧可自定义）";
-        }
-        else
-        {
-            TxtVideoModeBadge.Text = qualityLabel;
-            TxtVideoSummary.Text = $"原屏自适应（{qualityLabel} · {codecLabel} · {TxtMaxFps.Text}fps · {TxtBitRateMbps.Text}Mbps）";
-        }
+
+        TxtVideoModeBadge.Text = qualityLabel;
+        var audio = ChkAudioEnabled?.IsChecked == true ? "声音开启" : "静音";
+        var summary = qualityTag == "auto" ? "自动匹配帧率与码率" :
+            $"{codecLabel} · {TxtMaxFps.Text} FPS · {TxtBitRateMbps.Text} Mbps";
+        TxtVideoSummary.Text = $"{summary}  ·  {audio}";
     }
 
     private void OnVideoSourceChanged(object sender, SelectionChangedEventArgs e)
@@ -345,9 +331,14 @@ public partial class ScrcpyEditWindow : Window
 
     private void UpdateVideoSourceVisibility()
     {
-        if (PanelDisplayOptions is null) return;
+        if (PanelDisplayOptions is null || PanelCameraOptions is null || PanelDisplayId is null ||
+            DisplayModeRow is null || PanelDisplaySpec is null) return;
         var isCamera = SelectedTag(CmbVideoSource) == "camera";
-        PanelDisplayOptions.Visibility = isCamera ? Visibility.Collapsed : Visibility.Visible;
+        var mode = SelectedTag(CmbDisplayMode);
+        DisplayModeRow.Visibility = isCamera ? Visibility.Collapsed : Visibility.Visible;
+        PanelDisplayOptions.Visibility = isCamera || mode == "fit" ? Visibility.Collapsed : Visibility.Visible;
+        PanelDisplayId.Visibility = mode == "mirror" ? Visibility.Visible : Visibility.Collapsed;
+        PanelDisplaySpec.Visibility = mode == "virtual" ? Visibility.Visible : Visibility.Collapsed;
         PanelCameraOptions.Visibility = isCamera ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -406,13 +397,10 @@ public partial class ScrcpyEditWindow : Window
         UpdateVideoSummary();
     }
 
-    private void OnAdaptiveResolutionChanged(object sender, RoutedEventArgs e) => UpdateVideoSummary();
-
-    private void OnNewDisplayChanged(object sender, RoutedEventArgs e)
+    private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (TxtNewDisplaySpec is not null)
-            TxtNewDisplaySpec.IsEnabled = ChkNewDisplay.IsChecked == true;
-        UpdateVideoSummary();
+        UpdateVideoSourceVisibility();
+        if (IsLoaded && SelectedTag(CmbDisplayMode) == "virtual") SetVideoAdvancedExpanded(true);
     }
 
     private void OnAudioChanged(object sender, RoutedEventArgs e) => UpdateAudioVisibility();
@@ -420,7 +408,8 @@ public partial class ScrcpyEditWindow : Window
 
     private void UpdateAudioVisibility()
     {
-        if (PanelAudioDetails is null) return;
+        if (PanelAudioDetails is null || ChkAudioDup is null) return;
+        UpdateVideoSummary();
         var enabled = ChkAudioEnabled.IsChecked == true;
         PanelAudioDetails.IsEnabled = enabled;
         PanelAudioDetails.Opacity = enabled ? 1.0 : 0.45;
@@ -437,6 +426,12 @@ public partial class ScrcpyEditWindow : Window
             var mode = CurrentMode();
             var linkedChoice = CmbLinkedSsh.SelectedItem as SshChoice;
             var linkedId = mode == ScrcpyConnectionMode.SshTunnel ? linkedChoice?.ProfileId : null;
+            if (mode == ScrcpyConnectionMode.SshTunnel && CmbLinkedSsh.SelectedIndex != 0 && linkedId is null)
+            {
+                TxtError.Text = "请选择 SSH 主机，或手动填写 SSH 信息。";
+                CmbLinkedSsh.Focus();
+                return;
+            }
 
             var adbHost = mode switch
             {
@@ -495,9 +490,9 @@ public partial class ScrcpyEditWindow : Window
                 MaxFps = maxFps,
                 VideoBitRate = videoBitRate,
                 DisplayId = displayId,
-                AdaptiveResolution = ChkAdaptiveResolution.IsChecked == true,
-                NewDisplayEnabled = ChkNewDisplay.IsChecked == true,
-                NewDisplaySpec = ChkNewDisplay.IsChecked == true && !string.IsNullOrWhiteSpace(TxtNewDisplaySpec.Text)
+                AdaptiveResolution = SelectedTag(CmbDisplayMode) == "fit",
+                NewDisplayEnabled = SelectedTag(CmbDisplayMode) == "virtual",
+                NewDisplaySpec = !string.IsNullOrWhiteSpace(TxtNewDisplaySpec.Text)
                     ? TxtNewDisplaySpec.Text.Trim()
                     : null,
                 CameraFacing = ScrcpyWireEnums.ParseCameraFacing(SelectedTag(CmbCameraFacing) ?? "back"),

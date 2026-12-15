@@ -484,20 +484,16 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 }
             }
 
-            var outputBuffers = new[]
+            // IMFTransform takes a native MFT_OUTPUT_DATA_BUFFER*, never a COM
+            // SAFEARRAY. We negotiate one output stream and pass one struct by ref.
+            var output = new MftOutputDataBuffer
             {
-                new MftOutputDataBuffer
-                {
-                    dwStreamID = 0,
-                    pSample = outSample is null ? IntPtr.Zero : Marshal.GetComInterfaceForObject(outSample, typeof(IMFSample)),
-                    dwStatus = 0,
-                    pEvents = IntPtr.Zero,
-                },
+                dwStreamID = 0,
+                pSample = outSample is null ? IntPtr.Zero : Marshal.GetComInterfaceForObject(outSample, typeof(IMFSample)),
             };
-
             try
             {
-                var hr = _decoder.ProcessOutput(0, 1, outputBuffers, out _);
+                var hr = _decoder.ProcessOutput(0, 1, ref output, out _);
                 if (hr == MfETransformNeedMoreInput)
                     break;
                 if (hr == MfETransformStreamChange)
@@ -507,7 +503,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 }
                 Marshal.ThrowExceptionForHR(hr);
 
-                var samplePtr = outputBuffers[0].pSample;
+                var samplePtr = output.pSample;
                 if (outSample is not null)
                 {
                     EmitNv12SampleLocked(outSample, ptsUs, sw);
@@ -529,8 +525,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             }
             finally
             {
-                if (outputBuffers[0].pSample != IntPtr.Zero) Marshal.Release(outputBuffers[0].pSample);
-                if (outputBuffers[0].pEvents != IntPtr.Zero) Marshal.Release(outputBuffers[0].pEvents);
+                if (output.pSample != IntPtr.Zero) Marshal.Release(output.pSample);
+                if (output.pEvents != IntPtr.Zero) Marshal.Release(output.pEvents);
                 if (outSample is not null) Marshal.ReleaseComObject(outSample);
             }
         }
@@ -754,7 +750,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         [PreserveSig] int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
         [PreserveSig] int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
         [PreserveSig] int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
-        [PreserveSig] int GetBlob(in Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
         [PreserveSig] int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
         [PreserveSig] int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
         [PreserveSig] int SetItem(in Guid guidKey, IntPtr value);
@@ -789,7 +785,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         [PreserveSig] new int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
         [PreserveSig] new int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
         [PreserveSig] new int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
-        [PreserveSig] new int GetBlob(in Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] new int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
         [PreserveSig] new int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
         [PreserveSig] new int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
         [PreserveSig] new int SetItem(in Guid guidKey, IntPtr value);
@@ -824,7 +820,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         [PreserveSig] new int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
         [PreserveSig] new int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
         [PreserveSig] new int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
-        [PreserveSig] new int GetBlob(in Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] new int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
         [PreserveSig] new int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
         [PreserveSig] new int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
         [PreserveSig] new int SetItem(in Guid guidKey, IntPtr value);
@@ -872,7 +868,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         [PreserveSig] new int GetString(in Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
         [PreserveSig] new int GetAllocatedString(in Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
         [PreserveSig] new int GetBlobSize(in Guid guidKey, out uint pcbBlobSize);
-        [PreserveSig] new int GetBlob(in Guid guidKey, [Out] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] new int GetBlob(in Guid guidKey, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] pBuf, uint cbBufSize, out uint pcbBlobSize);
         [PreserveSig] new int GetAllocatedBlob(in Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
         [PreserveSig] new int GetUnknown(in Guid guidKey, ref Guid riid, out IntPtr ppv);
         [PreserveSig] new int SetItem(in Guid guidKey, IntPtr value);
@@ -931,7 +927,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         [PreserveSig] int ProcessEvent(uint dwInputStreamID, IntPtr pEvent);
         [PreserveSig] int ProcessMessage(uint eMessage, IntPtr ulParam);
         [PreserveSig] int ProcessInput(uint dwInputStreamID, IMFSample pSample, uint dwFlags);
-        [PreserveSig] int ProcessOutput(uint dwFlags, uint cOutputBufferCount, [In, Out] MftOutputDataBuffer[] pOutputSamples, out uint pdwStatus);
+        [PreserveSig] int ProcessOutput(uint dwFlags, uint cOutputBufferCount, ref MftOutputDataBuffer pOutputSamples, out uint pdwStatus);
     }
 
     #endregion

@@ -12,7 +12,7 @@ esac
 OUT="build/product-ui-evidence/$LAYOUT"
 mkdir -p "$OUT"
 git rev-parse HEAD >"$OUT/source-commit.txt"
-sha256sum app/src/androidTest/java/com/rdp/sync/{ProductUiInstrumentedTest,AppNavigationTest,SshProfilesUiTest,SshDeviceLoopbackTest}.kt scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
+sha256sum app/src/androidTest/java/com/rdp/sync/{ProductUiInstrumentedTest,AppNavigationTest,SshProfilesUiTest,SshDeviceLoopbackTest,RemotePhonePlaybackTest}.kt app/src/androidTest/java/com/rdp/sync/RemoteTouchTarget.java scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
 export ANDROID_SERIAL=emulator-5554
 adb_owned() { timeout 10 adb -s "$ANDROID_SERIAL" "$@"; }
 timeout 10 adb devices >"$OUT/adb-devices-before.txt"
@@ -35,6 +35,7 @@ original_density=$(sed -n 's/^Override density: //p' "$OUT/original-wm-density.t
 [[ -z "$original_size" || "$original_size" =~ ^[0-9]+x[0-9]+$ ]]
 [[ -z "$original_density" || "$original_density" =~ ^[0-9]+$ ]]
 collected=false
+phone_forward=""
 restore_configuration() {
   adb_owned shell wm size "${original_size:-reset}" &&
   adb_owned shell wm density "${original_density:-reset}" &&
@@ -57,6 +58,11 @@ cleanup() {
     python3 scripts/fixtures/collect_product_ui.py "$LAYOUT" "$OUT" --best-effort
   fi
   adb_owned logcat -d >"$OUT/logcat.txt"
+  if [[ -n "$phone_forward" ]]; then
+    adb_owned reverse --remove tcp:27184
+    adb_owned forward --remove "tcp:$phone_forward"
+    adb_owned shell rm -f /data/local/tmp/rdpsync-ci.jar
+  fi
   restore_configuration >"$OUT/configuration-restore.log" 2>&1
   local restored=$?
   printf 'restore_exit_code=%s\n' "$restored" >>"$OUT/configuration-restore.log"
@@ -76,12 +82,18 @@ adb_owned shell test ! -e /sdcard/Download/rdpsync-product-ui
 adb_owned shell date +%s >"$OUT/evidence-start-device-seconds.txt"
 touch "$OUT/instrumentation-start.marker"
 FILTER=""
+# Loop back through the hosted emulator's adbd to the real pinned server.
+# Neither socket nor the separate touch target exists on a production phone.
+adb_owned push app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar /data/local/tmp/rdpsync-ci.jar
+phone_forward=$(adb_owned forward tcp:0 localabstract:scrcpy_06416400 | tr -d '\r')
+[[ "$phone_forward" =~ ^[0-9]+$ ]]
+adb_owned reverse tcp:27184 "tcp:$phone_forward"
 for method in "${METHODS[@]}"; do FILTER+="${FILTER:+,}com.rdp.sync.ProductUiInstrumentedTest#$method"; done
-FILTER+=",com.rdp.sync.AppNavigationTest"
+FILTER+=",com.rdp.sync.AppNavigationTest,com.rdp.sync.RemotePhonePlaybackTest"
 FILTER+=",com.rdp.sync.SshProfilesUiTest#localMetadataPersistsWhenReopeningItsRoute"
 FILTER+=",com.rdp.sync.SshDeviceLoopbackTest#verifiedTerminalAndSftpWithDeviceKeystore"
 java --class-path "$RUNNER_TEMP/rdpsync-ssh-jars/*" windows/fixtures/ssh/WindowsSshFixture.java --emulator \
-  ./gradlew --no-daemon -PnativeAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.disposableSsh=true \
+  ./gradlew --no-daemon -PnativeAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.disposableSsh=true -Pandroid.testInstrumentationRunnerArguments.disposableRemotePhone=true \
   -Pandroid.testInstrumentationRunnerArguments.class="$FILTER" \
   -Pandroid.testInstrumentationRunnerArguments.sourceCommit="$(cat "$OUT/source-commit.txt")" \
   :app:connectedDebugAndroidTest

@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.os.Bundle;
+import android.view.MotionEvent;
+import android.view.View;
+
+/** Framework-only touch target in a separate test-APK process on a disposable virtual display. */
+public final class RemoteTouchTarget extends Activity {
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        setContentView(new Target(this));
+    }
+
+    private static final class Target extends View {
+        private final Paint brush = new Paint();
+        private int color = Color.RED;
+        private float startY;
+        private float currentY;
+        private int moves;
+
+        Target(Context context) {
+            super(context);
+            brush.setColor(Color.WHITE);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            canvas.drawColor(color);
+            canvas.drawCircle(getWidth() * .2f, currentY, 22, brush);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            currentY = event.getY();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY = currentY;
+                    moves = 0;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    moves++;
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (moves >= 2 && Math.abs(startY - currentY) > getHeight() * .25f) {
+                        color = currentY < startY ? Color.GREEN : Color.BLUE;
+                    } else if (Math.abs(startY - currentY) < 10) {
+                        color = Color.RED;
+                    }
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    color = Color.BLACK;
+                    break;
+                default:
+                    break;
+            }
+            invalidate();
+            return true;
+        }
+    }
+}

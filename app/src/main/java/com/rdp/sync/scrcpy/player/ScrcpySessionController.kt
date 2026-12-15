@@ -197,7 +197,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val profile = activeProfile ?: return
         if (_uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return
         if (profile.videoSource != ScrcpyVideoSource.DISPLAY) return
-        if (!profile.adaptiveResolution && !profile.newDisplayEnabled) return
+        if (!profile.adaptiveResolution && (!profile.newDisplayEnabled || !profile.newDisplaySpec.isNullOrBlank())) return
 
         // A -> B -> A during an inset animation must cancel the pending B too.
         viewportResizeJob?.cancel()

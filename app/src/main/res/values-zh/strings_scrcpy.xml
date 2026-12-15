@@ -170,4 +170,24 @@
     <string name="scrcpy_apps_search">搜索应用名称或包名…</string>
     <string name="scrcpy_apps_empty">未找到匹配的应用</string>
     <string name="scrcpy_apps_system">系统</string>
+    <string name="scrcpy_display_mirror">镜像原屏</string>
+    <string name="scrcpy_display_fit">适配本机窗口</string>
+    <string name="scrcpy_display_virtual">自定义虚拟屏</string>
+    <string name="scrcpy_display_mirror_hint">显示远端手机当前的屏幕和应用。</string>
+    <string name="scrcpy_display_virtual_hint">独立运行应用。可在编辑页指定尺寸，留空使用默认尺寸。</string>
+    <string name="scrcpy_quality_manual">自定义</string>
+    <string name="scrcpy_display_mode">显示方式</string>
+    <string name="scrcpy_input_section">输入与设备</string>
+    <string name="scrcpy_keyboard_local">本机键盘</string>
+    <string name="scrcpy_keyboard_remote">远端键盘</string>
+    <string name="scrcpy_linked_ssh_select">选择 SSH 主机</string>
+    <string name="scrcpy_ssh_missing">请选择主机或手动填写 SSH 信息。</string>
+    <string name="scrcpy_display_spec_short">虚拟屏尺寸</string>
+    <string name="scrcpy_display_spec_format">宽×高 / DPI，例如 1080x1920/320</string>
+    <string name="scrcpy_profile_invalid">请检查主机地址、端口和屏幕尺寸。</string>
+    <string name="scrcpy_profile_save_failed">保存失败，请重试。</string>
+    <string name="scrcpy_camera_external">外接摄像头</string>
+    <string name="scrcpy_session_refresh_video">刷新画面</string>
+    <string name="scrcpy_advanced_title">高级选项</string>
+    <string name="scrcpy_phone_source">画面来源</string>
 </resources>

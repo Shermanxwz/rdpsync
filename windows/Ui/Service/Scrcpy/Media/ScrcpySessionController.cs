@@ -398,7 +398,8 @@ public sealed class ScrcpySessionController : IDisposable
 
         var profile = _activeEffectiveProfile ?? _baseProfile;
         if (profile is null || profile.VideoSource != ScrcpyVideoSource.Display) return Task.CompletedTask;
-        if (!profile.AdaptiveResolution && !profile.NewDisplayEnabled) return Task.CompletedTask;
+        if (!profile.AdaptiveResolution && (!profile.NewDisplayEnabled || !string.IsNullOrWhiteSpace(profile.NewDisplaySpec)))
+            return Task.CompletedTask;
 
         var probe = _deviceProbe ?? new ScrcpyDeviceProbe(string.Empty, false, 0, Array.Empty<string>(), 0);
         var tierMax = ScrcpyServerOptions.EffectiveMaxSize(profile);

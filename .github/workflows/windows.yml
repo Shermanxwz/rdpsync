@@ -209,6 +209,7 @@ jobs:
             "22-home-scrcpy-cards-dark.png",
             "23-home-scrcpy-cards-light.png",
             "24-scrcpy-edit-modal-dark.png",
+            "24a-scrcpy-add-modal-dark.png",
             "25-scrcpy-session-live-dark.png",
             "26-scrcpy-file-explorer-dark.png",
             "27-scrcpy-fullscreen-orb-dark.png"
@@ -251,6 +252,7 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/22-home-scrcpy-cards-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/23-home-scrcpy-cards-light.png
             ${{ runner.temp }}/rdpsync-e2e-report/24-scrcpy-edit-modal-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/24a-scrcpy-add-modal-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/25-scrcpy-session-live-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/26-scrcpy-file-explorer-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/27-scrcpy-fullscreen-orb-dark.png

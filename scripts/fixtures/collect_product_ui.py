@@ -25,6 +25,7 @@ STATE_OVERRIDES = {
     'ssh-terminal-selection': 'ssh_terminal',
     'sftp-browser': 'sftp_browser',
     'scrcpy-list': 'scrcpy_list',
+    'scrcpy-add': 'scrcpy_add',
     'scrcpy-edit': 'scrcpy_edit',
     'scrcpy-detail': 'scrcpy_detail',
     'scrcpy-session': 'scrcpy_session',
@@ -152,6 +153,7 @@ def verify_xml(out, layout):
     navigation = set()
     ssh_found = set()
     device_ssh = []
+    phone_checks = []
     for report in reports:
         assert report.stat().st_mtime_ns >= marker.stat().st_mtime_ns
         root = ET.parse(report).getroot()
@@ -163,6 +165,8 @@ def verify_xml(out, layout):
             if case.get('classname') == 'com.rdp.sync.AppNavigationTest':
                 assert name not in navigation
                 navigation.add(name)
+            elif case.get('classname') == 'com.rdp.sync.RemotePhonePlaybackTest':
+                phone_checks.append(name)
             elif case.get('classname') == 'com.rdp.sync.SshDeviceLoopbackTest':
                 device_ssh.append(name)
             elif case.get('classname') == 'com.rdp.sync.SshProfilesUiTest':
@@ -175,6 +179,9 @@ def verify_xml(out, layout):
                           'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
                           'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
     assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found
+    assert sorted(phone_checks) == ['keyboardKeepsVideoSizeAndPansOnlyCoveredTarget',
+                                    'realH264DragTapRefreshAndRotate'], phone_checks
+    (out / 'verified-remote-phone.json').write_text(json.dumps({'methods': phone_checks, 'layout': layout}, indent=2))
     assert device_ssh == ['verifiedTerminalAndSftpWithDeviceKeystore'], device_ssh
     (out / 'verified-ssh-on-emulator.json').write_text(json.dumps({'methods': device_ssh, 'layout': layout}, indent=2))
     (out / 'verified-ssh-ui-smoke.json').write_text(json.dumps({'methods': sorted(ssh_found), 'layout': layout}, indent=2))
