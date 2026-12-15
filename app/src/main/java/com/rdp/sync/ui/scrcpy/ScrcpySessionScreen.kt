@@ -115,6 +115,7 @@ fun ScrcpySessionRoute(
     fun openLocalKeyboard() {
         hudExpanded = false
         if (!controller.requestLocalKeyboard()) return
+        directImeViewRef?.useEditorType(null)
         localKeyboardOpen = true
     }
 
@@ -146,7 +147,7 @@ fun ScrcpySessionRoute(
     fun updateLocalImeTakeover(enabled: Boolean) {
         // A temporary handoff must not change the saved startup preference or sync to other hosts.
         if (!enabled) closeLocalKeyboard()
-        controller.setLocalImeTakeover(enabled)
+        if (enabled) openLocalKeyboard() else controller.setLocalImeTakeover(false)
         hudExpanded = false
     }
 
@@ -247,8 +248,25 @@ fun ScrcpySessionRoute(
         }
     }
 
-    // Only the keyboard action can open the editor. Remote focus is not a request
-    // for a local keyboard (navigation and application autofocus also change it).
+    // A single consumed tap may open the keyboard. Neither recomposition nor a
+    // delayed shell response may steal focus after dismissal, navigation or a modal.
+    LaunchedEffect(controller) {
+        controller.keyboardAction.collect { action ->
+            if (action == null) return@collect
+            if (hudExpanded || showAppsSheet || showFileSheet || surfaceViewRef?.hasWindowFocus() != true) {
+                controller.cancelInputProbe()
+                return@collect
+            }
+            if (!controller.acceptKeyboardAction(action)) return@collect
+            if (action.type == null) closeLocalKeyboard() else {
+                directImeViewRef?.useEditorType(action.type)
+                localKeyboardOpen = true
+            }
+        }
+    }
+    LaunchedEffect(hudExpanded, showAppsSheet, showFileSheet) {
+        if (hudExpanded || showAppsSheet || showFileSheet) controller.cancelInputProbe()
+    }
     LaunchedEffect(state.localImeTakeover, state.phase) {
         if (localKeyboardOpen && (!state.localImeTakeover || state.phase != ScrcpyConnectionPhase.CONNECTED)) {
             closeLocalKeyboard()
@@ -282,6 +300,7 @@ fun ScrcpySessionRoute(
 
     // Back gesture guard: first press warns, second press within 2s disconnects cleanly
     BackHandler {
+        controller.cancelInputProbe()
         if (hudExpanded) {
             hudExpanded = false
             return@BackHandler

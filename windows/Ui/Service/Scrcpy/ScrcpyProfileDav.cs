@@ -49,6 +49,8 @@ public sealed class ScrcpyProfileDav
         public IReadOnlyDictionary<string, string> Passwords { get; }
         public string? ETag { get; }
         public byte[]? BodyHash { get; }
+        public int OriginalSize { get; }
+        public bool NeedsRepair { get; }
         public bool CanUpdate => !Exists || ETag is not null || BodyHash is not null;
 
         public Snapshot(
@@ -56,13 +58,15 @@ public sealed class ScrcpyProfileDav
             IReadOnlyList<ScrcpyProfile> profiles,
             string? eTag,
             IReadOnlyDictionary<string, string>? passwords = null,
-            byte[]? bodyHash = null)
+            byte[]? bodyHash = null, int originalSize = 0, bool needsRepair = false)
         {
             Exists = exists;
             Profiles = Array.AsReadOnly(profiles.ToArray());
             ETag = eTag;
             Passwords = passwords ?? new Dictionary<string, string>(StringComparer.Ordinal);
             BodyHash = bodyHash;
+            OriginalSize = originalSize;
+            NeedsRepair = needsRepair;
         }
     }
 
@@ -95,13 +99,40 @@ public sealed class ScrcpyProfileDav
         }
     }
 
-    public async Task<Snapshot> DownloadProfilesAsync(CancellationToken ct = default)
+    public Task<Snapshot> DownloadProfilesAsync(CancellationToken ct = default, bool replaceDamaged = false)
+        => DownloadAsync(_profilesUri, ScrcpyProfileCodec.MaxDocumentBytes, false, replaceDamaged, ct);
+
+    // Recover only a small, byte-for-byte duplicate of a valid JSON suffix.
+    // Merge and download must never accept arbitrary trailing data.
+    private async Task<Snapshot> DownloadAsync(Uri uri, int maxBytes, bool passwords, bool replaceDamaged, CancellationToken ct)
     {
-        var (exists, body, etag) = await GetRawAsync(_profilesUri, ScrcpyProfileCodec.MaxDocumentBytes, ct).ConfigureAwait(false);
-        if (!exists)
-            return new Snapshot(false, Array.Empty<ScrcpyProfile>(), null);
-        var profiles = ScrcpyProfileCodec.Decode(StrictUtf8.GetString(body!));
-        return new Snapshot(true, profiles, etag, null, SHA256.HashData(body!));
+        var (exists, body, etag) = await GetRawAsync(uri, maxBytes, ct).ConfigureAwait(false);
+        if (!exists || body == null) return new Snapshot(false, Array.Empty<ScrcpyProfile>(), null);
+        var hash = SHA256.HashData(body);
+        Snapshot? Decode(int length)
+        {
+            try
+            {
+                var json = StrictUtf8.GetString(body, 0, length);
+                var doc = passwords ? ScrcpyDeviceDocument.Decode(json) : null;
+                var rows = doc?.Profiles ?? ScrcpyProfileCodec.Decode(json);
+                return new Snapshot(true, rows, etag, doc?.Passwords, hash, body.Length, length != body.Length);
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException) { return null; }
+        }
+
+        if (Decode(body.Length) is { } valid) return valid;
+        var attempts = 0;
+        for (var len = Math.Min(64, body.Length / 2); len > 0; len--)
+        {
+            var end = body.Length - len;
+            if (body[end - 1] != '}' || !body.AsSpan(end, len).SequenceEqual(body.AsSpan(end - len, len))) continue;
+            if (++attempts > 3) break;
+            if (Decode(end) is { } repaired) return repaired;
+        }
+        if (replaceDamaged)
+            return new Snapshot(true, Array.Empty<ScrcpyProfile>(), etag, null, hash, body.Length, true);
+        throw new FormatException("远程手机同步文件损坏。请在本机列表完整的设备上选择上传以恢复。");
     }
 
     public async Task UploadProfilesAsync(Snapshot baseSnapshot, IReadOnlyList<ScrcpyProfile> profiles, CancellationToken ct = default)
@@ -110,14 +141,8 @@ public sealed class ScrcpyProfileDav
         await PutConditionalAsync(_profilesUri, baseSnapshot, StrictUtf8.GetBytes(json), ct).ConfigureAwait(false);
     }
 
-    public async Task<Snapshot> DownloadDevicesAsync(CancellationToken ct = default)
-    {
-        var (exists, body, etag) = await GetRawAsync(_devicesUri, ScrcpyDeviceDocument.MaxDocumentBytes, ct).ConfigureAwait(false);
-        if (!exists)
-            return new Snapshot(false, Array.Empty<ScrcpyProfile>(), null);
-        var doc = ScrcpyDeviceDocument.Decode(StrictUtf8.GetString(body!));
-        return new Snapshot(true, doc.Profiles, etag, doc.Passwords, SHA256.HashData(body!));
-    }
+    public Task<Snapshot> DownloadDevicesAsync(CancellationToken ct = default, bool replaceDamaged = false)
+        => DownloadAsync(_devicesUri, ScrcpyDeviceDocument.MaxDocumentBytes, true, replaceDamaged, ct);
 
     public async Task UploadDevicesAsync(Snapshot baseSnapshot, ScrcpyDeviceDocument doc, CancellationToken ct = default)
     {
@@ -131,14 +156,15 @@ public sealed class ScrcpyProfileDav
         cts.CancelAfter(RequestTimeout);
         using var req = new HttpRequestMessage(HttpMethod.Get, uri);
         req.Headers.Authorization = _authorization;
+        req.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
         using var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         if (resp.StatusCode == HttpStatusCode.NotFound)
             return (false, null, null);
-        if (!resp.IsSuccessStatusCode)
+        if (resp.StatusCode != HttpStatusCode.OK)
             throw new WebDavSyncException($"WebDAV GET failed ({(int)resp.StatusCode})", (int)resp.StatusCode);
 
         var bytes = await ReadBoundedAsync(resp.Content, maxBytes, cts.Token).ConfigureAwait(false);
-        var etag = resp.Headers.ETag?.ToString();
+        var etag = resp.Headers.ETag is { IsWeak: false } tag ? tag.ToString() : null;
         return (true, bytes, string.IsNullOrWhiteSpace(etag) ? null : etag);
     }
 
@@ -146,6 +172,15 @@ public sealed class ScrcpyProfileDav
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(RequestTimeout);
+        var limit = uri == _devicesUri ? ScrcpyDeviceDocument.MaxDocumentBytes : ScrcpyProfileCodec.MaxDocumentBytes;
+        if (baseSnapshot.OriginalSize > limit) throw new FormatException("远程手机同步文件过大。");
+        // DAV providers that overwrite without truncating must not retain old credential bytes.
+        if (baseSnapshot.OriginalSize > payload.Length)
+        {
+            var used = payload.Length;
+            Array.Resize(ref payload, baseSnapshot.OriginalSize);
+            Array.Fill(payload, (byte)' ', used, payload.Length - used);
+        }
         using var req = new HttpRequestMessage(HttpMethod.Put, uri)
         {
             Content = new ByteArrayContent(payload),
@@ -160,10 +195,33 @@ public sealed class ScrcpyProfileDav
         {
             req.Headers.TryAddWithoutValidation("If-Match", baseSnapshot.ETag);
         }
+        else
+        {
+            var current = await GetRawAsync(uri, limit, cts.Token).ConfigureAwait(false);
+            if (current.Body == null || baseSnapshot.BodyHash == null ||
+                !CryptographicOperations.FixedTimeEquals(SHA256.HashData(current.Body), baseSnapshot.BodyHash))
+                throw new WebDavSyncException("云端远程手机配置已变更，请重新同步。");
+            req.Headers.TryAddWithoutValidation("If-Match", "*");
+        }
 
         using var resp = await _client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+        if (resp.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.Conflict)
+            throw new WebDavSyncException("云端远程手机配置已变更，请重新同步。");
         if (!resp.IsSuccessStatusCode)
             throw new WebDavSyncException($"WebDAV PUT failed ({(int)resp.StatusCode})", (int)resp.StatusCode);
+        resp.Dispose();
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(attempt * 250, cts.Token).ConfigureAwait(false);
+            try
+            {
+                var stored = await GetRawAsync(uri, limit, cts.Token).ConfigureAwait(false);
+                if (stored.Body != null && stored.Body.AsSpan().SequenceEqual(payload)) return;
+            }
+            catch (Exception ex) when (ex is WebDavSyncException or IOException or HttpRequestException or FormatException) { }
+        }
+        throw new WebDavSyncException("远程手机上传后回读校验失败，本机数据已保留，请稍后重新同步。");
     }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, int maxBytes, CancellationToken ct)

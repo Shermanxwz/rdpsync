@@ -681,6 +681,7 @@ namespace _1RM.View
                 var result = await _webDavManager.ExecuteSyncAsync(
                     direction, includePw, target, _appData, SourceService);
 
+                var partialFailure = false;
                 string sshNote = string.Empty;
                 try
                 {
@@ -709,7 +710,7 @@ namespace _1RM.View
                     }
                 }
                 catch (SshProfileMergeConflict) when (direction == SyncDirection.Download) { sshNote = " · 云端尚无 SSH 列表"; }
-                catch (Exception sshEx) { sshNote = $" · SSH 同步提示：{FormatSyncErrorMessage(sshEx)}"; }
+                catch (Exception sshEx) { partialFailure = true; sshNote = $" · SSH 同步提示：{FormatSyncErrorMessage(sshEx)}"; }
 
                 string scrcpyNote = string.Empty;
                 try
@@ -734,14 +735,14 @@ namespace _1RM.View
                             : $" · 远程手机 {scrcpyRes.ProfileCount} 台";
                     }
                 }
-                catch (WebDavSyncException) when (direction == SyncDirection.Download) { scrcpyNote = " · 云端尚无远程手机列表"; }
-                catch (Exception scEx) { scrcpyNote = $" · 远程手机同步提示：{FormatSyncErrorMessage(scEx)}"; }
+                catch (System.IO.FileNotFoundException) when (direction == SyncDirection.Download) { scrcpyNote = " · 云端尚无远程手机列表"; }
+                catch (Exception scEx) { partialFailure = true; scrcpyNote = $" · 远程手机同步提示：{FormatSyncErrorMessage(scEx)}"; }
 
                 RefreshSshHosts();
                 RefreshScrcpyDevices();
                 RaisePropertyChanged(nameof(WebDavStatusSummary));
                 NotifyReorderStateChanged();
-                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: false);
+                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: partialFailure);
                 return result;
             }
             catch (Exception ex)

@@ -67,14 +67,38 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
         importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
 
+    private val defaultType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    private var editorType = defaultType
+
+    fun useEditorType(remote: Int?) {
+        // Copy keyboard layout hints only. Never request the remote field's contents.
+        val next = when ((remote ?: 0) and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER -> remote!! and (InputType.TYPE_MASK_CLASS or
+                InputType.TYPE_MASK_VARIATION or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED)
+            InputType.TYPE_CLASS_PHONE -> InputType.TYPE_CLASS_PHONE
+            InputType.TYPE_CLASS_DATETIME -> remote!! and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
+            InputType.TYPE_CLASS_TEXT -> (remote!! and (InputType.TYPE_MASK_CLASS or
+                InputType.TYPE_MASK_VARIATION or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS)) or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            else -> defaultType
+        }
+        if (armed) {
+            generation++
+            composingText = ""
+            onComposingTextChanged("")
+        }
+        editorType = next
+        if (armed) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+    }
+
     override fun onCheckIsTextEditor(): Boolean = armed
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!armed) return null
         val epoch = ++generation
-        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
-            InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.inputType = editorType
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
@@ -189,6 +213,8 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
             val imm = context.getSystemService(InputMethodManager::class.java)
             if (hasFocus() && imm?.isActive(editor) == true) {
                 opening = false
+                // A view served while unarmed may still have a TYPE_NULL connection.
+                imm.restartInput(editor)
                 imm.showSoftInput(editor, 0)
             } else if (checks++ < 4) {
                 // Give the input connection time to bind. Never poll an open keyboard.

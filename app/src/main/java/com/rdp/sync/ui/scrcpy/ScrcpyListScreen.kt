@@ -75,6 +75,10 @@ import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
 import com.rdp.sync.network.scrcpy.LocalScrcpyProfiles
 import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyDamagedDocument
+import com.rdp.sync.network.scrcpy.ScrcpyDavConflict
+import com.rdp.sync.network.scrcpy.ScrcpyManualSyncWriteUncertain
+import com.rdp.sync.network.scrcpy.ScrcpyUnverifiedUpload
 import com.rdp.sync.network.scrcpy.ScrcpySyncMode
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import com.rdp.sync.network.ssh.LocalSshCredentialStore
@@ -189,7 +193,14 @@ fun ScrcpyListRoute(
                         reload()
                     }.onFailure { err ->
                         statusIsError = true
-                        statusMessage = context.getString(R.string.scrcpy_sync_failed, err.message ?: err.javaClass.simpleName)
+                        val detail = when (err) {
+                            is ScrcpyDamagedDocument -> context.getString(R.string.scrcpy_sync_damaged)
+                            is ScrcpyUnverifiedUpload, is ScrcpyManualSyncWriteUncertain ->
+                                context.getString(R.string.scrcpy_sync_unverified)
+                            is ScrcpyDavConflict -> context.getString(R.string.scrcpy_sync_conflict)
+                            else -> err.message ?: err.javaClass.simpleName
+                        }
+                        statusMessage = context.getString(R.string.scrcpy_sync_failed, detail)
                     }
                 }
             },

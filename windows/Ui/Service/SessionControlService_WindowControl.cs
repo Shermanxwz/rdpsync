@@ -99,10 +99,10 @@ namespace _1RM.Service
                         return;
                     }
 
-                    tab = this.GetOrCreateTabWindow(full.LastTabToken ?? "");
+                    tab = this.GetOrCreateTabWindow(full.LastTabToken ?? "", host.ProtocolServer);
                     if (tab.IsClosed)
                     {
-                        tab = this.GetOrCreateTabWindow();
+                        tab = this.GetOrCreateTabWindow("", host.ProtocolServer);
                     }
 
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
@@ -110,7 +110,7 @@ namespace _1RM.Service
                     full.ShowOrHide(null);
                 }
                 else
-                    tab = this.GetOrCreateTabWindow();
+                    tab = this.GetOrCreateTabWindow("", host.ProtocolServer);
             }
 
 
@@ -138,7 +138,7 @@ namespace _1RM.Service
         /// </summary>
         /// <param name="assignTabToken"></param>
         /// <returns></returns>
-        private TabWindowView GetOrCreateTabWindow(string assignTabToken = "")
+        private TabWindowView GetOrCreateTabWindow(string assignTabToken, _1RM.Model.Protocol.Base.ProtocolBase device)
         {
             TabWindowView? ret = null;
             lock (_dictLock)
@@ -165,7 +165,7 @@ namespace _1RM.Service
                 {
                     Execute.OnUIThreadSync(() =>
                     {
-                        ret = new TabWindowView();
+                        ret = new TabWindowView(device);
                         AddTab(ret);
                         ret.Show();
                         ret.ShowInTaskbar = true;

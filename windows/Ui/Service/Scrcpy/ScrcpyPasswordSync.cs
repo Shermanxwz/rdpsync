@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,16 +42,16 @@ public sealed class ScrcpyPasswordSync
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(_credentials.ReadAllSshPasswords(localList), StringComparer.Ordinal);
 
-        var snapshot = await _dav.DownloadDevicesAsync(ct).ConfigureAwait(false);
+        var snapshot = await _dav.DownloadDevicesAsync(ct, replaceDamaged: mode == ScrcpySyncMode.Upload && localList.Count > 0).ConfigureAwait(false);
         if (!snapshot.Exists && mode == ScrcpySyncMode.Download)
-            throw new WebDavSyncException("WebDAV 上还没有 Scrcpy 含密码文件，请先从已有密码的设备上传。");
+            throw new FileNotFoundException("WebDAV 上还没有 Scrcpy 含密码文件，请先从已有密码的设备上传。");
 
         var localDoc = new ScrcpyDeviceDocument(localList, localPasswords);
         var remoteDoc = new ScrcpyDeviceDocument(snapshot.Profiles, snapshot.Passwords);
         var combined = localDoc.Combine(remoteDoc, mode);
 
         var shouldUpload = mode != ScrcpySyncMode.Download
-            && (combined.Encode() != remoteDoc.Encode() || (!snapshot.Exists && combined.Profiles.Count > 0));
+            && (snapshot.NeedsRepair || combined.Encode() != remoteDoc.Encode() || (!snapshot.Exists && combined.Profiles.Count > 0));
         if (shouldUpload)
         {
             await _dav.UploadDevicesAsync(snapshot, combined, ct).ConfigureAwait(false);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading;
@@ -47,9 +48,9 @@ public sealed class ScrcpySyncCoordinator
 
         ct.ThrowIfCancellationRequested();
         var localList = _localProfiles.LoadAll();
-        var snapshot = await _dav.DownloadProfilesAsync(ct).ConfigureAwait(false);
+        var snapshot = await _dav.DownloadProfilesAsync(ct, replaceDamaged: mode == ScrcpySyncMode.Upload && localList.Count > 0).ConfigureAwait(false);
         if (!snapshot.Exists && mode == ScrcpySyncMode.Download)
-            throw new WebDavSyncException("WebDAV 上还没有 Scrcpy 配置文件，请先上传。");
+            throw new FileNotFoundException("WebDAV 上还没有 Scrcpy 配置文件，请先上传。");
 
         IReadOnlyList<ScrcpyProfile> combined = mode switch
         {
@@ -60,7 +61,7 @@ public sealed class ScrcpySyncCoordinator
         };
 
         var shouldUpload = mode != ScrcpySyncMode.Download
-            && (ScrcpyProfileCodec.Encode(combined) != ScrcpyProfileCodec.Encode(snapshot.Profiles)
+            && (snapshot.NeedsRepair || ScrcpyProfileCodec.Encode(combined) != ScrcpyProfileCodec.Encode(snapshot.Profiles)
                 || (!snapshot.Exists && combined.Count > 0));
         if (shouldUpload)
         {

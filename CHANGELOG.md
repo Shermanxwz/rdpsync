@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.6 - 2026-12-15
+
+- Remember normal window sizes separately for each saved device on Windows. Keep controls visible in narrow title bars and allow switching overflow tabs from a menu.
+- Show the Android controller keyboard for a fresh editor tap. Match numeric, phone and text layouts, discard stale input connections and keep the manual keyboard button available.
+- Make the remote keyboard an explicit session action on Android and Windows. Restore the phone's settings on handoff and support a time-limited fallback for devices without a virtual USB keyboard.
+- Repair a repeated suffix on otherwise valid WebDAV phone documents. Prevent shorter uploads from leaving old credential bytes and verify every upload by reading it back before recording success.
+
 ## 1.6.5 - 2026-12-15
 
 - Adapt remote phone mirroring to video backlog and control acknowledgements on Android and Windows. Reduce quality during sustained congestion and restore it gradually when the link recovers.

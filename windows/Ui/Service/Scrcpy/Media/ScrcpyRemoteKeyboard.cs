@@ -11,7 +11,8 @@ namespace _1RM.Service.Scrcpy.Media;
 /// preference belongs to the link and survives replacement of the video server.
 /// UI callers only enqueue work. Reads and restoration are serialized.
 /// </summary>
-internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Action notifyFailure)
+internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Action notifyFailure,
+    Func<Task<IDisposable>>? acquireLease = null)
 {
     private const string Key = "secure show_ime_with_hard_keyboard";
     private const int KeyboardId = 1;
@@ -33,12 +34,17 @@ internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Act
     private volatile bool _retired;
     private bool _suppressed;
     private string? _original;
+    private IDisposable? _lease;
+    private volatile bool _software;
+    private volatile bool _reveal;
 
-    public Task Update(bool local, Func<byte[], bool>? stream)
+    public Task Update(bool local, Func<byte[], bool>? stream, bool reveal = false)
     {
         lock (_gate)
         {
             if (_retired) return _work;
+            _software = stream == null;
+            _reveal = !local && reveal;
             _local = local;
             if (local && stream != null && _send != stream)
                 stream(ScrcpyControlWriter.EncodeUhidCreate(KeyboardId, 0x18d1, 0x4ee7,
@@ -69,12 +75,30 @@ internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Act
             await prior.ConfigureAwait(false);
             try
             {
-                if (_retired || !_local)
+                if (_retired || !_local || !_software)
+                {
+                    var priorLease = _lease;
+                    _lease = null;
+                    priorLease?.Dispose();
+                }
+                if (_retired || !_local || _software)
                 {
                     if (_original == "1") await Write($"settings put {Key} 1").ConfigureAwait(false);
                     if (_original == "null") await Write($"settings delete {Key}").ConfigureAwait(false);
                     _original = null;
                     _suppressed = false;
+                    if (_retired) return;
+                    if (_local && _software && _lease == null)
+                    {
+                        if (acquireLease == null) throw new IOException("No keyboard control stream.");
+                        _lease = await acquireLease().ConfigureAwait(false);
+                    }
+                    else if (!_local && _reveal)
+                    {
+                        _reveal = false;
+                        var result = await shell(ScrcpyImeLease.Script("show")).ConfigureAwait(false);
+                        if (result.Trim() != "OK") throw new IOException("Keyboard request failed.");
+                    }
                 }
                 else if (!_suppressed)
                 {

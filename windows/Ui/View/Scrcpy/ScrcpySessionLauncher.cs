@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using _1RM.Service;
+using _1RM.Service.Locality;
 using _1RM.Service.Scrcpy;
 using _1RM.Service.Scrcpy.Adb;
 using _1RM.Service.Scrcpy.Media;
@@ -74,6 +75,7 @@ internal static class ScrcpySessionLauncher
             {
                 Owner = owner,
             };
+            SessionWindowSizes.AttachStandalone(win, "SCRCPY-FILES", profile.Id);
             win.Closed += (_, _) => controller.Dispose();
             win.Show();
         }

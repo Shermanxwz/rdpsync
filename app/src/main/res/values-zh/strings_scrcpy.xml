@@ -29,6 +29,9 @@
     <string name="scrcpy_sync_configure_dav">请先在设置中配置 WebDAV。</string>
     <string name="scrcpy_sync_done">已同步 %1$d 台远程手机。</string>
     <string name="scrcpy_sync_done_passwords">已同步 %1$d 台远程手机（含 %2$d 项密码）。</string>
+    <string name="scrcpy_sync_damaged">远程手机同步文件损坏。请在本机列表完整的设备上选择上传以恢复。</string>
+    <string name="scrcpy_sync_unverified">未能确认上传结果。本机数据已保留，请稍后重新同步。</string>
+    <string name="scrcpy_sync_conflict">云端远程手机配置已变更，请重新同步。</string>
     <string name="scrcpy_sync_failed">同步失败：%1$s</string>
 
     <!-- Wireless Pairing Dialog -->
@@ -122,13 +125,14 @@
     <string name="scrcpy_hud_scale_fill">铺满</string>
     <string name="scrcpy_hud_stats">帧率</string>
     <string name="scrcpy_hud_disconnect">断开连接</string>
+    <string name="scrcpy_ime_show_failed">请轻点被控端输入框以显示远端键盘。</string>
     <string name="scrcpy_ime_fallback">这台设备可能同时显示远端键盘，可手动收起。</string>
-    <string name="scrcpy_hud_local_ime_on">用远端键盘</string>
-    <string name="scrcpy_hud_local_ime_off">用本机键盘</string>
+    <string name="scrcpy_hud_local_ime_on">唤起远端键盘</string>
+    <string name="scrcpy_hud_local_ime_off">切回本机键盘</string>
     <string name="scrcpy_ime_direct_active">本机键盘</string>
     <string name="scrcpy_ime_paste">粘贴</string>
     <string name="scrcpy_ime_enter">回车</string>
-    <string name="scrcpy_ime_switch_remote">远端键盘</string>
+    <string name="scrcpy_ime_switch_remote">唤起远端</string>
     <string name="scrcpy_hud_torch">闪光灯</string>
     <string name="scrcpy_hud_zoom_in">放大</string>
     <string name="scrcpy_hud_zoom_out">缩小</string>

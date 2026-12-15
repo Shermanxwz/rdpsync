@@ -45,6 +45,7 @@ namespace _1RM.View.Host
         private void ItemsOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
             RaisePropertyChanged(nameof(BtnCloseAllVisibility));
+            View.UpdateHeaderLayout();
             if (Items.Count == 0)
             {
                 View.Hide();
@@ -118,6 +119,8 @@ namespace _1RM.View.Host
                         _selectedItem.PropertyChanged += SelectedItemOnPropertyChanged;
                     if (_selectedItem != null)
                     {
+                        View.UpdateHeaderLayout();
+                        View.RestoreDeviceSize(_selectedItem.Content.ProtocolServer);
                         SetTitle();
                         _selectedItem.Content.OnCanResizeNowChanged += OnCanResizeNowChanged;
 
@@ -258,6 +261,9 @@ namespace _1RM.View.Host
                 }, o => this.SelectedItem != null && (this.SelectedItem.Content?.CanFullScreen ?? false));
             }
         }
+
+        private RelayCommand? _cmdOpenTabList;
+        public RelayCommand CmdOpenTabList => _cmdOpenTabList ??= new RelayCommand(o => View.OpenTabList(o));
 
         private RelayCommand? _cmdInvokeLauncher;
         public RelayCommand CmdInvokeLauncher

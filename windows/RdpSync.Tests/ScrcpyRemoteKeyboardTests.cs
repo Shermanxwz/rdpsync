@@ -15,6 +15,37 @@ public sealed class ScrcpyRemoteKeyboardTests
     private const string Key = "secure show_ime_with_hard_keyboard";
 
     [TestMethod]
+    public async Task SoftwareControlReleasesBeforeExplicitRequestAndRestoresOnExit()
+    {
+        var events = new List<string>();
+        var outputs = new List<MemoryStream>();
+        var keyboard = new ScrcpyRemoteKeyboard(command =>
+        {
+            StringAssert.Contains(command, "key=show_ime_with_hard_keyboard");
+            Assert.AreEqual("stop\n", System.Text.Encoding.ASCII.GetString(outputs[0].ToArray()));
+            events.Add("show");
+            return Task.FromResult("OK");
+        }, () => Assert.Fail("Unexpected keyboard failure"), () =>
+        {
+            events.Add("lease");
+            var wire = new MemoryStream();
+            outputs.Add(wire);
+            var input = new MemoryStream("RD"u8.ToArray());
+            return Task.FromResult<IDisposable>(new ScrcpyImeLease(input, input, wire, () => Assert.Fail()));
+        });
+        await keyboard.Update(false, null);
+        await keyboard.Update(true, null);
+        await keyboard.Update(true, null);
+        await keyboard.Update(false, null, reveal: true);
+        await keyboard.Update(false, null);
+        await keyboard.Update(true, null);
+        await keyboard.Retire();
+        CollectionAssert.AreEqual(new[] { "lease", "show", "lease" }, events);
+        Assert.AreEqual("stop\n", System.Text.Encoding.ASCII.GetString(outputs[1].ToArray()));
+        StringAssert.Contains(ScrcpyImeLease.Script("lease"), "trap restore EXIT");
+    }
+
+    [TestMethod]
     public async Task ReattachOnNewStreamOnlyAndRestoreExactlyOnce()
     {
         foreach (var original in new[] { "1", "0", "null" })

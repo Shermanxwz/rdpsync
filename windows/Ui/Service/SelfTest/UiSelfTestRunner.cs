@@ -62,8 +62,26 @@ namespace _1RM.Service.SelfTest
             try
             {
                 Ensure(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
-                    && Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows"
-                    && Guid.TryParseExact(Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD"), "N", out _),
+                    && Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows",
+                    "The UI fixture requires a hosted Windows runner.");
+                if (Environment.GetEnvironmentVariable("RDPSYNC_TEST_WINDOWS_ONLY") == "1")
+                {
+                    report["stage"] = "per-device-sizes";
+                    await WaitUiSettledAsync(300);
+                    var profile = new ScrcpyProfile
+                    {
+                        Id = Guid.NewGuid().ToString("D"), Name = "Test A",
+                        ConnectionMode = ScrcpyConnectionMode.Tcp, AdbHost = "127.0.0.1", AdbPort = 5555
+                    };
+                    await VerifySessionWindowsAsync(profile,
+                        profile with { Id = Guid.NewGuid().ToString("D"), Name = "Test B" }, fullReportDir);
+                    report["perDeviceWindowSizes"] = true;
+                    report["ok"] = true;
+                    File.WriteAllText(Path.Combine(fullReportDir, "windows-report.json"), report.ToString(), Encoding.UTF8);
+                    App.Close(0);
+                    return;
+                }
+                Ensure(Guid.TryParseExact(Environment.GetEnvironmentVariable("RDPSYNC_TEST_RDP_PASSWORD"), "N", out _),
                     "A disposable Windows desktop fixture is required.");
                 webDavServer.Start();
 
@@ -874,6 +892,14 @@ namespace _1RM.Service.SelfTest
                 report["error"] = ex.GetType().Name;
                 report["location"] = ex.TargetSite?.Name;
                 report["inner"] = ex.GetBaseException().GetType().Name;
+                if ((string?)report["stage"] == "per-device-sizes")
+                {
+                    // This fixture uses synthetic profiles and never opens the network.
+                    report["windowFailure"] = ex.GetBaseException().Message;
+                    report["methods"] = new JArray(new System.Diagnostics.StackTrace(ex.GetBaseException(), true)
+                        .GetFrames().Take(12).Select(f => f.GetMethod()?.DeclaringType?.Name + "." +
+                            f.GetMethod()?.Name + "@" + f.GetFileLineNumber()));
+                }
                 report["completedSteps"] = steps.Count;
                 report["completedAtUtc"] = DateTime.UtcNow.ToString("O");
                 File.WriteAllText(Path.Combine(fullReportDir, "ui-acceptance-report.json"), report.ToString(Formatting.Indented), Encoding.UTF8);
@@ -885,6 +911,108 @@ namespace _1RM.Service.SelfTest
         {
             if (!condition)
                 throw new InvalidOperationException("UI Self-Test Assertion Failed: " + message);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        private static extern IntPtr SendSizingMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+
+        private static async Task VerifySessionWindowsAsync(ScrcpyProfile a, ScrcpyProfile b, string output)
+        {
+            var first = a with { Name = "Office · Long device title for a narrow portrait window" };
+            var second = b with { Name = "Workstation · 远程会话窗口自适应" };
+            static async Task Resize(TabWindowView win, int width, int height)
+            {
+                var handle = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+                SendSizingMessage(handle, 0x0231, IntPtr.Zero, IntPtr.Zero);
+                win.Width = width;
+                win.Height = height;
+                await WaitUiSettledAsync(100);
+                SendSizingMessage(handle, 0x0232, IntPtr.Zero, IntPtr.Zero);
+            }
+
+            static void Check(TabWindowView win, double width, double height)
+            {
+                Ensure(Math.Abs(win.ActualWidth - width) <= 1 && Math.Abs(win.ActualHeight - height) <= 1,
+                    $"Unexpected window bounds {win.ActualWidth} x {win.ActualHeight}, expected {width} x {height}");
+            }
+
+            static void CheckHeader(TabWindowView win)
+            {
+                var tabs = win.TabablzControl;
+                var headers = (System.Windows.Controls.ItemsControl)tabs.Template.FindName("PART_HeaderItemsControl", tabs);
+                var buttons = win.CaptionCommands;
+                var x = headers.TranslatePoint(new Point(0, 0), win).X;
+                var b = buttons.TranslatePoint(new Point(0, 0), win).X;
+                Ensure(headers.ActualWidth > 0 && headers.ActualWidth <= win.HeaderViewportLimit + 1 &&
+                    (x + headers.ActualWidth <= b + 1 || b + buttons.ActualWidth <= x + 1),
+                    $"Tab strip {x} + {headers.ActualWidth} overlaps caption {b} + {buttons.ActualWidth}.");
+                var selected = headers.ItemContainerGenerator.ContainerFromItem(win.GetViewModel().SelectedItem) as FrameworkElement;
+                Ensure(selected != null && selected.ActualWidth > 0, "Missing selected tab header.");
+                var left = selected!.TranslatePoint(new Point(), headers).X;
+                Ensure(left >= -1 && left + selected.ActualWidth <= headers.ActualWidth + 1,
+                    $"Selected title clipped at {left} + {selected.ActualWidth} of {headers.ActualWidth}.");
+            }
+
+            static async Task<(TabWindowView view, ScrcpyTabHost host)> Open(ScrcpyProfile p)
+            {
+                var host = new ScrcpyTabHost(p, previewMode: true);
+                var view = new TabWindowView(host.ProtocolServer);
+                view.Show();
+                view.GetViewModel().AddItem(new TabItemViewModel(host, p.Name));
+                host.RenderSyntheticPhoneFrameForPreview();
+                await WaitUiSettledAsync(160);
+                return (view, host);
+            }
+
+            static void Release(TabWindowView window, params ScrcpyTabHost[] hosts)
+            {
+                window.GetViewModel().Items.Clear();
+                window.Close();
+                foreach (var h in hosts) h.Close();
+            }
+
+            var (one, firstHost) = await Open(first);
+            await Resize(one, 388, 572);
+            var (two, secondHost) = await Open(second);
+            await Resize(two, 688, 464);
+            Check(one, 388, 572);
+            one.WindowState = WindowState.Maximized;
+            await WaitUiSettledAsync(100);
+            one.WindowState = WindowState.Normal;
+            await WaitUiSettledAsync(100);
+            Check(one, 388, 572);
+            Release(two, secondHost);
+            Release(one, firstHost);
+
+            var (restored, hostA) = await Open(first with { Name = first.Name + " · renamed" });
+            var hostB = new ScrcpyTabHost(second, previewMode: true);
+            try
+            {
+                Check(restored, 388, 572);
+                CheckHeader(restored);
+                CaptureWindowPng(restored, Path.Combine(output, "25b-narrow-window.png"));
+                var model = restored.GetViewModel();
+                var tabA = model.SelectedItem!;
+                model.AddItem(new TabItemViewModel(hostB, second.Name));
+                hostB.RenderSyntheticPhoneFrameForPreview();
+                await WaitUiSettledAsync(200);
+                Check(restored, 688, 464);
+                CheckHeader(restored);
+                model.SelectedItem = tabA;
+                await WaitUiSettledAsync(200);
+                Check(restored, 388, 572);
+                CheckHeader(restored);
+                CaptureWindowPng(restored, Path.Combine(output, "25c-narrow-tabs.png"));
+                var disk = new LocalityService();
+                var work = new Size(1920, 1080);
+                Ensure(disk.SessionWindowSize(SessionWindowSizes.Key(hostA.ProtocolServer), work, true) == new Size(388, 572) &&
+                       disk.SessionWindowSize(SessionWindowSizes.Key(hostB.ProtocolServer), work, true) == new Size(688, 464),
+                    "Window sizes did not persist independently.");
+            }
+            finally
+            {
+                Release(restored, hostA, hostB);
+            }
         }
 
         private static async Task<JObject> ExercisePhoneAsync(ScrcpyProfile phone, string output,

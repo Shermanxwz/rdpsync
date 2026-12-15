@@ -41,9 +41,7 @@ namespace _1RM.Service.Locality
         public WindowState MainWindowState = WindowState.Normal;
         public double TabWindowTop = -1;
         public double TabWindowLeft = -1;
-        public double TabWindowWidth = 800;
-        public double TabWindowHeight = 600;
-        public WindowState TabWindowState = WindowState.Normal;
+        public Dictionary<string, SessionSize> SessionWindows = new();
         public WindowStyle TabWindowStyle = WindowStyle.SingleBorderWindow;
         public int FtpColumnFileNameLength = -1;
         public int FtpColumnFileTimeLength = -1;
@@ -179,43 +177,15 @@ namespace _1RM.Service.Locality
             }
         }
 
-        public double TabWindowWidth
-        {
-            get => _localitySettings.TabWindowWidth;
-            set
-            {
-                if (Math.Abs(_localitySettings.TabWindowWidth - value) > 0.001)
-                {
-                    _localitySettings.TabWindowWidth = value;
-                    Save();
-                }
-            }
-        }
+        internal Size SessionWindowSize(string? key, Size work, bool phone)
+            => SessionWindowSizes.Resolve(_localitySettings.SessionWindows ??= new(), key, work, phone);
 
-        public double TabWindowHeight
-        {
-            get => _localitySettings.TabWindowHeight;
-            set
-            {
-                if (Math.Abs(_localitySettings.TabWindowHeight - value) > 0.001)
-                {
-                    _localitySettings.TabWindowHeight = value;
-                    Save();
-                }
-            }
-        }
+        internal Size StandaloneWindowSize(string key, Size work, Size fallback)
+            => SessionWindowSizes.Resolve(_localitySettings.SessionWindows ??= new(), key, work, fallback);
 
-        public WindowState TabWindowState
+        internal void RememberSessionWindow(string? key, Size size)
         {
-            get => _localitySettings.TabWindowState;
-            set
-            {
-                if (_localitySettings.TabWindowState != value)
-                {
-                    _localitySettings.TabWindowState = value;
-                    Save();
-                }
-            }
+            if (SessionWindowSizes.Remember(_localitySettings.SessionWindows ??= new(), key, size)) Save();
         }
 
         public WindowStyle TabWindowStyle

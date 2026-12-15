@@ -29,6 +29,9 @@
     <string name="scrcpy_sync_configure_dav">Configure WebDAV in Settings first.</string>
     <string name="scrcpy_sync_done">Synced %1$d remote phones.</string>
     <string name="scrcpy_sync_done_passwords">Synced %1$d remote phones (%2$d passwords).</string>
+    <string name="scrcpy_sync_damaged">The remote phone file is damaged. Upload from a device with a complete local list to restore it.</string>
+    <string name="scrcpy_sync_unverified">Upload could not be verified. Local data is unchanged. Sync again later.</string>
+    <string name="scrcpy_sync_conflict">The remote phone list changed. Sync again.</string>
     <string name="scrcpy_sync_failed">Sync failed: %1$s</string>
 
     <!-- Wireless Pairing Dialog -->
@@ -122,13 +125,14 @@
     <string name="scrcpy_hud_scale_fill">Fill</string>
     <string name="scrcpy_hud_stats">Stats</string>
     <string name="scrcpy_hud_disconnect">Disconnect</string>
+    <string name="scrcpy_ime_show_failed">Tap a field on the remote device to open its keyboard.</string>
     <string name="scrcpy_ime_fallback">This device may also show its own keyboard. Hide it manually if needed.</string>
-    <string name="scrcpy_hud_local_ime_on">Use remote</string>
+    <string name="scrcpy_hud_local_ime_on">Show remote</string>
     <string name="scrcpy_hud_local_ime_off">Use local</string>
     <string name="scrcpy_ime_direct_active">Local keyboard</string>
     <string name="scrcpy_ime_paste">Paste</string>
     <string name="scrcpy_ime_enter">Enter</string>
-    <string name="scrcpy_ime_switch_remote">Remote</string>
+    <string name="scrcpy_ime_switch_remote">Show remote</string>
     <string name="scrcpy_hud_torch">Torch</string>
     <string name="scrcpy_hud_zoom_in">Zoom +</string>
     <string name="scrcpy_hud_zoom_out">Zoom -</string>

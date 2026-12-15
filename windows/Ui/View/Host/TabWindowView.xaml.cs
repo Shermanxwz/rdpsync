@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using _1RM.Model.Protocol.Base;
 using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Utils;
@@ -17,6 +18,60 @@ namespace _1RM.View.Host
     {
         public const double TITLE_BAR_HEIGHT = 30;
 
+        public static readonly DependencyProperty CaptionButtonWidthProperty = DependencyProperty.Register(
+            nameof(CaptionButtonWidth), typeof(double), typeof(TabWindowView), new PropertyMetadata(45d));
+        public static readonly DependencyProperty CaptionGroupWidthProperty = DependencyProperty.Register(
+            nameof(CaptionGroupWidth), typeof(double), typeof(TabWindowView), new PropertyMetadata(140d));
+        public static readonly DependencyProperty HeaderViewportLimitProperty = DependencyProperty.Register(
+            nameof(HeaderViewportLimit), typeof(double), typeof(TabWindowView), new PropertyMetadata(300d));
+        public double HeaderViewportLimit => (double)GetValue(HeaderViewportLimitProperty);
+        public static readonly DependencyProperty TabWidthLimitProperty = DependencyProperty.Register(
+            nameof(TabWidthLimit), typeof(double), typeof(TabWindowView), new PropertyMetadata(300d));
+        public double CaptionButtonWidth => (double)GetValue(CaptionButtonWidthProperty);
+        public double CaptionGroupWidth => (double)GetValue(CaptionGroupWidthProperty);
+        public double TabWidthLimit => (double)GetValue(TabWidthLimitProperty);
+        private bool _revealQueued;
+
+        internal void UpdateHeaderLayout()
+        {
+            if (!IsLoaded || Vm == null) return;
+            var button = ActualWidth < 420 ? 26d : ActualWidth < 620 ? 34d : 45d;
+            var many = Vm.Items.Count > 1;
+            // Both title bar placements reserve the same space for the window buttons.
+            SetValue(CaptionButtonWidthProperty, button);
+            SetValue(CaptionGroupWidthProperty, button * 3 + 5);
+            var available = ActualWidth - (many ? 5 : 4) * button - 5 - 30 - 25 - (many ? 24 : 0) - 12;
+            // Reserve real space for both button groups even if the tab canvas
+            // reports the sum of every item's width while the window is shrinking.
+            var viewport = Math.Max(70, Math.Floor(available));
+            SetValue(HeaderViewportLimitProperty, viewport);
+            SetValue(TabWidthLimitProperty, Math.Min(viewport, 320));
+            if (_revealQueued) return;
+            _revealQueued = true;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                _revealQueued = false;
+                if (!IsLoaded || Vm.SelectedItem == null) return;
+                var headers = TabablzControl.Template?.FindName("PART_HeaderItemsControl", TabablzControl) as ItemsControl;
+                if (headers?.ItemContainerGenerator.ContainerFromItem(Vm.SelectedItem) is FrameworkElement item)
+                    item.BringIntoView();
+            }));
+        }
+
+        internal void OpenTabList(object? sender)
+        {
+            if (sender is not Button button) return;
+            var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var tab in Vm.Items)
+            {
+                var entry = new MenuItem { Header = new TextBlock { Text = tab.DisplayName,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 320 }, IsChecked = tab == Vm.SelectedItem };
+                entry.Click += (_, _) => { if (Vm.Items.Contains(tab)) Vm.SelectedItem = tab; };
+                menu.Items.Add(entry);
+            }
+            menu.IsOpen = true;
+        }
+
         protected readonly TabWindowViewModel Vm;
         public string Token => Vm.Token;
 
@@ -26,7 +81,12 @@ namespace _1RM.View.Host
 
 
 
-        public TabWindowView()
+        private string? _activeSizeKey;
+        private bool _restoreAfterMaximize;
+
+        public TabWindowView() : this(null) { }
+
+        internal TabWindowView(ProtocolBase? initialDevice)
         {
             InitializeComponent();
             Vm = new TabWindowViewModel(this);
@@ -36,10 +96,14 @@ namespace _1RM.View.Host
             this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             this.WindowStyle = WindowStyle.SingleBorderWindow;
 
+            SessionWindowSizes.Track(this, () => _activeSizeKey);
+            SizeChanged += (_, _) => UpdateHeaderLayout();
             Focusable = true;
             this.Loaded += (_, _) =>
             {
-                InitWindowSizeOnLoaded();
+                RestoreDeviceSize(initialDevice ?? Vm.SelectedItem?.Content.ProtocolServer, initial: true);
+                initialDevice = null;
+                UpdateHeaderLayout();
                 TimerInitOnLoaded();
                 _myHandle = new WindowInteropHelper(this).Handle;
                 Keyboard.Focus(this);
@@ -47,17 +111,6 @@ namespace _1RM.View.Host
                 _hwndSource = System.Windows.Interop.HwndSource.FromHwnd(_myHandle);
                 _wndProcHook = new System.Windows.Interop.HwndSourceHook(AdditionalWndProc);
                 _hwndSource?.AddHook(_wndProcHook);
-
-                // remember window size when size changed
-                SizeChanged += (_, _) =>
-                {
-                    if (this.WindowState == WindowState.Normal)
-                    {
-                        IoC.Get<LocalityService>().TabWindowWidth = this.ActualWidth;
-                        IoC.Get<LocalityService>().TabWindowHeight = this.ActualHeight;
-                    }
-                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                };
 
                 // remember window pos when size changed
                 OnDragEnd += () =>
@@ -81,7 +134,8 @@ namespace _1RM.View.Host
                         return;
                     }
                     Vm?.SelectedItem?.Content?.ToggleAutoResize(true);
-                    IoC.Get<LocalityService>().TabWindowState = this.WindowState;
+                    if (WindowState == WindowState.Normal && _restoreAfterMaximize)
+                        RestoreDeviceSize(Vm.SelectedItem?.Content.ProtocolServer);
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 };
 
@@ -126,10 +180,6 @@ namespace _1RM.View.Host
                     this.ShowInTaskbar = true;
                 };
 
-                if (IoC.Get<LocalityService>().TabWindowState != System.Windows.WindowState.Minimized)
-                {
-                    this.WindowState = IoC.Get<LocalityService>().TabWindowState;
-                }
             };
         }
 
@@ -160,52 +210,39 @@ namespace _1RM.View.Host
             return IntPtr.Zero;
         }
 
-        private void InitWindowSizeOnLoaded()
+        internal void RestoreDeviceSize(ProtocolBase? device, bool initial = false)
         {
-            var screenEx = DisplayArea.GetCurrentScreenBySystemPosition(DisplayArea.GetMouseSystemPosition());
-            var leftTopOfCurrentScreen = new Point(screenEx.VirtualWorkingArea.X, screenEx.VirtualWorkingArea.Y);
-            var rightBottomOfCurrentScreen = new Point(screenEx.VirtualWorkingArea.X + screenEx.VirtualWorkingArea.Width, screenEx.VirtualWorkingArea.Y + screenEx.VirtualWorkingArea.Height);
-            if (WindowState == System.Windows.WindowState.Maximized)
-            {
+            if (!initial && !IsLoaded) return;
+            var key = SessionWindowSizes.Key(device);
+            if (!initial && key == _activeSizeKey && !_restoreAfterMaximize) return;
+            _activeSizeKey = key;
 
-            }
-            else
+            _restoreAfterMaximize = WindowState != WindowState.Normal;
+            if (_restoreAfterMaximize || (!initial && key == null)) return;
+
+            var settings = IoC.Get<LocalityService>();
+            var area = DisplayArea.GetCurrentScreen(initial ? null : this).VirtualWorkingArea;
+            var size = settings.SessionWindowSize(key, area.Size, device is ScrcpyProtocolAdapter);
+            var left = initial ? settings.TabWindowLeft : Left;
+            var top = initial ? settings.TabWindowTop : Top;
+            if (initial) WindowStartupLocation = WindowStartupLocation.Manual;
+            Width = size.Width;
+            Height = size.Height;
+            if (!double.IsFinite(left) || !double.IsFinite(top) || (left == -1 && top == -1) ||
+                left >= area.Right || left + Width <= area.Left || top < area.Top || top >= area.Bottom)
             {
-                this.WindowStartupLocation = WindowStartupLocation.Manual;
-                this.Width = IoC.Get<LocalityService>().TabWindowWidth;
-                this.Height = IoC.Get<LocalityService>().TabWindowHeight;
-                // check current screen size
-                if (IoC.Get<LocalityService>().TabWindowTop <= leftTopOfCurrentScreen.Y - TITLE_BAR_HEIGHT                                // check if the title bar outside the screen.
-                    || IoC.Get<LocalityService>().TabWindowTop > rightBottomOfCurrentScreen.Y                                             // check if the title bar outside the screen.
-                    || IoC.Get<LocalityService>().TabWindowLeft > rightBottomOfCurrentScreen.X                                            // check if the title bar outside the screen.
-                    || IoC.Get<LocalityService>().TabWindowLeft + IoC.Get<LocalityService>().TabWindowWidth < leftTopOfCurrentScreen.X              // check if the title bar outside the screen.
-                    || IoC.Get<LocalityService>().TabWindowTop + IoC.Get<LocalityService>().TabWindowHeight / 2 < leftTopOfCurrentScreen.Y          // check if the center of tab window local in current screen
-                    || IoC.Get<LocalityService>().TabWindowTop + IoC.Get<LocalityService>().TabWindowHeight / 2 > rightBottomOfCurrentScreen.Y      // check if the center of tab window local in current screen
-                    || IoC.Get<LocalityService>().TabWindowLeft + IoC.Get<LocalityService>().TabWindowWidth / 2 < leftTopOfCurrentScreen.X          // check if the center of tab window local in current screen
-                    || IoC.Get<LocalityService>().TabWindowLeft + IoC.Get<LocalityService>().TabWindowWidth / 2 > rightBottomOfCurrentScreen.X      // check if the center of tab window local in current screen
-                   )
-                {
-                    // default width & height
-                    if (this.Width >= screenEx.VirtualWorkingArea.Width)
-                        this.Width = Math.Min(screenEx.VirtualWorkingArea.Width * 0.8, this.Width * 0.8);
-                    if (this.Height >= screenEx.VirtualWorkingArea.Height)
-                        this.Height = Math.Min(screenEx.VirtualWorkingArea.Height * 0.8, this.Height * 0.8);
-                    // default top & left
-                    this.Top = screenEx.VirtualWorkingAreaCenter.Y - this.Height / 2;
-                    this.Left = screenEx.VirtualWorkingAreaCenter.X - this.Width / 2;
-                }
-                else
-                {
-                    this.Top = IoC.Get<LocalityService>().TabWindowTop;
-                    this.Left = IoC.Get<LocalityService>().TabWindowLeft;
-                }
+                left = area.X + (area.Width - Width) / 2;
+                top = area.Y + (area.Height - Height) / 2;
             }
+            Left = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - Width));
+            Top = Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - Height));
         }
 
         protected virtual void TabablzControl_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (Vm?.SelectedItem?.Content != null)
             {
+                UpdateHeaderLayout();
                 this.Icon = IoC.Get<ConfigurationService>().General.ShowSessionIconInSessionWindow ?
                     Vm.SelectedItem.Content.ProtocolServer.IconImg : null;
             }

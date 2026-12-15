@@ -112,13 +112,31 @@ jobs:
           $publishDir = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64"
           $distDir = Join-Path $env:RUNNER_TEMP "dist"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          $zipName = "RdpSync-v1.6.5-win-x64-portable.zip"
+          $zipName = "RdpSync-v1.6.6-win-x64-portable.zip"
           $zipPath = Join-Path $distDir $zipName
           $shaPath = Join-Path $distDir "$zipName.sha256"
           Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force
           $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zipName" | Set-Content -LiteralPath $shaPath -Encoding ascii -NoNewline
           Write-Host ("Packaged {0} ({1} bytes) sha256={2}" -f $zipName, (Get-Item $zipPath).Length, $hash)
+
+      - name: Check narrow WPF tabs and per-device window restore
+        env:
+          RDPSYNC_TEST_WINDOWS_ONLY: '1'
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'rdpsync-e2e-report'
+          $data = Join-Path $env:RUNNER_TEMP 'window-test-data'
+          New-Item -Type Directory -Force -Path $data, $report | Out-Null
+          $exe = Join-Path $env:RUNNER_TEMP 'publish\RdpSync-win-x64\RdpSync.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList @('--data-dir', $data, '--ui-self-test', $report) -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Window test timed out' }
+          if ($p.ExitCode -ne 0) {
+            Get-Content (Join-Path $report 'ui-acceptance-report.json') -ErrorAction SilentlyContinue
+            throw 'Window test failed'
+          }
+          $check = Get-Content (Join-Path $report 'windows-report.json') -Raw | ConvertFrom-Json
+          if (!$check.perDeviceWindowSizes) { throw 'Missing per-device test' }
 
       - name: Ensure the disposable Windows runner has the WebView2 Runtime
         shell: pwsh
@@ -180,7 +198,7 @@ jobs:
           Write-Host $reportRaw
 
           $report = $reportRaw | ConvertFrom-Json
-          if ($report.version -ne "1.6.5") { throw "Unexpected desktop version: $($report.version)" }
+          if ($report.version -ne "1.6.6") { throw "Unexpected desktop version: $($report.version)" }
           $phoneEdit = @($report.steps | Where-Object { $_.step -eq 'phone-tab-edit' -and $_.ok -and $_.saveAndCancel })
           if ($phoneEdit.Count -ne 1) { throw "Missing phone tab menu edit, save and cancel check." }
           $phoneIme = @($report.steps | Where-Object { $_.step -eq '25a-remote-phone-playback' -and $_.ok -and $_.keyboardHandoff })
@@ -221,6 +239,8 @@ jobs:
             "24a-scrcpy-add-modal-dark.png",
             "25-scrcpy-session-live-dark.png",
             "25a-scrcpy-playback-dark.png",
+            "25b-narrow-window.png",
+            "25c-narrow-tabs.png",
             "26-scrcpy-file-explorer-dark.png",
             "27-scrcpy-fullscreen-orb-dark.png"
           )) {
@@ -266,6 +286,9 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/24a-scrcpy-add-modal-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/25-scrcpy-session-live-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/25a-scrcpy-playback-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/windows-report.json
+            ${{ runner.temp }}/rdpsync-e2e-report/25b-narrow-window.png
+            ${{ runner.temp }}/rdpsync-e2e-report/25c-narrow-tabs.png
             ${{ runner.temp }}/rdpsync-e2e-report/26-scrcpy-file-explorer-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/27-scrcpy-fullscreen-orb-dark.png
           if-no-files-found: warn
@@ -274,6 +297,6 @@ jobs:
         with:
           name: rdpsync-windows-portable-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            ${{ runner.temp }}/dist/RdpSync-v1.6.5-win-x64-portable.zip
-            ${{ runner.temp }}/dist/RdpSync-v1.6.5-win-x64-portable.zip.sha256
+            ${{ runner.temp }}/dist/RdpSync-v1.6.6-win-x64-portable.zip
+            ${{ runner.temp }}/dist/RdpSync-v1.6.6-win-x64-portable.zip.sha256
           if-no-files-found: error

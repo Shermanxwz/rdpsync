@@ -75,6 +75,8 @@
 
             <!--Tab header item Template-->
             <Style x:Key="DragableTabHeaderItemStyle" TargetType="{x:Type dragablz:DragablzItem}">
+                <Setter Property="MaxWidth" Value="{Binding TabWidthLimit, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" />
+                <Setter Property="ClipToBounds" Value="True" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}"></Setter>
                 <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                 <Setter Property="Background" Value="{DynamicResource PrimaryMidBrush}" />
@@ -142,7 +144,7 @@
                                                    VerticalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis"
                                                    MaxWidth="250"
-                                                   MinWidth="40"
+                                                   MinWidth="0" TextWrapping="NoWrap"
                                                    Text="{Binding DisplayName, Mode=OneWay}"></TextBlock>
                                     </Border>
 
@@ -162,7 +164,7 @@
                                         </Thumb.Style>
                                     </Thumb>
 
-                                    <Button Grid.Column="4" Width="13" Height="13" 
+                                    <Button Grid.Column="4" Width="18" Height="22" Padding="0"
                                             Visibility="{Binding Content.SettingsPage.TabHeaderShowReConnectButton, Converter={StaticResource ConverterBool2Visible}}"
                                             Style="{StaticResource ButtonBarAccentStyle}"
                                             Background="Transparent"
@@ -170,7 +172,7 @@
                                             attachProperty:Interaction.OpacityAccent="0.9"
                                             attachProperty:Interaction.BackgroundAccent="Transparent"
                                             ToolTip="{DynamicResource Reconnect}"
-                                            Margin="0 0 5 0"
+                                            Margin="0 0 2 0"
                                             Command="{Binding CmdReconnect}">
                                         <Grid Height="12" Width="12">
                                             <Path Data="M684.032 403.456q-17.408-8.192-15.872-22.016t11.776-22.016q3.072-2.048 19.968-15.872t41.472-33.28q-43.008-49.152-102.4-77.312t-129.024-28.16q-64.512 0-120.832 24.064t-98.304 66.048-66.048 98.304-24.064 120.832q0 63.488 24.064 119.808t66.048 98.304 98.304 66.048 120.832 24.064q53.248 0 100.864-16.896t87.04-47.616 67.584-72.192 41.472-90.624q7.168-23.552 26.624-38.912t46.08-15.36q31.744 0 53.76 22.528t22.016 53.248q0 14.336-5.12 27.648-21.504 71.68-63.488 132.096t-99.84 103.936-128.512 68.096-148.48 24.576q-95.232 0-179.2-35.84t-145.92-98.304-98.304-145.92-36.352-178.688 36.352-179.2 98.304-145.92 145.92-98.304 179.2-36.352q105.472 0 195.584 43.52t153.6 118.272q23.552-17.408 39.424-30.208t19.968-15.872q6.144-5.12 13.312-7.68t13.312 0 10.752 10.752 6.656 24.576q1.024 9.216 2.048 31.232t2.048 51.2 1.024 60.416-1.024 58.88q-1.024 34.816-16.384 50.176-8.192 8.192-24.576 9.216t-34.816-3.072q-27.648-6.144-60.928-13.312t-63.488-14.848-53.248-14.336-29.184-9.728z"
@@ -180,7 +182,7 @@
                                         </Grid>
                                     </Button>
 
-                                    <Button Grid.Column="5" Width="13" Height="13" 
+                                    <Button Grid.Column="5" Width="18" Height="22" Padding="0"
                                             Visibility="{Binding Content.SettingsPage.TabHeaderShowCloseButton, Converter={StaticResource ConverterBool2Visible}}"
                                             Style="{StaticResource ButtonBarAccentStyle}"
                                             Background="Transparent"
@@ -188,7 +190,7 @@
                                             attachProperty:Interaction.OpacityAccent="0.9"
                                             attachProperty:Interaction.BackgroundAccent="Transparent"
                                             ToolTip="{DynamicResource Close}"
-                                            Margin="0 0 5 0"
+                                            Margin="0 0 2 0"
                                             Command="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=host:TabWindowView}, Path=DataContext.CmdClose}"
                                             CommandParameter="{Binding Content.ConnectionId}">
                                         <Grid Height="10" Width="10">
@@ -253,8 +255,8 @@
                             <Grid Background="{DynamicResource PrimaryMidBrush}"
                                   Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}">
                                 <Grid Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Bottom">
-                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                                                  Width="{TemplateBinding ActualWidth}"
+                                    <ScrollViewer x:Name="HeaderViewport" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                                  CanContentScroll="False" ClipToBounds="True"
                                                   Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}"
                                                   VerticalAlignment="Bottom"
                                                   VerticalContentAlignment="Bottom"
@@ -287,12 +289,19 @@
                             <StackPanel Visibility="{Binding SettingsPage.GeneralSettingViewModel.TabWindowCloseButtonOnLeft, Converter={StaticResource ConverterBool2Visible}}"
                                         Orientation="Horizontal"
                                         Background="{DynamicResource PrimaryMidBrush}">
-                                <!--IT ONLY A PLACEHOLDER FOR 6 BUTTONS, 4 * 45 + 5 + 45 * 2(depends on this.SelectedItem.Content?.CanFullScreen & BtnCloseAllVisibility)-->
-                                <Grid Width="140"></Grid>
-                                <Grid Width="45" Visibility="{Binding SelectedItem.Content.CanFullScreen, Converter={StaticResource BooleanToVisibilityConverter}}"></Grid>
-                                <Grid Width="45" Visibility="{Binding BtnCloseAllVisibility}"></Grid>
+                                <Grid Width="{Binding CaptionGroupWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}"/>
+                                <Grid Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Visibility="{Binding SelectedItem.Content.CanFullScreen, Converter={StaticResource BooleanToVisibilityConverter}}"></Grid>
+                                <Grid Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Visibility="{Binding BtnCloseAllVisibility}"></Grid>
                             </StackPanel>
 
+                            <Button Width="24" Height="28" Padding="0" Background="Transparent"
+                                    Style="{StaticResource ButtonBarPrimaryStyle}" Command="{Binding CmdOpenTabList}"
+                                    CommandParameter="{Binding RelativeSource={RelativeSource Self}}"
+                                    ToolTip="切换会话" AutomationProperties.Name="切换会话"
+                                    Visibility="{Binding BtnCloseAllVisibility}">
+                                <Path Width="10" Height="5" Data="M0,0 L5,5 L10,0" Stretch="Fill"
+                                      Stroke="{DynamicResource PrimaryTextBrush}" StrokeThickness="1.6"/>
+                            </Button>
                             <Grid Width="20" Height="20" VerticalAlignment="Center">
                                 <Image Source="/Resources/Image/Logo/logo32.png"></Image>
                             </Grid>
@@ -340,10 +349,9 @@
                                         Visibility="{Binding SettingsPage.GeneralSettingViewModel.TabWindowCloseButtonOnLeft, Converter={StaticResource ConverterBool2VisibleInv}}"
                                         Orientation="Horizontal" HorizontalAlignment="Right"
                                         Background="{DynamicResource PrimaryMidBrush}">
-                                <!--IT ONLY A PLACEHOLDER FOR 5 BUTTONS, 4 * 45 + 5 + 45 * 2(depends on this.SelectedItem.Content?.CanFullScreen & BtnCloseAllVisibility)-->
-                                <Grid Width="140"></Grid>
-                                <Grid Width="45" Visibility="{Binding SelectedItem.Content.CanFullScreen, Converter={StaticResource BooleanToVisibilityConverter}}"></Grid>
-                                <Grid Width="45" Visibility="{Binding BtnCloseAllVisibility}"></Grid>
+                                <Grid Width="{Binding CaptionGroupWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}"/>
+                                <Grid Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Visibility="{Binding SelectedItem.Content.CanFullScreen, Converter={StaticResource BooleanToVisibilityConverter}}"></Grid>
+                                <Grid Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Visibility="{Binding BtnCloseAllVisibility}"></Grid>
                             </StackPanel>
 
                         </Grid>
@@ -396,20 +404,9 @@
                                                                    ItemsOrganiser="{TemplateBinding HeaderItemsOrganiser}"
                                                                    KeyboardNavigation.TabIndex="1" Panel.ZIndex="1"
                                                                    ItemTemplate="{TemplateBinding HeaderItemTemplate}"
-                                                                   FixedItemCount="{TemplateBinding FixedHeaderCount}">
-                                        <dragablz:DragablzItemsControl.MaxWidth>
-                                            <MultiBinding>
-                                                <MultiBinding.Converter>
-                                                    <dragablz:TabablzHeaderSizeConverter Orientation="Horizontal" />
-                                                </MultiBinding.Converter>
-                                                <Binding RelativeSource="{RelativeSource TemplatedParent}" Path="ActualWidth" />
-                                                <Binding RelativeSource="{RelativeSource Self}" Path="ItemsPresenterWidth" />
-                                                <Binding ElementName="PrefixContentControl" Path="ActualWidth" />
-                                                <Binding ElementName="DefaultAddButton" Path="DesiredSize.Width" />
-                                                <Binding ElementName="SuffixContentControl" Path="DesiredSize.Width" />
-                                            </MultiBinding>
-                                        </dragablz:DragablzItemsControl.MaxWidth>
-                                    </dragablz:DragablzItemsControl>
+                                                                   FixedItemCount="{TemplateBinding FixedHeaderCount}"
+                                                                   ClipToBounds="True"
+                                                                   MaxWidth="{Binding HeaderViewportLimit, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" />
                                     <Button Content="Add"
                                             x:Name="DefaultAddButton"
                                             Grid.Column="2"
@@ -459,7 +456,7 @@
 
 
         <!-- Function buttons -->
-        <StackPanel VerticalAlignment="Top">
+        <StackPanel x:Name="CaptionCommands" VerticalAlignment="Top">
             <StackPanel.Style>
                 <Style TargetType="StackPanel">
                     <Setter Property="Orientation" Value="Horizontal" />
@@ -481,7 +478,7 @@
 
             <Button ToolTip="进入全屏"
                     Command="{Binding CmdHostGoFullScreen}"
-                    Width="45" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
+                    Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
                     >
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource ButtonBarPrimaryStyle}">
@@ -504,7 +501,7 @@
 
             <Button ToolTip="{DynamicResource 'Close all'}" 
                     Command="{Binding CmdCloseAll}" 
-                    Width="45" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
+                    Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
                     Style="{StaticResource ButtonBarPrimaryStyle}"
                     attachProperty:Interaction.ForegroundAccent="White"
                     attachProperty:Interaction.BackgroundAccent="Red"
@@ -518,13 +515,13 @@
             </Button>
 
             <Button Command="{Binding CmdGoMinimize}" 
-                    Width="45" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
+                    Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
                     Style="{StaticResource ButtonBarPrimaryStyle}">
                 <Rectangle Width="10" Height="1" Stroke="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType=Button}, Path=Foreground}" StrokeThickness="0.5" />
             </Button>
 
             <Button Command="{Binding CmdGoMaximize}"
-                    Width="45" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
+                    Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
                     >
                 <Button.InputBindings>
                     <MouseBinding Gesture="RightClick" Command="{Binding CmdGoMaximizeF11}" />
@@ -577,7 +574,7 @@
             </Button>
 
             <Button ToolTip="{DynamicResource Close}" 
-                    Width="45" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
+                    Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Top" Background="Transparent"
                     Command="{Binding CmdClose}" 
                     Style="{StaticResource ButtonBarPrimaryStyle}"
                     attachProperty:Interaction.ForegroundAccent="White"

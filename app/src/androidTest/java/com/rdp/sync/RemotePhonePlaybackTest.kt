@@ -56,6 +56,7 @@ import com.rdp.sync.ui.MainActivity
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyEditRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailScreen
+import com.rdp.sync.scrcpy.player.ScrcpyEditorFocus
 import com.rdp.sync.ui.scrcpy.ScrcpyDirectImeView
 import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
 import com.rdp.sync.ui.theme.RdpSyncTheme
@@ -147,6 +148,81 @@ class RemotePhonePlaybackTest {
         compose.onNodeWithText(context.getString(R.string.scrcpy_connect_phone)).assertExists()
     }
 
+    @android.annotation.TargetApi(31)
+    private fun runImeScript(script: String): String {
+        val pipes = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { it.write((script + "\n").toByteArray()) }
+        return ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).bufferedReader().use { it.readText() }
+    }
+
+    @android.annotation.TargetApi(31)
+    private fun verifyKeyboardLease() {
+        fun script(name: String) = instrumentation.targetContext.assets.open("phone-input/$name.sh")
+            .bufferedReader().use { it.readText() }
+        fun attached() = android.view.InputDevice.getDeviceIds().any { id ->
+            val device = android.view.InputDevice.getDevice(id)
+            device?.name?.startsWith("RdpSync-Keyboard-") == true &&
+                device.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        }
+        val keyboard = "secure show_ime_with_hard_keyboard"
+        val before = shell("settings get $keyboard")
+        assertEquals("1", before)
+        try {
+            val command = "exec sh -c '" + script("lease").replace("'", "'\\''") + "'\n"
+            for (clean in listOf(true, false)) {
+                val pipes = instrumentation.uiAutomation.executeShellCommandRw("sh")
+                ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { input ->
+                    ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { output ->
+                        output.write(command.toByteArray())
+                        assertEquals("Lease start", 'R'.code, input.read())
+                        assertEquals("0", shell("settings get $keyboard"))
+                        compose.waitUntil(3_000) { attached() }
+                        output.write("keep\n".toByteArray())
+                        assertEquals("Heartbeat", 'R'.code, input.read())
+                        if (clean) output.write("stop\n".toByteArray())
+                    }
+                    assertEquals("Lease release", 'D'.code, input.read())
+                }
+                assertEquals(before, shell("settings get $keyboard"))
+                compose.waitUntil(3_000) { !attached() }
+            }
+            shell("settings put secure show_ime_with_hard_keyboard 0")
+            assertEquals("OK", runImeScript(script("show")).trim())
+            assertEquals("0", shell("settings get secure show_ime_with_hard_keyboard"))
+            Log.i("RemotePhoneProof", "Remote keyboard request and lease release on stop and EOF verified")
+        } finally {
+            if (before == "null") shell("settings delete $keyboard") else shell("settings put $keyboard $before")
+        }
+    }
+
+    @android.annotation.TargetApi(31)
+    private fun verifyRemoteEditor() {
+        // Use a stock target EditText, independent of the controller's IME bridge.
+        lateinit var field: android.widget.EditText
+        compose.runOnUiThread {
+            field = android.widget.EditText(compose.activity).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            }
+            compose.activity.setContentView(field)
+        }
+        compose.waitUntil(5_000) { field.hasWindowFocus() && field.width > 0 }
+        val location = IntArray(2)
+        compose.runOnUiThread { field.getLocationOnScreen(location) }
+        shell("input -d 0 tap " + (location[0] + field.width / 2) + " " + (location[1] + field.height / 2))
+        compose.waitUntil(8_000) {
+            ViewCompat.getRootWindowInsets(field)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        val fields = runImeScript(ScrcpyEditorFocus.QUERY)
+        val result = ScrcpyEditorFocus.sample(fields, 5_000L)
+        assertTrue("Native keyboard request missing: $result " + fields.take(165) + fields.takeLast(570),
+            result.shouldOpen(null, null, false) && result.inputType == field.inputType)
+        Log.i("RemotePhoneProof", "Stock EditText tap recognized, numeric IME requested")
+        compose.runOnUiThread {
+            field.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(field.windowToken, 0)
+        }
+    }
+
     @Test fun keyboardKeepsVideoSizeAndPansOnlyCoveredTarget() {
         requireFixture()
         val old = shell("settings get secure show_ime_with_hard_keyboard")
@@ -179,10 +255,16 @@ class RemotePhonePlaybackTest {
             compose.waitForIdle()
             val commits = mutableListOf<String>()
             compose.runOnUiThread {
+                editor.useEditorType(android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
                 assertFalse(editor.onCheckIsTextEditor())
                 assertNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
                 editor.onCommitText = { commits.add(it) }
                 editor.showSoftKeyboard()
+                val numeric = android.view.inputmethod.EditorInfo()
+                val replaced = requireNotNull(editor.onCreateInputConnection(numeric))
+                assertEquals(android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL, numeric.inputType)
+                editor.useEditorType(null)
+                assertFalse(replaced.commitText("stale", 1))
                 val ic = requireNotNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
                 assertTrue(ic.setComposingText("ni🙂", 1))
                 assertTrue(ic.deleteSurroundingTextInCodePoints(1, 0))
@@ -228,6 +310,10 @@ class RemotePhonePlaybackTest {
             }
             assertEquals("IME caused remote viewport changes: $sizes", initialCount, sizes.size)
             Log.i("RemotePhoneProof", "IME cycles=3 unchanged viewport=$sizes covered target panned")
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                verifyRemoteEditor()
+                verifyKeyboardLease()
+            }
         } finally {
             if (old == "null") shell("settings delete secure show_ime_with_hard_keyboard")
             else if (old in listOf("0", "1")) shell("settings put secure show_ime_with_hard_keyboard $old")
@@ -463,7 +549,8 @@ class RemotePhonePlaybackTest {
         Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
             "recovered without reconnect. Touch packets=" + peer.touches +
             ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
-        assertEquals("Navigation must not trigger keyboard probes", 0, peer.focusQueries)
+        // Only taps may query. Drags and the full navigation sequence must not open the IME.
+        assertTrue("Unexpected focus polling", peer.focusQueries <= 32)
         assertTrue(peer.keyboardAttached)
         assertEquals(0, peer.imePreference)
         liveKeyboard(view, peer)
@@ -489,6 +576,15 @@ class RemotePhonePlaybackTest {
                 if (w != width || h != height) changed.incrementAndGet()
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) { destroyed.incrementAndGet() }
+        }
+        fun tapField() {
+            val point = IntArray(2)
+            instrumentation.runOnMainSync {
+                view.getLocationOnScreen(point)
+                point[0] += view.width / 2
+                point[1] += view.height / 4
+            }
+            check(shell("input -d 0 tap " + point[0] + " " + point[1]).isEmpty())
         }
         fun tapDock(label: Int) {
             // The remote activity runs on another display of this same emulator.
@@ -544,7 +640,11 @@ class RemotePhonePlaybackTest {
             }
             waitForIme(false)
             repeat(3) { index ->
-                tapDock(R.string.scrcpy_hud_keyboard)
+                if (index == 0) {
+                    peer.showNumber++
+                    peer.editorTapped = true
+                    tapField()
+                } else tapDock(R.string.scrcpy_hud_keyboard)
                 waitForIme(true)
                 tapDock(R.string.scrcpy_ime_enter)
                 checkColor(view, if (index % 2 == 0) Color.MAGENTA else Color.CYAN, peer::assertHealthy)
@@ -553,12 +653,17 @@ class RemotePhonePlaybackTest {
                 assertEquals(0, peer.imePreference)
                 if (index == 0) {
                     tapDock(R.string.scrcpy_ime_switch_remote)
-                    compose.waitUntil(5_000) { !peer.keyboardAttached && peer.imePreference == 1 }
+                    compose.waitUntil(5_000) { !peer.keyboardAttached && peer.imePreference == 1 && peer.requestedRemote == 1 }
                 } else {
                     tapDock(R.string.scrcpy_ime_hide)
                 }
                 waitForIme(false)
             }
+            val queried = peer.focusQueries
+            tapField()
+            compose.waitUntil(5_000) { peer.focusQueries > queried }
+            SystemClock.sleep(400)
+            waitForIme(false) // The previous editor's show request must not replay.
             assertEquals("Only attach, manual handoff and reclaim", 3, peer.keyboardTransitions)
             assertEquals(0, changed.get())
             assertEquals(0, destroyed.get())

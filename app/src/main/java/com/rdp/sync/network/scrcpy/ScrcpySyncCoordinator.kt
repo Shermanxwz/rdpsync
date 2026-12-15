@@ -23,7 +23,7 @@ class ScrcpySyncCoordinator(
     ): ScrcpyManualSyncResult {
         val current = readState()
         val scope = scrcpyDavAncestorScope(scopeTarget, davUsername)
-        val snapshot = dav.loadProfiles()
+        val snapshot = dav.loadProfiles(replaceDamaged = mode == ScrcpySyncMode.UPLOAD && current.profiles.isNotEmpty())
         val tx = prepareScrcpyManualSync(current, scope, snapshot, mode)
         val encoded = ScrcpyLocalStateCodec.encode(tx.state)
         if (tx.push) {

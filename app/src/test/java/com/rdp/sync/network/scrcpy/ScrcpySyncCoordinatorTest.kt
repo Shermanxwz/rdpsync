@@ -9,12 +9,67 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class ScrcpySyncCoordinatorTest {
+    private val row = ScrcpyProfile(id = "20000000-0000-0000-0000-000000000001", name = "测试手机")
+    private fun document(password: String) = ScrcpyDeviceDocument(listOf(row), mapOf(row.id to password))
+    private fun ok(body: String) = MockResponse().setResponseCode(200).setBody(body).addHeader("ETag", "\"A\"")
+
+    @Test fun duplicateSuffixRecoveredAndRewrittenWithoutChangingSecrets() {
+        val body = document("fixture-5").encode()
+        val broken = body + body.takeLast(4)
+        MockWebServer().use { server ->
+            server.enqueue(ok(broken))
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(ok(body + "    "))
+            val dav = ScrcpyProfileDav(server.url("/dav").toString(), "u", "p")
+            val state = ScrcpyLocalSyncState().withProfiles(listOf(row))
+            val batch = ScrcpyPasswordBatch({ SshAuth.Password("fixture-5".toByteArray()) }, { _, _ -> }, {})
+            val result = syncScrcpyPasswords(state, dav, ScrcpySyncMode.MERGE, batch) {}
+            assertTrue(result.uploaded)
+            assertEquals(1, result.passwordCount)
+            assertEquals("GET", server.takeRequest().method)
+            val put = server.takeRequest()
+            assertEquals("\"A\"", put.getHeader("If-Match"))
+            assertEquals(body + "    ", put.body.readUtf8())
+            assertEquals("GET", server.takeRequest().method)
+        }
+    }
+
+    @Test fun invalidFileNeedsExplicitUploadAndReadbackBeforeLocalCommit() {
+        MockWebServer().use { server ->
+            val dav = ScrcpyProfileDav(server.url("/dav").toString(), "u", "p")
+            val broken = document("previous").encode() + "unexpected"
+            server.enqueue(ok(broken))
+            assertThrows(ScrcpyDamagedDocument::class.java) { dav.loadDevices() }
+            server.enqueue(ok(broken))
+            server.enqueue(MockResponse().setResponseCode(204))
+            repeat(3) { server.enqueue(ok(broken)) }
+            val batch = ScrcpyPasswordBatch({ SshAuth.Password("1".toByteArray()) }, { _, _ -> }, {})
+            assertThrows(ScrcpyUnverifiedUpload::class.java) {
+                syncScrcpyPasswords(ScrcpyLocalSyncState().withProfiles(listOf(row)), dav,
+                    ScrcpySyncMode.UPLOAD, batch) { error("Unverified write committed locally") }
+            }
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test fun missingTagRequiresFreshMatchingBodyBeforePut() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(document("old").encode()))
+            server.enqueue(MockResponse().setBody(document("concurrent").encode()))
+            val dav = ScrcpyProfileDav(server.url("/dav").toString(), "u", "p")
+            val snapshot = dav.loadDevices()
+            assertThrows(ScrcpyDavConflict::class.java) { dav.saveDevices(document("local"), snapshot) }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
     @Test
     fun syncProfilesAndOptInPasswordsOverWebDav() {
         val server = MockWebServer()
