@@ -286,12 +286,19 @@ public sealed class ScrcpyTabHost : HostBase
         }
         AddCommand("保存截图", CaptureLosslessScreenshot);
         AddCommand("刷新画面", () => _controller.ResetVideo());
+        AddCommand("适应窗口 / 填满窗口", () =>
+        {
+            _videoImage.Stretch = _videoImage.Stretch == Stretch.Uniform ? Stretch.UniformToFill : Stretch.Uniform;
+            ShowToast(_videoImage.Stretch == Stretch.Uniform ? "适应窗口" : "填满窗口");
+        });
         AddCommand("连接信息", () =>
         {
             if (_controller.Telemetry is not { } video) return;
             var waiting = _controller.WaitingForAckMs;
             var rtt = _controller.ControlRttMs;
             var timing = waiting >= 1000 ? $" · 等待回执 {waiting} ms" : rtt > 0 ? $" · RTT {rtt} ms" : "";
+            var backlog = _controller.VideoBacklogMs;
+            if (backlog >= 250) timing += $" · 画面积压 +{backlog} ms";
             ShowToast($"{video.Width}×{video.Height} · {video.CodecName.ToUpperInvariant()} · {video.Fps:F0} FPS{timing}");
         });
         if (profile.VideoSource == ScrcpyVideoSource.Camera)
@@ -307,6 +314,7 @@ public sealed class ScrcpyTabHost : HostBase
         }
         AddCommand("旋转屏幕", () => _controller.RotateDevice());
         AddCommand("打开应用", OpenAppLauncher);
+        AddCommand("展开快捷设置", () => _controller.ExpandSettingsPanel());
         AddCommand("展开通知栏", () => _controller.ExpandNotificationPanel());
         tools.Items.Add(new Separator());
         AddCommand("提高音量", () => SendAndroidKey(KeyVolumeUp));

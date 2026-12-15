@@ -166,6 +166,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
 
     public bool HasAudio => AudioReader is not null;
 
+    public ScrcpyStreamPressure Pressure { get; } = new();
     public ScrcpyPacketReader VideoReader { get; }
     public ScrcpyPacketReader? AudioReader { get; }
     public ScrcpyControlWriter? ControlWriter { get; }
@@ -328,7 +329,9 @@ public sealed class ScrcpyProtocolSession : IDisposable
             var socketName = $"scrcpy_{effectiveScid}";
 
             // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
-            videoStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs), socketName, connectTimeoutMs);
+            var credit = ScrcpyStreamPressure.VideoCredit(ScrcpyServerOptions.EffectiveVideoBitRate(profile), adbClient.LastOpenRttMs);
+            videoStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs,
+                receiveCredit: credit), socketName, connectTimeoutMs);
             videoStream.ReadTimeoutMs = Math.Max(8_000, connectTimeoutMs);
             var dummy = videoStream.InputStream.ReadByte();
             if (dummy != 0)
@@ -337,7 +340,9 @@ public sealed class ScrcpyProtocolSession : IDisposable
             // 2. Connect Audio socket (if enabled) before reading device/codec metadata
             if (profile.AudioEnabled)
             {
-                audioStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs), socketName, connectTimeoutMs);
+                var audioCredit = profile.AudioCodec == ScrcpyAudioCodec.Raw ? 96 * 1024 : 32 * 1024;
+                audioStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs,
+                    receiveCredit: audioCredit), socketName, connectTimeoutMs);
             }
 
             // 3. Connect Control socket (if enabled) with pipelinedWrites enabled for WAN responsiveness

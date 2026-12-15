@@ -445,6 +445,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     protocolSession = session
                     controlDispatcher = dispatcher
                     videoDecoder = decoder
+                    audio?.setMuted(_uiState.value.isMuted)
                     audioPlayer = audio
                     pendingSurface?.let { decoder.attachSurface(it) }
                 }
@@ -535,6 +536,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     ) {
         adaptiveMonitorJob?.cancel()
         adaptiveMonitorJob = scope.launch {
+            var lastWindow = SystemClock.elapsedRealtime()
             var lastStream = protocolSession?.controlStream
             var lastAck = 0L
             while (isActive && !closed.get()) {
@@ -545,16 +547,26 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 val nowMs = SystemClock.elapsedRealtime()
                 val frames = windowFramesRendered.getAndSet(0)
                 val maxInterval = windowMaxFrameIntervalMs.getAndSet(0L)
-                val renderedFps = (frames * 1000L / ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS).toInt()
-                val isInteractive = touching.get() != 0 ||
-                    (nowMs - lastUserInteractionMs.get()) <= INTERACTIVE_ACTIVE_WINDOW_MS
-                val stream = protocolSession?.controlStream ?: continue
+                val session = protocolSession ?: continue
+                val stream = session.controlStream ?: continue
+                val elapsed = (nowMs - lastWindow).coerceAtLeast(1L)
+                lastWindow = nowMs
+                val traffic = session.pressure.sample(elapsed)
+                val renderedFps = (frames * 1000L / elapsed).toInt()
+                val sinceInput = nowMs - lastUserInteractionMs.get()
                 if (stream !== lastStream) {
                     lastStream = stream
                     lastAck = 0L
+                    monitor.reset(monitor.currentTierIndex, nowMs)
+                    continue
                 }
                 val ack = stream.acknowledgedWrites
-                val ctrlRtt = if (ack != lastAck && recorder == null) stream.ewmaWriteRttMs else -1L
+                if (recorder != null) {
+                    monitor.reset(monitor.currentTierIndex, nowMs)
+                    lastAck = ack
+                    continue
+                }
+                val ctrlRtt = if (ack != lastAck) stream.ewmaWriteRttMs else -1L
                 lastAck = ack
 
                 val action = monitor.evaluate(
@@ -564,7 +576,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         renderedFps = renderedFps,
                         targetFps = currentTargetFps,
                         maxFrameIntervalMs = maxInterval,
-                        isInteractiveActive = isInteractive,
+                        isInteractiveActive = touching.get() != 0 || sinceInput < 180,
+                        recentInput = sinceInput <= INTERACTIVE_ACTIVE_WINDOW_MS,
+                        pendingMs = stream.oldestPendingWriteMs,
+                        traffic = traffic,
                     )
                 )
 
@@ -617,8 +632,13 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             val launchProfile = decision.effectiveProfile
             val client = adbClient ?: return@withLock
             val retired = synchronized(this) {
-                if (closed.get() || client !== adbClient || runtimeMonitor !== monitor || recorder != null ||
+                if (closed.get() || client !== adbClient || runtimeMonitor !== monitor ||
                     launchProfile.newDisplayEnabled || launchProfile.adaptiveResolution) return@withLock
+                val now = SystemClock.elapsedRealtime()
+                if (recorder != null || touching.get() != 0 || now - lastUserInteractionMs.get() < 180) {
+                    monitor.reset(latestDecision?.tierIndex ?: 0, now)
+                    return@withLock
+                }
                 isHotRestarting.set(true)
                 latestDecision = decision
                 cancelInputProbe()
@@ -692,14 +712,15 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     val sample = output.copy(
                         fps = if (now - lastFrameRenderedMs.get() > 1_500) 0 else output.fps,
                         controlRttMs = (stream?.ewmaWriteRttMs ?: 0L).coerceAtLeast(0L),
+                        videoBacklogMs = session.pressure.backlogMs(now),
                         waitingForAckMs = waiting.takeIf { it >= 1_000 } ?: 0L,
                     )
                     // Remote capture timestamps do not measure a network round trip. Only
                     // actual ADB acknowledgements may appear as RTT in the optional HUD.
                     _uiState.update { if (protocolSession === session) it.copy(telemetry = sample) else it }
                 }
-                if (waiting > 8_000) {
-                    failStream(session, "Control channel timed out")
+                if (session.pressure.controlTimedOut(now, waiting, stream?.acknowledgedWrites ?: 0L)) {
+                    failStream(session, "控制通道长时间没有响应，请重新连接。")
                     break
                 }
                 val enabled = pendingSurface?.isValid == true && stream != null
@@ -724,9 +745,14 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     val pkt = session.videoReader.readNext() ?: throw IOException("Video channel closed")
                     if (!isActive || protocolSession !== session) return@launch
                     if (pkt is ScrcpyPacket.Session && pkt.width > 0 && pkt.height > 0) {
+                        session.pressure.resetVideo()
                         health.sessionChanged()
                     }
-                    if (pkt is ScrcpyPacket.Frame) health.received(SystemClock.elapsedRealtime())
+                    if (pkt is ScrcpyPacket.Frame) {
+                        val now = SystemClock.elapsedRealtime()
+                        session.pressure.received(now, pkt.ptsUs, pkt.data.size)
+                        health.received(now)
+                    }
                     decoder.onPacket(pkt)
                 }
             } catch (ex: Exception) {
@@ -855,7 +881,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val mask = 1 shl pointerId.toInt()
         if (action == android.view.MotionEvent.ACTION_DOWN) touching.getAndUpdate { it or mask }
         dispatcher.enqueueTouch(action, pointerId, x, y, screenWidth, screenHeight, pressure)
-        if (action == android.view.MotionEvent.ACTION_UP) touching.getAndUpdate { it and mask.inv() }
+        if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL)
+            touching.getAndUpdate { it and mask.inv() }
     }
 
     fun sendScroll(x: Int, y: Int, screenWidth: Int, screenHeight: Int, hScroll: Float, vScroll: Float) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Apps
@@ -73,6 +74,9 @@ data class ScrcpyHudActions(
     val onHomeKey: () -> Unit = {},
     val onRecentsKey: () -> Unit = {},
     val onPowerKey: () -> Unit = {},
+    val onQuickSettings: () -> Unit = {},
+    val onVolumeDown: () -> Unit = {},
+    val onVolumeUp: () -> Unit = {},
     val onNotifications: () -> Unit = {},
     val onToggleIme: () -> Unit = {},
     val onToggleLocalImeTakeover: () -> Unit = {},
@@ -408,6 +412,27 @@ fun ScrcpyMagneticHud(
                             icon = Icons.Default.Notifications,
                             label = stringResource(R.string.scrcpy_hud_notifications),
                             onClick = actions.onNotifications,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        HudTile(
+                            icon = Icons.Default.Tune,
+                            label = stringResource(R.string.scrcpy_hud_quick_settings),
+                            onClick = actions.onQuickSettings,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HudTile(
+                            icon = Icons.AutoMirrored.Filled.VolumeDown,
+                            label = stringResource(R.string.scrcpy_hud_volume_down),
+                            onClick = actions.onVolumeDown,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HudTile(
+                            icon = Icons.AutoMirrored.Filled.VolumeUp,
+                            label = stringResource(R.string.scrcpy_hud_volume_up),
+                            onClick = actions.onVolumeUp,
                             modifier = Modifier.weight(1f),
                         )
                     }

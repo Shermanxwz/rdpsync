@@ -179,6 +179,10 @@
     <string name="scrcpy_advanced_title">Advanced</string>
     <string name="scrcpy_phone_source">Screen or camera</string>
     <string name="scrcpy_ime_hide">Hide keyboard</string>
+    <string name="scrcpy_hud_quick_settings">Quick settings</string>
+    <string name="scrcpy_hud_volume_down">Volume −</string>
+    <string name="scrcpy_hud_volume_up">Volume +</string>
+    <string name="scrcpy_hud_backlog">Video backlog +%1$d ms</string>
     <string name="scrcpy_waiting_ack">Waiting for ACK %1$d ms</string>
     <string name="scrcpy_clipboard_too_large">Text exceeds the 256 KB clipboard limit. Paste in smaller sections.</string>
 </resources>

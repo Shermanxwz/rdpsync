@@ -187,7 +187,7 @@ class ScrcpyCeilingV162Test {
         assertTrue(downAction is AdaptiveMonitorAction.SwitchTier)
         assertEquals(1, (downAction as AdaptiveMonitorAction.SwitchTier).newTierIndex)
 
-        // 3. Twelve healthy windows + 60s cooldown -> upgrade back to tier 0
+        // 3. Twelve healthy windows + 30s cooldown -> upgrade back to tier 0
         var upgraded = false
         for (i in 1..22) {
             val now = downTimeMs + i * 3_000L
@@ -202,7 +202,7 @@ class ScrcpyCeilingV162Test {
                 )
             )
             if (act is AdaptiveMonitorAction.SwitchTier) {
-                assertTrue("Upgrade must respect 60s cooldown", now - downTimeMs >= ScrcpyRuntimeAdaptiveMonitor.UPGRADE_COOLDOWN_MS)
+                assertTrue("Upgrade must respect 30s cooldown", now - downTimeMs >= ScrcpyRuntimeAdaptiveMonitor.UPGRADE_COOLDOWN_MS)
                 assertEquals(0, act.newTierIndex)
                 upgraded = true
                 break

@@ -21,6 +21,7 @@ using _1RM.Service.Ssh;
 using _1RM.View.Ssh;
 using _1RM.Service.Scrcpy;
 using _1RM.Service.Scrcpy.Adb;
+using _1RM.View.Host.ProtocolHosts;
 using _1RM.View.Scrcpy;
 using System.Linq;
 using System.Threading.Tasks;
@@ -895,6 +896,28 @@ namespace _1RM.View
 
             GlobalEventHelper.OnRequestGoToServerEditPage += (serverToEdit, _) =>
             {
+                // A phone tab carries an adapter, not an RDP database record. It can
+                // outlive an edit, WebDAV refresh or deletion of its backing profile.
+                if (serverToEdit is ScrcpyProtocolAdapter phone)
+                {
+                    ShowMe(isForceActivate: true);
+                    SelectedProtocolTab = "SCRCPY";
+                    try
+                    {
+                        var current = ScrcpySessionLauncher.ProfilesStore.LoadAll()
+                            .FirstOrDefault(p => string.Equals(p.Id, phone.Id, StringComparison.Ordinal));
+                        if (current == null)
+                            MessageBoxHelper.ErrorAlert("未找到此远程手机，请刷新设备列表后重试。");
+                        else
+                            OpenScrcpyEditorDialog(current);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBoxHelper.ErrorAlert($"编辑远程手机失败：{ex.Message}");
+                    }
+                    return;
+                }
+
                 var server = _appData.VmItemList.FirstOrDefault(x => x.Id == serverToEdit.Id && x.DataSource == serverToEdit.DataSource)?.Server;
                 if (server is not { DataSource: { IsWritable: true } })
                 {

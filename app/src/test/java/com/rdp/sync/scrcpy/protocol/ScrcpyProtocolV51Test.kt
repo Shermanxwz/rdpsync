@@ -362,14 +362,14 @@ class ScrcpyProtocolV51Test {
         assertTrue(dLan.effectiveProfile.audioEnabled)
 
         val dWan = ScrcpyAdaptivePolicy.resolve(autoProfile, hwPhoneProbe, rttMs = 50L)
-        assertEquals(1920, dWan.effectiveProfile.maxSize)
-        assertEquals(60, dWan.effectiveProfile.maxFps)
-        assertEquals(6_000_000, dWan.effectiveProfile.videoBitRate)
+        assertEquals(1280, dWan.effectiveProfile.maxSize)
+        assertEquals(45, dWan.effectiveProfile.maxFps)
+        assertEquals(3_500_000, dWan.effectiveProfile.videoBitRate)
 
         val dHighRtt = ScrcpyAdaptivePolicy.resolve(autoProfile, hwPhoneProbe, rttMs = 120L)
-        assertEquals(1280, dHighRtt.effectiveProfile.maxSize)
-        assertEquals(45, dHighRtt.effectiveProfile.maxFps)
-        assertEquals(3_500_000, dHighRtt.effectiveProfile.videoBitRate)
+        assertEquals(960, dHighRtt.effectiveProfile.maxSize)
+        assertEquals(30, dHighRtt.effectiveProfile.maxFps)
+        assertEquals(1_800_000, dHighRtt.effectiveProfile.videoBitRate)
 
         val custom = autoProfile.copy(qualityPreset = ScrcpyQualityPreset.CUSTOM, maxFps = 45, videoBitRate = 5_000_000)
         val dCustom = ScrcpyAdaptivePolicy.resolve(custom, redroidProbe, rttMs = 52L)

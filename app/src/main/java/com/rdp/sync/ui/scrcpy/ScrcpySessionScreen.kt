@@ -411,6 +411,9 @@ fun ScrcpySessionRoute(
                     onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
                     onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
                     onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
+                    onQuickSettings = { controller.expandSettings() },
+                    onVolumeDown = { controller.sendTapKey(KeyEvent.KEYCODE_VOLUME_DOWN) },
+                    onVolumeUp = { controller.sendTapKey(KeyEvent.KEYCODE_VOLUME_UP) },
                     onNotifications = { controller.expandNotifications() },
                     onRefreshVideo = {
                         hudExpanded = false
@@ -572,7 +575,8 @@ private fun ScrcpyTelemetryBadge(
         }
         Text(
             text = telemetry.fps.toString() + " FPS · " + telemetry.width + "×" + telemetry.height +
-                " · " + telemetry.codecName + timing,
+                " · " + telemetry.codecName + timing +
+                if (telemetry.videoBacklogMs >= 250) "\n" + stringResource(R.string.scrcpy_hud_backlog, telemetry.videoBacklogMs) else "",
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF7DDBC9),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

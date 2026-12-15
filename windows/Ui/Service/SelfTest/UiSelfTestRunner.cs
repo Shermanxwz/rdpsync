@@ -618,6 +618,39 @@ namespace _1RM.Service.SelfTest
                         AudioEnabled = false,
                     }
                 };
+                // Exercise the real tab menu with a stale adapter. Work only in
+                // this disposable runner's phone store, using synthetic metadata.
+                var phoneStore = ScrcpySessionLauncher.ProfilesStore;
+                var phoneBefore = seededScrcpy[0] with { Id = Guid.NewGuid().ToString("D") };
+                var phoneTab = new ScrcpyProtocolAdapter(phoneBefore);
+                try
+                {
+                    phoneStore.Upsert(phoneBefore with { Name = "Synced before edit" });
+                    var edit = phoneTab.GetActions(forTabHeader: true)
+                        .Single(a => a.ActionName == IoC.Translate("Edit"));
+                    foreach (var save in new[] { true, false })
+                    {
+                        string? shownName = null;
+                        _ = mainWin.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                        {
+                            var dialog = Application.Current.Windows.OfType<ScrcpyEditWindow>().SingleOrDefault();
+                            if (dialog == null) return;
+                            shownName = dialog.TxtName.Text;
+                            dialog.TxtName.Text = save ? "Saved via tab" : "Discarded via tab";
+                            if (save) dialog.BtnSave.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                            if (dialog.IsVisible) dialog.Close();
+                        }));
+                        edit.Run();
+                        Ensure(shownName == (save ? "Synced before edit" : "Saved via tab"),
+                            "Phone tab must open the latest saved profile.");
+                        var after = phoneStore.LoadAll().Single(p => p.Id == phoneBefore.Id);
+                        Ensure(after.Name == "Saved via tab" && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
+                            "Tab edit must persist once, retain the SSH link and respect Cancel.");
+                    }
+                    steps.Add(new JObject { ["step"] = "phone-tab-edit", ["ok"] = true, ["saveAndCancel"] = true });
+                }
+                finally { phoneStore.Delete(phoneBefore.Id); }
+
                 mvm.SetScrcpyPreviewDevices(seededScrcpy);
                 mvm.SelectedProtocolTab = "SCRCPY";
                 await WaitUiSettledAsync(400);
