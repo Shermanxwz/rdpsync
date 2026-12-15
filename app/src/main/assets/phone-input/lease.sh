@@ -37,6 +37,17 @@ wait_device() {
         sleep .10
     done
 }
+# Apply before registration so the first hardware keyboard configuration
+# already carries the takeover preference.
+old=$(settings get secure "$key") || exit 1
+case "$old" in
+    0) ;;
+    1|null)
+        changed=1
+        settings put secure "$key" 0 || exit 1
+        [ "$(settings get secure "$key")" = 0 ] || exit 1 ;;
+    *) exit 1 ;;
+esac
 if [ "$rdpsync_hardware" != 1 ] || ! wait_device 12; then
     [ -c /dev/uinput ] && [ -w /dev/uinput ] && command -v uinput >/dev/null || exit 1
     name="RdpSync-Keyboard-$$"
@@ -48,15 +59,16 @@ if [ "$rdpsync_hardware" != 1 ] || ! wait_device 12; then
     printf '{"id":1,"command":"register","name":"%s","vid":6353,"pid":20199,"bus":"usb","configuration":[{"type":100,"data":[1]},{"type":101,"data":[2,3,4,5,6,7,8,9,10,11,14,15,16,17,18,19,20,21,22,23,24,25,28,30,31,32,33,34,35,36,37,38,42,44,45,46,47,48,49,50,57]}]}\n' "$name" >&4
     wait_device 14 || exit 1
 fi
-old=$(settings get secure "$key") || exit 1
-case "$old" in
-    0) ;;
-    1|null)
-        changed=1
-        settings put secure "$key" 0 || exit 1
-        [ "$(settings get secure "$key")" = 0 ] || exit 1 ;;
-    *) exit 1 ;;
-esac
+# An input device can be visible in InputReader before configuration and
+# settings have reached the focused app and IME. Do not signal readiness
+# while the IME still sees the previous configuration.
+i=0
+until am get-config 2>/dev/null | grep -F qwerty >/dev/null; do
+    i=$((i+1))
+    [ "$i" -lt 5 ] || break
+    sleep .12
+done
+sleep .20
 # A software fallback must not route key reports to an absent UHID endpoint.
 if [ -n "$child" ]; then printf R; else printf H; fi
 while read -r -t 12 response; do

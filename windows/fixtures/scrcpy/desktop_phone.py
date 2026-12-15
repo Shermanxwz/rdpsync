@@ -112,7 +112,10 @@ def stream_video(send, client, done, ready, held, released):
                     # WPF client has sent the entire drag, including a translated UP.
                     held[index // 4].set()
                     assert released[index // 4].wait(4), "Control blocked by missing video"
-                time.sleep(max(0, start + count / 30 - time.monotonic()))
+                # A congested 30 fps source drains at 20 fps for one segment.
+                # The live WPF controller must react on the original control socket.
+                delivery = 20 if index == 2 else 30
+                time.sleep(max(0, start + count / delivery - time.monotonic()))
         assert count == 60 and not batch
     done.set()
 
@@ -153,6 +156,7 @@ def run_peer(listener, report):
         drags, taps, path, keys, back = [], [], [], [], []
         ime, switches, commits = [1], [], []
         requests = []
+        tunes = []
         stat = bytearray()
 
         def send(code, client=0, buf=b""):
@@ -256,6 +260,7 @@ def run_peer(listener, report):
                                 rate, cap, fps = struct.unpack_from(">IHB", touch, 1)
                                 assert 100_000 <= rate <= 50_000_000
                                 assert (cap, fps) == (0, 0) or (256 <= cap <= 4096 and 5 <= fps <= 120)
+                                tunes.append((rate, cap, fps))
                                 del touch[:8]
                                 continue
                             if touch[0] in (12, 14):
@@ -332,12 +337,13 @@ def run_peer(listener, report):
         receipts.put(None)
         for t in workers:
             t.join(2)
-        result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
+        result = dict(drags=drags, taps=taps, live_tunes=tunes, complete=done.is_set(), errors=failures,
                       keyboard_switches=switches, remote_requests=requests, ime_values=ime, text_types=[kind for kind, _ in commits],
                       control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
+        assert any(cap == fps == 0 for rate, cap, fps in tunes), "No live bitrate response under video pressure"
         assert requests == [1], "Expected one explicit remote request after restoration"
         assert switches == [12, 14, 12] and ime == [1, 0, 1, 0, 1], "Keyboard lease not restored"
         assert commits == [(9, "拼音🙂"), (1, "A4!")], "Unexpected text commits"

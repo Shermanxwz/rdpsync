@@ -50,6 +50,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyPlaybackHealth
 import com.rdp.sync.scrcpy.protocol.ScrcpyProtocolSession
 import com.rdp.sync.scrcpy.protocol.ScrcpyResolutionPlanner
 import com.rdp.sync.scrcpy.protocol.ScrcpyRuntimeAdaptiveMonitor
+import com.rdp.sync.scrcpy.protocol.ScrcpyStreamPressure
 import com.rdp.sync.scrcpy.protocol.ScrcpyServerOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -619,6 +620,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             effective.videoBitRate, if (format) effective.maxSize else 0, if (format) effective.maxFps else 0,
                         ))
                     }
+                    session.videoStream.limitVideoCredit(
+                        ScrcpyStreamPressure.videoCredit(effective.videoBitRate, probe.rttMs),
+                    )
                     currentTargetFps = effective.maxFps
                     latestDecision = next
                     _uiState.update { it.copy(adaptiveSummary = next.summaryLabel) }

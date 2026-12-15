@@ -801,6 +801,7 @@ namespace _1RM.Service.SelfTest
                     AdbPort = phonePort,
                     RemoteAdbHost = "127.0.0.1",
                     RemoteAdbPort = phonePort,
+                    QualityPreset = ScrcpyQualityPreset.Auto,
                     VideoCodec = ScrcpyVideoCodec.H264,
                     NewDisplayEnabled = false,
                     NewDisplaySpec = null,

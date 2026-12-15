@@ -54,7 +54,11 @@ def compile_server(work):
     aidl = tools / ("aidl.exe" if os.name == "nt" else "aidl")
     for file in ("android/content/IOnPrimaryClipChangedListener.aidl", "android/view/IDisplayWindowListener.aidl"):
         framework = ["-p", platform / "framework.aidl"] if "/view/" in file else []
-        subprocess.run([aidl, "-o" + str(work / "java"), "-I.", *framework, file], cwd=work / "aidl", check=True)
+        # aidl.exe requires the same native path separators in both the
+        # source path and the include root when checking the package name.
+        root = work / "aidl"
+        subprocess.run([aidl, "-o" + str(work / "java"), "-I" + str(root), *framework, root / file],
+                       cwd=root, check=True)
     # Use a relative, sorted argfile so Windows paths and command length do not affect the output.
     java = work / "java"
     sources_list = sorted(p.relative_to(java).as_posix() for p in java.rglob("*.java"))

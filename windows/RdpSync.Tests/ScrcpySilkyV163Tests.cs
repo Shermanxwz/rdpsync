@@ -172,6 +172,17 @@ public sealed class ScrcpySilkyV163Tests
             var openMsg = transport.Outbound.First(m => m.Command == AdbProtocol.A_OPEN);
             using var media = client.OpenStream("localabstract:media", receiveCredit: 96 * 1024);
             Assert.AreEqual(96 * 1024, transport.Outbound.Last(m => m.Command == AdbProtocol.A_OPEN).Arg1);
+            int[] Grants() => transport.Outbound.Where(m => m.Command == AdbProtocol.A_OKAY && m.Arg0 == media.LocalId)
+                .Select(m => BinaryPrimitives.ReadInt32LittleEndian(m.Data)).ToArray();
+            media.LimitVideoCredit(24 * 1024);
+            media.OnWrite(new byte[48 * 1024]);
+            Assert.AreEqual(0, Grants().Length);
+            media.OnWrite(new byte[48 * 1024]);
+            CollectionAssert.AreEqual(new[] { 24 * 1024 }, Grants());
+            media.LimitVideoCredit(512 * 1024);
+            media.OnWrite(new byte[8]);
+            CollectionAssert.AreEqual(new[] { 24 * 1024, 72 * 1024 + 8 }, Grants());
+            Assert.AreEqual(96 * 1024 + 8, Grants().Sum());
             Assert.AreEqual(AdbProtocol.InitialDelayedAckBytes, openMsg.Arg1);
             stream.OutputStream.Write(new byte[64], 0, 64);
         }

@@ -217,7 +217,8 @@ public sealed class AdbClient : IDisposable
 
         var localId = Interlocked.Increment(ref _nextLocalId);
         var useDelayedAck = PeerSupportsDelayedAck;
-        var stream = new AdbStream(this, localId, useDelayedAck, pipelinedWrites);
+        var stream = new AdbStream(this, localId, useDelayedAck, pipelinedWrites,
+            Math.Clamp(receiveCredit, 1, AdbProtocol.InitialDelayedAckBytes));
         _streams[localId] = stream;
         var payload = Encoding.UTF8.GetBytes(destination + "\0");
         var openArg1 = useDelayedAck ? Math.Clamp(receiveCredit, 1, AdbProtocol.InitialDelayedAckBytes) : 0;
@@ -432,8 +433,10 @@ public sealed class AdbStream : IDisposable
     public Stream InputStream { get; }
     public Stream OutputStream { get; }
 
-    internal AdbStream(AdbClient client, int localId, bool useDelayedAck = false, bool pipelinedWrites = false)
+    internal AdbStream(AdbClient client, int localId, bool useDelayedAck = false, bool pipelinedWrites = false,
+        int openingCredit = AdbProtocol.InitialDelayedAckBytes)
     {
+        _openingCredit = openingCredit;
         _client = client;
         LocalId = localId;
         _useDelayedAck = useDelayedAck;
@@ -666,10 +669,30 @@ public sealed class AdbStream : IDisposable
         return data;
     }
 
+    // Withhold only earned video credit. On recovery return exactly the withheld
+    // bytes, never exceeding the opening window or affecting audio/control ACKs.
+    private readonly int _openingCredit;
+    private int _deferredCredit, _retainedCredit;
+
+    internal void LimitVideoCredit(int limit)
+    {
+        lock (_readLock) _deferredCredit = Math.Max(0, _openingCredit - Math.Max(24 * 1024, limit));
+    }
+
     private void Acknowledge(int bytes, int packets)
     {
         if (Volatile.Read(ref _localClosed) != 0 || Volatile.Read(ref _remoteClosed) != 0) return;
-        if (UseDelayedAck) _client.SendOkay(LocalId, RemoteId, bytes);
+        if (UseDelayedAck)
+        {
+            int grant;
+            lock (_readLock)
+            {
+                var available = _retainedCredit + bytes;
+                _retainedCredit = Math.Min(_deferredCredit, available);
+                grant = available - _retainedCredit;
+            }
+            if (grant > 0 || bytes == 0) _client.SendOkay(LocalId, RemoteId, grant);
+        }
         else for (var i = 0; i < packets; i++) _client.SendOkay(LocalId, RemoteId);
     }
 

@@ -25,13 +25,15 @@
 
 新建设备默认使用智能自适应。需要固定帧率或码率时，在 Android 设备详情中展开「清晰度」，或在 Windows 编辑窗口打开「高级选项」。
 
-镜像原屏时，两端每半秒检查控制回执和视频积压。遇到持续拥堵会降画质，严重时可以跳档。按住拖动或录屏期间会延后切换。网络稳定后会逐级尝试恢复，升档后很快又卡顿时会延长重试间隔。切档时编码器需要短暂重启，保留原有 SSH 和 ADB 连接。手动画质、摄像头和独立虚拟屏保留原配置。选择「适配本机窗口」时，虚拟屏会根据窗口大小原地调整分辨率。
+启用智能自适应后，双端每半秒检查控制回执、画面到达和积压情况。支持在线调码率的设备可以在拖动时先降码率。如果仍然拥堵，等手指松开、输入法完成组词后，再调帧率和镜像分辨率。虚拟屏保留原有应用和布局，选择「适配本机窗口」时仍跟随窗口大小变化。
+
+在画面持续变化且链路有余量时，画质逐步恢复。升档后很快又卡顿会延长重试间隔。录屏期间暂停自动调节。手动画质和摄像头保留原配置。双端使用同一份[配套服务端源码及补丁](scripts/scrcpy-live/README.md)。
 
 在 Android 的「工具」或 Windows 的「更多操作」中可以查看连接信息、切换适应或填满窗口、打开快捷设置、调节远端音量。积压时间反映画面相对于视频时间戳逐渐落后的程度。RTT 来自控制回执。Windows 会话标签的「编辑」会打开当前保存的手机配置，重新连接后生效。
 
 勾选「连接时由本机键盘接管」后，Android 点击远端输入框会按输入类型唤起本机输入法。如果手机没有报告新的输入请求，可点底栏「键盘」。Windows 点击输入框后直接用电脑输入法打字。要在当前输入框使用手机上的键盘，可点输入栏的「唤起远端」，或从 Android「工具」或 Windows 会话菜单唤起被控端键盘。随时可以切回本机。菜单切换只对本次连接生效。取消勾选后，下次连接默认使用被控端键盘。
 
-接管期间会临时连接虚拟硬件键盘。没有 UHID 权限时，客户端会尝试通过 Android 自带的 uinput 工具连接，断开或失去响应时自动解除。部分定制系统会限制这两种方式，被控端键盘仍可能弹出。Android 端只检查轻点后的输入类型和请求时序，不读取输入内容。
+接管期间会临时连接虚拟硬件键盘，并确认 Android 已将它识别为可输入文字的键盘。没有 UHID 权限或系统没有识别到设备时，客户端会尝试通过 Android 自带的 uinput 工具连接，断开或失去响应时自动解除。部分定制系统会限制这两种方式，被控端键盘仍可能弹出。Android 端只检查轻点后的输入类型和请求时序，不读取输入内容。
 
 Windows 会在本机按设备记住拖动后的普通窗口大小。最大化和全屏不会覆盖已保存的尺寸。多标签窗口较窄时，可以从图标旁的下拉菜单切换会话。
 
@@ -126,11 +128,15 @@ bash scripts/test-native.sh
 ```
 
 ### Windows
-需要 Windows 环境下的 .NET 9 SDK：
+准备 .NET 9、Windows SDK、PowerShell 7、Git、Python 3.11 及以上版本、JDK 21 和 Android SDK 35（含 build-tools 35.0.0）。将 ANDROID_HOME 指向 SDK 根目录。Windows 会编译与 Android 相同的[手机服务端](scripts/scrcpy-live/README.md)。
 
 ```powershell
-dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj
-dotnet build windows/Ui/RdpSync.csproj -c Release
+git submodule update --init --recursive
+./windows/lib/BuildAxMSTSCLib.ps1
+python windows/restore-terminal.py
+python windows/restore-scrcpy.py
+dotnet build windows/RdpSync.sln -c Release
+dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build
 ```
 
 贡献指南与变更日志请见 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [CHANGELOG.md](CHANGELOG.md)。

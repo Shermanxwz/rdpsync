@@ -533,6 +533,8 @@ public sealed class ScrcpySessionController : IDisposable
                     if ((format || effective.VideoBitRate != activeProfile.VideoBitRate) &&
                         !dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeVideoTune(effective.VideoBitRate,
                             format ? effective.MaxSize : 0, format ? effective.MaxFps : 0))) return;
+                    session.VideoAdbStream?.LimitVideoCredit(
+                        ScrcpyStreamPressure.VideoCredit(effective.VideoBitRate, probe.RttMs));
                     _activeEffectiveProfile = effective;
                     AdaptiveDecision = next;
                 }

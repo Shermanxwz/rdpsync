@@ -171,6 +171,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
     public ScrcpyPacketReader? AudioReader { get; }
     public ScrcpyControlWriter? ControlWriter { get; }
     public ScrcpyDeviceMessageReader? DeviceMessageReader { get; }
+    internal AdbStream? VideoAdbStream => _videoResource as AdbStream;
     public AdbStream? ControlAdbStream { get; }
 
     private ScrcpyProtocolSession(

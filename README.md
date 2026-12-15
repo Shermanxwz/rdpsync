@@ -130,11 +130,15 @@ bash scripts/test-native.sh
 ```
 
 ### Windows
-Requires .NET 9 SDK on Windows:
+Use Windows with .NET 9, the Windows SDK, PowerShell 7, Git, Python 3.11+, JDK 21 and Android SDK 35 with build-tools 35.0.0. Set ANDROID_HOME to the SDK root. The desktop checkout uses the same [phone server](scripts/scrcpy-live/README.md) as Android.
 
 ```powershell
-dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj
-dotnet build windows/Ui/RdpSync.csproj -c Release
+git submodule update --init --recursive
+./windows/lib/BuildAxMSTSCLib.ps1
+python windows/restore-terminal.py
+python windows/restore-scrcpy.py
+dotnet build windows/RdpSync.sln -c Release
+dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build
 ```
 
 For contribution guidelines and privacy pre-push checks, see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

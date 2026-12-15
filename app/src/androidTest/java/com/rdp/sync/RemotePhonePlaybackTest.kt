@@ -189,16 +189,23 @@ class RemotePhonePlaybackTest {
                         compose.waitUntil(3_000) { attached() }
                         output.write("verify\n".toByteArray())
                         assertEquals("InputReader confirmation", 'R'.code, reply())
+                        val config = shell("am get-config").substringBefore('\n')
+                        Log.i("RemotePhoneProof", "Keyboard config " + config.substringAfter("finger-").take(42))
+                        val previous = ScrcpyEditorFocus.sample(runImeScript(ScrcpyEditorFocus.QUERY), 3_000)
                         val xy = IntArray(2)
                         compose.runOnUiThread { field.getLocationOnScreen(xy) }
                         shell("input -d 0 tap " + (xy[0] + field.width / 2) + " " + (xy[1] + field.height / 2))
                         SystemClock.sleep(500)
                         val sample = ScrcpyEditorFocus.sample(runImeScript(ScrcpyEditorFocus.QUERY), 3_000)
                         val visible = ViewCompat.getRootWindowInsets(field)?.isVisible(WindowInsetsCompat.Type.ime())
-                        assertTrue("Remote IME appeared under takeover ($sample, visible=$visible)",
+                        val bottom = ViewCompat.getRootWindowInsets(field)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom
+                        Log.i("RemotePhoneProof", "Editor transition $previous -> $sample, visible=$visible, imeBottom=$bottom")
+                        assertTrue("Remote IME appeared under takeover ($sample, visible=$visible, bottom=$bottom)",
                             sample.inputViewVisible == false || sample.inputViewVisible == null && visible == false)
                         assertEquals("Numeric editor lost during takeover", field.inputType, sample.inputType)
                         assertTrue(sample.canTakeOver(true))
+                        assertTrue("Cannot open local keyboard for tapped field",
+                            sample.shouldOpen(previous, previous.requestId, true))
                         Log.i("RemotePhoneProof", "InputReader verified and remote soft keyboard hidden, stop=$clean")
                         output.write("keep\n".toByteArray())
                         assertEquals("Heartbeat", 'R'.code, reply())
