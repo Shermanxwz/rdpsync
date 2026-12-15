@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.genymobile.scrcpy.wrappers;
 
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
@@ -70,8 +71,8 @@ public final class ImeGuard {
         private final Object state;
         private final Method insets;
         private final Method visible;
-        private final int id;
-        private final android.view.WindowManager.LayoutParams attrs;
+        private final Object[] insetArgs;
+        private final Object[] visibilityArgs;
         private final Method imeDisplay;
         private Object ime;
         private Method direct;
@@ -97,15 +98,26 @@ public final class ImeGuard {
             // backport system features without changing the reported API level.
             Method modern = optional(iwm, "getWindowInsets", int.class, IBinder.class, stateClass);
             if (modern != null) {
-                attrs = null;
+                insetArgs = new Object[]{0, null, state};
                 insets = modern;
                 visible = stateClass.getMethod("isSourceOrDefaultVisible", int.class, int.class);
-                id = Class.forName("android.view.InsetsSource").getField("ID_IME").getInt(null);
+                int id = Class.forName("android.view.InsetsSource").getField("ID_IME").getInt(null);
+                visibilityArgs = new Object[]{id, WindowInsets.Type.ime()};
             } else {
-                attrs = new android.view.WindowManager.LayoutParams();
-                insets = iwm.getMethod("getWindowInsets", attrs.getClass(), int.class, stateClass);
+                android.view.WindowManager.LayoutParams attrs = new android.view.WindowManager.LayoutParams();
+                Method legacy = optional(iwm, "getWindowInsets", attrs.getClass(), int.class, stateClass);
+                if (legacy != null) {
+                    insets = legacy;
+                    insetArgs = new Object[]{attrs, 0, state};
+                } else {
+                    // Android 11 also returns two rectangles and the display cutout.
+                    Class<?> cutout = Class.forName("android.view.DisplayCutout$ParcelableWrapper");
+                    insets = iwm.getMethod("getWindowInsets", attrs.getClass(), int.class,
+                            Rect.class, Rect.class, cutout, stateClass);
+                    insetArgs = new Object[]{attrs, 0, new Rect(), new Rect(), cutout.getConstructor().newInstance(), state};
+                }
                 visible = stateClass.getMethod("getSourceOrDefaultVisibility", int.class);
-                id = stateClass.getField("ITYPE_IME").getInt(null);
+                visibilityArgs = new Object[]{stateClass.getField("ITYPE_IME").getInt(null)};
             }
 
             // Prefer the IME service's direct request. When only the SystemUI
@@ -148,12 +160,8 @@ public final class ImeGuard {
         }
 
         boolean shown() throws ReflectiveOperationException {
-            if (attrs != null) {
-                insets.invoke(wm, attrs, 0, state);
-                return (boolean) visible.invoke(state, id);
-            }
-            insets.invoke(wm, 0, null, state);
-            return (boolean) visible.invoke(state, id, WindowInsets.Type.ime());
+            insets.invoke(wm, insetArgs);
+            return (boolean) visible.invoke(state, visibilityArgs);
         }
 
         boolean onMirror() throws ReflectiveOperationException {
@@ -218,7 +226,7 @@ public final class ImeGuard {
             synchronized (this) {
                 if (worker == Thread.currentThread()) unsupported = true;
             }
-            Ln.w("Optional mirrored IME visibility control unavailable");
+            Ln.w("Optional mirrored IME visibility control unavailable (" + ignored.getClass().getSimpleName() + ")");
         }
     }
 }
