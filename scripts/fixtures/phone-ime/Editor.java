@@ -16,9 +16,23 @@ public final class Editor extends Activity {
         field.setSingleLine();
         setContentView(field);
         field.requestFocus();
-        field.setOnApplyWindowInsetsListener((v, insets) -> {
-            Log.i("MirrorTest", "visible=" + insets.isVisible(WindowInsets.Type.ime()));
-            return v.onApplyWindowInsets(insets);
+        // Pre-edge-to-edge decor can consume all insets before they reach
+        // the EditText. Observe the actual root, not the child's dispatch.
+        Log.i("MirrorTest", "created");
+        field.post(new Runnable() {
+            Boolean previous;
+            @Override public void run() {
+                if (isDestroyed()) return;
+                WindowInsets state = field.getRootWindowInsets();
+                if (state != null) {
+                    boolean shown = state.isVisible(WindowInsets.Type.ime());
+                    if (previous == null || previous != shown) {
+                        Log.i("MirrorTest", "visible=" + shown);
+                        previous = shown;
+                    }
+                }
+                field.postDelayed(this, 25);
+            }
         });
         field.setOnClickListener(v -> {
             Log.i("MirrorTest", "tap");

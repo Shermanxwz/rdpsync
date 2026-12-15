@@ -38,6 +38,7 @@ def expect(check, label, timeout=6):
             print("PASS", label, flush=True)
             return
         time.sleep(0.09)
+    print(adb("logcat", "-d", "-v", "brief", "-s", "AndroidRuntime:E", "*:S")[-1000:])
     raise AssertionError(f"{label}: {signals()[-20:]}")
 
 
@@ -54,7 +55,7 @@ def connect(port):
 
 
 def exercise(link):
-    shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor")
+    print(shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor"))
     expect(lambda s: visible(s) == "visible=false", "editor ready")
     width, height = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]
     x, y = str(int(width) // 2), str(int(height) // 3)
@@ -62,6 +63,8 @@ def exercise(link):
     expect(lambda s: visible(s) == "visible=true", "initial keyboard visible")
     link.sendall(b"\x71")
     expect(lambda s: visible(s) == "visible=false", "takeover dismissed the visible window")
+    reasons = re.findall(r"reason=(?:Unknown=\d+|[A-Z_]+)", shell("dumpsys", "input_method"))
+    print("Input events", reasons[-6:])
     time.sleep(3.4)  # let the server observer go idle
     # Wake the control path with a Shift press and release.
     for action in [0, 1]:

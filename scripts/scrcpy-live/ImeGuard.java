@@ -73,20 +73,32 @@ public final class ImeGuard {
         private final int id;
         private final android.view.WindowManager.LayoutParams attrs;
         private final Method imeDisplay;
-        private final Object hideService;
-        private final Method hide;
-        private final boolean byDisplay;
+        private Object ime;
+        private Method direct;
+        private Object status;
+        private Method hide;
         private Object tracker;
         private Method pending;
+
+        private static Method optional(Class<?> cls, String method, Class<?>... args) {
+            try {
+                return cls.getMethod(method, args);
+            } catch (NoSuchMethodException ignored) {
+                return null;
+            }
+        }
 
         Mirror() throws ReflectiveOperationException {
             Class<?> iwm = Class.forName("android.view.IWindowManager");
             Class<?> stateClass = Class.forName("android.view.InsetsState");
             state = stateClass.getConstructor().newInstance();
-            imeDisplay = Build.VERSION.SDK_INT >= 33 ? iwm.getMethod("getImeDisplayId") : null;
-            if (Build.VERSION.SDK_INT >= 34) {
+            imeDisplay = optional(iwm, "getImeDisplayId");
+            // Check the interface that shipped on the device. Vendors sometimes
+            // backport system features without changing the reported API level.
+            Method modern = optional(iwm, "getWindowInsets", int.class, IBinder.class, stateClass);
+            if (modern != null) {
                 attrs = null;
-                insets = iwm.getMethod("getWindowInsets", int.class, IBinder.class, stateClass);
+                insets = modern;
                 visible = stateClass.getMethod("isSourceOrDefaultVisible", int.class, int.class);
                 id = Class.forName("android.view.InsetsSource").getField("ID_IME").getInt(null);
             } else {
@@ -96,41 +108,36 @@ public final class ImeGuard {
                 id = stateClass.getField("ITYPE_IME").getInt(null);
             }
 
-            // Android 11–14 expose the same targeted keyboard dismissal used by
-            // SystemUI bubbles. The system checks the shell's own permissions.
-            // On 15+ prefer the IME service and retain its cold-show tracker.
-            if (Build.VERSION.SDK_INT >= 35) {
+            // Prefer the IME service's direct request. When only the SystemUI
+            // bubbles operation is present, require a visible primary inset.
+            try {
                 String service = "com.android.internal.view.IInputMethodManager";
                 Class<?> im = Class.forName(service);
-                Method direct = null;
-                try {
-                    direct = im.getMethod("hideSoftInputFromServerForTest");
-                } catch (NoSuchMethodException ignored) {
-                    // A vendor may only expose the display-specific SystemUI method.
+                direct = optional(im, "hideSoftInputFromServerForTest");
+                if (direct != null) ime = ServiceManager.getService("input_method", service);
+                if (ime != null && imeDisplay != null) {
+                    tracker = im.getMethod("getImeTrackerService").invoke(ime);
+                    pending = Class.forName("com.android.internal.inputmethod.IImeTracker")
+                            .getMethod("hasPendingImeVisibilityRequests");
                 }
-                if (direct != null) {
-                    hide = direct;
-                    hideService = ServiceManager.getService("input_method", service);
-                    byDisplay = false;
-                    try {
-                        tracker = im.getMethod("getImeTrackerService").invoke(hideService);
-                        pending = Class.forName("com.android.internal.inputmethod.IImeTracker")
-                                .getMethod("hasPendingImeVisibilityRequests");
-                    } catch (ReflectiveOperationException ignored) {
-                        // Visibility checks still work on ROMs without the tracker.
-                    }
-                    return;
-                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError | AssertionError ignored) {
+                // A missing tracker does not disable the window visibility path.
             }
-            String service = "com.android.internal.statusbar.IStatusBarService";
-            hideService = ServiceManager.getService("statusbar", service);
-            byDisplay = Build.VERSION.SDK_INT >= 35;
-            hide = Class.forName(service).getMethod("hideCurrentInputMethodForBubbles",
-                    byDisplay ? new Class<?>[]{int.class} : new Class<?>[0]);
+            if (ime == null) direct = null;
+            try {
+                String service = "com.android.internal.statusbar.IStatusBarService";
+                Class<?> bar = Class.forName(service);
+                hide = optional(bar, "hideCurrentInputMethodForBubbles", int.class);
+                if (hide == null) hide = optional(bar, "hideCurrentInputMethodForBubbles");
+                if (hide != null) status = ServiceManager.getService("statusbar", service);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError | AssertionError ignored) {
+                // Optional service on devices without a standard status bar.
+            }
+            if (direct == null && status == null) throw new NoSuchMethodException("No IME dismissal");
         }
 
         boolean pending() {
-            if (tracker != null && pending != null) {
+            if (direct != null && tracker != null && pending != null) {
                 try {
                     return (boolean) pending.invoke(tracker);
                 } catch (ReflectiveOperationException ignored) {
@@ -153,9 +160,19 @@ public final class ImeGuard {
             return imeDisplay == null || (int) imeDisplay.invoke(wm) == 0;
         }
 
-        void dismiss() throws ReflectiveOperationException {
-            if (byDisplay) hide.invoke(hideService, 0);
-            else hide.invoke(hideService);
+        void dismiss(boolean opening) throws ReflectiveOperationException {
+            if (direct != null) {
+                try {
+                    direct.invoke(ime);
+                    return;
+                } catch (ReflectiveOperationException unavailable) {
+                    if (status == null) throw unavailable;
+                    direct = null;
+                    if (opening) return;  // Wait for a visible window before using SystemUI.
+                }
+            }
+            if (hide.getParameterTypes().length == 1) hide.invoke(status, 0);
+            else hide.invoke(status);
         }
     }
 
@@ -187,7 +204,7 @@ public final class ImeGuard {
                 if ((opening || shown) && count < 3 && now - previous > 220 && mirror.onMirror()) {
                     synchronized (this) {
                         if (!local || worker != Thread.currentThread()) return;
-                        mirror.dismiss();
+                        mirror.dismiss(opening);
                     }
                     count++;
                     previous = now;
