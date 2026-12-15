@@ -170,6 +170,8 @@ public sealed class ScrcpySilkyV163Tests
             using var stream = client.OpenLocalAbstract("scrcpy_test", pipelinedWrites: true);
             Assert.IsTrue(stream.UseDelayedAck);
             var openMsg = transport.Outbound.First(m => m.Command == AdbProtocol.A_OPEN);
+            using var media = client.OpenStream("localabstract:media", receiveCredit: 96 * 1024);
+            Assert.AreEqual(96 * 1024, transport.Outbound.Last(m => m.Command == AdbProtocol.A_OPEN).Arg1);
             Assert.AreEqual(AdbProtocol.InitialDelayedAckBytes, openMsg.Arg1);
             stream.OutputStream.Write(new byte[64], 0, 64);
         }
@@ -302,7 +304,7 @@ public sealed class ScrcpySilkyV163Tests
         Assert.AreEqual(1, down.TargetTierIndex);
         var downAtMs = nowMs;
 
-        // 4. Upgrade requires 12 healthy windows + 60s cooldown
+        // 4. Upgrade requires 12 healthy windows + 30s cooldown
         var upgraded = false;
         for (var i = 1; i <= 22; i++)
         {

@@ -23,6 +23,7 @@ data class ScrcpyTelemetry(
     val height: Int = 0,
     val codecName: String = "",
     val controlRttMs: Long = 0,
+    val videoBacklogMs: Long = 0,
     val waitingForAckMs: Long = 0,
 )
 

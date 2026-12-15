@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.Collections.Generic;
 
 namespace _1RM.Service.Scrcpy.Protocol;
 
-public enum AdaptiveActionKind
-{
-    Hold,
-    Downgrade,
-    Upgrade,
-}
+public enum AdaptiveActionKind { Hold, Downgrade, Upgrade }
 
 public sealed record AdaptiveSample(
     long TimestampMs,
@@ -19,134 +15,113 @@ public sealed record AdaptiveSample(
     long BytesPerSec,
     bool IsStaticScreen = false,
     bool IsInteractiveActive = false,
-    long CurrentTierMaxRttMs = 0L);
+    long CurrentTierMaxRttMs = 0L,
+    long PendingMs = 0L,
+    ScrcpyStreamPressure.Window Traffic = default,
+    bool RecentInput = false);
 
-public sealed record AdaptiveMonitorDecision(
-    AdaptiveActionKind Action,
-    int TargetTierIndex,
-    string Reason);
+public sealed record AdaptiveMonitorDecision(AdaptiveActionKind Action, int TargetTierIndex, string Reason);
 
-/// <summary>
-/// Stage-2 runtime adaptive quality state machine for <see cref="ScrcpyQualityPreset.Auto"/>.
-/// Evaluates 3-second telemetry windows using RTT/decode congestion signals only (never low VFR FPS),
-/// 5-window downgrade hysteresis, 12-window + 60-second cooldown upgrade hysteresis, and active-gesture
-/// deferral so a hot-restart never interrupts an ongoing drag or tap.
-/// </summary>
+/// <summary>Auto display mirrors only. Never replace the encoder during a drag.</summary>
 public sealed class ScrcpyRuntimeAdaptiveMonitor
 {
-    public const long EvalIntervalMs = 3_000L;
+    public const long EvalIntervalMs = 500L;
     public const int DowngradeStreakRequired = 5;
     public const int UpgradeStreakRequired = 12;
-    public const long UpgradeCooldownMs = 60_000L;
-
+    public const long UpgradeCooldownMs = 30_000L;
     public const long MinCongestionRttMs = 350L;
-    public const long CongestedRttMs = MinCongestionRttMs;
-    public const double CongestedDecodeMs = 65.0;
-    public const long HealthyRttMs = 90L;
-    public const double HealthyDecodeMs = 25.0;
 
-    private readonly int _tierCount;
-    private int _currentTierIndex;
-    private int _congestedStreak;
-    private int _healthyStreak;
-    private long _lastDowngradeMs = long.MinValue;
+    private readonly IReadOnlyList<AdaptiveTier>? _ladder;
+    public int CurrentTierIndex { get; private set; }
+    public int TierCount { get; }
+    private int _congested, _healthy, _deferredTier = -1;
+    private long? _lastUpgrade;
+    private long _retryMs = UpgradeCooldownMs;
+    private long _lastSwitch, _healthySince, _deferredUntil;
+    private long _baseline = long.MaxValue, _lastAckRtt, _lastAckAt;
 
-    public ScrcpyRuntimeAdaptiveMonitor(int initialTierIndex, int tierCount)
+    public ScrcpyRuntimeAdaptiveMonitor(int initialTierIndex, int tierCount, IReadOnlyList<AdaptiveTier>? ladder = null)
     {
-        if (tierCount < 1) throw new ArgumentOutOfRangeException(nameof(tierCount), "tierCount must be >= 1.");
-        _tierCount = tierCount;
-        _currentTierIndex = Math.Clamp(initialTierIndex, 0, tierCount - 1);
+        if (tierCount < 1 || ladder != null && ladder.Count != tierCount)
+            throw new ArgumentOutOfRangeException(nameof(tierCount));
+        TierCount = tierCount;
+        _ladder = ladder;
+        Reset(initialTierIndex);
     }
-
-    public int CurrentTierIndex => _currentTierIndex;
-    public int TierCount => _tierCount;
-    public int CongestedStreak => _congestedStreak;
-    public int HealthyStreak => _healthyStreak;
 
     public void Reset(int tierIndex, long nowMs = 0)
     {
-        _currentTierIndex = Math.Clamp(tierIndex, 0, _tierCount - 1);
-        _congestedStreak = 0;
-        _healthyStreak = 0;
-        if (nowMs > 0) _lastDowngradeMs = nowMs;
+        CurrentTierIndex = Math.Clamp(tierIndex, 0, TierCount - 1);
+        _congested = _healthy = 0;
+        _deferredTier = -1;
+        _lastSwitch = nowMs;
+        _lastAckRtt = 0;
     }
 
     public AdaptiveMonitorDecision Evaluate(AdaptiveSample sample)
     {
-        if (sample is null) throw new ArgumentNullException(nameof(sample));
-
-        var tierRttDouble = sample.CurrentTierMaxRttMs > 0 && sample.CurrentTierMaxRttMs < long.MaxValue / 2
-            ? sample.CurrentTierMaxRttMs * 2L
-            : 0L;
-        var rttThreshold = Math.Max(MinCongestionRttMs, tierRttDouble);
-
-        // Guard: static screen (0 FPS, very low bitrate, normal control RTT) must NOT trigger downgrade.
-        var isStatic = sample.IsStaticScreen || sample.ControlRttMs < 0
-            || (sample.VideoFps <= 0.5 && sample.BytesPerSec < 8_000 && sample.ControlRttMs < rttThreshold);
-        if (isStatic)
+        var hold = new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, CurrentTierIndex, string.Empty);
+        if (TierCount < 2) return hold;
+        var now = sample.TimestampMs;
+        var rtt = sample.ControlRttMs;
+        if (rtt > 0)
         {
-            _congestedStreak = 0;
-            _healthyStreak = 0;
-            return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "static_screen_guard");
+            _baseline = Math.Min(_baseline, rtt);
+            _lastAckAt = now;
+            _lastAckRtt = rtt;
         }
-
-        // VFR screen encoding legitimately emits 0..10 fps during reading/typing/light interaction,
-        // so low FPS is NEVER treated as congestion. Only true control RTT or decoder backlog qualifies.
-        var rttCongested = sample.ControlRttMs >= rttThreshold;
-        var decodeCongested = sample.DecodeLatencyMs >= CongestedDecodeMs && sample.VideoFps >= 5.0;
-        var congested = rttCongested || decodeCongested;
-        if (sample.ControlRttMs == 0 && !decodeCongested)
+        var traffic = sample.Traffic;
+        var growing = traffic.Frames > 0 && traffic.GrowthMs >= 60 && traffic.BacklogMs >= 240;
+        var threshold = Math.Min(
+            Math.Max(MinCongestionRttMs, Math.Min(320, sample.CurrentTierMaxRttMs) * 2),
+            Math.Max(250, Math.Min(320, _baseline) * 3 + 80));
+        var urgent = sample.PendingMs >= 1500 || growing && traffic.BacklogMs >= 900;
+        var decoderBusy = !sample.IsStaticScreen && traffic.Frames >= 3 && sample.DecodeLatencyMs >= 65;
+        var pressure = urgent || growing || sample.PendingMs >= 500 || rtt >= threshold || decoderBusy;
+        if (pressure)
         {
-            _congestedStreak = _healthyStreak = 0;
-            return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "no_new_ack");
-        }
-
-        if (congested)
-        {
-            _congestedStreak++;
-            _healthyStreak = 0;
-            if (_congestedStreak >= DowngradeStreakRequired && _currentTierIndex < _tierCount - 1)
+            _healthy = 0;
+            _congested = Math.Min(DowngradeStreakRequired, _congested + (growing ? 2 : 1));
+            if ((urgent || _congested >= DowngradeStreakRequired) && CurrentTierIndex < TierCount - 1)
             {
-                if (sample.IsInteractiveActive)
-                    return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "interactive_deferred");
-
-                _currentTierIndex++;
-                _congestedStreak = 0;
-                _lastDowngradeMs = sample.TimestampMs;
-                var reason = rttCongested
-                    ? $"rtt={sample.ControlRttMs}ms"
-                    : $"decode={sample.DecodeLatencyMs:F1}ms";
-                return new AdaptiveMonitorDecision(AdaptiveActionKind.Downgrade, _currentTierIndex, reason);
+                var target = Math.Min(TierCount - 1, CurrentTierIndex + (urgent ? 2 : 1));
+                // Only estimate capacity while the sender actually outpaces the receiver.
+                if (growing && traffic.ReceivedBps > 0 && _ladder != null)
+                    while (target < TierCount - 1 && _ladder[target].BitRate > traffic.ReceivedBps * 4 / 5)
+                        target++;
+                _deferredTier = Math.Max(_deferredTier, target);
+                _deferredUntil = now + 2_000;
             }
-            return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "congested_observing");
         }
-
-        _congestedStreak = 0;
-
-        var healthyRttLimit = sample.CurrentTierMaxRttMs > 0 && sample.CurrentTierMaxRttMs < long.MaxValue
-            ? Math.Max(HealthyRttMs, sample.CurrentTierMaxRttMs / 2L)
-            : HealthyRttMs;
-        var healthy = sample.ControlRttMs <= healthyRttLimit
-            && sample.DecodeLatencyMs <= HealthyDecodeMs;
-
-        if (healthy)
+        else _congested = 0;
+        if (_deferredTier >= 0 && now > _deferredUntil) _deferredTier = -1;
+        if (_deferredTier >= 0)
         {
-            _healthyStreak++;
-            var cooldownElapsed = _lastDowngradeMs == long.MinValue
-                || (sample.TimestampMs - _lastDowngradeMs) >= UpgradeCooldownMs;
-            if (_healthyStreak >= UpgradeStreakRequired && cooldownElapsed && _currentTierIndex > 0)
-            {
-                if (sample.IsInteractiveActive)
-                    return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "interactive_deferred");
-
-                _currentTierIndex--;
-                _healthyStreak = 0;
-                return new AdaptiveMonitorDecision(AdaptiveActionKind.Upgrade, _currentTierIndex, "sustained_healthy");
-            }
-            return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "healthy_observing");
+            if (sample.IsInteractiveActive || now - _lastSwitch < (urgent ? 1500 : 3500)) return hold;
+            // Back off an unsuccessful higher-quality trial on a saturated link.
+            _retryMs = _lastUpgrade is long upgraded && now - upgraded < 15_000
+                ? Math.Min(240_000L, _retryMs * 2) : UpgradeCooldownMs;
+            _lastUpgrade = null;
+            Reset(_deferredTier, now);
+            return new AdaptiveMonitorDecision(AdaptiveActionKind.Downgrade, CurrentTierIndex, "congestion");
         }
-
-        _healthyStreak = 0;
-        return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "steady");
+        if (pressure || CurrentTierIndex == 0) return hold;
+        var nextRtt = Math.Min(1000L, _ladder?[CurrentTierIndex - 1].MaxControlRttMs ?? 120L);
+        var moving = !sample.IsStaticScreen && sample.VideoFps >= Math.Min(8, Math.Max(1, sample.TargetFps));
+        var delivered = traffic.Frames >= 3 && traffic.ReceivedBps >= (_ladder?[CurrentTierIndex].BitRate ?? 900_000) / 3;
+        var safe = moving && (rtt > 0 || delivered) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
+                   traffic.BacklogMs < 150 && (now - _lastAckAt > 5000 || _lastAckRtt <= nextRtt * 85 / 100);
+        if (!safe)
+        {
+            _healthy = 0;
+            return hold;
+        }
+        if (_healthy == 0) _healthySince = now;
+        _healthy = Math.Min(UpgradeStreakRequired, _healthy + 1);
+        if (_healthy < UpgradeStreakRequired || now - _healthySince < 11_500 || now - _lastSwitch < _retryMs ||
+            sample.IsInteractiveActive || sample.RecentInput) return hold;
+        _lastUpgrade = now;
+        Reset(CurrentTierIndex - 1, now);
+        return new AdaptiveMonitorDecision(AdaptiveActionKind.Upgrade, CurrentTierIndex, "recovered");
     }
 }

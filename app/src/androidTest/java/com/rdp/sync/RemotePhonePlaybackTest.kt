@@ -177,6 +177,26 @@ class RemotePhonePlaybackTest {
             }
             compose.waitUntil(10_000) { sizes.isNotEmpty() && surfaceHeight.get() > 0 }
             compose.waitForIdle()
+            val commits = mutableListOf<String>()
+            compose.runOnUiThread {
+                assertFalse(editor.onCheckIsTextEditor())
+                assertNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                editor.onCommitText = { commits.add(it) }
+                editor.showSoftKeyboard()
+                val ic = requireNotNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                assertTrue(ic.setComposingText("ni🙂", 1))
+                assertTrue(ic.deleteSurroundingTextInCodePoints(1, 0))
+                assertTrue(commits.isEmpty())
+                assertTrue(ic.commitText("你好🙂", 1))
+                assertTrue(ic.finishComposingText())
+                assertTrue(ic.setComposingText("pending", 1))
+                editor.hideSoftKeyboard()
+                assertFalse(ic.finishComposingText())
+                assertFalse(ic.commitText("stale", 1))
+                assertFalse(editor.onCheckIsTextEditor())
+                assertEquals(listOf("你好🙂"), commits)
+            }
+            compose.waitForIdle()
             val originalTop = top.get()
             val originalHeight = surfaceHeight.get()
             val initialCount = sizes.size
@@ -443,6 +463,9 @@ class RemotePhonePlaybackTest {
         Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
             "recovered without reconnect. Touch packets=" + peer.touches +
             ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
+        assertEquals("Navigation must not trigger keyboard probes", 0, peer.focusQueries)
+        assertTrue(peer.keyboardAttached)
+        assertEquals(0, peer.imePreference)
         liveKeyboard(view, peer)
     }
 
@@ -519,15 +542,24 @@ class RemotePhonePlaybackTest {
                 view.addOnLayoutChangeListener(listener)
                 view.holder.addCallback(callback)
             }
+            waitForIme(false)
             repeat(3) { index ->
                 tapDock(R.string.scrcpy_hud_keyboard)
                 waitForIme(true)
                 tapDock(R.string.scrcpy_ime_enter)
                 checkColor(view, if (index % 2 == 0) Color.MAGENTA else Color.CYAN, peer::assertHealthy)
                 assertEquals((index + 1) * 2, peer.keyEvents)
-                tapDock(R.string.scrcpy_ime_hide)
+                assertTrue(peer.keyboardAttached)
+                assertEquals(0, peer.imePreference)
+                if (index == 0) {
+                    tapDock(R.string.scrcpy_ime_switch_remote)
+                    compose.waitUntil(5_000) { !peer.keyboardAttached && peer.imePreference == 1 }
+                } else {
+                    tapDock(R.string.scrcpy_ime_hide)
+                }
                 waitForIme(false)
             }
+            assertEquals("Only attach, manual handoff and reclaim", 3, peer.keyboardTransitions)
             assertEquals(0, changed.get())
             assertEquals(0, destroyed.get())
             assertEquals(resetsBefore, peer.resets)

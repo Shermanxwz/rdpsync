@@ -67,15 +67,18 @@ public static class ScrcpyAdaptivePolicy
     public static readonly IReadOnlyList<AdaptiveTier> SoftwareConstrainedTiers = new[]
     {
         new AdaptiveTier(1280, 30, 2_500_000, "软编均衡", 160L),
-        new AdaptiveTier(960, 25, 1_600_000, "软编流畅", 280L),
-        new AdaptiveTier(720, 20, 900_000, "软编省流", long.MaxValue),
+        new AdaptiveTier(960, 28, 1_600_000, "软编流畅", 280L),
+        new AdaptiveTier(720, 24, 900_000, "软编省流", 520L),
+        new AdaptiveTier(544, 18, 500_000, "弱网", long.MaxValue),
     };
 
     public static readonly IReadOnlyList<AdaptiveTier> SoftwareStandardTiers = new[]
     {
         new AdaptiveTier(1280, 45, 4_000_000, "软编高帧", 120L),
         new AdaptiveTier(1280, 30, 2_500_000, "软编均衡", 240L),
-        new AdaptiveTier(960, 24, 1_400_000, "软编省流", long.MaxValue),
+        new AdaptiveTier(960, 25, 1_500_000, "软编省流", 360L),
+        new AdaptiveTier(720, 24, 900_000, "省流", 520L),
+        new AdaptiveTier(544, 18, 500_000, "弱网", long.MaxValue),
     };
 
     public static readonly IReadOnlyList<AdaptiveTier> HardwareTiers = new[]
@@ -83,7 +86,9 @@ public static class ScrcpyAdaptivePolicy
         new AdaptiveTier(1920, 60, 10_000_000, "硬编高速", 40L),
         new AdaptiveTier(1920, 60, 6_000_000, "硬编均衡", 120L),
         new AdaptiveTier(1280, 45, 3_500_000, "硬编高延迟", 240L),
-        new AdaptiveTier(960, 30, 1_800_000, "硬编省流", long.MaxValue),
+        new AdaptiveTier(960, 30, 1_800_000, "硬编省流", 360L),
+        new AdaptiveTier(720, 24, 900_000, "省流", 520L),
+        new AdaptiveTier(544, 18, 500_000, "弱网", long.MaxValue),
     };
 
     private static readonly string[] SoftwareEncoderPrefixes =
@@ -178,7 +183,7 @@ public static class ScrcpyAdaptivePolicy
     {
         if (probe is null) throw new ArgumentNullException(nameof(probe));
         if (!probe.IsSoftwareOnly) return HardwareTiers;
-        var isConstrained = probe.CpuCount <= 0 || probe.CpuCount <= 2;
+        var isConstrained = probe.CpuCount < 4;
         return isConstrained ? SoftwareConstrainedTiers : SoftwareStandardTiers;
     }
 
@@ -206,7 +211,11 @@ public static class ScrcpyAdaptivePolicy
             return new ScrcpyAdaptiveDecision(profile, false, probe.IsSoftwareOnly, probe.RttMs, string.Empty, 0, 1, probe);
         }
 
+        // A fast SSH open is not evidence of sustained uplink capacity.
         var initialIndex = ResolveInitialTierIndex(probe);
+        if (profile.ConnectionMode == ScrcpyConnectionMode.SshTunnel && !probe.IsSoftwareOnly &&
+            probe.RttMs is not (>= 1 and <= 24))
+            initialIndex = Math.Max(initialIndex, probe.RttMs is >= 25 and <= 59 ? 2 : 3);
         return ResolveTier(profile, probe, initialIndex);
     }
 

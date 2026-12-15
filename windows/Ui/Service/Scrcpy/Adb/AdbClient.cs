@@ -209,7 +209,8 @@ public sealed class AdbClient : IDisposable
         }
     }
 
-    public AdbStream OpenStream(string destination, int? timeoutMs = null, bool pipelinedWrites = false)
+    public AdbStream OpenStream(string destination, int? timeoutMs = null, bool pipelinedWrites = false,
+        int receiveCredit = AdbProtocol.InitialDelayedAckBytes)
     {
         if (Volatile.Read(ref _closed) != 0)
             throw new ObjectDisposedException(nameof(AdbClient));
@@ -219,7 +220,7 @@ public sealed class AdbClient : IDisposable
         var stream = new AdbStream(this, localId, useDelayedAck, pipelinedWrites);
         _streams[localId] = stream;
         var payload = Encoding.UTF8.GetBytes(destination + "\0");
-        var openArg1 = useDelayedAck ? AdbProtocol.InitialDelayedAckBytes : 0;
+        var openArg1 = useDelayedAck ? Math.Clamp(receiveCredit, 1, AdbProtocol.InitialDelayedAckBytes) : 0;
         try
         {
             var sw = Stopwatch.StartNew();
@@ -560,7 +561,7 @@ public sealed class AdbStream : IDisposable
 
     private int AcquireSendCredit(int requested)
     {
-        var deadlineTicks = Stopwatch.GetTimestamp() + (long)((_pipelinedWrites ? 8_000L : 30_000L) * (Stopwatch.Frequency / 1000.0));
+        var deadlineTicks = Stopwatch.GetTimestamp() + (long)((_pipelinedWrites ? 18_000L : 30_000L) * (Stopwatch.Frequency / 1000.0));
         lock (_writeLock)
         {
             while (true)

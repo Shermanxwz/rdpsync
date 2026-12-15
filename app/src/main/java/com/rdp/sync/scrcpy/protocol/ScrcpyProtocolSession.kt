@@ -158,6 +158,7 @@ class ScrcpyProtocolSession private constructor(
     val audioStream: AdbStream?,
     val controlStream: AdbStream?,
 ) : Closeable {
+    val pressure = ScrcpyStreamPressure()
     val videoReader: ScrcpyPacketReader = ScrcpyPacketReader(videoStream.inputStream)
     val audioReader: ScrcpyPacketReader? = audioStream?.let { ScrcpyPacketReader(it.inputStream) }
     val controlWriter: ScrcpyControlWriter? = controlStream?.let { ScrcpyControlWriter(it.outputStream) }
@@ -296,14 +297,19 @@ class ScrcpyProtocolSession private constructor(
             try {
                 val socketName = "scrcpy_$scid"
                 // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
-                videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                val credit = ScrcpyStreamPressure.videoCredit(
+                    ScrcpyServerOptions.effectiveVideoBitRate(profile), adbClient.lastOpenRttMs,
+                )
+                videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, receiveCredit = credit)
                 videoStream.readTimeoutMs = maxOf(8_000L, connectTimeoutMs)
                 val dummy = videoStream.inputStream.read()
                 if (dummy != 0) throw IOException("Expected scrcpy dummy byte 0x00, got $dummy")
 
                 // 2. Connect Audio socket (if enabled) before reading device/codec metadata
                 if (profile.audioEnabled) {
-                    audioStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                    val audioCredit = if (profile.audioCodec == ScrcpyAudioCodec.RAW) 96 * 1024
+                        else ScrcpyStreamPressure.audioCredit(profile.audioBitRate, adbClient.lastOpenRttMs)
+                    audioStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, receiveCredit = audioCredit)
                 }
 
                 // 3. Connect Control socket (if enabled) with pipelined writes enabled for zero-stall touch drag
@@ -364,13 +370,14 @@ class ScrcpyProtocolSession private constructor(
             socketName: String,
             timeoutMs: Long,
             pipelinedWrites: Boolean = false,
+            receiveCredit: Int = com.rdp.sync.scrcpy.adb.AdbProtocol.INITIAL_DELAYED_ACK_BYTES,
         ): AdbStream {
             val deadline = System.nanoTime() + timeoutMs * 1_000_000L
             var delayMs = 50L
             var lastError: Exception? = null
             while (true) {
                 try {
-                    return adbClient.openStream("localabstract:$socketName", timeoutMs, pipelinedWrites)
+                    return adbClient.openStream("localabstract:$socketName", timeoutMs, pipelinedWrites, receiveCredit)
                 } catch (ex: Exception) {
                     lastError = ex
                     if (System.nanoTime() >= deadline) {

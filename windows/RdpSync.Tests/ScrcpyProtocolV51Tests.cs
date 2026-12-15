@@ -241,17 +241,17 @@ public sealed class ScrcpyProtocolV51Tests
         Assert.AreEqual(10_000_000, dLan.EffectiveProfile.VideoBitRate);
         Assert.IsTrue(dLan.EffectiveProfile.AudioEnabled);
 
-        // 3. Physical phone on HK-SG WAN (50ms) -> 1920, 60fps, 6Mbps
+        // 3. Physical phone on HK-SG WAN (50ms) -> 1280, 45fps, 3.5Mbps
         var dWan = ScrcpyAdaptivePolicy.Resolve(autoProfile, hwPhoneProbe, rttMs: 50);
-        Assert.AreEqual(1920, dWan.EffectiveProfile.MaxSize);
-        Assert.AreEqual(60, dWan.EffectiveProfile.MaxFps);
-        Assert.AreEqual(6_000_000, dWan.EffectiveProfile.VideoBitRate);
+        Assert.AreEqual(1280, dWan.EffectiveProfile.MaxSize);
+        Assert.AreEqual(45, dWan.EffectiveProfile.MaxFps);
+        Assert.AreEqual(3_500_000, dWan.EffectiveProfile.VideoBitRate);
 
-        // 4. Physical phone on high-latency cellular (120ms) -> 1280, 30fps, 3Mbps
+        // 4. Physical phone on high-latency cellular (120ms) -> 960, 30fps, 1.8Mbps
         var dHighRtt = ScrcpyAdaptivePolicy.Resolve(autoProfile, hwPhoneProbe, rttMs: 120);
-        Assert.AreEqual(1280, dHighRtt.EffectiveProfile.MaxSize);
-        Assert.AreEqual(45, dHighRtt.EffectiveProfile.MaxFps);
-        Assert.AreEqual(3_500_000, dHighRtt.EffectiveProfile.VideoBitRate);
+        Assert.AreEqual(960, dHighRtt.EffectiveProfile.MaxSize);
+        Assert.AreEqual(30, dHighRtt.EffectiveProfile.MaxFps);
+        Assert.AreEqual(1_800_000, dHighRtt.EffectiveProfile.VideoBitRate);
 
         // 5. Explicit Custom preset bypasses Auto adaptation completely
         var customProfile = autoProfile with { QualityPreset = ScrcpyQualityPreset.Custom, MaxFps = 45, VideoBitRate = 5_000_000 };

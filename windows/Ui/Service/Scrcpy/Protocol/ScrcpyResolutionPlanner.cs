@@ -16,7 +16,7 @@ public sealed record ScrcpyDisplayMetrics(
     public bool HasValidPhysical => PhysicalWidth > 0 && PhysicalHeight > 0;
     public int EffectiveWidth => OverrideWidth is > 0 ? OverrideWidth.Value : PhysicalWidth;
     public int EffectiveHeight => OverrideHeight is > 0 ? OverrideHeight.Value : PhysicalHeight;
-    public int EffectiveDpi => OverrideDpi is > 0 ? OverrideDpi.Value : (PhysicalDpi > 0 ? PhysicalDpi : 320);
+    public int EffectiveDpi => OverrideDpi is > 0 ? OverrideDpi.Value : (PhysicalDpi > 0 ? PhysicalDpi : 420);
 }
 
 public sealed record ScrcpyAdaptiveResolutionPlan(
@@ -80,61 +80,26 @@ public static class ScrcpyResolutionPlanner
         if (clientWidthPx <= 0 || clientHeightPx <= 0) return null;
         if (probe is null) throw new ArgumentNullException(nameof(probe));
 
-        var aspect = (double)clientWidthPx / clientHeightPx;
-        var isConstrainedSw = probe.IsSoftwareOnly && (probe.CpuCount <= 0 || probe.CpuCount <= 2);
+        // Mirror Android: avoid needless upscaling, including on narrow windows.
+        // Account for the minimum dimension before rounding to macroblocks.
+        var deviceLimit = probe.IsSoftwareOnly ? 1280 : 1920;
+        var edge = Math.Max(MinDimension, tierMaxSize > 0 ? Math.Min(tierMaxSize, deviceLimit) : deviceLimit);
+        var budget = !probe.IsSoftwareOnly || probe.CpuCount >= 4 ? int.MaxValue
+            : edge <= 720 ? 360_000 : edge <= 960 ? 520_000 : ConstrainedSoftwareMaxPixels;
+        var longSide = (double)Math.Max(clientWidthPx, clientHeightPx);
+        var shortSide = (double)Math.Min(clientWidthPx, clientHeightPx);
+        var scale = Math.Min(Math.Max(1.0, MinDimension / shortSide), edge / longSide);
+        scale = Math.Min(scale, Math.Sqrt(budget / (longSide * shortSide)));
+        scale = Math.Min(scale, budget / (MinDimension * longSide));
+        var targetW = Align16FloorClamped(clientWidthPx * scale);
+        var targetH = Align16FloorClamped(clientHeightPx * scale);
 
-        int maxLongEdge;
-        if (isConstrainedSw)
-        {
-            maxLongEdge = tierMaxSize > 0 ? Math.Min(tierMaxSize, 1280) : 1280;
-        }
-        else if (probe.IsSoftwareOnly)
-        {
-            maxLongEdge = tierMaxSize > 0 ? Math.Min(tierMaxSize, 1280) : 1280;
-        }
-        else
-        {
-            maxLongEdge = tierMaxSize > 0 ? Math.Min(tierMaxSize, 1920) : 1920;
-        }
-        maxLongEdge = Math.Clamp(maxLongEdge, MinDimension, MaxDimension);
-
-        double rawW;
-        double rawH;
-        if (clientWidthPx >= clientHeightPx)
-        {
-            rawW = Math.Min(clientWidthPx, maxLongEdge);
-            rawH = rawW / aspect;
-        }
-        else
-        {
-            rawH = Math.Min(clientHeightPx, maxLongEdge);
-            rawW = rawH * aspect;
-        }
-
-        if (isConstrainedSw && rawW * rawH > ConstrainedSoftwareMaxPixels)
-        {
-            var scale = Math.Sqrt(ConstrainedSoftwareMaxPixels / (rawW * rawH));
-            rawW *= scale;
-            rawH *= scale;
-        }
-
-        var targetW = Align16Clamped(rawW);
-        var targetH = Align16Clamped(rawH);
-
-        // Re-verify pixel budget after rounding up to 16px boundary on constrained SW
-        if (isConstrainedSw && targetW * targetH > ConstrainedSoftwareMaxPixels)
-        {
-            var scale = Math.Sqrt(ConstrainedSoftwareMaxPixels / (double)(targetW * targetH));
-            targetW = Align16FloorClamped(targetW * scale);
-            targetH = Align16FloorClamped(targetH * scale);
-        }
-
-        var physDpi = metrics is { PhysicalDpi: > 0 } ? metrics.PhysicalDpi : 320;
+        var physDpi = metrics is { PhysicalDpi: > 0 } ? metrics.PhysicalDpi : 420;
         var physShort = metrics is { HasValidPhysical: true }
             ? Math.Min(metrics.PhysicalWidth, metrics.PhysicalHeight)
             : 1080;
         var targetShort = Math.Min(targetW, targetH);
-        var scaledDpi = (int)Math.Round(physDpi * (double)targetShort / Math.Max(1, physShort));
+        var scaledDpi = (int)Math.Round(physDpi * (double)targetShort / Math.Max(1, physShort), MidpointRounding.AwayFromZero);
         var dpi = Math.Clamp(scaledDpi, MinDpi, MaxDpi);
 
         return new ScrcpyAdaptiveResolutionPlan(
@@ -162,12 +127,6 @@ public static class ScrcpyResolutionPlanner
             ? $"wm density {original.OverrideDpi.Value}"
             : "wm density reset";
         return $"{sizeCmd}; {dpiCmd}";
-    }
-
-    private static int Align16Clamped(double value)
-    {
-        var rounded = (int)Math.Round(value / Alignment) * Alignment;
-        return Math.Clamp(rounded, MinDimension, MaxDimension);
     }
 
     private static int Align16FloorClamped(double value)

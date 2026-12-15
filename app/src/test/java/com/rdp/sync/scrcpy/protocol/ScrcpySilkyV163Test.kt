@@ -159,6 +159,9 @@ class ScrcpySilkyV163Test {
                 client.openLocalAbstract("scrcpy_test", pipelinedWrites = true).use { stream ->
                     assertTrue(stream.delayedAckActive)
                     val openMsg = transport.outbound.first { it.command == AdbProtocol.A_OPEN }
+                    client.openStream("localabstract:media", receiveCredit = 96 * 1024).use {
+                        assertEquals(96 * 1024, transport.outbound.last { it.command == AdbProtocol.A_OPEN }.arg1)
+                    }
                     assertEquals(AdbProtocol.INITIAL_DELAYED_ACK_BYTES, openMsg.arg1)
                     stream.outputStream.write(ByteArray(64) { 0x2A })
                 }
@@ -312,7 +315,7 @@ class ScrcpySilkyV163Test {
         assertEquals(1, (down as AdaptiveMonitorAction.SwitchTier).newTierIndex)
         val downAtMs = nowMs
 
-        // 4. Upgrade requires BOTH 12 healthy windows AND 60s cooldown
+        // 4. Upgrade requires BOTH 12 healthy windows AND 30s cooldown
         var upgraded = false
         for (i in 1..22) {
             nowMs += 3_000L

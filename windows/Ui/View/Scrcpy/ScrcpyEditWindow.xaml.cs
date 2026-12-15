@@ -156,6 +156,7 @@ public partial class ScrcpyEditWindow : Window
 
         SelectByTag(CmbInputMode, p.InputMode.ToWire());
         SelectByTag(CmbScaleMode, p.DisplayScaleMode.ToWire());
+        ChkLocalIme.IsChecked = p.LocalImeTakeover;
         ChkClipboard.IsChecked = p.ClipboardAutosync;
         ChkStayAwake.IsChecked = p.StayAwake;
         ChkTurnScreenOff.IsChecked = p.TurnScreenOff;
@@ -338,6 +339,7 @@ public partial class ScrcpyEditWindow : Window
             DisplayModeRow is null || PanelDisplaySpec is null) return;
         var isCamera = SelectedTag(CmbVideoSource) == "camera";
         var mode = SelectedTag(CmbDisplayMode);
+        if (ChkLocalIme != null) ChkLocalIme.Visibility = isCamera ? Visibility.Collapsed : Visibility.Visible;
         DisplayModeRow.Visibility = isCamera ? Visibility.Collapsed : Visibility.Visible;
         PanelDisplayOptions.Visibility = isCamera || mode != "mirror" ? Visibility.Collapsed : Visibility.Visible;
         PanelDisplayId.Visibility = mode == "mirror" ? Visibility.Visible : Visibility.Collapsed;
@@ -508,6 +510,7 @@ public partial class ScrcpyEditWindow : Window
                 AudioDup = ChkAudioEnabled.IsChecked == true && ChkAudioDup.IsChecked == true,
                 InputMode = ScrcpyWireEnums.ParseInputMode(SelectedTag(CmbInputMode) ?? "inject"),
                 DisplayScaleMode = ScrcpyWireEnums.ParseDisplayScaleMode(SelectedTag(CmbScaleMode) ?? "fit"),
+                LocalImeTakeover = ChkLocalIme.IsChecked == true,
                 ClipboardAutosync = ChkClipboard.IsChecked == true,
                 StayAwake = ChkStayAwake.IsChecked == true,
                 TurnScreenOff = ChkTurnScreenOff.IsChecked == true,

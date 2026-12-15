@@ -25,6 +25,12 @@ Use the built-in scrcpy 5.1 client over an SSH tunnel, TCP or USB. For a tunnel,
 
 Smart Auto is the default for new devices. To set a frame rate or bit rate, expand the quality section on the Android device details page or open advanced options in the Windows editor.
 
+While mirroring the physical display, both clients sample control acknowledgements and video backlog twice per second. Persistent congestion reduces quality and severe stalls can skip tiers. Changes wait for a drag or recording to finish. Stable motion allows a one-step recovery. A failed upgrade increases the interval before the next attempt. A change briefly restarts the encoder while keeping SSH and ADB connected. Manual presets, cameras and independent virtual displays keep their configured quality. Fit-to-window virtual displays resize in place with the viewport.
+
+Open Tools on Android or More on Windows to view connection details, switch fit/fill, open quick settings or adjust remote volume. Backlog reports how much frame delivery has fallen behind the video timestamps. RTT comes from control acknowledgements. The Windows tab menu opens the latest saved phone profile for editing. Reconnect to apply changes.
+
+The controller owns typing by default. Tap **Keys** on Android to show the local keyboard, or click the video and type on Windows. Page navigation and remote focus changes never open the local keyboard. To use the phone's soft keyboard, choose **Remote** on the typing strip or switch keyboards in Tools / More, then tap the field. This handoff lasts for the session. The saved startup preference stays intact. On compatible devices the client attaches a virtual keyboard and temporarily hides the remote IME. It restores the prior setting when switching back to the phone or disconnecting normally. Devices without UHID support may require manually hiding the remote keyboard.
+
 On Android, opening the local keyboard keeps the video at its current size. The image shifts up temporarily if the keyboard covers the tapped remote input position. To refresh a stuck image manually, choose **Refresh video** in Android Tools or the Windows overflow menu. This keeps the connection and virtual display open.
 
 ### Android Client (`com.rdp.sync`)

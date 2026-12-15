@@ -38,6 +38,9 @@ public sealed class LocalScrcpyProfiles
         }
     }
 
+    public ScrcpyProfile? Find(string id) =>
+        LoadAll().FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.Ordinal));
+
     public void SaveAll(IEnumerable<ScrcpyProfile> profiles)
     {
         var json = ScrcpyProfileCodec.Encode(profiles);

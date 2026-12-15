@@ -41,6 +41,9 @@ public sealed class ScrcpySessionController : IDisposable
 
     private IAdbTransport? _transport;
     private AdbKeyPair? _keyPair;
+    private ScrcpyRemoteKeyboard? _keyboard;
+    private Task _restored = Task.CompletedTask;
+    public bool LocalImeTakeover { get; private set; } = true;
     private AdbClient? _adbClient;
     private AdbSyncClient? _syncClient;
     private AdbHostBridgeClient? _usbBridge;
@@ -68,8 +71,10 @@ public sealed class ScrcpySessionController : IDisposable
     private int _clientViewportHeightPx;
     private int _lastAppliedResW;
     private int _lastAppliedResH;
-    private long _videoBytesInWindow;
+    private readonly HashSet<long> _activePointers = new();
     private long _videoFramesInWindow;
+    private volatile bool _composing;
+    private long _lastEditingTicks;
     private long _lastUserInteractionTicks;
     private int _hotRestartInProgress;
 
@@ -88,6 +93,7 @@ public sealed class ScrcpySessionController : IDisposable
     }
     public ScrcpyMediaTelemetry? Telemetry => _videoDecoder?.Telemetry;
     public long ControlRttMs => _protocol?.ControlAdbStream?.EwmaWriteRttMs ?? -1L;
+    public long VideoBacklogMs => _protocol?.Pressure.BacklogMs(Environment.TickCount64) ?? 0L;
     public long WaitingForAckMs => _protocol?.ControlAdbStream?.OldestPendingWriteMs ?? 0L;
 
     public event Action<ScrcpySessionState, string?>? StateChanged;
@@ -127,6 +133,8 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
+        await _restored.WaitAsync(ct).ConfigureAwait(false);
+        LocalImeTakeover = profile.LocalImeTakeover && profile.VideoSource == ScrcpyVideoSource.Display;
         _baseProfile = profile;
         _enableVideoDecoder = enableVideoDecoder;
         _enableAudioPlayer = enableAudioPlayer;
@@ -185,6 +193,8 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
+        await _restored.WaitAsync(ct).ConfigureAwait(false);
+        LocalImeTakeover = profile.LocalImeTakeover && profile.VideoSource == ScrcpyVideoSource.Display;
         _baseProfile = profile;
         _enableVideoDecoder = enableVideoDecoder;
         _enableAudioPlayer = enableAudioPlayer;
@@ -243,7 +253,7 @@ public sealed class ScrcpySessionController : IDisposable
     }
 
     private static ScrcpyProfile BuildLaunchProfile(ScrcpyProfile effectiveProfile, bool enableAudioPlayer) =>
-        (enableAudioPlayer && effectiveProfile.AudioEnabled && effectiveProfile.AudioCodec != ScrcpyAudioCodec.Raw)
+        (enableAudioPlayer && effectiveProfile.AudioEnabled && effectiveProfile.AudioCodec is not (ScrcpyAudioCodec.Raw or ScrcpyAudioCodec.Opus))
             ? effectiveProfile with { AudioCodec = ScrcpyAudioCodec.Raw }
             : effectiveProfile;
 
@@ -264,6 +274,11 @@ public sealed class ScrcpySessionController : IDisposable
                 NoticeRaised?.Invoke("远端设备无 /dev/uhid 权限，已自动降级为 Inject 输入模式。");
             }
 
+            else if (LocalImeTakeover && !UhidAvailable)
+            {
+                NoticeRaised?.Invoke("本机输入已开启，当前设备可能需要手动收起软键盘。");
+            }
+
             if (_protocol.AudioDegraded)
                 NoticeRaised?.Invoke("远端设备不支持音频采集，已自动降级为纯画面模式。");
         }
@@ -280,6 +295,20 @@ public sealed class ScrcpySessionController : IDisposable
                 ScrcpyControlDispatcher.DefaultMoveMinIntervalMs,
                 rttProvider);
             _controlDispatcher.DispatchError += ex => StreamFailed(session, ex.Message);
+            lock (_gate)
+            {
+                if (_protocol == session && profile.VideoSource == ScrcpyVideoSource.Display && UhidAvailable)
+                {
+                    // Capture this link, never a replacement established by a rapid reconnect.
+                    var adb = _adbClient;
+                    var usb = _usbBridge;
+                    var serial = _usbSerial;
+                    _keyboard ??= new ScrcpyRemoteKeyboard(
+                        command => KeyboardShellAsync(adb, usb, serial, command),
+                        () => NoticeRaised?.Invoke("无法修改被控端键盘设置，请手动收起被控端软键盘。"));
+                    _ = _keyboard.Update(LocalImeTakeover, _controlDispatcher.EnqueueControl);
+                }
+            }
         }
 
         if (enableVideoDecoder)
@@ -298,11 +327,12 @@ public sealed class ScrcpySessionController : IDisposable
             decoder.Initialize(session.VideoCodecId, awaitSession: true);
         }
 
+        var muted = isHotRestart && IsMuted;
         _audioPlayer?.Dispose();
         _audioPlayer = null;
         if (enableAudioPlayer && _protocol.HasAudio)
         {
-            _audioPlayer = new ScrcpyAudioPlayer();
+            _audioPlayer = new ScrcpyAudioPlayer { IsMuted = muted };
             _audioPlayer.Start(_protocol.AudioCodecId);
         }
 
@@ -318,7 +348,7 @@ public sealed class ScrcpySessionController : IDisposable
             if (!profile.NewDisplayEnabled && !profile.AdaptiveResolution && _baseProfile is { QualityPreset: ScrcpyQualityPreset.Auto, VideoSource: ScrcpyVideoSource.Display }
                 && AdaptiveDecision is { IsAdaptiveApplied: true, TierCount: > 1 } ad)
             {
-                _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount);
+                _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount, ScrcpyAdaptivePolicy.GetLadder(_deviceProbe!));
                 var sessionToken = _sessionCts.Token;
                 _adaptiveLoop = Task.Run(() => RunAdaptiveMonitorLoop(sessionToken), sessionToken);
             }
@@ -436,7 +466,7 @@ public sealed class ScrcpySessionController : IDisposable
     {
         var sw = Stopwatch.StartNew();
         AdbStream? lastStream = null;
-        long lastAck = 0;
+        long lastAck = 0, lastWindow = 0;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -452,11 +482,14 @@ public sealed class ScrcpySessionController : IDisposable
                     continue;
 
                 var frames = Interlocked.Exchange(ref _videoFramesInWindow, 0);
-                var bytes = Interlocked.Exchange(ref _videoBytesInWindow, 0);
-                var windowSec = ScrcpyRuntimeAdaptiveMonitor.EvalIntervalMs / 1000.0;
-                var fps = frames / windowSec;
-                var bytesPerSec = (long)(bytes / windowSec);
-                var stream = _protocol?.ControlAdbStream;
+                var session = _protocol;
+                if (session == null) continue;
+                var now = sw.ElapsedMilliseconds;
+                var elapsed = Math.Max(1, now - lastWindow);
+                lastWindow = now;
+                var fps = frames * 1000.0 / elapsed;
+                var traffic = session.Pressure.Sample(elapsed);
+                var stream = session.ControlAdbStream;
                 if (lastStream != stream)
                 {
                     lastStream = stream;
@@ -467,34 +500,41 @@ public sealed class ScrcpySessionController : IDisposable
                 lastAck = ack;
                 if (IsRecording)
                 {
-                    monitor.Reset(monitor.CurrentTierIndex);
+                    monitor.Reset(monitor.CurrentTierIndex, now);
                     continue;
                 }
                 var decodeLatencyMs = _videoDecoder?.Telemetry.LastDecodeLatencyMs ?? 0.0;
 
                 var lastInteraction = Interlocked.Read(ref _lastUserInteractionTicks);
-                var interactiveActive = Volatile.Read(ref _touching) != 0 || lastInteraction > 0
-                    && ((Stopwatch.GetTimestamp() - lastInteraction) * 1000.0 / Stopwatch.Frequency) < InteractiveActiveWindowMs;
+                var sinceInput = lastInteraction > 0
+                    ? (Stopwatch.GetTimestamp() - lastInteraction) * 1000.0 / Stopwatch.Frequency
+                    : double.MaxValue;
                 var ladder = ScrcpyAdaptivePolicy.GetLadder(probe);
                 var currentTierMaxRtt = ladder[Math.Clamp(monitor.CurrentTierIndex, 0, ladder.Count - 1)].MaxControlRttMs;
 
                 var sample = new AdaptiveSample(
-                    TimestampMs: sw.ElapsedMilliseconds,
+                    TimestampMs: now,
                     VideoFps: fps,
                     TargetFps: activeProfile.MaxFps,
                     ControlRttMs: controlRtt,
                     DecodeLatencyMs: decodeLatencyMs,
-                    BytesPerSec: bytesPerSec,
-                    IsStaticScreen: false,
-                    IsInteractiveActive: interactiveActive,
+                    BytesPerSec: traffic.ReceivedBps / 8,
+                    IsStaticScreen: traffic.Frames == 0,
+                    IsInteractiveActive: Volatile.Read(ref _touching) != 0 || sinceInput < 180 || Editing,
+                    RecentInput: sinceInput < InteractiveActiveWindowMs,
+                    PendingMs: stream?.OldestPendingWriteMs ?? 0,
+                    Traffic: traffic,
                     CurrentTierMaxRttMs: currentTierMaxRtt);
 
                 var decision = monitor.Evaluate(sample);
                 if (decision.Action == AdaptiveActionKind.Hold)
                     continue;
 
-                var nextAdaptive = ScrcpyAdaptivePolicy.ResolveTier(baseProfile, probe, decision.TargetTierIndex);
+                var nextAdaptive = ScrcpyAdaptivePolicy.ResolveTier(baseProfile, probe with { RttMs = controlRtt }, decision.TargetTierIndex);
                 await HotRestartStreamAsync(nextAdaptive, decision.Action, ct).ConfigureAwait(false);
+                lastWindow = sw.ElapsedMilliseconds;
+                Interlocked.Exchange(ref _videoFramesInWindow, 0);
+                monitor.Reset(AdaptiveDecision?.TierIndex ?? monitor.CurrentTierIndex, lastWindow);
             }
         }
         catch (OperationCanceledException) { }
@@ -519,7 +559,8 @@ public sealed class ScrcpySessionController : IDisposable
             lock (_gate)
             {
                 if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol is null ||
-                    IsRecording || effectiveProfile.NewDisplayEnabled || effectiveProfile.AdaptiveResolution) return;
+                    IsRecording || Volatile.Read(ref _touching) != 0 || Editing || effectiveProfile.NewDisplayEnabled ||
+                    effectiveProfile.AdaptiveResolution) return;
                 adb = _adbClient;
                 bridge = _usbBridge;
                 serial = _usbSerial;
@@ -633,6 +674,28 @@ public sealed class ScrcpySessionController : IDisposable
             throw new IOException($"USB adb push failed (exit {proc.ExitCode}): {stderr.Trim()}");
     }
 
+    public void SetLocalImeTakeover(bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_baseProfile?.VideoSource != ScrcpyVideoSource.Display || State != ScrcpySessionState.Connected) return;
+            LocalImeTakeover = enabled;
+            if (_keyboard != null && _controlDispatcher is { } dispatcher)
+                _ = _keyboard.Update(enabled, dispatcher.EnqueueControl);
+        }
+    }
+
+    private static async Task<string> KeyboardShellAsync(AdbClient? adb, AdbHostBridgeClient? bridge,
+        string? serial, string command)
+    {
+        if (adb != null) return adb.ExecShell(command, 2500);
+        if (bridge == null || string.IsNullOrWhiteSpace(serial)) throw new IOException("Keyboard link closed.");
+        using var timeout = new CancellationTokenSource(2500);
+        using var socket = await bridge.OpenServerServiceAsync(serial, $"shell:{command}", timeout.Token).ConfigureAwait(false);
+        using var reader = new StreamReader(socket.GetStream());
+        return await reader.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
+    }
+
     private async Task<string> ExecShellViaActiveLinkAsync(string command, CancellationToken ct)
     {
         if (_adbClient is not null)
@@ -647,6 +710,16 @@ public sealed class ScrcpySessionController : IDisposable
 
         throw new InvalidOperationException("ADB client is not connected.");
     }
+
+    // Never replace the control socket in the middle of a candidate selection.
+    internal void SetImeComposing(bool active)
+    {
+        if (active || _composing) Interlocked.Exchange(ref _lastEditingTicks, Stopwatch.GetTimestamp());
+        _composing = active;
+    }
+
+    private bool Editing => _composing ||
+        Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastEditingTicks)).TotalMilliseconds < 1200;
 
     private void MarkUserInteraction() =>
         Interlocked.Exchange(ref _lastUserInteractionTicks, Stopwatch.GetTimestamp());
@@ -668,7 +741,15 @@ public sealed class ScrcpySessionController : IDisposable
         var dispatcher = _controlDispatcher;
         if (dispatcher is null) return;
         MarkUserInteraction();
-        if (action != ActionMove) Volatile.Write(ref _touching, action == 0 ? 1 : 0);
+        if (action != ActionMove)
+        {
+            lock (_activePointers)
+            {
+                if (action == 0) _activePointers.Add(pointerId);
+                else _activePointers.Remove(pointerId);
+                Volatile.Write(ref _touching, _activePointers.Count);
+            }
+        }
         var payload = ScrcpyControlWriter.EncodeInjectTouchEvent(action, pointerId, x, y, width, height, pressure, actionButton, buttons);
         if (action == ActionMove)
             dispatcher.EnqueueTouchMove(pointerId, payload);
@@ -690,6 +771,7 @@ public sealed class ScrcpySessionController : IDisposable
 
     public bool SendTextOrUnicode(string text)
     {
+        Interlocked.Exchange(ref _lastEditingTicks, Stopwatch.GetTimestamp());
         MarkUserInteraction();
         if (ScrcpyControlWriter.CanInjectText(text))
         {
@@ -716,6 +798,7 @@ public sealed class ScrcpySessionController : IDisposable
         DispatchControl(ScrcpyControlWriter.EncodeResizeDisplay(width, height));
 
     public void BackOrScreenOn(int action) => DispatchControl(ScrcpyControlWriter.EncodeBackOrScreenOn(action));
+    public void ExpandSettingsPanel() => DispatchControl(ScrcpyControlWriter.EncodeExpandSettingsPanel());
     public void ExpandNotificationPanel() => DispatchControl(ScrcpyControlWriter.EncodeExpandNotificationPanel());
     public void CollapsePanels() => DispatchControl(ScrcpyControlWriter.EncodeCollapsePanels());
     public void SetDisplayPower(bool on) => DispatchControl(ScrcpyControlWriter.EncodeSetDisplayPower(on));
@@ -850,9 +933,16 @@ public sealed class ScrcpySessionController : IDisposable
         string? usbSerial;
         IAdbTransport? transport;
         AdbKeyPair? keyPair;
+        Task restored;
 
         lock (_gate)
         {
+            if (_keyboard != null)
+            {
+                _restored = _keyboard.Retire();
+                _keyboard = null;
+            }
+            restored = _restored;
             sessionCts = _sessionCts;
             _sessionCts = null;
             streamCts = _streamCts;
@@ -882,8 +972,11 @@ public sealed class ScrcpySessionController : IDisposable
             keyPair = _keyPair;
             _keyPair = null;
             _adaptiveMonitor = null;
+            lock (_activePointers) _activePointers.Clear();
             Volatile.Write(ref _touching, 0);
             Interlocked.Exchange(ref _lastUserInteractionTicks, 0L);
+            _composing = false;
+            Interlocked.Exchange(ref _lastEditingTicks, 0L);
             _lastAppliedResW = 0;
             _lastAppliedResH = 0;
         }
@@ -907,8 +1000,9 @@ public sealed class ScrcpySessionController : IDisposable
         if (!hasResources) return;
 
         // Offload blocking transport and decoder teardown so WPF UI never stalls
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
+            try { await restored.ConfigureAwait(false); } catch { }
             try { controlDispatcher?.Dispose(); } catch { }
             try { recorder?.Finish(); } catch { }
             try { protocol?.Dispose(); } catch { }
@@ -942,9 +1036,10 @@ public sealed class ScrcpySessionController : IDisposable
             {
                 await Task.Delay(250, ct).ConfigureAwait(false);
                 if (ct.IsCancellationRequested || !ReferenceEquals(_protocol, session)) return;
-                if (session.ControlAdbStream?.OldestPendingWriteMs > 8_000)
+                if (session.ControlAdbStream is { } control && session.Pressure.ControlTimedOut(
+                        Environment.TickCount64, control.OldestPendingWriteMs, control.AcknowledgedWrites))
                 {
-                    StreamFailed(session, "控制通道响应超时，请重新连接。");
+                    StreamFailed(session, "控制通道长时间没有响应，请重新连接。");
                     return;
                 }
                 var action = health.Evaluate(Environment.TickCount64, decoder != null && session.ControlWriter != null);
@@ -978,6 +1073,7 @@ public sealed class ScrcpySessionController : IDisposable
                 switch (packet)
                 {
                     case ScrcpyPacket.Session s:
+                        session.Pressure.ResetVideo();
                         health.SessionChanged();
                         awaitSession = false;
                         decoder?.HandleSessionChange(s.Width, s.Height);
@@ -988,7 +1084,7 @@ public sealed class ScrcpySessionController : IDisposable
                         lock (_gate) { _recorder?.WriteConfig(c.Data); }
                         break;
                     case ScrcpyPacket.Frame f:
-                        Interlocked.Add(ref _videoBytesInWindow, f.Data.Length);
+                        session.Pressure.Received(Environment.TickCount64, f.PtsUs, f.Data.Length);
                         lock (_gate) { _recorder?.WriteFrame(f); }
                         if (decoder is null || awaitSession) break;
                         health.Received(Environment.TickCount64);
@@ -1015,12 +1111,16 @@ public sealed class ScrcpySessionController : IDisposable
             while (!ct.IsCancellationRequested)
             {
                 var packet = reader.ReadNext();
-                if (packet is null) break;
+                if (packet is null || ct.IsCancellationRequested || !ReferenceEquals(session, _protocol)) break;
                 if (packet is ScrcpyPacket.Frame f)
                     _audioPlayer?.WriteAudioPacket(f);
             }
         }
-        catch { }
+        catch (Exception) when (ct.IsCancellationRequested || !ReferenceEquals(session, _protocol)) { }
+        catch (Exception)
+        {
+            NoticeRaised?.Invoke("音频播放已中断，画面和操作不受影响。");
+        }
     }
 
     private void RunControlLoop(ScrcpyProtocolSession session, CancellationToken ct)

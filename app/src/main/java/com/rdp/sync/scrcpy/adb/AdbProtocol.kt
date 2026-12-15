@@ -190,6 +190,7 @@ class AdbClient(
         destination: String,
         timeoutMs: Long = connectTimeoutMs,
         pipelinedWrites: Boolean = false,
+        receiveCredit: Int = AdbProtocol.INITIAL_DELAYED_ACK_BYTES,
     ): AdbStream {
         check(!closed.get()) { "AdbClient is closed" }
         val localId = nextLocalId.getAndIncrement()
@@ -202,7 +203,7 @@ class AdbClient(
         )
         streams[localId] = stream
         val payload = (destination + "\u0000").toByteArray(Charsets.UTF_8)
-        val openArg1 = if (useDelayedAck) AdbProtocol.INITIAL_DELAYED_ACK_BYTES else 0
+        val openArg1 = if (useDelayedAck) receiveCredit.coerceIn(1, AdbProtocol.INITIAL_DELAYED_ACK_BYTES) else 0
         try {
             val t0 = System.nanoTime()
             transport.writeMessage(AdbMessage(AdbProtocol.A_OPEN, localId, openArg1, payload))
@@ -420,7 +421,7 @@ class AdbStream internal constructor(
     }
 
     private fun acquireSendCredit(requested: Int): Int {
-        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (pipelinedWrites) 8L else 30L)
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (pipelinedWrites) 18L else 30L)
         synchronized(writeLock) {
             while (!localClosed.get() && !remoteClosed.get()) {
                 val chunkSize = if (delayedAckActive) minOf(requested.toLong(), availableSendBytes).toInt() else requested

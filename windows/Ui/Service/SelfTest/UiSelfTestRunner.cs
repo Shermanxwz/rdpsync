@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -618,6 +619,53 @@ namespace _1RM.Service.SelfTest
                         AudioEnabled = false,
                     }
                 };
+                // Exercise the real tab menu with a stale adapter. Work only in
+                // this disposable runner's phone store, using synthetic metadata.
+                var phoneStore = ScrcpySessionLauncher.ProfilesStore;
+                var phoneBefore = seededScrcpy[0] with { Id = Guid.NewGuid().ToString("D") };
+                var editedHost = new ScrcpyTabHost(phoneBefore, previewMode: true, profiles: phoneStore);
+                var phoneTab = editedHost.ProtocolServer;
+                try
+                {
+                    phoneStore.Upsert(phoneBefore with { Name = "Synced before edit" });
+                    var edit = phoneTab.GetActions(forTabHeader: true)
+                        .Single(a => a.ActionName == IoC.Translate("Edit"));
+                    foreach (var save in new[] { true, false })
+                    {
+                        string? shownName = null;
+                        _ = mainWin.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                        {
+                            var dialog = Application.Current.Windows.OfType<ScrcpyEditWindow>().SingleOrDefault();
+                            if (dialog == null) return;
+                            shownName = dialog.TxtName.Text;
+                            Ensure(dialog.ChkLocalIme.IsChecked == (save && phoneBefore.LocalImeTakeover),
+                                "Editor must load the saved phone keyboard preference.");
+                            dialog.ChkLocalIme.IsChecked = !save;
+                            dialog.TxtName.Text = save ? "Saved via tab" : "Discarded via tab";
+                            if (save) dialog.BtnSave.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                            if (dialog.IsVisible) dialog.Close();
+                        }));
+                        edit.Run();
+                        Ensure(shownName == (save ? "Synced before edit" : "Saved via tab"),
+                            "Phone tab must open the latest saved profile.");
+                        var after = phoneStore.LoadAll().Single(p => p.Id == phoneBefore.Id);
+                        Ensure(after.Name == "Saved via tab" && !after.LocalImeTakeover && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
+                            "Tab edit must persist once, retain the SSH link and respect Cancel.");
+                    }
+                    Ensure(editedHost.Profile.Name == phoneBefore.Name, "Editing must not mutate the current transport.");
+                    editedHost.ReloadSavedProfile();
+                    Ensure(editedHost.Profile.Name == "Saved via tab" && !editedHost.Profile.LocalImeTakeover && phoneTab.DisplayName == "Saved via tab",
+                        "Reconnecting must load the latest profile into the same tab.");
+                    phoneStore.Delete(phoneBefore.Id);
+                    Ensure(phoneStore.Find(phoneBefore.Id) == null, "Deleted phone must not resolve from stale tab metadata.");
+                    steps.Add(new JObject { ["step"] = "phone-tab-edit", ["ok"] = true, ["saveAndCancel"] = true });
+                }
+                finally
+                {
+                    editedHost.Close();
+                    if (phoneStore.Find(phoneBefore.Id) != null) phoneStore.Delete(phoneBefore.Id);
+                }
+
                 mvm.SetScrcpyPreviewDevices(seededScrcpy);
                 mvm.SelectedProtocolTab = "SCRCPY";
                 await WaitUiSettledAsync(400);
@@ -870,6 +918,13 @@ namespace _1RM.Service.SelfTest
                 window.Activate();
                 await WaitUiSettledAsync(150);
                 var grid = (System.Windows.Controls.Grid)host.Content;
+                var editor = grid.Children.OfType<System.Windows.Controls.TextBox>().Single();
+                void Compose(RoutedEvent routed, string text)
+                {
+                    var input = new TextComposition(InputManager.Current, editor, text);
+                    editor.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, input)
+                        { RoutedEvent = routed });
+                }
                 var image = grid.Children.OfType<System.Windows.Controls.Image>().Single();
                 var until = Environment.TickCount64 + 45_000;
                 host.Conn();
@@ -895,6 +950,24 @@ namespace _1RM.Service.SelfTest
                     segments[^1].Add(hash);
                     if (Environment.TickCount64 - first > 25_500) break;
                 }
+                // Drive the native editor while the transport is still live. The peer
+                // checks exact commit count, device attach/detach and restoration.
+                Ensure(host.Controller.LocalImeTakeover && host.Controller.UhidAvailable, "Missing keyboard lease");
+                host.FocusOnMe();
+                Ensure(editor.IsKeyboardFocused, "Phone editor missing keyboard focus");
+                Compose(TextCompositionManager.PreviewTextInputStartEvent, "pin");
+                Compose(TextCompositionManager.PreviewTextInputUpdateEvent, "pinyin");
+                Compose(TextCompositionManager.PreviewTextInputEvent, "拼音🙂");
+                await Task.Delay(200);
+                host.SwitchKeyboard(false);
+                await Task.Delay(350);
+                Ensure(!editor.IsKeyboardFocused && !host.Controller.LocalImeTakeover, "Remote keyboard did not take over");
+                Compose(TextCompositionManager.PreviewTextInputEvent, "stale");
+                host.SwitchKeyboard(true);
+                await Task.Delay(350);
+                Ensure(editor.IsKeyboardFocused && host.Controller.LocalImeTakeover, "Local keyboard did not resume");
+                Compose(TextCompositionManager.PreviewTextInputEvent, "A4!");
+                await Task.Delay(300);
                 CaptureWindowPng(window, Path.Combine(output, "25a-scrcpy-playback-dark.png"));
                 Ensure(sizes.SequenceEqual(new[] { 480, 816, 480, 816, 480, 816, 480 }), "Missing display change: " + string.Join(",", sizes));
                 Ensure(segments.All(x => x.Count >= 6), "Missing WPF motion after a display change.");
@@ -903,7 +976,7 @@ namespace _1RM.Service.SelfTest
                 Ensure(rendered.Count >= 32, $"Insufficient WPF motion ({rendered.Count} distinct images).");
                 return new JObject
                 {
-                    ["step"] = "25a-remote-phone-playback", ["ok"] = true,
+                    ["step"] = "25a-remote-phone-playback", ["ok"] = true, ["keyboardHandoff"] = true,
                     ["transport"] = "SSH", ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
                     ["controlRttMs"] = measuredAckMs, ["imagesPerOrientation"] = new JArray(segments.Select(x => x.Count)),
                 };

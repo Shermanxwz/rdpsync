@@ -139,7 +139,7 @@ public class ScrcpyCeilingV162Tests
         Assert.AreEqual(AdaptiveActionKind.Downgrade, down.Action);
         Assert.AreEqual(1, down.TargetTierIndex);
 
-        // 3. Sustained healthy windows + 60s cooldown -> upgrade back to tier 0
+        // 3. Sustained healthy windows + 30s cooldown -> upgrade back to tier 0
         var upgraded = false;
         for (var i = 1; i <= 22; i++)
         {

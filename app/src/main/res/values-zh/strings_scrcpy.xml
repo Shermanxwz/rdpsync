@@ -83,7 +83,7 @@
     <string name="scrcpy_audio_dup">双端同时发声</string>
     <string name="scrcpy_audio_mic">远端麦克风</string>
     <string name="scrcpy_audio_mute">静音关闭</string>
-    <string name="scrcpy_toggle_local_ime">主控端输入法全局接替</string>
+    <string name="scrcpy_toggle_local_ime">连接时由本机键盘接管</string>
     <string name="scrcpy_toggle_clipboard">双向剪贴板</string>
     <string name="scrcpy_toggle_stay_awake">保持唤醒</string>
     <string name="scrcpy_toggle_turn_screen_off">连接时关闭实体屏</string>
@@ -122,8 +122,9 @@
     <string name="scrcpy_hud_scale_fill">铺满</string>
     <string name="scrcpy_hud_stats">帧率</string>
     <string name="scrcpy_hud_disconnect">断开连接</string>
-    <string name="scrcpy_hud_local_ime_on">本机键盘</string>
-    <string name="scrcpy_hud_local_ime_off">远端键盘</string>
+    <string name="scrcpy_ime_fallback">这台设备可能同时显示远端键盘，可手动收起。</string>
+    <string name="scrcpy_hud_local_ime_on">用远端键盘</string>
+    <string name="scrcpy_hud_local_ime_off">用本机键盘</string>
     <string name="scrcpy_ime_direct_active">本机键盘</string>
     <string name="scrcpy_ime_paste">粘贴</string>
     <string name="scrcpy_ime_enter">回车</string>
@@ -179,6 +180,10 @@
     <string name="scrcpy_advanced_title">高级选项</string>
     <string name="scrcpy_phone_source">画面来源</string>
     <string name="scrcpy_ime_hide">收起键盘</string>
+    <string name="scrcpy_hud_quick_settings">快捷设置</string>
+    <string name="scrcpy_hud_volume_down">音量减</string>
+    <string name="scrcpy_hud_volume_up">音量加</string>
+    <string name="scrcpy_hud_backlog">画面积压 +%1$d ms</string>
     <string name="scrcpy_waiting_ack">等待回执 %1$d ms</string>
     <string name="scrcpy_clipboard_too_large">内容超出 256 KB 剪贴板上限，请分段粘贴。</string>
 </resources>

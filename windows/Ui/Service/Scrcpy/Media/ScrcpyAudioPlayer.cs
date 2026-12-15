@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Concentus;
 using _1RM.Service.Scrcpy.Protocol;
 
 namespace _1RM.Service.Scrcpy.Media;
@@ -24,6 +25,7 @@ public sealed class ScrcpyAudioPlayer : IDisposable
     private readonly object _gate = new();
     private readonly Queue<PinnedWaveBuffer> _activeBuffers = new();
     private IntPtr _waveOut = IntPtr.Zero;
+    private IOpusDecoder? _opus;
     private bool _disposed;
     private volatile bool _muted;
 
@@ -44,11 +46,8 @@ public sealed class ScrcpyAudioPlayer : IDisposable
             StopLocked();
             AudioCodecId = audioCodecId;
 
-            if (audioCodecId != ScrcpyCodecIds.Raw)
-            {
-                // Non-RAW codecs (Opus/AAC) require decoded PCM input via WritePcm16;
-                // open the PCM output device so decoded samples can play immediately.
-            }
+            if (audioCodecId == ScrcpyCodecIds.Opus)
+                _opus = OpusCodecFactory.CreateDecoder(sampleRate, channels);
 
             var format = new WaveFormatEx
             {
@@ -77,10 +76,22 @@ public sealed class ScrcpyAudioPlayer : IDisposable
     public void WriteAudioPacket(ScrcpyPacket.Frame frame)
     {
         if (frame is null || frame.Data.Length == 0) return;
-        if (AudioCodecId == ScrcpyCodecIds.Raw)
+        lock (_gate)
         {
-            WritePcm16(frame.Data);
+            if (_disposed || _waveOut == IntPtr.Zero) return;
+            if (AudioCodecId == ScrcpyCodecIds.Raw) WritePcm16(frame.Data);
+            else if (_opus != null) WritePcm16(DecodeOpus(_opus, frame.Data));
         }
+    }
+
+    // 120 ms is the maximum duration of an Opus packet. Decode even when muted
+    // so restoring volume does not resume with a stale codec prediction state.
+    internal static byte[] DecodeOpus(IOpusDecoder decoder, ReadOnlySpan<byte> packet)
+    {
+        const int maxSamples = DefaultSampleRate * 120 / 1000;
+        Span<short> pcm = stackalloc short[maxSamples * DefaultChannels];
+        var samples = decoder.Decode(packet, pcm, maxSamples);
+        return samples <= 0 ? Array.Empty<byte>() : MemoryMarshal.AsBytes(pcm[..(samples * DefaultChannels)]).ToArray();
     }
 
     public void WritePcm16(byte[] pcmBytes)
@@ -133,6 +144,8 @@ public sealed class ScrcpyAudioPlayer : IDisposable
 
     private void StopLocked()
     {
+        _opus?.Dispose();
+        _opus = null;
         if (_waveOut != IntPtr.Zero)
         {
             waveOutReset(_waveOut);

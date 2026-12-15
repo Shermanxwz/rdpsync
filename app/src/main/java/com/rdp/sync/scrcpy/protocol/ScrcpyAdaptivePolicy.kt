@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.scrcpy.protocol
 
+import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.scrcpy.ScrcpyVideoCodec
@@ -71,20 +72,25 @@ object ScrcpyAdaptivePolicy {
     val SW_CONSTRAINED_LADDER: List<AdaptiveTier> = listOf(
         AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 160L),
         AdaptiveTier(maxSize = 960, maxFps = 28, videoBitRate = 1_600_000, maxControlRttMs = 280L),
-        AdaptiveTier(maxSize = 720, maxFps = 24, videoBitRate = 1_000_000, maxControlRttMs = Long.MAX_VALUE),
+        AdaptiveTier(maxSize = 720, maxFps = 24, videoBitRate = 900_000, maxControlRttMs = 520L),
+        AdaptiveTier(maxSize = 544, maxFps = 18, videoBitRate = 500_000, maxControlRttMs = Long.MAX_VALUE),
     )
 
     val SW_MULTICORE_LADDER: List<AdaptiveTier> = listOf(
         AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 4_000_000, maxControlRttMs = 120L),
         AdaptiveTier(maxSize = 1280, maxFps = 30, videoBitRate = 2_500_000, maxControlRttMs = 240L),
-        AdaptiveTier(maxSize = 960, maxFps = 25, videoBitRate = 1_500_000, maxControlRttMs = Long.MAX_VALUE),
+        AdaptiveTier(maxSize = 960, maxFps = 25, videoBitRate = 1_500_000, maxControlRttMs = 360L),
+        AdaptiveTier(maxSize = 720, maxFps = 24, videoBitRate = 900_000, maxControlRttMs = 520L),
+        AdaptiveTier(maxSize = 544, maxFps = 18, videoBitRate = 500_000, maxControlRttMs = Long.MAX_VALUE),
     )
 
     val HW_LADDER: List<AdaptiveTier> = listOf(
         AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 10_000_000, maxControlRttMs = 40L),
         AdaptiveTier(maxSize = 1920, maxFps = 60, videoBitRate = 6_000_000, maxControlRttMs = 120L),
         AdaptiveTier(maxSize = 1280, maxFps = 45, videoBitRate = 3_500_000, maxControlRttMs = 240L),
-        AdaptiveTier(maxSize = 960, maxFps = 30, videoBitRate = 1_800_000, maxControlRttMs = Long.MAX_VALUE),
+        AdaptiveTier(maxSize = 960, maxFps = 30, videoBitRate = 1_800_000, maxControlRttMs = 360L),
+        AdaptiveTier(maxSize = 720, maxFps = 24, videoBitRate = 900_000, maxControlRttMs = 520L),
+        AdaptiveTier(maxSize = 544, maxFps = 18, videoBitRate = 500_000, maxControlRttMs = Long.MAX_VALUE),
     )
 
     private val softwareEncoderPrefixes = listOf(
@@ -191,7 +197,13 @@ object ScrcpyAdaptivePolicy {
         }
 
         val ladder = selectLadder(probe)
-        val initialTier = selectInitialTierIndex(ladder, probe.rttMs)
+        // An SSH open measures latency, not available uplink. Start below the
+        // high-throughput tiers on unproven WAN paths and earn them at runtime.
+        val initialTier = if (profile.connectionMode == ScrcpyConnectionMode.SSH_TUNNEL &&
+            !probe.isSoftwareOnly && probe.rttMs !in 1L..24L
+        ) {
+            maxOf(selectInitialTierIndex(ladder, probe.rttMs), if (probe.rttMs in 25L..59L) 2 else 3)
+        } else selectInitialTierIndex(ladder, probe.rttMs)
         return resolveTier(profile, probe, initialTier, ladder)
     }
 

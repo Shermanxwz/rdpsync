@@ -103,6 +103,7 @@ fun ScrcpySessionRoute(
 
     var profile by remember(loaded) { mutableStateOf(loaded) }
     var hudExpanded by remember { mutableStateOf(false) }
+    var keyboardHintShown by remember(controller) { mutableStateOf(false) }
     var localKeyboardOpen by remember { mutableStateOf(false) }
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
@@ -113,8 +114,8 @@ fun ScrcpySessionRoute(
 
     fun openLocalKeyboard() {
         hudExpanded = false
+        if (!controller.requestLocalKeyboard()) return
         localKeyboardOpen = true
-        directImeViewRef?.showSoftKeyboard()
     }
 
     fun closeLocalKeyboard() {
@@ -143,11 +144,10 @@ fun ScrcpySessionRoute(
     }
 
     fun updateLocalImeTakeover(enabled: Boolean) {
+        // A temporary handoff must not change the saved startup preference or sync to other hosts.
+        if (!enabled) closeLocalKeyboard()
         controller.setLocalImeTakeover(enabled)
-        if (!enabled) {
-            closeLocalKeyboard()
-        }
-        changeProfile { it.copy(localImeTakeover = enabled) }
+        hudExpanded = false
     }
 
     // File manager sheet state
@@ -247,15 +247,11 @@ fun ScrcpySessionRoute(
         }
     }
 
-    // Auto-summon / auto-dismiss native local soft keyboard when Global Local IME Takeover is active
-    LaunchedEffect(state.remoteInputFocused, state.localImeTakeover, state.phase) {
-        if (state.phase != ScrcpyConnectionPhase.CONNECTED) return@LaunchedEffect
-        if (state.localImeTakeover) {
-            if (state.remoteInputFocused && !localKeyboardOpen) {
-                openLocalKeyboard()
-            } else if (!state.remoteInputFocused && localKeyboardOpen) {
-                closeLocalKeyboard()
-            }
+    // Only the keyboard action can open the editor. Remote focus is not a request
+    // for a local keyboard (navigation and application autofocus also change it).
+    LaunchedEffect(state.localImeTakeover, state.phase) {
+        if (localKeyboardOpen && (!state.localImeTakeover || state.phase != ScrcpyConnectionPhase.CONNECTED)) {
+            closeLocalKeyboard()
         }
     }
 
@@ -263,14 +259,25 @@ fun ScrcpySessionRoute(
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     val density = LocalDensity.current
-    LaunchedEffect(localKeyboardOpen, state.phase) {
+    LaunchedEffect(controller, localKeyboardOpen, state.phase) {
         if (!localKeyboardOpen) return@LaunchedEffect
-        if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
-            val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
-            shown.first { it }
-            shown.first { !it }
+        // Reclaiming a remote keyboard can suspend until an ADB worker completes.
+        // Keep focus, insets and dismissal bound to the View's main thread across that wait.
+        withContext(Dispatchers.Main.immediate) {
+            if (state.phase == ScrcpyConnectionPhase.CONNECTED && controller.awaitLocalKeyboard()) {
+                if (!localKeyboardOpen) return@withContext
+                if (!keyboardHintShown && !controller.remoteKeyboardSuppressed()) {
+                    keyboardHintShown = true
+                    Toast.makeText(context, R.string.scrcpy_ime_fallback, Toast.LENGTH_SHORT).show()
+                }
+                directImeViewRef?.showSoftKeyboard()
+                val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
+                if (kotlinx.coroutines.withTimeoutOrNull(3_000L) { shown.first { it } } == true) {
+                    shown.first { !it }
+                }
+            }
+            if (localKeyboardOpen) closeLocalKeyboard()
         }
-        closeLocalKeyboard()
     }
 
     // Back gesture guard: first press warns, second press within 2s disconnects cleanly
@@ -330,11 +337,15 @@ fun ScrcpySessionRoute(
             factory = { ctx ->
                 ScrcpyDirectImeView(ctx).apply {
                     onCommitText = { text -> controller.sendTextOrUnicode(text) }
-                    onComposingTextChanged = { preview -> imeComposingText = preview }
+                    onComposingTextChanged = { preview ->
+                        imeComposingText = preview
+                        controller.setImeComposing(preview.isNotEmpty())
+                    }
                     onDeleteBack = { count ->
                         repeat(count) { controller.sendTapKey(KeyEvent.KEYCODE_DEL) }
                     }
                     onEnterAction = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
+                    onDismissed = { if (localKeyboardOpen) closeLocalKeyboard() }
                     directImeViewRef = this
                 }
             },
@@ -411,6 +422,9 @@ fun ScrcpySessionRoute(
                     onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
                     onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
                     onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
+                    onQuickSettings = { controller.expandSettings() },
+                    onVolumeDown = { controller.sendTapKey(KeyEvent.KEYCODE_VOLUME_DOWN) },
+                    onVolumeUp = { controller.sendTapKey(KeyEvent.KEYCODE_VOLUME_UP) },
                     onNotifications = { controller.expandNotifications() },
                     onRefreshVideo = {
                         hudExpanded = false
@@ -572,7 +586,8 @@ private fun ScrcpyTelemetryBadge(
         }
         Text(
             text = telemetry.fps.toString() + " FPS · " + telemetry.width + "×" + telemetry.height +
-                " · " + telemetry.codecName + timing,
+                " · " + telemetry.codecName + timing +
+                if (telemetry.videoBacklogMs >= 250) "\n" + stringResource(R.string.scrcpy_hud_backlog, telemetry.videoBacklogMs) else "",
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF7DDBC9),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
