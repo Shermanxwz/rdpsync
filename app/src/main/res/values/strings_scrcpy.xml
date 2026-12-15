@@ -192,4 +192,5 @@
     <string name="scrcpy_advanced_title">Advanced</string>
     <string name="scrcpy_phone_source">Screen or camera</string>
     <string name="scrcpy_ime_hide">Hide keyboard</string>
+    <string name="scrcpy_waiting_ack">Waiting for ACK %1$d ms</string>
 </resources>

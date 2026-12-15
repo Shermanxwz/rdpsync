@@ -112,11 +112,8 @@ public class WindowsSshFixture {
             peer.start();
             String pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.getPublic());
             if (android) {
-                adb("--no-rebind", "tcp:49214", "tcp:" + peer.getPort());
-                try {
-                    runEmulator(peer.getPort(), pin, secret, args);
-                    require(phoneSessions.get() == 1, "one phone SSH connection");
-                } finally { adb("--remove", "tcp:49214"); }
+                runEmulator(peer.getPort(), pin, secret, args);
+                require(phoneSessions.get() == 1, "one phone SSH connection");
                 checkPeer(receipt, attempts, root, sample);
                 return;
             }
@@ -152,43 +149,57 @@ public class WindowsSshFixture {
         System.out.println("Verified two logins, terminal size, resize, input and unchanged SFTP fixture.");
     }
 
-    private static void adb(String... args) throws Exception {
+    private static String adb(String... args) throws Exception {
         var cmd = new ArrayList<>(List.of("adb", "-s", "emulator-5554", "reverse"));
         cmd.addAll(Arrays.asList(args));
-        var command = new ProcessBuilder(cmd).inheritIO().start();
+        var command = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try {
             require(command.waitFor(12, TimeUnit.SECONDS) && command.exitValue() == 0, "emulator loopback");
+            return new String(command.getInputStream().readAllBytes(), StandardCharsets.US_ASCII).trim();
         } finally {
             if (command.isAlive()) command.destroyForcibly().waitFor();
         }
     }
 
-    // One read for each of the SSH and phone tests carries the generated login and expected host
-    // fingerprint without persisting them in Gradle arguments, XML or logcat.
+    // Let adbd bind each listener atomically. A fixed 49xxx port can already
+    // be an ephemeral socket on a freshly booted emulator.
+    private record Reverse(int port) implements AutoCloseable {
+        static Reverse open(int local) throws Exception {
+            int port = Integer.parseInt(adb("--no-rebind", "tcp:0", "tcp:" + local));
+            require(port > 0 && port <= 65535, "assigned loopback port");
+            return new Reverse(port);
+        }
+        @Override public void close() throws Exception { adb("--remove", "tcp:" + port); }
+    }
+
+    // Only disposable port numbers reach Gradle. The pin and login travel over
+    // a separate loopback channel and are never put into XML or logcat.
     private static void runEmulator(int port, String pin, String secret, String[] args) throws Exception {
-        try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            adb("--no-rebind", "tcp:49213", "tcp:" + port);
+        try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+             var ssh = Reverse.open(port);
+             var phone = Reverse.open(port);
+             var login = Reverse.open(control.getLocalPort())) {
+            var sent = CompletableFuture.runAsync(() -> {
+                for (int i = 0; i < 2; ++i) {
+                    try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
+                        out.writeUTF(pin);
+                        out.writeUTF(secret);
+                        out.flush();
+                    } catch (IOException failure) { throw new UncheckedIOException(failure); }
+                }
+            });
+            var gradle = new ArrayList<>(Arrays.asList(args).subList(1, args.length));
+            String option = "-Pandroid.testInstrumentationRunnerArguments.";
+            gradle.add(option + "sshTestPort=" + ssh.port());
+            gradle.add(option + "phoneSshPort=" + phone.port());
+            gradle.add(option + "loginTestPort=" + login.port());
+            var tests = new ProcessBuilder(gradle).inheritIO().start();
             try {
-                adb("--no-rebind", "tcp:49212", "tcp:" + control.getLocalPort());
-                try {
-                    var sent = CompletableFuture.runAsync(() -> {
-                        for (int i = 0; i < 2; ++i) {
-                            try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
-                                out.writeUTF(pin);
-                                out.writeUTF(secret);
-                                out.flush();
-                            } catch (IOException failure) { throw new UncheckedIOException(failure); }
-                        }
-                    });
-                    var tests = new ProcessBuilder(Arrays.copyOfRange(args, 1, args.length)).inheritIO().start();
-                    try {
-                        require(tests.waitFor(900, TimeUnit.SECONDS) && tests.exitValue() == 0, "emulator instrumentation");
-                        sent.get(3, TimeUnit.SECONDS);
-                    } finally {
-                        if (tests.isAlive()) tests.destroyForcibly().waitFor();
-                    }
-                } finally { adb("--remove", "tcp:49212"); }
-            } finally { adb("--remove", "tcp:49213"); }
+                require(tests.waitFor(900, TimeUnit.SECONDS) && tests.exitValue() == 0, "emulator instrumentation");
+                sent.get(3, TimeUnit.SECONDS);
+            } finally {
+                if (tests.isAlive()) tests.destroyForcibly().waitFor();
+            }
         }
     }
 }

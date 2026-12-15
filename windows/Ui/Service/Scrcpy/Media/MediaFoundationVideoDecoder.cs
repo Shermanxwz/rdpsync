@@ -80,6 +80,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
 
     // Telemetry
     private long _framesDecoded;
+    private long _lastDecodedTicks;
     private long _fpsWindowStartTicks = Stopwatch.GetTimestamp();
     private int _fpsWindowFrames;
     private double _currentFps;
@@ -93,7 +94,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     public ScrcpyMediaTelemetry Telemetry => new(
         Width: _width,
         Height: _height,
-        Fps: _currentFps,
+        Fps: Stopwatch.GetTimestamp() - System.Threading.Interlocked.Read(ref _lastDecodedTicks) >
+            Stopwatch.Frequency * 1.5 ? 0 : _currentFps,
         FramesDecoded: _framesDecoded,
         LastDecodeLatencyMs: _lastDecodeLatencyMs,
         CodecName: ScrcpyCodecIds.NameOf(_codecId),
@@ -575,6 +577,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 _fpsWindowFrames++;
                 _lastDecodeLatencyMs = sw.Elapsed.TotalMilliseconds;
                 var nowTicks = Stopwatch.GetTimestamp();
+                System.Threading.Interlocked.Exchange(ref _lastDecodedTicks, nowTicks);
                 var elapsedSec = (nowTicks - _fpsWindowStartTicks) / (double)Stopwatch.Frequency;
                 if (elapsedSec >= 1.0)
                 {

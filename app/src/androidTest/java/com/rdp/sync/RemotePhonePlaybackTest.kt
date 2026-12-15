@@ -119,7 +119,7 @@ class RemotePhonePlaybackTest {
         val old = shell("settings get secure show_ime_with_hard_keyboard")
         val sizes = CopyOnWriteArrayList<Pair<Int, Int>>()
         val typing = mutableStateOf(false)
-        val focus = mutableStateOf(.08f)
+        val focus = mutableStateOf<Float?>(null)
         val top = AtomicInteger(Int.MIN_VALUE)
         val surfaceHeight = AtomicInteger()
         val inset = AtomicInteger()
@@ -149,17 +149,24 @@ class RemotePhonePlaybackTest {
             val initialCount = sizes.size
             repeat(3) {
                 compose.runOnUiThread {
-                    focus.value = .08f
+                    focus.value = null // Toolbar keyboard without any confirmed remote editor
                     typing.value = true
                     editor.showSoftKeyboard()
                 }
                 compose.waitUntil(10_000) { inset.get() > 120 }
                 SystemClock.sleep(400)
+                assertEquals("Manual keyboard moved the screen", originalTop, top.get())
+                assertEquals(originalHeight, surfaceHeight.get())
+                compose.runOnUiThread { focus.value = .08f }
+                compose.waitForIdle()
                 assertEquals("Visible target moved", originalTop, top.get())
                 assertEquals(originalHeight, surfaceHeight.get())
                 compose.runOnUiThread { focus.value = .96f }
                 compose.waitUntil(5_000) { top.get() < originalTop - 10 }
                 assertEquals(originalHeight, surfaceHeight.get())
+                compose.runOnUiThread { focus.value = .08f }
+                compose.waitUntil(5_000) { top.get() == originalTop }
+                assertTrue("Keyboard closed during field change", inset.get() > 120)
                 compose.runOnUiThread {
                     editor.hideSoftKeyboard()
                     typing.value = false
@@ -177,7 +184,7 @@ class RemotePhonePlaybackTest {
     private fun connectSocket() = Socket().apply {
         soTimeout = 10_000
         tcpNoDelay = true
-        connect(InetSocketAddress("127.0.0.1", 27184), 2_000)
+        connect(InetSocketAddress("127.0.0.1", fixturePort("phoneServerPort")), 2_000)
     }
 
     private fun waitForVideo(): Socket {
@@ -250,9 +257,21 @@ class RemotePhonePlaybackTest {
     }
 
     private fun sendGesture(view: SurfaceView, from: Float, to: Float) {
-        val started = SystemClock.uptimeMillis()
         val activity = compose.activity
         val position = IntArray(2)
+        var down = 0
+        var up = 0
+        instrumentation.runOnMainSync {
+            view.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> down++
+                    MotionEvent.ACTION_UP -> up++
+                    MotionEvent.ACTION_CANCEL -> Log.i("RemotePhoneProof", "Surface gesture cancelled")
+                }
+                false // Observe delivery without consuming the production SurfaceView event.
+            }
+        }
+        val started = SystemClock.uptimeMillis()
         fun send(action: Int, y: Float) = instrumentation.runOnMainSync {
             view.getLocationInWindow(position)
             val event = MotionEvent.obtain(started, SystemClock.uptimeMillis(), action,
@@ -271,6 +290,10 @@ class RemotePhonePlaybackTest {
         }
         SystemClock.sleep(32)
         send(MotionEvent.ACTION_UP, to)
+        assertEquals("No surface DOWN from=$from to=$to pos=" + position.toList() +
+            " dimensions=" + view.width + "x" + view.height, 1, down)
+        assertEquals("No surface UP from=$from to=$to", 1, up)
+        instrumentation.runOnMainSync { view.setOnTouchListener(null) }
     }
 
     private fun exerciseTunnel(profile: ScrcpyProfile, peer: HostedPhonePeer, display: AtomicInteger) {
@@ -340,28 +363,45 @@ class RemotePhonePlaybackTest {
         expect(Color.RED)
         peer.assertHealthy()
         assertEquals(13, peer.gestures)
-        Log.i("RemotePhoneProof", "SSH detail to live display: 11 drags, 2 taps, input during paused video, " +
-            "recovered without reconnect. Touch packets=" + peer.touches)
+        // Cross repeated 6 s adaptation windows, including the period when the
+        // prior implementation used to recreate the remote display. Each gesture
+        // changes the expected pixel, so an old decoded frame cannot pass.
+        val start = SystemClock.elapsedRealtime()
+        val rounds = 30
+        repeat(rounds) { index ->
+            peer.ackDelayMs = if (index % 3 == 1) 105L else 80L
+            sendGesture(view, .75f, .25f)
+            expect(Color.GREEN)
+            sendGesture(view, .25f, .75f)
+            expect(Color.BLUE)
+            sendGesture(view, .5f, .5f)
+            expect(Color.RED)
+            peer.assertHealthy()
+            assertEquals(13 + (index + 1) * 3, peer.gestures)
+        }
+        Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
+            "recovered without reconnect. Touch packets=" + peer.touches +
+            ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
     }
 
     @Test fun sshDetailToLiveSessionSurvivesVideoPause() {
         requireFixture()
         val context = instrumentation.targetContext
-        val endpoint = SshEndpoint.of("127.0.0.1", 49214)
+        val endpoint = SshEndpoint.of("127.0.0.1", fixturePort("phoneSshPort"))
         val pins = LocalSshHostPins(context)
         val profiles = LocalScrcpyProfiles(context)
         val credentials = LocalScrcpyCredentialStore(context)
-        val port = InstrumentationRegistry.getArguments().getString("phoneForwardPort")!!.toInt()
+        val port = fixturePort("phoneForwardPort")
         val profile = ScrcpyProfile(
             name = "Hosted phone", adbPort = port,
             sshHost = endpoint.host, sshPort = endpoint.port, sshUsername = "phone",
-            newDisplayEnabled = true, newDisplaySpec = "480x960/200", localImeTakeover = false,
+            newDisplayEnabled = true, newDisplaySpec = "480x960/200", localImeTakeover = true,
             audioEnabled = false, clipboardAutosync = false, stayAwake = false,
-            qualityPreset = ScrcpyQualityPreset.CUSTOM, maxFps = 30, videoBitRate = 2_000_000,
+            qualityPreset = ScrcpyQualityPreset.AUTO,
         )
         val (pin, login) = Socket().use { socket ->
             socket.soTimeout = 5_000
-            socket.connect(InetSocketAddress("127.0.0.1", 49212), 5_000)
+            socket.connect(InetSocketAddress("127.0.0.1", fixturePort("loginTestPort")), 5_000)
             DataInputStream(socket.getInputStream()).use { it.readUTF() to it.readUTF().toByteArray() }
         }
         try {
@@ -404,7 +444,7 @@ class RemotePhonePlaybackTest {
         val sessions = CopyOnWriteArrayList<Pair<Int, Int>>()
         val (server, logs) = startServer(display)
         val decoder = ScrcpyVideoDecoder(ScrcpyCodecIds.H264,
-            onFrameRendered = { outputs.incrementAndGet() },
+            onFrameRendered = { _, _, _ -> outputs.incrementAndGet() },
             onReferencesLost = { errors.compareAndSet(null, AssertionError("Lost H.264 references")) })
         decoder.attachSurface(view.holder.surface)
         try {
@@ -464,7 +504,7 @@ class RemotePhonePlaybackTest {
                         gesture(true, tap = true, holdMs = 32)
                         dispatcher.enqueueResizeDisplay(960, 480)
                         compose.waitUntil(10_000) { sessions.last() == (960 to 480) }
-                        expectColor(Color.RED)
+                        expectColor(Color.CYAN)
                         repeat(4) { gesture(it % 2 == 0) }
                         gesture(false, tap = true)
                         assertTrue(outputs.get() >= 16)

@@ -147,7 +147,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Volatile private var latestDecision: ScrcpyAdaptiveDecision? = null
     @Volatile private var runtimeMonitor: ScrcpyRuntimeAdaptiveMonitor? = null
     @Volatile private var currentTargetFps: Int = 60
-    private val latestControlRttMs = AtomicLong(-1L)
+    private val touching = AtomicInteger(0)
     private val lastUserInteractionMs = AtomicLong(0L)
     private val windowFramesRendered = AtomicInteger(0)
     private val lastFrameRenderedMs = AtomicLong(0L)
@@ -214,6 +214,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
         viewportResizeJob = scope.launch {
             delay(VIEWPORT_RESIZE_DEBOUNCE_MS)
+            // A resize can detach Android's input window in the middle of a drag.
+            // A newer viewport, a disconnect or a cancellation supersedes this request.
+            while (touching.get() != 0) delay(50L)
             if (!isActive || closed.get() || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
             if (activeProfile !== profile || widthPx != clientViewportWidthPx || heightPx != clientViewportHeightPx) return@launch
             handleViewportResizeDebounced(profile, widthPx, heightPx)
@@ -359,7 +362,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
                         initialTierIndex = adaptiveDecision.tierIndex,
-                        initialNowMs = System.currentTimeMillis(),
+                        initialNowMs = SystemClock.elapsedRealtime(),
                     )
                     runtimeMonitor = monitor
                     startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor)
@@ -397,7 +400,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 maxBatchBytes = minOf(ScrcpyControlDispatcher.MAX_BATCH_BYTES, client.peerMaxData),
                 moveMinIntervalMs = ScrcpyControlDispatcher.DEFAULT_MOVE_MIN_INTERVAL_MS,
                 externalRttProvider = { session.controlStream?.ewmaWriteRttMs ?: -1L },
-                onRttSample = { rttMs -> latestControlRttMs.set(rttMs) },
                 onError = { failStream(session, it.message ?: "Control channel closed") },
             )
         }
@@ -406,12 +408,18 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val decoder = ScrcpyVideoDecoder(
             codecId = session.videoCodecId,
             recorderProvider = { recorder },
-            onFrameRendered = { nowMs ->
+            onFrameRendered = { nowMs, width, height ->
                 health.presented()
                 if (protocolSession === session) {
                     recordRenderedFrame(nowMs)
-                    if (!_uiState.value.hasVideo) _uiState.update {
-                        if (protocolSession === session) it.copy(hasVideo = true) else it
+                    // The session header can precede the first image of a rotation.
+                    // Switch projection and input geometry together on decoder output.
+                    val current = _uiState.value
+                    if (!current.hasVideo || current.videoWidth != width || current.videoHeight != height) {
+                        _uiState.update {
+                            if (protocolSession === session) it.copy(hasVideo = true,
+                                videoWidth = width, videoHeight = height) else it
+                        }
                     }
                 }
             },
@@ -530,7 +538,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 if (_uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) continue
                 if (isHotRestarting.get()) continue
 
-                val nowMs = System.currentTimeMillis()
+                val nowMs = SystemClock.elapsedRealtime()
                 val frames = windowFramesRendered.getAndSet(0)
                 val maxInterval = windowMaxFrameIntervalMs.getAndSet(0L)
                 val renderedFps = (frames * 1000L / ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS).toInt()
@@ -690,29 +698,32 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     ) {
         val jobs = mutableListOf<Job>()
 
-        // Telemetry collector
         jobs += scope.launch {
-            decoder.telemetry.collect { t ->
-                val ctrlRtt = latestControlRttMs.get()
-                val effectiveLatency = if (ctrlRtt > 0L) ctrlRtt.toInt() else t.latencyMs
-                // Session headers, not delayed codec telemetry, own the touch coordinate space.
-                _uiState.update {
-                    if (protocolSession !== session) it
-                    else it.copy(telemetry = t.copy(latencyMs = effectiveLatency))
-                }
-            }
-        }
-
-        jobs += scope.launch {
+            var nextSample = 0L
+            val stream = session.controlStream
             while (isActive && !closed.get() && protocolSession === session) {
                 delay(250)
                 if (!isActive || protocolSession !== session) break
-                if ((session.controlStream?.oldestPendingWriteMs ?: 0) > 8_000) {
+                val now = SystemClock.elapsedRealtime()
+                val waiting = stream?.oldestPendingWriteMs ?: 0L
+                if (now >= nextSample) {
+                    nextSample = now + 1_000
+                    val output = decoder.telemetry.value
+                    val sample = output.copy(
+                        fps = if (now - lastFrameRenderedMs.get() > 1_500) 0 else output.fps,
+                        controlRttMs = (stream?.ewmaWriteRttMs ?: 0L).coerceAtLeast(0L),
+                        waitingForAckMs = waiting.takeIf { it >= 1_000 } ?: 0L,
+                    )
+                    // Remote capture timestamps do not measure a network round trip. Only
+                    // actual ADB acknowledgements may appear as RTT in the optional HUD.
+                    _uiState.update { if (protocolSession === session) it.copy(telemetry = sample) else it }
+                }
+                if (waiting > 8_000) {
                     failStream(session, "Control channel timed out")
                     break
                 }
-                val enabled = pendingSurface?.isValid == true && session.controlStream != null
-                when (health.evaluate(SystemClock.elapsedRealtime(), enabled)) {
+                val enabled = pendingSurface?.isValid == true && stream != null
+                when (health.evaluate(now, enabled)) {
                     ScrcpyPlaybackHealth.Action.RESET_VIDEO -> {
                         decoder.invalidateDecoder()
                         controlDispatcher?.enqueueResetVideo()
@@ -734,7 +745,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     if (!isActive || protocolSession !== session) return@launch
                     if (pkt is ScrcpyPacket.Session && pkt.width > 0 && pkt.height > 0) {
                         health.sessionChanged()
-                        _uiState.update { it.copy(videoWidth = pkt.width, videoHeight = pkt.height) }
                     }
                     if (pkt is ScrcpyPacket.Frame) health.received(SystemClock.elapsedRealtime())
                     decoder.onPacket(pkt)
@@ -826,7 +836,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     fun sendKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0) {
         val dispatcher = controlDispatcher ?: return
-        lastUserInteractionMs.set(System.currentTimeMillis())
+        lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         if (_uiState.value.uhidActive) {
             val report = ScrcpyUhidHelper.keyReport(keycode, metastate, down = action == KeyEvent.ACTION_DOWN)
             if (report != null) dispatcher.enqueueUhidInput(ScrcpyUhidHelper.KEYBOARD_ID, report)
@@ -838,14 +848,14 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     fun sendTapKey(keycode: Int) {
         val dispatcher = controlDispatcher ?: return
-        lastUserInteractionMs.set(System.currentTimeMillis())
+        lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         dispatcher.enqueueKeycode(KeyEvent.ACTION_DOWN, keycode)
         dispatcher.enqueueKeycode(KeyEvent.ACTION_UP, keycode)
     }
 
     fun sendBackOrScreenOn() {
         val dispatcher = controlDispatcher ?: return
-        lastUserInteractionMs.set(System.currentTimeMillis())
+        lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         dispatcher.enqueueBackOrScreenOn(KeyEvent.ACTION_DOWN)
         dispatcher.enqueueBackOrScreenOn(KeyEvent.ACTION_UP)
     }
@@ -860,20 +870,23 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         pressure: Float = 1f,
     ) {
         val dispatcher = controlDispatcher ?: return
-        lastUserInteractionMs.set(System.currentTimeMillis())
+        lastUserInteractionMs.set(SystemClock.elapsedRealtime())
+        val mask = 1 shl pointerId.toInt()
+        if (action == android.view.MotionEvent.ACTION_DOWN) touching.getAndUpdate { it or mask }
         dispatcher.enqueueTouch(action, pointerId, x, y, screenWidth, screenHeight, pressure)
+        if (action == android.view.MotionEvent.ACTION_UP) touching.getAndUpdate { it and mask.inv() }
     }
 
     fun sendScroll(x: Int, y: Int, screenWidth: Int, screenHeight: Int, hScroll: Float, vScroll: Float) {
         val dispatcher = controlDispatcher ?: return
-        lastUserInteractionMs.set(System.currentTimeMillis())
+        lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         dispatcher.enqueueScroll(x, y, screenWidth, screenHeight, hScroll, vScroll)
     }
 
     fun sendTextOrUnicode(text: String) {
         if (text.isEmpty()) return
         val dispatcher = controlDispatcher ?: return
-        lastUserInteractionMs.set(System.currentTimeMillis())
+        lastUserInteractionMs.set(SystemClock.elapsedRealtime())
         dispatcher.enqueueTextOrUnicode(text)
     }
 
@@ -1216,7 +1229,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         latestDecision = null
         lastAppliedViewportW = 0
         lastAppliedViewportH = 0
-        latestControlRttMs.set(-1L)
+        touching.set(0)
         lastUserInteractionMs.set(0L)
         lastFrameRenderedMs.set(0L)
         windowFramesRendered.set(0)

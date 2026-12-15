@@ -4,8 +4,6 @@ package com.rdp.sync.ui.scrcpy
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -47,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import kotlin.math.hypot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -277,8 +274,8 @@ fun ScrcpySessionRoute(
             closeLocalKeyboard()
             return@BackHandler
         }
-        val now = System.currentTimeMillis()
-        if (state.phase != ScrcpyConnectionPhase.CONNECTED || !state.hasVideo || now - lastBackPressMs < 2_000L) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED || !state.hasVideo || (lastBackPressMs != 0L && now - lastBackPressMs < 2_000L)) {
             controller.disconnect()
             onExit()
         } else {
@@ -356,134 +353,12 @@ fun ScrcpySessionRoute(
         AndroidView(
             modifier = surfaceModifier.then(panModifier),
             factory = { ctx ->
-                var tapDownX = 0f
-                var tapDownY = 0f
-                var tapDownTime = 0L
-                var tapMoved = false
-                val lastMoveCoords = HashMap<Long, Long>()
-                SurfaceView(ctx).apply {
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    // Zero FLAG_SECURE: screenshots and screen sharing remain permitted
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) {
-                            controller.attachSurface(holder.surface)
-                        }
-
-                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                            controller.attachSurface(holder.surface)
-                        }
-
-                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                            controller.attachSurface(null)
-                        }
-                    })
-                    setOnTouchListener { v, event ->
-                        val cur = controller.uiState.value
-                        val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
-                        val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
-                        val maxX = (vw - 1).coerceAtLeast(0)
-                        val maxY = (vh - 1).coerceAtLeast(0)
-                        val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
-                        val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                        val actionMasked = event.actionMasked
-                        val pointerIndex = event.actionIndex
-                        when (actionMasked) {
-                            MotionEvent.ACTION_DOWN,
-                            MotionEvent.ACTION_POINTER_DOWN,
-                            MotionEvent.ACTION_UP,
-                            MotionEvent.ACTION_POINTER_UP,
-                            -> {
-                                if (actionMasked == MotionEvent.ACTION_DOWN) {
-                                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                                    lastMoveCoords.clear()
-                                    controller.cancelInputProbe()
-                                    tapDownX = event.x
-                                    tapDownY = event.y
-                                    tapDownTime = event.eventTime
-                                    tapMoved = false
-                                } else if (actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                                    tapMoved = true
-                                }
-                                val pid = event.getPointerId(pointerIndex).toLong()
-                                val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, maxX)
-                                val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, maxY)
-                                val isDown = actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN
-                                if (isDown) {
-                                    lastMoveCoords[pid] = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
-                                } else {
-                                    lastMoveCoords.remove(pid)
-                                }
-                                val mappedAction = if (isDown) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
-                                val pressure = if (isDown) event.getPressure(pointerIndex).coerceIn(0.01f, 1f) else 0f
-                                controller.sendTouch(mappedAction, pid, x, y, vw, vh, pressure)
-                                if (actionMasked == MotionEvent.ACTION_UP &&
-                                    !tapMoved &&
-                                    event.eventTime - tapDownTime <= 380L
-                                ) {
-                                    controller.onRemoteScreenTapped((event.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f))
-                                }
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                if (!tapMoved && event.pointerCount == 1) {
-                                    if (hypot((event.x - tapDownX).toDouble(), (event.y - tapDownY).toDouble()) > 24.0) {
-                                        tapMoved = true
-                                    }
-                                }
-                                for (i in 0 until event.pointerCount) {
-                                    val pid = event.getPointerId(i).toLong()
-                                    val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
-                                    val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
-                                    val packed = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
-                                    if (lastMoveCoords[pid] == packed) continue
-                                    lastMoveCoords[pid] = packed
-                                    controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i).coerceIn(0.01f, 1f))
-                                }
-                            }
-                            MotionEvent.ACTION_CANCEL -> {
-                                lastMoveCoords.clear()
-                                tapMoved = true
-                                for (i in 0 until event.pointerCount) {
-                                    val pid = event.getPointerId(i).toLong()
-                                    val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
-                                    val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
-                                    controller.sendTouch(MotionEvent.ACTION_UP, pid, x, y, vw, vh, 0f)
-                                }
-                            }
-                        }
-                        true
-                    }
-                    setOnGenericMotionListener { v, event ->
-                        if (event.action == MotionEvent.ACTION_SCROLL) {
-                            val cur = controller.uiState.value
-                            val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
-                            val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
-                            val maxX = (vw - 1).coerceAtLeast(0)
-                            val maxY = (vh - 1).coerceAtLeast(0)
-                            val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
-                            val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                            val x = (event.x * sx).toInt().coerceIn(0, maxX)
-                            val y = (event.y * sy).toInt().coerceIn(0, maxY)
-                            val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                            controller.sendScroll(x, y, vw, vh, hScroll, vScroll)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    setOnKeyListener { _, keyCode, event ->
-                        if (keyCode == KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
-                        controller.sendKeycode(event.action, keyCode, event.repeatCount, event.metaState)
-                        true
-                    }
-                    surfaceViewRef = this
-                }
+                ScrcpyVideoSurface(ctx, controller).also { surfaceViewRef = it }
             },
         )
 
         // Optional FPS / telemetry badge (default OFF)
-        if (showStats && state.phase == ScrcpyConnectionPhase.CONNECTED) {
+        if (showStats && state.hasVideo && state.telemetry.width > 0 && state.phase == ScrcpyConnectionPhase.CONNECTED) {
             ScrcpyTelemetryBadge(
                 telemetry = state.telemetry,
                 modifier = Modifier
@@ -684,13 +559,19 @@ private fun ScrcpyTelemetryBadge(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = CircleShape,
+        shape = RoundedCornerShape(14.dp),
         color = Color(0xBB141E22),
         border = BorderStroke(1.dp, Color(0x407DDBC9)),
         modifier = modifier,
     ) {
+        val timing = when {
+            telemetry.waitingForAckMs > 0 -> "\n" + stringResource(R.string.scrcpy_waiting_ack, telemetry.waitingForAckMs)
+            telemetry.controlRttMs > 0 -> "\nRTT " + telemetry.controlRttMs + " ms"
+            else -> ""
+        }
         Text(
-            text = "${telemetry.fps} FPS · ${telemetry.width}x${telemetry.height} · ${telemetry.codecName} · ${telemetry.latencyMs}ms",
+            text = telemetry.fps.toString() + " FPS · " + telemetry.width + "×" + telemetry.height +
+                " · " + telemetry.codecName + timing,
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF7DDBC9),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -865,7 +746,7 @@ fun ScrcpySessionPreviewScreen(
 
             if (showStats) {
                 ScrcpyTelemetryBadge(
-                    telemetry = ScrcpyTelemetry(fps = 60, width = 1080, height = 2400, codecName = "H264", latencyMs = 18),
+                    telemetry = ScrcpyTelemetry(fps = 60, width = 1080, height = 2400, codecName = "H264", controlRttMs = 18),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()

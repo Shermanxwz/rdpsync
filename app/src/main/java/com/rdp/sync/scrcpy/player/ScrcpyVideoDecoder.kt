@@ -22,7 +22,8 @@ data class ScrcpyTelemetry(
     val width: Int = 0,
     val height: Int = 0,
     val codecName: String = "",
-    val latencyMs: Int = 0,
+    val controlRttMs: Long = 0,
+    val waitingForAckMs: Long = 0,
 )
 
 /**
@@ -33,7 +34,7 @@ data class ScrcpyTelemetry(
 class ScrcpyVideoDecoder(
     private val codecId: Int,
     private val recorderProvider: () -> ScrcpyMp4Recorder? = { null },
-    private val onFrameRendered: ((nowMs: Long) -> Unit)? = null,
+    private val onFrameRendered: ((nowMs: Long, width: Int, height: Int) -> Unit)? = null,
     private val onReferencesLost: () -> Unit = {},
 ) : Closeable {
     private val closed = AtomicBoolean(false)
@@ -49,7 +50,6 @@ class ScrcpyVideoDecoder(
     private var requestedBufferSize = 1024 * 1024
     private var preferLowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     private var pendingOutput = -1
-    private var pendingPtsUs = 0L
     private var needsKeyAfterResume = false
 
     // Read and written only on the socket reader, before the bounded display queue.
@@ -61,8 +61,6 @@ class ScrcpyVideoDecoder(
 
     private var fpsWindowStartNs = System.nanoTime()
     private var fpsFrameCount = 0
-    private var lastPtsUs = -1L
-    private var lastWallMs = -1L
 
     fun mimeType(): String = when (codecId) {
         ScrcpyCodecIds.H264 -> MediaFormat.MIMETYPE_VIDEO_AVC
@@ -204,7 +202,6 @@ class ScrcpyVideoDecoder(
                 if (pendingOutput >= 0) codec.releaseOutputBuffer(pendingOutput, false)
                 else handler.post(presentLatest)
                 pendingOutput = index
-                pendingPtsUs = info.presentationTimeUs
             } catch (_: Exception) {
                 decoderFailed()
             }
@@ -226,9 +223,9 @@ class ScrcpyVideoDecoder(
             val valid = surface?.isValid == true
             decoder.releaseOutputBuffer(index, valid)
             if (valid) {
-                val nowMs = System.currentTimeMillis()
-                onFrameRendered?.invoke(nowMs)
-                recordOutputTelemetry(pendingPtsUs, nowMs)
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                onFrameRendered?.invoke(nowMs, width, height)
+                recordOutputTelemetry()
             }
         } catch (_: Exception) {
             decoderFailed()
@@ -247,27 +244,14 @@ class ScrcpyVideoDecoder(
         if (!closed.get()) handler.post { releaseCodec() }
     }
 
-    private fun recordOutputTelemetry(ptsUs: Long, nowMs: Long) {
+    private fun recordOutputTelemetry() {
         fpsFrameCount++
         val nowNs = System.nanoTime()
-        val jitterMs = if (lastPtsUs >= 0 && lastWallMs >= 0 && ptsUs > lastPtsUs) {
-            val expectedDeltaMs = (ptsUs - lastPtsUs) / 1_000L
-            val actualDeltaMs = nowMs - lastWallMs
-            (actualDeltaMs - expectedDeltaMs).coerceIn(0L, 250L).toInt()
-        } else {
-            0
-        }
-        lastPtsUs = ptsUs
-        lastWallMs = nowMs
-
         if (nowNs - fpsWindowStartNs >= 1_000_000_000L) {
             val fps = (fpsFrameCount * 1_000_000_000L / (nowNs - fpsWindowStartNs)).toInt()
             fpsFrameCount = 0
             fpsWindowStartNs = nowNs
-            _telemetry.value = _telemetry.value.copy(
-                fps = fps,
-                latencyMs = jitterMs.coerceAtLeast(1),
-            )
+            _telemetry.value = _telemetry.value.copy(fps = fps)
         }
     }
 

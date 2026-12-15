@@ -87,6 +87,8 @@ public sealed class ScrcpySessionController : IDisposable
         set { if (_audioPlayer is not null) _audioPlayer.IsMuted = value; }
     }
     public ScrcpyMediaTelemetry? Telemetry => _videoDecoder?.Telemetry;
+    public long ControlRttMs => _protocol?.ControlAdbStream?.EwmaWriteRttMs ?? -1L;
+    public long WaitingForAckMs => _protocol?.ControlAdbStream?.OldestPendingWriteMs ?? 0L;
 
     public event Action<ScrcpySessionState, string?>? StateChanged;
     public event Action<DecodedVideoFrame>? VideoFrameReady;

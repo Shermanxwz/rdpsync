@@ -284,6 +284,14 @@ public sealed class ScrcpyTabHost : HostBase
         }
         AddCommand("保存截图", CaptureLosslessScreenshot);
         AddCommand("刷新画面", () => _controller.ResetVideo());
+        AddCommand("连接信息", () =>
+        {
+            if (_controller.Telemetry is not { } video) return;
+            var waiting = _controller.WaitingForAckMs;
+            var rtt = _controller.ControlRttMs;
+            var timing = waiting >= 1000 ? $" · 等待回执 {waiting} ms" : rtt > 0 ? $" · RTT {rtt} ms" : "";
+            ShowToast($"{video.Width}×{video.Height} · {video.CodecName.ToUpperInvariant()} · {video.Fps:F0} FPS{timing}");
+        });
         if (profile.VideoSource == ScrcpyVideoSource.Camera)
         {
             AddCommand("闪光灯开关", () =>

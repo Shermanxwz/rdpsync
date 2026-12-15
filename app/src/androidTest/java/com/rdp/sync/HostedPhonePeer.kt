@@ -32,6 +32,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
     val videoResume = CountDownLatch(1)
     val controlDuringPause = CountDownLatch(1)
     @Volatile var pause = false
+    @Volatile var ackDelayMs = 0L
     @Volatile var touches = 0
         private set
 
@@ -125,6 +126,8 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     else -> error("Unexpected remote phone message $type")
                                 }
                             }
+                            // Emulate the remote ADB OKAY delay without holding the video socket.
+                            if (ackDelayMs > 0) Thread.sleep(ackDelayMs)
                         } else if (id == syncId) {
                             request.write(bytes)
                         }

@@ -16,7 +16,7 @@ WINDOW = "RdpSync - hosted mobile display"
 SHA = b"7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
 
 
-def gesture(drag):
+def gesture(drag, enter=False):
     # Confine OS input to the named foreground window on the disposable runner.
     user = ctypes.windll.user32
     user.FindWindowW.restype = wintypes.HWND
@@ -35,6 +35,14 @@ def gesture(drag):
     assert user.SetCursorPos(x, y)
     time.sleep(.04)
     assert user.GetForegroundWindow() == hwnd
+    if enter:
+        # Enqueue a physical Enter down/up while the remote display is held.
+        user.keybd_event(0x0d, 0x1c, 0, 0)
+        try:
+            time.sleep(.04)
+        finally:
+            user.keybd_event(0x0d, 0x1c, 2, 0)
+        assert user.GetForegroundWindow() == hwnd
     user.mouse_event(2, 0, 0, 0, 0)
     try:
         time.sleep(.035)
@@ -100,7 +108,7 @@ def drive_mouse(ready, held):
         if index == 1:
             assert held.wait(3)
         time.sleep(.78 if index == 0 else .48)
-        gesture(True)
+        gesture(True, enter=index == 1)
         gesture(False)
 
 
@@ -126,7 +134,7 @@ def run_peer(listener, report):
         streams = {}
         video = control = None
         touch = bytearray()
-        drags, taps, path = [], [], []
+        drags, taps, path, keys = [], [], [], []
         stat = bytearray()
 
         def send(code, client=0, buf=b""):
@@ -189,7 +197,19 @@ def run_peer(listener, report):
                                 send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 734514, 1))
                     elif client == control:
                         touch.extend(data)
-                        while len(touch) >= 32:
+                        while touch:
+                            if touch[0] == 0:
+                                if len(touch) < 14:
+                                    break
+                                _, action, keycode, repeat, meta = struct.unpack_from(">BBiii", touch)
+                                del touch[:14]
+                                assert held.is_set() and not released.is_set()
+                                assert (keycode, repeat, meta) == (66, 0, 0)
+                                keys.append(action)
+                                continue
+                            assert touch[0] == 2
+                            if len(touch) < 32:
+                                break
                             kind, action, _, x, y, w, h, pressure, _, _ = struct.unpack_from(">BBqiiHHHii", touch)
                             del touch[:32]
                             assert kind == 2 and (w, h) in ((480, 968), (816, 544))
@@ -204,6 +224,7 @@ def run_peer(listener, report):
                                     assert path[0] - y / h > .25
                                     drags.append([w, h, len(path) + 1])
                                     if len(drags) == 2 and held.is_set():
+                                        assert keys == [0, 1], "Lost Enter down/up while video was held"
                                         released.set()
                                 else:
                                     taps.append([w, h])
@@ -217,7 +238,7 @@ def run_peer(listener, report):
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
-                      control_during_pause=released.is_set())
+                      control_during_pause=released.is_set(), enter_actions=keys)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and released.is_set() and not failures and not path and not touch

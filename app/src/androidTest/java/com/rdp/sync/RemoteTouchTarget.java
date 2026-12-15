@@ -33,7 +33,9 @@ public final class RemoteTouchTarget extends Activity {
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            canvas.drawColor(color);
+            // A previous portrait buffer can stay visible after the resize header,
+            // while Android is still recreating the activity and its input channel.
+            canvas.drawColor(finished == 0 && getWidth() > getHeight() ? Color.CYAN : color);
             if (drawn != finished) {
                 drawn = finished;
                 Log.i("RemotePhoneProof", "target draw #" + drawn + " color=" + Integer.toHexString(color));
