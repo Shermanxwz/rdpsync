@@ -329,6 +329,9 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         fun encodeCameraSetTorch(enabled: Boolean): ByteArray =
             byteArrayOf(TYPE_CAMERA_SET_TORCH, if (enabled) 1.toByte() else 0.toByte())
 
+        fun encodeKeyboardPolicy(local: Boolean): ByteArray =
+            byteArrayOf((if (local) 0x71 else 0x72).toByte())
+
         /** RdpSync 5.1-r1. Zero size and fps leave the running encoder in place. */
         fun encodeVideoTune(bitRate: Int, maxSize: Int = 0, maxFps: Int = 0): ByteArray {
             require(bitRate in 100_000..50_000_000)

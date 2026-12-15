@@ -140,7 +140,6 @@ namespace _1RM.View
         public DataSourceService SourceService { get; }
         public ConfigurationService ConfigurationService { get; }
         public SettingsPageViewModel SettingViewModel { get; } = IoC.Get<SettingsPageViewModel>();
-        public AboutPageViewModel AboutViewModel { get; } = IoC.Get<AboutPageViewModel>();
         private readonly GlobalData _appData;
         private readonly RdpSyncWebDavManager _webDavManager = new();
 
@@ -311,6 +310,28 @@ namespace _1RM.View
             if (o is string proto && !string.IsNullOrWhiteSpace(proto)) SelectedProtocolTab = proto;
             else if (o is ProtocolTabItem tab) SelectedProtocolTab = tab.Protocol;
         });
+
+        internal IEnumerable<RecentSession> RecentProfileSessions()
+        {
+            foreach (var profile in _allSshHosts)
+            {
+                foreach (var kind in new[] { "SSH", "SFTP" })
+                {
+                    var used = LocalityConnectRecorder.LastProfileUse(kind, profile.Id);
+                    if (used == DateTime.MinValue) continue;
+                    var item = new SshHostCardItem(profile);
+                    var command = kind == "SSH" ? CmdOpenSshTerminal : CmdOpenSshSftp;
+                    yield return new RecentSession($"{kind} · {item.DisplayName}", used, () => command.Execute(item));
+                }
+            }
+            foreach (var profile in _allScrcpyDevices)
+            {
+                var used = LocalityConnectRecorder.LastProfileUse("SCRCPY", profile.Id);
+                if (used == DateTime.MinValue) continue;
+                var item = new ScrcpyHostCardItem(profile);
+                yield return new RecentSession($"SCRCPY · {item.DisplayName}", used, () => CmdConnectScrcpyDevice.Execute(item));
+            }
+        }
 
         public void RefreshSshHosts()
         {
@@ -849,6 +870,7 @@ namespace _1RM.View
 
         public MainWindowViewModel(GlobalData appData, DataSourceService sourceService, ConfigurationService configurationService)
         {
+            IoC.Get<ReleaseUpdateService>().StartVersionCheckTimer();
             _appData = appData;
             SourceService = sourceService;
             ConfigurationService = configurationService;

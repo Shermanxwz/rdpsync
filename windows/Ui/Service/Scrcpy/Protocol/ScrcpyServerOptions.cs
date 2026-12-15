@@ -15,8 +15,8 @@ namespace _1RM.Service.Scrcpy.Protocol;
 public static class ScrcpyServerOptions
 {
     public const string ServerVersion = "5.1";
-    public const string ServerSha256 = "7ecb9c1e47d54c03463de876597e2de55de96a9693cbd4f2dce77ea370c60f1e";
-    public const long ServerSize = 220528L;
+    public const string ServerSha256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259";
+    public const long ServerSize = 223744L;
     public const string RemoteServerPath = "/data/local/tmp/rdpsync-server-5.1-r1.jar";
 
     private static readonly Regex ScidRegex = new(@"^[0-9a-f]{8}$", RegexOptions.Compiled);

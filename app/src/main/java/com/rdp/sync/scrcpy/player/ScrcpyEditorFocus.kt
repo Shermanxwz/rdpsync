@@ -11,8 +11,8 @@ internal object ScrcpyEditorFocus {
     // Old ROMs dump the live EditorInfo. AOSP also keeps start/show rings, oldest first.
     // Filter on device before crossing the transport. Both clocks below are the phone's.
     const val QUERY = "date '+now=%Y-%m-%d %H:%M:%S.%N'; " +
-        "dumpsys input_method | sed '/mImeTrackerService#History:/,\$ { /mIsInputViewShown=/!d; }' | grep -oE '" +
-        "mIsInputViewShown=(true|false)|mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|" +
+        "dumpsys input_method | sed -E '/mImeTrackerService#History:/,\$ { /m(IsInputViewShown|DecorViewVisible)=/!d; }' | grep -oE '" +
+        "mDecorViewVisible=(true|false)|mIsInputViewShown=(true|false)|mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|" +
         "mCurSeq=[0-9]+|m(Cur)?FocusedWindow=android.os.BinderProxy@[0-9a-fA-F]+|" +
         "StartInput #[0-9]+|SoftInputShowHide(History)? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
         "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+' | head -n 512"
@@ -65,10 +65,35 @@ internal object ScrcpyEditorFocus {
         val status = metadata.replace("\r", "").replace("SoftInputShowHide #", "SoftInputShowHideHistory #")
         val header = status.substringBefore("StartInput #").substringBefore("SoftInputShowHideHistory #")
         val start = status.substringBefore("SoftInputShowHideHistory #").substringAfterLast("StartInput #", "")
-        val last = request.findAll(status).lastOrNull()
-        val event = last?.let { status.substring(it.range.last + 1) }.orEmpty()
+        fun flag(key: String) = status.substringAfterLast(key, "")
+            .substringBefore('\n').trim().toBooleanStrictOrNull()
+        // An IME may keep its view inflated after Android has hidden the entire window.
+        val decor = flag("mDecorViewVisible=")
+        val view = if (decor == false) false else flag("mIsInputViewShown=")
+        val history = request.findAll(status).toList()
+        val last = history.lastOrNull()
+        var index = history.lastIndex
+        fun entry(i: Int): String = if (i < 0) "" else status.substring(
+            history[i].range.last + 1, history.getOrNull(i + 1)?.range?.first ?: status.length,
+        )
         val now = instant(status, "now=")
+        val endTime = instant(entry(index), "time=")
+        // A recent show followed immediately by our window dismissal is one tap.
+        // Consume the original show id even when more than one hide was observed.
+        if (decor != null && endTime != null) {
+            while (index > 0 && index >= history.size - 3 &&
+                entry(index).lineSequence().any { it == "reason=HIDE_SOFT_INPUT" }
+            ) index--
+        }
+        val event = entry(index)
         val time = instant(event, "time=")
+        val dismissed = index != history.lastIndex
+        // A cold keyboard can finish creating its window after the first hide.
+        // Only group later hides with an immediate response to this same show.
+        val firstHide = if (dismissed) instant(entry(index + 1), "time=") else null
+        val paired = !dismissed || (time != null && firstHide != null && endTime != null &&
+            Duration.between(time, firstHide).toMillis() in 0L..850L &&
+            Duration.between(time, endTime).toMillis() in 0L..2_200L)
         val focusTime = instant(start, "time=")
         fun recent(t: LocalDateTime?) = t != null && now != null &&
             Duration.between(t, now).toMillis() in -100L..ageLimitMs
@@ -78,14 +103,13 @@ internal object ScrcpyEditorFocus {
             inputType = field(if (type.containsMatchIn(header)) header else start),
             windowId = window.find(header)?.groupValues?.get(1),
             sequence = seq.find(header)?.groupValues?.get(1),
-            requestId = last?.groupValues?.get(1),
-            recentShow = time != null && recent(time) && show.containsMatchIn(event) &&
+            requestId = history.getOrNull(index)?.groupValues?.get(1),
+            recentShow = paired && time != null && recent(time) && show.containsMatchIn(event) &&
                 (focusTime == null || !focusTime.isAfter(time.plusNanos(100_000_000L))),
             hasHistory = last != null,
-            hidden = hidden,
+            hidden = hidden || dismissed,
             recentFocus = recent(focusTime) && "reason=CHECK_FOCUS" in start,
-            inputViewVisible = status.substringAfterLast("mIsInputViewShown=", "")
-                .substringBefore('\n').trim().toBooleanStrictOrNull(),
+            inputViewVisible = view,
             // A new screen may request its first field without an editor tap.
             // A later explicit tap in the same editor still has a fresh show time.
             focusOnNavigation = recent(focusTime) && "reason=WINDOW_FOCUS_GAIN" in start &&

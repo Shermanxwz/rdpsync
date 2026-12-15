@@ -40,6 +40,7 @@ def sources(work):
             out.write_bytes(source.read(entry))
     src = work / "java/com/genymobile/scrcpy"
     subprocess.run(["git", "apply", "--whitespace=nowarn", HERE / "live.patch"], cwd=src, check=True)
+    (src / "wrappers/ImeGuard.java").write_bytes((HERE / "ImeGuard.java").read_bytes())
     (src / "BuildConfig.java").write_text(
         'package com.genymobile.scrcpy;\npublic final class BuildConfig {\n'
         '    public static final boolean DEBUG = false;\n'

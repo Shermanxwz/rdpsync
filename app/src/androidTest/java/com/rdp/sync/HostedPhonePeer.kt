@@ -45,6 +45,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
     @Volatile var remoteKeyboardVisible = false
     @Volatile var keyboardAttached = false
         private set
+    val keyboardPolicies = java.util.concurrent.CopyOnWriteArrayList<Int>()
     @Volatile var keyboardTransitions = 0
         private set
     @Volatile var editorTapped = false
@@ -203,6 +204,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                             if (pause && videoPaused.count == 0L && gestures == 4) controlDuringPause.countDown()
                                         }
                                     }
+                                    0x71, 0x72 -> keyboardPolicies.add(type)
                                     0x70 -> {
                                         val rate = batch.int
                                         val size = batch.short.toInt() and 65535
@@ -219,7 +221,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                 }
                                 // The editor fixture emulates a separate phone. Forwarding that tap
                                 // into our own second display would steal focus from the controller.
-                                if (type != 12 && type != 14 && !(type == 2 && editorTapped)) {
+                                if (type != 12 && type != 14 && type != 0x71 && type != 0x72 && !(type == 2 && editorTapped)) {
                                     control.getOutputStream().write(bytes, start, batch.position() - start)
                                 }
                             }

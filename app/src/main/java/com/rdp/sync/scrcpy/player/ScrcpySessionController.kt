@@ -961,22 +961,31 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             // Only a completed tap can start a probe. Start it in parallel with
             // keyboard registration. A slow reply cannot reopen an old editor.
             delay(105L)
-            for (attempt in 0..1) {
+            var settlingRequest: String? = null
+            for (attempt in 0..4) {
                 val out = runCatching {
                     client.execShell(ScrcpyEditorFocus.QUERY, timeoutMs = 1_300L)
                 }.getOrNull() ?: return@launch
                 val age = SystemClock.elapsedRealtime() - started
-                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(1_000L))
+                // Only wait longer if this tap has already produced an explicit
+                // request that is waiting for the remote window to close.
+                val deadline = if (settlingRequest == null) 1_700L else 2_500L
+                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline))
                 if (sample.inputType != null) keyboardSyncJob?.join()
                 val retry = synchronized(this@ScrcpySessionController) {
                     if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
-                        SystemClock.elapsedRealtime() - started > 1_700L ||
+                        SystemClock.elapsedRealtime() - started > deadline ||
                         _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
-                    val intent = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed)
+                    val intent = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed) &&
+                        (settlingRequest == null || sample.requestId == settlingRequest)
                     val open = intent && sample.canTakeOver(keyboardSuppressed)
-                    if (attempt == 0 && !open && age < 850L && sample.inputType != null &&
+                    if (intent && !open && keyboardSuppressed && sample.recentShow) {
+                        settlingRequest = sample.requestId
+                    }
+                    val settling = intent && !open && settlingRequest != null && age < 2_100L
+                    val transition = attempt == 0 && !open && age < 850L && sample.inputType != null &&
                         !sample.focusOnNavigation && (intent || sample.recentFocus && !sample.recentShow)
-                    ) {
+                    if (attempt < 4 && (settling || transition)) {
                         true // InputReader or the IME may still be finishing the transition.
                     } else {
                         val previous = previousEditor
@@ -995,7 +1004,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                 }
                 if (!retry) break
-                delay(160L)
+                delay(if (attempt == 0) 160L else 340L)
             }
         }
     }
@@ -1016,6 +1025,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         uhidAllowed: Boolean,
         reveal: Boolean = false,
     ) {
+        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeKeyboardPolicy(localImeRequested))
         if (localImeRequested && uhidAllowed && !imeUhidKeyboardRegistered) {
             dispatcher.enqueueUhidCreate(
                 ScrcpyUhidHelper.KEYBOARD_ID,

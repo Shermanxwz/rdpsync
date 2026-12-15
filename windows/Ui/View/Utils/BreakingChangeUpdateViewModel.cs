@@ -1,53 +1,21 @@
-﻿using Stylet;
-using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Linq;
-using System.Media;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Input;
-using _1RM.Utils;
+// SPDX-License-Identifier: GPL-3.0-only
 using _1RM.Service;
+using _1RM.Utils;
+using Stylet;
 
-namespace _1RM.View.Utils
+namespace _1RM.View.Utils;
+
+public class BreakingChangeUpdateViewModel(RdpSyncReleaseCheck.Result release) : NotifyPropertyChangedBaseScreen
 {
-    /// <summary>
-    /// Default implementation of IMessageBoxViewModel, and is therefore the ViewModel shown by default by ShowMessageBox
-    /// </summary>
-    public class BreakingChangeUpdateViewModel : NotifyPropertyChangedBaseScreen
+    public string NewVersion => release.Tag;
+    public RelayCommand CmdUpdate { get; } = new(_ => RdpSyncReleaseCheck.OpenReleasePage(release.ReleaseUrl));
+
+    private RelayCommand? _cmdClose;
+    public RelayCommand CmdClose => _cmdClose ??= new RelayCommand(_ =>
     {
-        public AboutPageViewModel AboutPageViewModel => IoC.Get<AboutPageViewModel>();
-
-
-        private RelayCommand? _cmdUpdate;
-        public RelayCommand CmdUpdate
-        {
-            get
-            {
-                return _cmdUpdate ??= new RelayCommand((o) =>
-                {
-#if FOR_MICROSOFT_STORE_ONLY
-                        ExternalLinks.OpenUriBySystem("ms-windows-store://review/?productid=9PNMNF92JNFP");
-#else
-                    RdpSyncReleaseCheck.OpenReleasePage(AboutPageViewModel.NewVersionUrl);
-#endif
-                });
-            }
-        }
-        private RelayCommand? _cmdClose;
-        public RelayCommand CmdClose
-        {
-            get
-            {
-                return _cmdClose ??= new RelayCommand((o) =>
-                {
-                    IoC.Get<ConfigurationService>().Engagement.BreakingChangeAlertVersionString = AboutPageViewModel.NewVersion;
-                    IoC.Get<ConfigurationService>().Save();
-                    this.RequestClose(true);
-                });
-            }
-        }
-    }
+        var settings = IoC.Get<ConfigurationService>();
+        settings.Engagement.BreakingChangeAlertVersionString = NewVersion;
+        settings.Save();
+        this.RequestClose(true);
+    });
 }

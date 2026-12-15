@@ -81,6 +81,26 @@ namespace _1RM.Service.SelfTest
                             toggle.Text == IoC.Translate("Show recently used here") && toggle.Checked == recent &&
                             tray.Items[1].Text == IoC.Translate("Exit"), "Unexpected tray commands.");
                     }
+                    using (var tray = IoC.Get<TaskTrayService>().BuildMenu(true))
+                    {
+                        var opened = "";
+                        var stamp = new DateTime(2025, 1, 1);
+                        var sessions = new[]
+                        {
+                            new RecentSession("Desktop", stamp, () => opened = "RDP"),
+                            new RecentSession("SSH · A&B", stamp.AddMinutes(2), () => opened = "SSH"),
+                            new RecentSession("SCRCPY · Phone", stamp.AddMinutes(1), () => opened = "Phone")
+                        };
+                        TaskTrayService.PopulateRecent(tray, sessions);
+                        Ensure(tray.Items.Count == 6 && tray.Items[0].Text == "SSH · A&&B" &&
+                            tray.Items[1].Text == "SCRCPY · Phone" && tray.Items[2].Text == "Desktop" &&
+                            tray.Items[3] is System.Windows.Forms.ToolStripSeparator, "Recent sessions out of order.");
+                        tray.Items[1].PerformClick();
+                        Ensure(opened == "Phone", "Wrong recent shortcut action.");
+                        TaskTrayService.PopulateRecent(tray, Array.Empty<RecentSession>());
+                        Ensure(tray.Items.Count == 2 && tray.Items[1].Text == IoC.Translate("Exit"),
+                            "Deleted items or a dangling separator remained in tray.");
+                    }
                     report["minimalTray"] = true;
                     await VerifySessionWindowsAsync(profile,
                         profile with { Id = Guid.NewGuid().ToString("D"), Name = "Test B" }, fullReportDir, report);

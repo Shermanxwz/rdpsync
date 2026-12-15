@@ -11,8 +11,8 @@ import java.security.SecureRandom
 
 object ScrcpyServerOptions {
     const val SERVER_VERSION = "5.1"
-    const val SERVER_SHA256 = "7ecb9c1e47d54c03463de876597e2de55de96a9693cbd4f2dce77ea370c60f1e"
-    const val SERVER_SIZE = 220528L
+    const val SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
+    const val SERVER_SIZE = 223744L
     const val REMOTE_SERVER_PATH = "/data/local/tmp/rdpsync-server-5.1-r1.jar"
     const val ASSET_PATH = "scrcpy/scrcpy-server.jar"
 

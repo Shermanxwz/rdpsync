@@ -69,19 +69,35 @@ namespace _1RM.Service.Locality
         /// </summary>
         public static void ConnectTimeAddOrUpdate(this ProtocolBaseViewModel vmServer, long time = 0)
         {
-            Load();
-            //var serverId = $"{server.Id}_From{server.DataSourceName}";
-            if (time == 0)
-                time = DateTimeOffset.Now.ToUnixTimeMilliseconds();
-            _settings.ConnectRecodes.AddOrUpdate(vmServer.Id, time, (s, l) => time);
-            Save();
+            Record(vmServer.Id, time);
             vmServer.LastConnectTime = ConnectTimeGet(vmServer.Server);
         }
 
-        public static DateTime ConnectTimeGet(ProtocolBase server)
+        private static void Record(string key, long time)
         {
             Load();
-            if (_settings.ConnectRecodes.TryGetValue(server.Id, out var ut))
+            _settings.ConnectRecodes[key] = time == 0 ? DateTimeOffset.Now.ToUnixTimeMilliseconds() : time;
+            Save();
+        }
+
+        // The standalone profiles are outside GlobalData. Share its bounded
+        // local history, keyed by protocol and stable id, without storing labels or endpoints.
+        internal static void RecordProfile(string kind, string id)
+        {
+            if (IoC.TryGet<ConfigurationService>()?.General.ShowRecentlySessionInTray == true &&
+                SessionWindowSizes.Key(kind, id) is { } key)
+                Record("session:" + key, 0);
+        }
+
+        internal static DateTime LastProfileUse(string kind, string id) =>
+            SessionWindowSizes.Key(kind, id) is { } key ? Lookup("session:" + key) : DateTime.MinValue;
+
+        public static DateTime ConnectTimeGet(ProtocolBase server) => Lookup(server.Id);
+
+        private static DateTime Lookup(string key)
+        {
+            Load();
+            if (_settings.ConnectRecodes.TryGetValue(key, out var ut))
             {
                 DateTimeOffset dto = DateTimeOffset.FromUnixTimeMilliseconds(ut);
                 return dto.LocalDateTime;

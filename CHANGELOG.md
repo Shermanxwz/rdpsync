@@ -3,7 +3,7 @@
 ## 1.6.7 - 2026-12-15
 
 - Restore drag and double-click on unused Windows title bar space, including narrow session windows. Keep the recent sessions toggle and Exit in the tray.
-- Verify Android actually recognizes the remote hardware keyboard before claiming local takeover. Use a shared session-scoped helper on both controllers and restore the original setting when releasing it.
+- Verify Android actually recognizes the remote hardware keyboard before claiming local takeover. Use a shared session-scoped helper on both controllers and restore the original setting when releasing it. Apply a display-specific keyboard policy on virtual screens and dismiss unexpected mirrored IMEs on supported Android 15+ devices.
 - Use in-session bitrate control for Auto on both controllers. Defer format changes during active gestures or composition and keep the existing virtual display, audio and input sessions.
 - Build the bundled scrcpy 5.1 variant from a pinned source revision with a documented patch.
 

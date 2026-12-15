@@ -45,10 +45,10 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
         "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"
     ), "Incorrect notice for the pinned scrcpy-server v5.1"
     scrcpy_server_blob = archive.read("assets/scrcpy/scrcpy-server.jar")
-    assert len(scrcpy_server_blob) == 220528 and hashlib.sha256(scrcpy_server_blob).hexdigest() == (
-        "7ecb9c1e47d54c03463de876597e2de55de96a9693cbd4f2dce77ea370c60f1e"
+    assert len(scrcpy_server_blob) == 223744 and hashlib.sha256(scrcpy_server_blob).hexdigest() == (
+        "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
     ), "Missing or corrupted pinned scrcpy-server v5.1 asset in APK"
-    print("scrcpy-server v5.1 asset: 220528 bytes, SHA-256 verified")
+    print("scrcpy-server v5.1 asset: 223744 bytes, SHA-256 verified")
     notice_manifest = json.loads((notice_root / "manifest.json").read_text())
     assert notice_manifest["schema"] == 1
     assert set(notice_manifest["assets"]) == required_notices - {"manifest.json"}

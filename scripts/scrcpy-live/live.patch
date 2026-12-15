@@ -19,11 +19,13 @@
 +// Modified by RdpSync for live video control and resilient input. Apache-2.0.
  package com.genymobile.scrcpy.control;
  
-@@ -7,4 +8,22 @@
+@@ -7,4 +8,24 @@
   */
  public final class ControlMessage {
 +
 +    public static final int TYPE_VIDEO_TUNE = 0x70;
++    public static final int TYPE_LOCAL_IME = 0x71;
++    public static final int TYPE_REMOTE_IME = 0x72;
 +    private int bitRate;
 +    private int maxSize;
 +    private int maxFps;
@@ -48,9 +50,12 @@
 +// Modified by RdpSync for live video control and resilient input. Apache-2.0.
  package com.genymobile.scrcpy.control;
  
-@@ -26,4 +27,6 @@
+@@ -26,4 +27,9 @@
          int type = dis.readUnsignedByte();
          switch (type) {
++            case ControlMessage.TYPE_LOCAL_IME:
++            case ControlMessage.TYPE_REMOTE_IME:
++                return ControlMessage.createEmpty(type);
 +            case ControlMessage.TYPE_VIDEO_TUNE:
 +                return ControlMessage.createVideoTune(dis.readInt(), dis.readUnsignedShort(), dis.readUnsignedByte());
              case ControlMessage.TYPE_INJECT_KEYCODE:
@@ -61,9 +66,32 @@
 +// Modified by RdpSync for live video control and resilient input. Apache-2.0.
  package com.genymobile.scrcpy.control;
  
-@@ -335,4 +336,9 @@
+@@ -88,3 +89,4 @@
+     private final boolean camera;
++    private final com.genymobile.scrcpy.wrappers.ImeGuard imeGuard = new com.genymobile.scrcpy.wrappers.ImeGuard();
+     private final int displayId;
+     private final boolean supportsInputEvents;
+@@ -169,3 +171,6 @@
+         DisplayData old = this.displayData.getAndSet(data);
++        if (displayId == Device.DISPLAY_ID_NONE && (old == null || old.virtualDisplayId != virtualDisplayId)) {
++            imeGuard.displayReady(virtualDisplayId);
++        }
+         if (old == null) {
+             // The very first time the Controller is notified of a new virtual display
+@@ -285,3 +290,4 @@
+             } finally {
++                imeGuard.setLocal(false, -1, false);
+                 Ln.d("Controller stopped");
+                 if (uhidManager != null) {
+@@ -335,4 +341,15 @@
          // Events for all sources (display or camera)
          switch (type) {
++            case ControlMessage.TYPE_LOCAL_IME:
++            case ControlMessage.TYPE_REMOTE_IME:
++                if (!camera) {
++                    imeGuard.setLocal(type == ControlMessage.TYPE_LOCAL_IME, getActionDisplayId(), displayId == Device.DISPLAY_ID_NONE);
++                }
++                return true;
 +            case ControlMessage.TYPE_VIDEO_TUNE:
 +                if (!camera && surfaceCapture != null) {
 +                    surfaceCapture.getCaptureControl().tune(msg.getBitRate(), msg.getMaxSize(), msg.getMaxFps());
@@ -71,7 +99,13 @@
 +                return true;
              case ControlMessage.TYPE_RESET_VIDEO:
                  resetVideo();
-@@ -397,8 +403,18 @@
+@@ -344,4 +361,5 @@
+         if (!camera) {
++            if (type <= ControlMessage.TYPE_INJECT_SCROLL_EVENT || type == ControlMessage.TYPE_SET_CLIPBOARD) imeGuard.input();
+             switch (type) {
+                 case ControlMessage.TYPE_INJECT_KEYCODE:
+                     if (supportsInputEvents) {
+@@ -397,8 +415,18 @@
                      return true;
                  case ControlMessage.TYPE_UHID_CREATE:
 -                    getUhidManager().open(msg.getId(), msg.getVendorId(), msg.getProductId(), msg.getText(), msg.getData());

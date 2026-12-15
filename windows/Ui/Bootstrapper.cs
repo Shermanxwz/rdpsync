@@ -61,7 +61,7 @@ namespace _1RM
             builder.Bind<LauncherWindowViewModel>().ToSelf().InSingletonScope();
             builder.Bind<ServerSelectionsViewModel>().ToSelf().InSingletonScope();
             builder.Bind<QuickConnectionViewModel>().ToSelf().InSingletonScope();
-            builder.Bind<AboutPageViewModel>().ToSelf().InSingletonScope();
+            builder.Bind<ReleaseUpdateService>().ToSelf().InSingletonScope();
             builder.Bind<SettingsPageViewModel>().ToSelf().InSingletonScope();
             builder.Bind<GeneralSettingViewModel>().ToSelf().InSingletonScope();
             builder.Bind<DataSourceViewModel>().ToSelf().InSingletonScope();

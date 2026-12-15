@@ -110,7 +110,7 @@ jobs:
             throw "Missing audio decoder license in portable distribution."
           }
           $srvHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "scrcpy-server.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($srvHash -ne "7ecb9c1e47d54c03463de876597e2de55de96a9693cbd4f2dce77ea370c60f1e") {
+          if ($srvHash -ne "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259") {
             throw "Published scrcpy-server.jar SHA-256 mismatch: $srvHash"
           }
           $adbHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "adb.exe") -Algorithm SHA256).Hash.ToLowerInvariant()

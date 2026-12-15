@@ -124,6 +124,7 @@ internal static class SshSessionWindows
                     ResolveLogin(window, title, pin, credentials, legacy, row, ct, selectLogin), DispatcherPriority.Normal, ct).Task);
             if (listing) SshSftpExplorer.Show(window, native);
             else ShowTerminal(window, parent, row, credentials, legacy, native);
+            if (legacy is null) LocalityConnectRecorder.RecordProfile(listing ? "SFTP" : "SSH", row.Id);
         }
         catch (Exception)
         {

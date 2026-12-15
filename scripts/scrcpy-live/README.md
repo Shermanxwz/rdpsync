@@ -4,7 +4,7 @@ The desktop and Android packages build the same companion server from
 [Genymobile/scrcpy](https://github.com/Genymobile/scrcpy/tree/3d624f8bab1295f3e8afc104296024128f62189a)
 under the [Apache License 2.0](https://github.com/Genymobile/scrcpy/blob/3d624f8bab1295f3e8afc104296024128f62189a/LICENSE).
 The source revision and archive digest are pinned in [build.py](build.py).
-RdpSync modifications are in [live.patch](live.patch). They add runtime
+RdpSync modifications are in [live.patch](live.patch) and [ImeGuard.java](ImeGuard.java). They add runtime
 encoder control, isolate UHID creation errors and use the numeric values
 of newer Android SDK version constants for API 35 compilation.
 
@@ -32,3 +32,15 @@ sessions. The client only sends the extension to the packaged server
 using its own deployment path. The virtual display's actual dimensions
 remain under the existing viewport resize command. Manual quality
 settings do not start the automatic controller.
+
+Control types `0x71` and `0x72` select local and remote typing respectively
+and carry no payload. For a virtual display created by this session, Android
+12+ can apply the HIDE or LOCAL input policy directly. For a mirrored phone,
+the client registers an alphabetic keyboard, verifies it in InputReader and
+restores the original soft keyboard preference on disconnect. On Android 15+
+some IMEs still open. During local typing the server can request a targeted
+dismissal on display 0 using the system's IME test interface if the ADB
+shell has that permission. It watches visibility for up to three seconds
+after input and stops on handoff. Devices without that interface retain the
+hardware keyboard path. No input method is installed or selected, no Back
+key is sent and no editor text is read by this helper.

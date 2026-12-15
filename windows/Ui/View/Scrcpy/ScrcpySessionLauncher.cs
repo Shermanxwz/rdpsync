@@ -48,6 +48,7 @@ internal static class ScrcpySessionLauncher
             var host = new ScrcpyTabHost(profile, profiles: ProfilesStore);
             var svc = IoC.Get<SessionControlService>();
             svc.OpenCustomHostInTab(host, profile.Name);
+            LocalityConnectRecorder.RecordProfile("SCRCPY", profile.Id);
         }
         catch (Exception ex)
         {

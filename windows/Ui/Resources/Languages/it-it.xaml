@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">Dimensione carattere</s:String>
     <s:String x:Key="Themes">Temi</s:String>
     <s:String x:Key="Options">Opzioni</s:String>
-    <s:String x:Key="About">Informazioni su</s:String>
     <s:String x:Key="Language">Lingua</s:String>
     <s:String x:Key="Startup">Avvio</s:String>
     <s:String x:Key="Tags">Tag</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">Nome dell'applicazione (es. ciao)</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">Percorso applicazione</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">Percorso exe completo sul server (es. C:\programmi\ciao.exe)</s:String>
-    <s:String x:Key="about_page_how_to_use">Come usare</s:String>
-    <s:String x:Key="about_page_feedback">Feedback</s:String>
     <s:String x:Key="guidance_introduce">1Remote ti consente di aprire una sessione remota in qualsiasi momento e ovunque.</s:String>
     <s:String x:Key="guidance_feature_launcher_key">chiama l'avvio applicazione tramite</s:String>
     <s:String x:Key="guidance_feature_launcher_select">seleziona elemento tramite</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">Segui il sistema (Server supportato: Windows Server 2012 R2 e versioni successive)</s:String>
     <s:String x:Key="tag_tooltips">click: imposta questo tag come filtro {0}Ctrl + click: aggiungi questo tag all'elenco {0} Alt click: aggiungi questo tag all'elenco da escludere</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">Sei sicuro di voler chiudere la connessione?</s:String>
-    <s:String x:Key="Hi there,">Ciao,</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">Spero che tu trovi utile questa app. Se desideri supportare il mio lavoro, puoi offrirmi un caffè o lasciare una recensione positiva. Grazie</s:String>
-    <s:String x:Key="Give suggestions">Dai suggerimenti</s:String>
-    <s:String x:Key="Buy a coffee">Offrimi un caffè</s:String>
-    <s:String x:Key="Give nice review">Lascia una recensione positiva</s:String>
     <s:String x:Key="Do not show this again in current version">Non mostrare nuovamente nella versione corrente</s:String>
     <s:String x:Key="User profile">Profilo utente</s:String>
     <s:String x:Key="Selected runner">Runner selezionato</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">Test connessione</s:String>
     <s:String x:Key="Show XXX button">Mostra pulsante `{0}`</s:String>
     <s:String x:Key="Show recently used here">Mostra usati di recente qui</s:String>
-    <s:String x:Key="Hide recently used">Nascondi usati di recente</s:String>
     <s:String x:Key="Leave blank to inherit the default value">Lascia vuoto per ereditare il valore predefinito</s:String>
     <s:String x:Key="Alternative">Alternativo</s:String>
     <s:String x:Key="with alternative">con alternativo</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">Credenziali</s:String>
     <s:String x:Key="Credentials Vault">Credenziali Vault</s:String>
     <s:String x:Key="Select credentials within the same database">Seleziona le credenziali all'interno dello stesso database</s:String>
-    <s:String x:Key="Reset main window location">Resetta la posizione della finestra principale</s:String>
     <s:String x:Key="New server">Nuovo server</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">Eliminare la cartella "{0}" e spostarne i contenuti nella cartella principale?</s:String>
     <s:String x:Key="ListViewMode">View</s:String>

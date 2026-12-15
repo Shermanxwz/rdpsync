@@ -52,7 +52,6 @@ Font;Czcionka
 Font size;Rozmiar czcionki
 Themes;Motywy
 Options;Opcje
-About;O programie
 Language;Język
 Startup;Uruchomienie
 Tags;Tagi
@@ -198,8 +197,6 @@ server_editor_remote_app_name;Nazwa aplikacji
 server_editor_remote_app_name_tag;Nazwa aplikacji (e.g. Czesc)
 server_editor_remote_app_fullname;Ścieżka do aplikacji
 server_editor_remote_app_fullname_tag;Pełna ścieżka do aplikacji na serwerze (np. C:\Aplikacje\Czesc.exe)
-about_page_how_to_use;Jak używać
-about_page_feedback;Opinia
 guidance_introduce;1Remote umożliwia otwarcie sesji zdalnej, zawsze i wszędzie.
 guidance_feature_launcher_key;Uruchom aplikację startową przez
 guidance_feature_launcher_select;Wybierz wpisy przez
@@ -238,11 +235,6 @@ Spróbuj tych czynności:
 Follow system;Śledź system (wspierana wersja: Windows Server 2012 R2 i nowsze)
 tag_tooltips;LPM : ustaw ten tag jako filtr{0}CTRL + LPM : dodaj ten tag do listy filtrów {0} ALT + LPM : usuń ten tag z listy filtrów
 Are you sure you want to close the connection?;Czy na pewno zamknąć połączenie?
-Hi there,;Cześć,
-I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!;Mam nadzieję, że ta aplikacja jest przydatna. Jeśli chcesz wesprzeć moją pracę, możesz kupić mi kawę albo zostawić miłą recenzję. Dzięki!
-Give suggestions;Dodaj sugestię
-Buy a coffee;Kup kawę
-Give nice review;Zostaw miłą recenzję
 Do not show this again in current version;Nie pokazuj tego okna w aktualnej wersji
 User profile;Ustawienia użytkownika
 Selected runner;Wybrany program uruchamiający
@@ -258,7 +250,6 @@ Please select a Data Source;Wybierz źródło danych
 Test connection;Sprawdź połączenie
 Show XXX button;Pokaż przycisk `{0}`
 Show recently used here;Pokaż ostatnio używane
-Hide recently used;Ukryj ostatnio używane
 Leave blank to inherit the default value;Zostaw puste, żeby odziedziczyć wartość domyślną
 Alternative;Alternatywnie
 with alternative;Z alternatywą
@@ -328,7 +319,6 @@ Minimize to system tray;Zminimalizuj tacę systemową
 Credentials;Referencje
 Credentials Vault;Wpłacenie poświadczeń
 Select credentials within the same database;Wybierz poświadczenia w tej samej bazie danych
-Reset main window location;Resetuj lokalizację głównego okna
 New server;Nowy serwer
 Delete folder XXXX and move its contents to parent folder;
 ListViewMode;Widok

@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">Schriftgröße</s:String>
     <s:String x:Key="Themes">Farbschema</s:String>
     <s:String x:Key="Options">Optionen</s:String>
-    <s:String x:Key="About">Über</s:String>
     <s:String x:Key="Language">Sprache</s:String>
     <s:String x:Key="Startup">Start</s:String>
     <s:String x:Key="Tags">Tags</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">Name des Programms (bspw. Hallo)</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">Pfad zum Programm</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">vollständiger Programm-Pfad auf dem Server (z. B. C:\\Apps\\hallo.exe)</s:String>
-    <s:String x:Key="about_page_how_to_use">Handbuch im Github Wiki</s:String>
-    <s:String x:Key="about_page_feedback">Feedback</s:String>
     <s:String x:Key="guidance_introduce">Mit 1Remote können Sie jederzeit und überall eine Remote-Sitzung eröffnen.</s:String>
     <s:String x:Key="guidance_feature_launcher_key">Rufen Sie den Launcher auf mit</s:String>
     <s:String x:Key="guidance_feature_launcher_select">Server auswählen mit</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">Systemvorgaben nutzen(Unterstützter Server: Windows Server 2012 R2 und höher)</s:String>
     <s:String x:Key="tag_tooltips">Klick : Setzt den Tag {0} als Filter STRG + Klick : Fügt {0} zur Liste hinzu ALT + Klick : Fügt {0} zur Auschlussliste hinzu</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">Möchten Sie die Verbindung wirklich beenden?</s:String>
-    <s:String x:Key="Hi there,">Hallo,</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">Ich hoffe, Sie finden diese App nützlich. Wenn Sie meine Arbeit unterstützen möchten, können Sie mir gerne einen Kaffee spendieren oder eine nette Bewertung abgeben. Danke!</s:String>
-    <s:String x:Key="Give suggestions">Vorschläge machen</s:String>
-    <s:String x:Key="Buy a coffee">Kaffee spendieren</s:String>
-    <s:String x:Key="Give nice review">Bewertung abgeben</s:String>
     <s:String x:Key="Do not show this again in current version">In der aktuellen Version nicht mehr anzeigen</s:String>
     <s:String x:Key="User profile">Benutzerprofil</s:String>
     <s:String x:Key="Selected runner">Ausgewählter Runner</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">Verbindung testen</s:String>
     <s:String x:Key="Show XXX button">Zeige `{0}` Button</s:String>
     <s:String x:Key="Show recently used here">Zuletzt verwendete hier anzeigen</s:String>
-    <s:String x:Key="Hide recently used">Zuletzt verwendete ausblenden</s:String>
     <s:String x:Key="Leave blank to inherit the default value">Feld leer lassen, um den Standardwert zu übernehmen</s:String>
     <s:String x:Key="Alternative">Alternative</s:String>
     <s:String x:Key="with alternative">mit Alternative</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">Anmeldeinformationen</s:String>
     <s:String x:Key="Credentials Vault">Anmeldeinformationen Tresor</s:String>
     <s:String x:Key="Select credentials within the same database">Wählen Sie Anmeldeinformationen in derselben Datenbank aus</s:String>
-    <s:String x:Key="Reset main window location">Zurücksetzen der Position des Hauptfensters</s:String>
     <s:String x:Key="New server">Neuer Server</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">Ordner „{0}“ löschen und seinen Inhalt in den übergeordneten Ordner verschieben?</s:String>
     <s:String x:Key="ListViewMode">Ansicht</s:String>

@@ -293,6 +293,7 @@ public sealed class ScrcpySessionController : IDisposable
                         () => NoticeRaised?.Invoke(LocalImeTakeover ? "本机输入已开启，设备未允许隐藏远端键盘。" : "请轻点被控端输入框以显示键盘。"),
                         hardware => ScrcpyImeLease.OpenAsync(adb, usb, serial, hardware,
                             () => NoticeRaised?.Invoke("与被控端的键盘控制连接已中断。")));
+                    _controlDispatcher.EnqueueControl(ScrcpyControlWriter.EncodeKeyboardPolicy(LocalImeTakeover));
                     _ = _keyboard.Update(LocalImeTakeover, UhidAvailable ? _controlDispatcher.EnqueueControl : null);
                 }
             }
@@ -615,7 +616,10 @@ public sealed class ScrcpySessionController : IDisposable
             if (LocalImeTakeover == enabled) return;
             LocalImeTakeover = enabled;
             if (_keyboard != null && _controlDispatcher is { } dispatcher)
+            {
+                dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeKeyboardPolicy(enabled));
                 _ = _keyboard.Update(enabled, UhidAvailable ? dispatcher.EnqueueControl : null, reveal: !enabled);
+            }
         }
     }
 

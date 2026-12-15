@@ -156,7 +156,24 @@ class RemotePhonePlaybackTest {
     }
 
     @android.annotation.TargetApi(31)
-    private fun verifyKeyboardLease(field: android.widget.EditText) {
+    private fun verifyKeyboardLease(field: android.widget.EditText, control: java.io.OutputStream) {
+        fun takeOver(enabled: Boolean) {
+            control.write(ScrcpyControlWriter.encodeKeyboardPolicy(enabled))
+            control.flush()
+        }
+        fun tapEditor() {
+            val xy = IntArray(2)
+            compose.runOnUiThread { field.getLocationOnScreen(xy) }
+            val metrics = field.resources.displayMetrics
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                control.write(ScrcpyControlWriter.encodeTouchEvent(
+                    action, 0L, xy[0] + field.width / 2, xy[1] + field.height / 2,
+                    metrics.widthPixels, metrics.heightPixels, if (action == MotionEvent.ACTION_DOWN) 1f else 0f,
+                ))
+                control.flush()
+                SystemClock.sleep(45)
+            }
+        }
         fun script(name: String) = instrumentation.targetContext.assets.open("phone-input/$name.sh")
             .bufferedReader().use { it.readText() }
         fun attached() = android.view.InputDevice.getDeviceIds().any { id ->
@@ -170,6 +187,7 @@ class RemotePhonePlaybackTest {
         try {
             val command = "exec sh -c '" + script("lease").replace("'", "'\\''") + "'\n"
             for (clean in listOf(true, false)) {
+                takeOver(true)
                 val pipes = instrumentation.uiAutomation.executeShellCommandRw("sh")
                 ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { input ->
                     fun reply(): Int {
@@ -192,16 +210,14 @@ class RemotePhonePlaybackTest {
                         val config = shell("am get-config").substringBefore('\n')
                         Log.i("RemotePhoneProof", "Keyboard config " + config.substringAfter("finger-").take(42))
                         val previous = ScrcpyEditorFocus.sample(runImeScript(ScrcpyEditorFocus.QUERY), 3_000)
-                        val xy = IntArray(2)
-                        compose.runOnUiThread { field.getLocationOnScreen(xy) }
-                        shell("input -d 0 tap " + (xy[0] + field.width / 2) + " " + (xy[1] + field.height / 2))
-                        SystemClock.sleep(500)
+                        tapEditor()
+                        SystemClock.sleep(650)
                         val sample = ScrcpyEditorFocus.sample(runImeScript(ScrcpyEditorFocus.QUERY), 3_000)
                         val visible = ViewCompat.getRootWindowInsets(field)?.isVisible(WindowInsetsCompat.Type.ime())
                         val bottom = ViewCompat.getRootWindowInsets(field)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom
                         Log.i("RemotePhoneProof", "Editor transition $previous -> $sample, visible=$visible, imeBottom=$bottom")
                         assertTrue("Remote IME appeared under takeover ($sample, visible=$visible, bottom=$bottom)",
-                            sample.inputViewVisible == false || sample.inputViewVisible == null && visible == false)
+                            sample.inputViewVisible != true && visible == false && bottom == 0)
                         assertEquals("Numeric editor lost during takeover", field.inputType, sample.inputType)
                         assertTrue(sample.canTakeOver(true))
                         assertTrue("Cannot open local keyboard for tapped field",
@@ -209,12 +225,22 @@ class RemotePhonePlaybackTest {
                         Log.i("RemotePhoneProof", "InputReader verified and remote soft keyboard hidden, stop=$clean")
                         output.write("keep\n".toByteArray())
                         assertEquals("Heartbeat", 'R'.code, reply())
-                        if (clean) output.write("stop\n".toByteArray())
+                        if (clean) {
+                            takeOver(false)
+                            output.write("stop\n".toByteArray())
+                        }
                     }
                     assertEquals("Lease release", 'D'.code, reply())
                 }
                 assertEquals(before, shell("settings get $keyboard"))
                 compose.waitUntil(3_000) { !attached() }
+                if (clean) {
+                    tapEditor()
+                    compose.waitUntil(5_000) {
+                        ViewCompat.getRootWindowInsets(field)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    }
+                    Log.i("RemotePhoneProof", "Remote keyboard available after explicit handoff")
+                }
             }
             shell("settings put secure show_ime_with_hard_keyboard 0")
             assertEquals("OK", runImeScript(script("show")).trim())
@@ -342,7 +368,14 @@ class RemotePhonePlaybackTest {
             assertEquals("IME caused remote viewport changes: $sizes", initialCount, sizes.size)
             Log.i("RemotePhoneProof", "IME cycles=3 unchanged viewport=$sizes covered target panned")
             if (android.os.Build.VERSION.SDK_INT >= 31) {
-                verifyKeyboardLease(verifyRemoteEditor())
+                val field = verifyRemoteEditor()
+                val (server, logs) = startServer(AtomicInteger(), controlOnly = true)
+                try {
+                    waitForVideo().use { control -> verifyKeyboardLease(field, control.getOutputStream()) }
+                } finally {
+                    logs.join(2_000)
+                    server.close()
+                }
             }
         } finally {
             if (old == "null") shell("settings delete secure show_ime_with_hard_keyboard")
@@ -399,9 +432,12 @@ class RemotePhonePlaybackTest {
         fail("Expected $expected, saw $color")
     }
 
-    private fun startServer(display: AtomicInteger, tuning: MutableList<String>? = null): Pair<ParcelFileDescriptor, Thread> {
-        val command = "env CLASSPATH=/data/local/tmp/rdpsync-ci.jar app_process / com.genymobile.scrcpy.Server 5.1 " +
-            "scid=06416400 log_level=info tunnel_forward=true cleanup=false send_dummy_byte=true " +
+    private fun startServer(display: AtomicInteger, tuning: MutableList<String>? = null,
+                            controlOnly: Boolean = false): Pair<ParcelFileDescriptor, Thread> {
+        val prefix = "env CLASSPATH=/data/local/tmp/rdpsync-ci.jar app_process / com.genymobile.scrcpy.Server 5.1 " +
+            "scid=06416400 tunnel_forward=true cleanup=false send_dummy_byte=true "
+        val command = if (controlOnly) prefix + "log_level=debug send_device_meta=false video=false " +
+            "audio=false control=true clipboard_autosync=false power_on=false" else prefix + "log_level=info " +
             "send_device_meta=true send_frame_meta=true video=true video_codec=h264 video_bit_rate=2000000 " +
             "max_fps=30 new_display=480x960/200 flex_display=true display_ime_policy=local " +
             "audio=false control=true clipboard_autosync=false stay_awake=false power_off_on_close=false"
@@ -703,6 +739,7 @@ class RemotePhonePlaybackTest {
             compose.waitUntil(5_000) { peer.focusQueries >= queries + 2 }
             waitForIme(false)
             peer.remoteKeyboardVisible = false
+            assertEquals(listOf(0x71, 0x72, 0x71), peer.keyboardPolicies.toList())
             assertEquals("Only attach, manual handoff and reclaim", 3, peer.keyboardTransitions)
             assertEquals(0, changed.get())
             assertEquals(0, destroyed.get())

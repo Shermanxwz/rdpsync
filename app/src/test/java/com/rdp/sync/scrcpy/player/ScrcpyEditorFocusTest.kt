@@ -52,6 +52,42 @@ class ScrcpyEditorFocusTest {
         assertTrue(ScrcpyEditorFocus.sample(live, 320).canTakeOver(true))
     }
 
+    @Test fun visibleWindowWinsOverInflatedGboardViewAndDismissalsDoNotReplayTheTap() {
+        val response = live.replace("mInputShown=true", "mInputShown=false") +
+            "\nSoftInputShowHideHistory #5\ntime=2026-04-01 12:00:00.166\nreason=HIDE_SOFT_INPUT" +
+            "\nSoftInputShowHideHistory #6\ntime=2026-04-01 12:00:00.243\nreason=HIDE_SOFT_INPUT" +
+            "\nmDecorViewVisible=false\nmIsInputViewShown=true"
+        val result = ScrcpyEditorFocus.sample(response, 350)
+        assertTrue(result.canTakeOver(true) && result.shouldOpen(null, null, true))
+        assertFalse(result.shouldOpen(null, "4", true))
+        assertFalse(result.shouldOpen(null, null, false))
+        assertFalse(result.canTakeOver(false))
+        assertFalse(ScrcpyEditorFocus.sample(response.replace("ViewVisible=false", "ViewVisible=true"), 350)
+            .canTakeOver(true))
+        for (other in listOf(response.replace("12:00:00.300", "12:00:02.300"),
+            response.replace("CHECK_FOCUS", "WINDOW_FOCUS_GAIN"),
+            response.replace("HIDE_SOFT_INPUT", "HIDE_UNSPECIFIED_WINDOW"))) {
+            assertFalse(ScrcpyEditorFocus.sample(other, 350).shouldOpen(null, null, true))
+        }
+    }
+
+    @Test fun waitForColdKeyboardButNeverReplayAnUnrelatedHide() {
+        val cold = live.replace("12:00:00.300", "12:00:01.900") +
+            "\nSoftInputShowHide #5\ntime=2026-04-01 12:00:00.166\nreason=HIDE_SOFT_INPUT" +
+            "\nSoftInputShowHide #6\ntime=2026-04-01 12:00:01.543\nreason=HIDE_SOFT_INPUT" +
+            "\nSoftInputShowHide #7\ntime=2026-04-01 12:00:01.814\nreason=HIDE_SOFT_INPUT" +
+            "\nmDecorViewVisible=true\nmIsInputViewShown=true"
+        val first = ScrcpyEditorFocus.sample(cold, 2_000)
+        assertTrue(first.shouldOpen(null, null, true))
+        assertFalse(first.canTakeOver(true))
+        val closed = cold.replace("ViewVisible=true", "ViewVisible=false")
+        val next = ScrcpyEditorFocus.sample(closed, 2_000)
+        assertTrue(next.shouldOpen(null, null, true) && next.canTakeOver(true))
+        assertFalse(next.shouldOpen(null, "4", true))
+        assertFalse(ScrcpyEditorFocus.sample(closed.replace("00.166", "01.166"), 2_000)
+            .shouldOpen(null, null, true))
+    }
+
     @Test fun ignoreAutomaticFirstFieldButAllowLaterExplicitTapInThatWindow() {
         val launch = live.replace("reason=CHECK_FOCUS", "reason=WINDOW_FOCUS_GAIN")
         assertFalse(ScrcpyEditorFocus.sample(launch, 350).shouldOpen(null, null, true))

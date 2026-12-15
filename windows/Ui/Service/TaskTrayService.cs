@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows.Forms;
@@ -10,6 +11,8 @@ using Application = System.Windows.Application;
 
 namespace _1RM.Service
 {
+    internal sealed record RecentSession(string Label, DateTime LastUsed, Action Open);
+
     public class TaskTrayService
     {
 
@@ -86,24 +89,41 @@ namespace _1RM.Service
             });
         }
 
+        private static IEnumerable<RecentSession> RecentSessions()
+        {
+            var servers = IoC.Get<GlobalData>().VmItemList
+                .Where(item => item.LastConnectTime > DateTime.MinValue)
+                .Select(item => new RecentSession(item.Server.DisplayName, item.LastConnectTime,
+                    () => GlobalEventHelper.OnRequestServerConnect?.Invoke(item.Server, fromView: "Tray")));
+            return servers.Concat(IoC.Get<MainWindowViewModel>().RecentProfileSessions());
+        }
+
+        internal static void PopulateRecent(ContextMenuStrip menu, IEnumerable<RecentSession> sessions)
+        {
+            // Keep the toggle and Exit. Resolve names again each time so that
+            // deletes, renames, search filters and WebDAV pulls cannot leave stale entries.
+            while (menu.Items.Count > 2)
+            {
+                var oldItem = menu.Items[0];
+                menu.Items.RemoveAt(0);
+                oldItem.Dispose();
+            }
+            var index = 0;
+            foreach (var recent in sessions.OrderByDescending(s => s.LastUsed).Take(20))
+            {
+                var text = recent.Label;
+                if (text.Length > 30) text = text[..(char.IsHighSurrogate(text[29]) ? 29 : 30)] + "…";
+                var entry = new ToolStripMenuItem(text.Replace("&", "&&"));
+                entry.Click += (_, _) => recent.Open();
+                menu.Items.Insert(index++, entry);
+            }
+            if (index > 0) menu.Items.Insert(index, new ToolStripSeparator());
+        }
+
         internal ContextMenuStrip BuildMenu(bool showRecent)
         {
             var menu = new ContextMenuStrip();
-            if (showRecent)
-            {
-                var recent = IoC.Get<GlobalData>().VmItemList
-                    .Where(x => x.LastConnectTime > DateTime.MinValue)
-                    .OrderByDescending(x => x.LastConnectTime).Take(20);
-                foreach (var vm in recent)
-                {
-                    var text = $"{vm.Server.DisplayName}";
-                    if (text.Length > 30) text = text[..30] + "…";
-                    var session = new ToolStripMenuItem(text.Replace("&", "&&"));
-                    session.Click += (_, _) => GlobalEventHelper.OnRequestServerConnect?.Invoke(vm.Server, fromView: "Tray");
-                    menu.Items.Add(session);
-                }
-                if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
-            }
+            if (showRecent) menu.Opening += (_, _) => PopulateRecent(menu, RecentSessions());
 
             var toggle = new ToolStripMenuItem(IoC.Translate("Show recently used here")) { Checked = showRecent };
             toggle.Click += (_, _) =>

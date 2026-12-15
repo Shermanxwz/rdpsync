@@ -15,7 +15,7 @@ import time
 
 WINDOW = "RdpSync - hosted mobile display"
 CYCLES = 3
-SHA = b"7ecb9c1e47d54c03463de876597e2de55de96a9693cbd4f2dce77ea370c60f1e"
+SHA = b"273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
 
 
 def gesture(drag, enter=False):
@@ -156,6 +156,7 @@ def run_peer(listener, report):
         drags, taps, path, keys, back = [], [], [], [], []
         ime, switches, commits = [1], [], []
         requests = []
+        policies = []
         tunes = []
         stat = bytearray()
 
@@ -250,10 +251,13 @@ def run_peer(listener, report):
                             cmd = stat[:4]
                             stat.clear()
                             if cmd == b"STAT":
-                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 220528, 1))
+                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 223744, 1))
                     elif client == control:
                         touch.extend(data)
                         while touch:
+                            if touch[0] in (0x71, 0x72):
+                                policies.append(touch.pop(0))
+                                continue
                             if touch[0] == 0x70:
                                 if len(touch) < 8:
                                     break
@@ -338,13 +342,14 @@ def run_peer(listener, report):
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, live_tunes=tunes, complete=done.is_set(), errors=failures,
-                      keyboard_switches=switches, remote_requests=requests, ime_values=ime, text_types=[kind for kind, _ in commits],
+                      keyboard_policy=policies, keyboard_switches=switches, remote_requests=requests, ime_values=ime, text_types=[kind for kind, _ in commits],
                       control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
         assert any(cap == fps == 0 for rate, cap, fps in tunes), "No live bitrate response under video pressure"
         assert requests == [1], "Expected one explicit remote request after restoration"
+        assert policies == [0x71, 0x72, 0x71], "Unexpected keyboard policy"
         assert switches == [12, 14, 12] and ime == [1, 0, 1, 0, 1], "Keyboard lease not restored"
         assert commits == [(9, "拼音🙂"), (1, "A4!")], "Unexpected text commits"
         assert keys == back == [0, 1] * CYCLES
