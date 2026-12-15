@@ -21,7 +21,7 @@ public final class ImeGuard {
     // A phone's default display always uses LOCAL regardless of setDisplayImePolicy.
     public synchronized void setLocal(boolean enabled, int displayId, boolean ownDisplay) {
         local = enabled;
-        if (!enabled && worker != null) {
+        if ((!enabled || ownDisplay || displayId != 0) && worker != null) {
             worker.interrupt();
             worker = null;
         }
@@ -36,7 +36,7 @@ public final class ImeGuard {
             }
             return;
         }
-        if (enabled && displayId == 0 && Build.VERSION.SDK_INT >= 35 && !unsupported) {
+        if (enabled && displayId == 0 && Build.VERSION.SDK_INT >= 30 && !unsupported) {
             lastInput = SystemClock.uptimeMillis();
             notifyAll();
             if (worker == null) {
@@ -63,35 +63,107 @@ public final class ImeGuard {
         }
     }
 
-    // Some input methods disregard the physical-keyboard preference. Android 15+
-    // grants its ADB shell a targeted hide request. Check for an actually visible
-    // IME on display 0 first, and only immediately after controller interaction.
-    // No transaction numbers, remote dumps, network polls or OS settings changes.
-    private void observe() {
-        try {
-            Object wm = ServiceManager.getService("window", "android.view.IWindowManager");
-            Object im = ServiceManager.getService("input_method", "com.android.internal.view.IInputMethodManager");
+    // Read the actual IME inset on display 0. A hardware keyboard and a successful
+    // preference write do not prove the IME honored the user's preference.
+    private static final class Mirror {
+        private final Object wm = ServiceManager.getService("window", "android.view.IWindowManager");
+        private final Object state;
+        private final Method insets;
+        private final Method visible;
+        private final int id;
+        private final android.view.WindowManager.LayoutParams attrs;
+        private final Method imeDisplay;
+        private final Object hideService;
+        private final Method hide;
+        private final boolean byDisplay;
+        private Object tracker;
+        private Method pending;
+
+        Mirror() throws ReflectiveOperationException {
             Class<?> iwm = Class.forName("android.view.IWindowManager");
             Class<?> stateClass = Class.forName("android.view.InsetsState");
-            Object state = stateClass.getConstructor().newInstance();
-            Method insets = iwm.getMethod("getWindowInsets", int.class, IBinder.class, stateClass);
-            Method imeDisplay = iwm.getMethod("getImeDisplayId");
-            Method visible = stateClass.getMethod("isSourceOrDefaultVisible", int.class, int.class);
-            int id = Class.forName("android.view.InsetsSource").getField("ID_IME").getInt(null);
-            Method hide = Class.forName("com.android.internal.view.IInputMethodManager")
-                    .getMethod("hideSoftInputFromServerForTest");
-            // Gboard may take more than a second to create its first view.
-            // The tracker exposes a boolean, without text, labels or app names.
-            Object tracker = null;
-            Method pending = null;
-            try {
-                tracker = Class.forName("com.android.internal.view.IInputMethodManager")
-                        .getMethod("getImeTrackerService").invoke(im);
-                pending = Class.forName("com.android.internal.inputmethod.IImeTracker")
-                        .getMethod("hasPendingImeVisibilityRequests");
-            } catch (ReflectiveOperationException optional) {
-                // Some ROMs only have the window visibility query.
+            state = stateClass.getConstructor().newInstance();
+            imeDisplay = Build.VERSION.SDK_INT >= 33 ? iwm.getMethod("getImeDisplayId") : null;
+            if (Build.VERSION.SDK_INT >= 34) {
+                attrs = null;
+                insets = iwm.getMethod("getWindowInsets", int.class, IBinder.class, stateClass);
+                visible = stateClass.getMethod("isSourceOrDefaultVisible", int.class, int.class);
+                id = Class.forName("android.view.InsetsSource").getField("ID_IME").getInt(null);
+            } else {
+                attrs = new android.view.WindowManager.LayoutParams();
+                insets = iwm.getMethod("getWindowInsets", attrs.getClass(), int.class, stateClass);
+                visible = stateClass.getMethod("getSourceOrDefaultVisibility", int.class);
+                id = stateClass.getField("ITYPE_IME").getInt(null);
             }
+
+            // Android 11–14 expose the same targeted keyboard dismissal used by
+            // SystemUI bubbles. The system checks the shell's own permissions.
+            // On 15+ prefer the IME service and retain its cold-show tracker.
+            if (Build.VERSION.SDK_INT >= 35) {
+                String service = "com.android.internal.view.IInputMethodManager";
+                Class<?> im = Class.forName(service);
+                Method direct = null;
+                try {
+                    direct = im.getMethod("hideSoftInputFromServerForTest");
+                } catch (NoSuchMethodException ignored) {
+                    // A vendor may only expose the display-specific SystemUI method.
+                }
+                if (direct != null) {
+                    hide = direct;
+                    hideService = ServiceManager.getService("input_method", service);
+                    byDisplay = false;
+                    try {
+                        tracker = im.getMethod("getImeTrackerService").invoke(hideService);
+                        pending = Class.forName("com.android.internal.inputmethod.IImeTracker")
+                                .getMethod("hasPendingImeVisibilityRequests");
+                    } catch (ReflectiveOperationException ignored) {
+                        // Visibility checks still work on ROMs without the tracker.
+                    }
+                    return;
+                }
+            }
+            String service = "com.android.internal.statusbar.IStatusBarService";
+            hideService = ServiceManager.getService("statusbar", service);
+            byDisplay = Build.VERSION.SDK_INT >= 35;
+            hide = Class.forName(service).getMethod("hideCurrentInputMethodForBubbles",
+                    byDisplay ? new Class<?>[]{int.class} : new Class<?>[0]);
+        }
+
+        boolean pending() {
+            if (tracker != null && pending != null) {
+                try {
+                    return (boolean) pending.invoke(tracker);
+                } catch (ReflectiveOperationException ignored) {
+                    pending = null;
+                }
+            }
+            return false;
+        }
+
+        boolean shown() throws ReflectiveOperationException {
+            if (attrs != null) {
+                insets.invoke(wm, attrs, 0, state);
+                return (boolean) visible.invoke(state, id);
+            }
+            insets.invoke(wm, 0, null, state);
+            return (boolean) visible.invoke(state, id, WindowInsets.Type.ime());
+        }
+
+        boolean onMirror() throws ReflectiveOperationException {
+            return imeDisplay == null || (int) imeDisplay.invoke(wm) == 0;
+        }
+
+        void dismiss() throws ReflectiveOperationException {
+            if (byDisplay) hide.invoke(hideService, 0);
+            else hide.invoke(hideService);
+        }
+    }
+
+    // Bounded, device-local observation after controller interaction. No network
+    // polling, input-method changes or work on the control/video reader threads.
+    private void observe() {
+        try {
+            Mirror mirror = new Mirror();
             boolean wasPending = false;
             int count = 0;
             long previous = 0;
@@ -99,32 +171,23 @@ public final class ImeGuard {
                 synchronized (this) {
                     while (local && worker == Thread.currentThread() && SystemClock.uptimeMillis() - lastInput > 3000) {
                         wait();
+                        count = 0;
+                        wasPending = false;
                     }
                     if (!local || worker != Thread.currentThread()) return;
                 }
                 long now = SystemClock.uptimeMillis();
-                boolean requested = false;
-                if (tracker != null && pending != null) {
-                    try {
-                        requested = (boolean) pending.invoke(tracker);
-                    } catch (ReflectiveOperationException unavailable) {
-                        pending = null;
-                    }
-                }
+                boolean requested = mirror.pending();
                 // Only the leading edge may pre-empt a cold keyboard. Later
                 // probes need a visible window, not our own hide request.
                 boolean opening = requested && !wasPending && now - previous > 350;
                 wasPending = requested;
-                boolean shown = false;
-                if (!opening) {
-                    insets.invoke(wm, 0, null, state);
-                    shown = (boolean) visible.invoke(state, id, WindowInsets.Type.ime());
-                }
+                boolean shown = !opening && mirror.shown();
                 if (!shown && !requested) count = 0;
-                if ((opening || shown) && count < 3 && now - previous > 220 && (int) imeDisplay.invoke(wm) == 0) {
+                if ((opening || shown) && count < 3 && now - previous > 220 && mirror.onMirror()) {
                     synchronized (this) {
                         if (!local || worker != Thread.currentThread()) return;
-                        hide.invoke(im);
+                        mirror.dismiss();
                     }
                     count++;
                     previous = now;

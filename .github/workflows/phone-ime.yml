@@ -1,0 +1,44 @@
+name: Mirrored phone keyboard
+on:
+  push:
+    paths:
+      - '.github/workflows/phone-ime.yml'
+      - 'scripts/scrcpy-live/**'
+      - 'scripts/fixtures/phone-ime/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-ime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Build the shared Android and Windows server
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python3 scripts/scrcpy-live/build.py server.jar
+          sha256sum server.jar > server.jar.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mirror-server-${{ github.sha }}
+          retention-days: 7
+          path: |
+            server.jar
+            server.jar.sha256
