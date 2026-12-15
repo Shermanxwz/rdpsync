@@ -967,15 +967,15 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             // keyboard registration. A slow reply cannot reopen an old editor.
             delay(105L)
             var settlingRequest: ScrcpyEditorFocus.Sample? = null
-            for (attempt in 0..4) {
+            for (attempt in 0..6) {
+                val deadline = if (settlingRequest == null) 2_400L else 4_000L
+                val remaining = deadline - (SystemClock.elapsedRealtime() - started)
+                if (remaining < 1L) return@launch
                 val out = runCatching {
-                    client.execShell(query, timeoutMs = 1_300L)
+                    client.execShell(query, timeoutMs = remaining.coerceAtMost(2_200L))
                 }.getOrNull() ?: return@launch
                 val age = SystemClock.elapsedRealtime() - started
-                // Only wait longer if this tap has already produced an explicit
-                // request that is waiting for the remote window to close.
-                val deadline = if (settlingRequest == null) 1_700L else 2_500L
-                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline), virtual)
+                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline), virtual, settlingRequest)
                 if (sample.inputType != null && !sample.confirmedHidden) keyboardSyncJob?.join()
                 val retry = synchronized(this@ScrcpySessionController) {
                     if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
@@ -991,10 +991,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     if (intent && !open && sample.recentShow) {
                         settlingRequest = sample
                     }
-                    val settling = intent && !open && settlingRequest != null && age < 2_100L
+                    val settling = intent && !open && settlingRequest != null && age < 3_600L
                     val transition = attempt == 0 && !open && age < 850L && sample.inputType != null &&
                         !sample.focusOnNavigation && (intent || sample.recentFocus && !sample.recentShow)
-                    if (attempt < 4 && (settling || transition)) {
+                    if (attempt < 6 && (settling || transition)) {
                         true // InputReader or the IME may still be finishing the transition.
                     } else {
                         val previous = previousEditor

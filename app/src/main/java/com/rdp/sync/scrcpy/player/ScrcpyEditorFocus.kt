@@ -140,7 +140,9 @@ internal object ScrcpyEditorFocus {
         return Served(editor, "display-$screen-$window-$sequence-$editor")
     }
 
-    fun sample(metadata: String, ageLimitMs: Long, virtualDisplay: Boolean = false): Sample {
+    fun sample(
+        metadata: String, ageLimitMs: Long, virtualDisplay: Boolean = false, pending: Sample? = null,
+    ): Sample {
         val raw = historyLabel.replace(metadata.replace("\r", ""), "SoftInputShowHideHistory #")
         val status = raw.substringBefore(TRACKER)
         val header = status.substringBefore("StartInput #").substringBefore("SoftInputShowHideHistory #")
@@ -194,19 +196,23 @@ internal object ScrcpyEditorFocus {
         val event = entry(index)
         val time = instant(event, "time=")
         val dismissed = index != history.lastIndex
-        // A cold keyboard can finish creating its window after the first hide.
-        // Only group later hides with an immediate response to this same show.
+        val windowId = window.find(header)?.groupValues?.get(1)
+        val sequence = seq.find(header)?.groupValues?.get(1)
+        val requestId = history.getOrNull(index)?.groupValues?.get(1)
+        // Only extend the pairing interval for a show that this very tap
+        // observed in this window before a slow IME finished opening.
+        val observed = pending != null && pending.recentShow && !virtualDisplay &&
+            requestId != null && pending.requestId == requestId &&
+            windowId != null && pending.windowId == windowId && pending.sequence == sequence
         val firstHide = if (dismissed) instant(entry(index + 1), "time=") else null
         val paired = !dismissed || (time != null && firstHide != null && endTime != null &&
-            Duration.between(time, firstHide).toMillis() in 0L..850L &&
-            Duration.between(time, endTime).toMillis() in 0L..2_200L)
+            Duration.between(time, firstHide).toMillis() in 0L..(if (observed) 3_000L else 850L) &&
+            Duration.between(time, endTime).toMillis() in 0L..(if (observed) 3_800L else 2_200L))
         val focusTime = instant(start, "time=")
         fun recent(t: LocalDateTime?) = t != null && now != null &&
             Duration.between(t, now).toMillis() in -100L..ageLimitMs
         val shown = header.lineSequence().any { it.trim() == "mShowRequested=true" || it.trim() == "mInputShown=true" }
         val hidden = !shown && ("mShowRequested=false" in header || "mInputShown=false" in header)
-        val windowId = window.find(header)?.groupValues?.get(1)
-        val sequence = seq.find(header)?.groupValues?.get(1)
         val served = if (virtualDisplay && !recent(time)) {
             servedEditor(raw, header, view, windowId, sequence, ::recent)
         } else null
@@ -216,7 +222,7 @@ internal object ScrcpyEditorFocus {
             inputType = served?.type ?: field(if (type.containsMatchIn(header)) header else start),
             windowId = windowId,
             sequence = sequence,
-            requestId = served?.id ?: history.getOrNull(index)?.groupValues?.get(1),
+            requestId = served?.id ?: requestId,
             servedOnVirtualDisplay = served != null,
             displayPolicyHidden = served != null && "mImeHiddenByDisplayPolicy=true" in header,
             mirrorDismissed = systemDismissal && recentShow && view == false && !shown,

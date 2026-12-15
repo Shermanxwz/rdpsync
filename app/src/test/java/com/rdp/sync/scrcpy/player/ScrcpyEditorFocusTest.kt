@@ -210,6 +210,12 @@ class ScrcpyEditorFocusTest {
         assertFalse(navigation.shouldOpen(null, null, true))
         val late = event.replace("00.196", "01.010").replace("00.300", "01.200")
         assertFalse(ScrcpyEditorFocus.sample(late, 1_500).mirrorDismissed)
+        val observed = ScrcpyEditorFocus.sample(live + "\nmIsInputViewShown=true", 350)
+        assertTrue(ScrcpyEditorFocus.sample(late, 1_500, pending = observed).mirrorDismissed)
+        for (other in listOf(observed.copy(windowId = "aa"), observed.copy(sequence = "19"),
+            observed.copy(requestId = "30"), observed.copy(recentShow = false))) {
+            assertFalse(ScrcpyEditorFocus.sample(late, 1_500, pending = other).mirrorDismissed)
+        }
     }
 
     @Test fun missingShowHistoryNeedsSameWindowAndAFreshFocusTransition() {
@@ -219,6 +225,40 @@ class ScrcpyEditorFocusTest {
         val empty = sample.copy(inputType = null, sequence = "6")
         assertTrue(sample.shouldOpen(empty, null, false))
         assertFalse(sample.shouldOpen(empty.copy(windowId = "ab"), null, false))
+    }
+
+    @Test fun acceptUserQualifiedHistoryAndNeverConsumeAnUnrelatedAnimation() {
+        val hidden = live.replace("mInputShown=true", "mInputShown=false")
+            .replace("ShowHideHistory", "ShowHide[10]") +
+            "\nSoftInputShowHide[10] #5\ntime=2026-04-01 12:00:00.158\nreason=HIDE_BUBBLES" +
+            "\nSoftInputShowHide[10] #6\ntime=2026-04-01 12:00:00.162\nreason=HIDE_SOFT_INPUT_BY_INSETS_API" +
+            "\nSoftInputShowHide[10] #7\ntime=2026-04-01 12:00:00.167\nreason=HIDE_SOFT_INPUT_ON_ANIMATION_STATE_CHANGED" +
+            "\nmDecorViewVisible=false\nmIsInputViewShown=true"
+        val current = ScrcpyEditorFocus.sample(hidden, 350)
+        assertTrue(current.requestId == "4" && current.mirrorDismissed)
+        assertTrue(current.shouldOpen(null, null, true))
+        assertFalse(current.shouldOpen(null, "4", true))
+        for (other in listOf("HIDE_SOFT_INPUT_BY_BACK_KEY", "HIDE_SOFT_INPUT_BY_INSETS_API")) {
+            val manual = ScrcpyEditorFocus.sample(hidden.replace("HIDE_BUBBLES", other), 350)
+            assertFalse(manual.shouldOpen(null, null, true))
+        }
+    }
+
+    @Test fun queuedShowDuringDismissalMustMatchTheSameEditor() {
+        val first = ScrcpyEditorFocus.sample(live + "\nmDecorViewVisible=true\nmIsInputViewShown=true", 350)
+        val events = live.replace("mInputShown=true", "mInputShown=false") +
+            "\nSoftInputShowHide #5\ntime=2026-04-01 12:00:00.155\nreason=Unknown=19" +
+            "\nSoftInputShowHide #6\ntime=2026-04-01 12:00:00.176\nreason=SHOW_SOFT_INPUT" +
+            "\nSoftInputShowHide #7\ntime=2026-04-01 12:00:00.192\nreason=HIDE_SOFT_INPUT_BY_INSETS_API" +
+            "\nmDecorViewVisible=false\nmIsInputViewShown=true"
+        val late = ScrcpyEditorFocus.sample(events, 350)
+        assertTrue(late.requestId == "6" && late.follows(first) && late.shouldOpen(null, null, true))
+        assertFalse(late.canTakeOver(false))
+        assertFalse(late.follows(first.copy(sequence = "8")))
+        assertFalse(late.follows(first.copy(windowId = "fe")))
+        assertFalse(late.follows(first.copy(inputType = 1)))
+        val unrelated = ScrcpyEditorFocus.sample(events.replace("Unknown=19", "HIDE_SOFT_INPUT_BY_BACK_KEY"), 350)
+        assertFalse(unrelated.shouldOpen(null, null, true))
     }
 
     @Test fun staleOrIncompleteEditorMetadataNeverJustifiesPanning() {

@@ -119,6 +119,10 @@ def exercise(link, size):
 
 
 print("Android API", shell("getprop", "ro.build.version.sdk"), flush=True)
+# Keep the disposable software-rendered display at a phone aspect ratio.
+# The test exercises both touch and video without taxing a cold 1080p compositor.
+shell("wm", "size", "480x854")
+shell("wm", "density", "200")
 adb("install", "-t", "editor.apk")
 shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 adb("push", "server.jar", "/data/local/tmp/mirror-ci.jar")

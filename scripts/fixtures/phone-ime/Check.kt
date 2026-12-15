@@ -17,13 +17,20 @@ fun main() {
     check(readLine() == "tap")
     var metadata = ""
     val started = System.nanoTime()
-    for (delay in listOf(105L, 160L, 340L, 340L, 340L)) {
+    var pending: ScrcpyEditorFocus.Sample? = null
+    for (delay in listOf(105L, 160L, 340L, 340L, 340L, 340L, 340L)) {
         Thread.sleep(delay)
         metadata = query()
         val age = (System.nanoTime() - started) / 1_000_000L
-        val editor = ScrcpyEditorFocus.sample(metadata, (age + 85L).coerceAtMost(2_500L))
+        val deadline = if (pending == null) 2_400L else 4_000L
+        val editor = ScrcpyEditorFocus.sample(metadata, (age + 85L).coerceAtMost(deadline), pending = pending)
         println("Editor signals $age ms $editor")
-        if (editor.shouldOpen(before, before.requestId, true) && editor.canTakeOver(true)) {
+        if (age > deadline || !editor.follows(pending)) break
+        if (editor.shouldOpen(before, before.requestId, true)) {
+            if (!editor.canTakeOver(true)) {
+                pending = editor
+                continue
+            }
             check(!editor.shouldOpen(editor, editor.requestId, true))
             println("PASS controller recognized the tap exactly once")
             return

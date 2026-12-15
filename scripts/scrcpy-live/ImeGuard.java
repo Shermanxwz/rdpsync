@@ -179,13 +179,21 @@ public final class ImeGuard {
                     if (opening) return;  // Wait for a visible window before using SystemUI.
                 }
             }
-            if (hide.getParameterTypes().length == 1) hide.invoke(status, 0);
-            else hide.invoke(status);
+            try {
+                if (hide.getParameterTypes().length == 1) hide.invoke(status, 0);
+                else hide.invoke(status);
+            } catch (ReflectiveOperationException unavailable) {
+                if (direct == null) throw unavailable;
+                // Some ROMs expose the method but reject this particular
+                // caller. Keep the independent working route for the session.
+                status = null;
+                direct.invoke(ime);
+            }
         }
     }
 
-    // Bounded, device-local observation after controller interaction. No network
-    // polling, input-method changes or work on the control/video reader threads.
+    // Device-local visibility only. No network polling, input-method changes
+    // or work on the control/video reader threads.
     private void observe() {
         try {
             Mirror mirror = new Mirror();
@@ -195,16 +203,17 @@ public final class ImeGuard {
             long previous = 0;
             while (!Thread.currentThread().isInterrupted()) {
                 synchronized (this) {
-                    while (local && worker == Thread.currentThread() && SystemClock.uptimeMillis() - lastInput > 3000) {
-                        wait();
-                        count = 0;
-                        nextTry = 0;
+                    if (local && worker == Thread.currentThread() && SystemClock.uptimeMillis() - lastInput > 3000) {
+                        // Late IMEs can re-open after the tap has settled. An
+                        // idle session only checks the visible primary inset.
+                        // The next control event wakes us without this delay.
+                        wait(1000);
                         wasPending = false;
                     }
                     if (!local || worker != Thread.currentThread()) return;
                 }
                 long now = SystemClock.uptimeMillis();
-                boolean requested = mirror.pending();
+                boolean requested = now - lastInput <= 3000 && mirror.pending();
                 // Only the leading edge may pre-empt a cold keyboard. Later
                 // probes need a visible window, not our own hide request.
                 boolean opening = requested && !wasPending && now - previous > 350;
