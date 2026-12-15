@@ -35,6 +35,8 @@ jobs:
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           python3 scripts/scrcpy-live/build.py server.jar
           sha256sum server.jar > server.jar.sha256
+      - name: Build a disposable editor for the emulator
+        run: bash scripts/fixtures/phone-ime/build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: mirror-server-${{ github.sha }}
@@ -42,3 +44,36 @@ jobs:
           path: |
             server.jar
             server.jar.sha256
+            editor.apk
+
+  keyboard:
+    needs: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 31, 33, 34, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mirror-server-${{ github.sha }}
+      - name: Verify shared fixture and enable KVM
+        run: |
+          sha256sum -c server.jar.sha256
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 scripts/fixtures/phone-ime/check.py
