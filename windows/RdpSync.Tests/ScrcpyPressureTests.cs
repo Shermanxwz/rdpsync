@@ -19,6 +19,59 @@ public sealed class ScrcpyPressureTests
             PendingMs: pending, Traffic: traffic, RecentInput: recent);
 
     [TestMethod]
+    public void AutoDisplayAloneGetsTheLiveEncoder()
+    {
+        foreach (var quality in System.Enum.GetValues<ScrcpyQualityPreset>())
+        foreach (var source in System.Enum.GetValues<ScrcpyVideoSource>())
+        {
+            var asset = ScrcpyServerOptions.ServerFor(new ScrcpyProfile { Name = "Test", QualityPreset = quality, VideoSource = source });
+            var auto = quality == ScrcpyQualityPreset.Auto && source == ScrcpyVideoSource.Display;
+            Assert.AreEqual(auto ? "rdpsync-video-5.1-v1.jar" : "scrcpy-server.jar", asset.FileName);
+            Assert.AreEqual("/data/local/tmp/" + asset.FileName, asset.RemotePath);
+            Assert.AreEqual(auto ? 221228L : 734514L, asset.Size);
+            Assert.AreEqual(auto ? "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3" : ScrcpyServerOptions.ServerSha256, asset.Sha256);
+        }
+        Assert.AreEqual(48 * 1024, ScrcpyStreamPressure.OpeningVideoCredit(24 * 1024, true, true));
+        Assert.AreEqual(96 * 1024, ScrcpyStreamPressure.OpeningVideoCredit(150000, true, true));
+        Assert.AreEqual(256 * 1024, ScrcpyStreamPressure.OpeningVideoCredit(150000, true, false));
+        Assert.AreEqual(150000, ScrcpyStreamPressure.OpeningVideoCredit(150000, false, true));
+    }
+
+    [TestMethod]
+    public void ExtendedDragOnCollapsedUplinkReducesRateWithoutResetAndRecovers()
+    {
+        var m = Monitor(0);
+        for (int i = 1; i <= 12; i++)
+        {
+            int before = m.BitRate;
+            var busy = new ScrcpyStreamPressure.Window(350L * i, 350, 600_000, 10);
+            Assert.AreEqual(AdaptiveActionKind.Hold, m.Evaluate(Tick(500L * i, 210, touching: true, traffic: busy)).Action);
+            Assert.IsTrue(m.BitRate <= before);
+        }
+        Assert.AreEqual(0, m.CurrentTierIndex);
+        var floor = m.BitRate;
+        Assert.IsTrue(floor is >= 300_000 and <= 510_000);
+        var clean = new ScrcpyStreamPressure.Window(0, 0, 8_000_000, 22);
+        for (int i = 13; i <= 16; i++) m.Evaluate(Tick(500L * i, 20, touching: true, traffic: clean));
+        m.Evaluate(Tick(8500, 20, traffic: clean));
+        Assert.AreEqual(0, m.CurrentTierIndex);
+        Assert.IsTrue(m.BitRate > floor);
+    }
+
+    [TestMethod]
+    public void FastAckAloneCannotUpgradeThinVideoAndHealthyProbeRampsGradually()
+    {
+        var m = Monitor(4);
+        for (int i = 1; i <= 90; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 120_000, 12)));
+        Assert.AreEqual(4, m.CurrentTierIndex);
+        for (int i = 91; i <= 114; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 850_000, 12)));
+        Assert.AreEqual(3, m.CurrentTierIndex);
+        Assert.AreEqual(1_125_000, m.BitRate);
+        for (int i = 115; i <= 140; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 1_720_000, 12)));
+        Assert.AreEqual(1_800_000, m.BitRate);
+    }
+
+    [TestMethod]
     public void LiveRateChangesKeepTouchAndFormatUntilPressurePersists()
     {
         var m = Monitor(2);
@@ -43,11 +96,12 @@ public sealed class ScrcpyPressureTests
     }
 
     [TestMethod]
-    public void StockStreamBoundsBackpressureAndRecoversFullCredit()
+    public void VideoTuneUsesTheSameWireFormatOnBothClients()
     {
-        Assert.AreEqual(75_000, ScrcpyStreamPressure.LiveCredit(100_000, 4_000_000, 500_000));
-        Assert.AreEqual(80_000, ScrcpyStreamPressure.LiveCredit(100_000, 4_000_000, 3_200_000));
-        Assert.AreEqual(100_000, ScrcpyStreamPressure.LiveCredit(100_000, 4_000_000, 8_000_000));
+        CollectionAssert.AreEqual(new byte[] { 0x70, 0, 15, 66, 64, 0, 0, 0 },
+            ScrcpyControlWriter.EncodeVideoTune(1_000_000));
+        CollectionAssert.AreEqual(new byte[] { 0x70, 0, 15, 66, 64, 3, 192, 24 },
+            ScrcpyControlWriter.EncodeVideoTune(1_000_000, 960, 24));
     }
 
     [TestMethod]

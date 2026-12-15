@@ -101,13 +101,13 @@ data class ScrcpyHudActions(
  */
 @Composable
 fun ScrcpyBottomNavBar(
-    keyboardActive: Boolean,
+    keyboardAvailable: Boolean,
     hudExpanded: Boolean,
     isRecording: Boolean,
     onBackKey: () -> Unit,
     onHomeKey: () -> Unit,
     onRecentsKey: () -> Unit,
-    onToggleKeyboard: () -> Unit,
+    onOpenKeyboard: () -> Unit,
     onToggleTools: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -142,13 +142,14 @@ fun ScrcpyBottomNavBar(
                 onClick = onRecentsKey,
                 modifier = Modifier.weight(1f),
             )
-            BottomNavItem(
-                icon = Icons.Default.Keyboard,
-                label = stringResource(R.string.scrcpy_hud_keyboard),
-                active = keyboardActive,
-                onClick = onToggleKeyboard,
-                modifier = Modifier.weight(1f),
-            )
+            if (keyboardAvailable) {
+                BottomNavItem(
+                    icon = Icons.Default.Keyboard,
+                    label = stringResource(R.string.scrcpy_hud_keyboard),
+                    onClick = onOpenKeyboard,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             BottomNavItem(
                 icon = Icons.Default.Tune,
                 label = stringResource(R.string.scrcpy_hud_tools),

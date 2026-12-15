@@ -97,12 +97,7 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
             override fun finishComposingText(): Boolean {
                 if (!current()) return false
-                if (composingText.isNotEmpty()) {
-                    val flush = composingText
-                    composingText = ""
-                    onComposingTextChanged("")
-                    onCommitText(flush)
-                }
+                commitPendingText()
                 return true
             }
 
@@ -163,16 +158,31 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
             override fun performEditorAction(editorAction: Int): Boolean {
                 if (!current()) return false
-                if (composingText.isNotEmpty()) {
-                    val flush = composingText
-                    composingText = ""
-                    onComposingTextChanged("")
-                    onCommitText(flush)
-                }
+                commitPendingText()
                 onEnterAction()
                 return true
             }
         }
+    }
+
+    private fun commitPendingText() {
+        if (composingText.isEmpty()) return
+        val pending = composingText
+        composingText = ""
+        onComposingTextChanged("")
+        onCommitText(pending)
+    }
+
+    // The strip is outside the IME. Complete its pending word first and prevent a
+    // late commit from the old input connection from duplicating it after Enter.
+    internal fun performStripAction(action: () -> Unit) {
+        if (!armed) return
+        if (composingText.isNotEmpty()) {
+            generation++
+            commitPendingText()
+            context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+        }
+        action()
     }
 
     // A focused view is not necessarily the editor served by the IME yet.
@@ -257,7 +267,7 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
 /**
  * Fixed-height companion strip anchored flush above the local soft keyboard while typing.
- * Displays live composing preview + quick Paste, Enter, Switch-to-Remote-IME, and Hide pills.
+ * Displays live composing preview + quick Paste, Enter and Hide pills.
  */
 @Composable
 fun ScrcpyDirectImeStrip(

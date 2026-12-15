@@ -4,7 +4,6 @@ package com.rdp.sync
 import android.util.Log
 import com.rdp.sync.scrcpy.adb.AdbMessage
 import com.rdp.sync.scrcpy.adb.AdbProtocol
-import com.rdp.sync.scrcpy.protocol.ScrcpyServerOptions
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
@@ -85,12 +84,12 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                             dst == "sync:" -> syncId = id
                             dst.startsWith("shell:") -> {
                                 if ("app_process" in dst) {
-                                    check("/data/local/tmp/scrcpy-server.jar" in dst)
+                                    check("/data/local/tmp/rdpsync-video-5.1-v1.jar" in dst)
                                     continue
                                 }
                                 check("sha256sum" in dst || "getprop ro.hardware" in dst) { "Unexpected remote shell request" }
                                 val reply = when {
-                                    "sha256sum" in dst -> ScrcpyServerOptions.SERVER_SHA256
+                                    "sha256sum" in dst -> "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3"
                                     else -> "fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n__SEP__\n1\n"
                                 }
                                 if (reply.isNotEmpty()) send(AdbProtocol.A_WRTE, id, reply.toByteArray())
@@ -146,6 +145,12 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                             if (pause && videoPaused.count == 0L && gestures == 4) controlDuringPause.countDown()
                                         }
                                     }
+                                    0x70 -> {
+                                        check(batch.int in 100_000..50_000_000)
+                                        val size = batch.short.toInt()
+                                        val fps = batch.get().toInt()
+                                        check((size == 0 && fps == 0) || (size in 256..4096 && fps in 5..120))
+                                    }
                                     17 -> {
                                         resets++
                                         Log.i("RemotePhoneProof", "video reset")
@@ -179,7 +184,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                             if (request.size() >= 8 + data.int) {
                                 if (type == 0x54415453) {
                                     val stat = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-                                        .putInt(type).putInt(0x81a4).putInt(ScrcpyServerOptions.SERVER_SIZE.toInt()).putInt(1)
+                                        .putInt(type).putInt(0x81a4).putInt(221228).putInt(1)
                                     send(AdbProtocol.A_WRTE, id, stat.array())
                                 }
                                 request.reset()

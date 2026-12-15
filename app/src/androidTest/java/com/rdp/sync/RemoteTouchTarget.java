@@ -36,6 +36,23 @@ public final class RemoteTouchTarget extends Activity {
                     complete = "1234".contentEquals(text);
                 }
             });
+            // ActivityManager can report "Displayed" before WindowManager has
+            // installed this virtual display's input channel. Signal actual focus.
+            editor.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> {
+                if (focused) editor.postOnAnimation(() -> {
+                    if (editor.hasWindowFocus() && editor.isShown()) {
+                        Log.i("RemotePhoneProof", "editor-ready-" + marker);
+                    }
+                });
+            });
+            editor.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                    v.post(() -> {
+                        if (v.hasFocus() && v.hasWindowFocus()) Log.i("RemotePhoneProof", "editor-tap-" + marker);
+                    });
+                }
+                return false;
+            });
             frame.addView(editor, new android.widget.FrameLayout.LayoutParams(
                     -1, -1, android.view.Gravity.CENTER));
             setContentView(frame);

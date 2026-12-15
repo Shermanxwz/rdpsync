@@ -489,7 +489,7 @@
         </EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
-        <Content Include="obj\scrcpy\scrcpy-server.jar;obj\scrcpy\adb.exe;obj\scrcpy\AdbWinApi.dll;obj\scrcpy\AdbWinUsbApi.dll;obj\scrcpy\LICENSE">
+        <Content Include="obj\scrcpy\scrcpy-server.jar;obj\scrcpy\rdpsync-video-5.1-v1.jar;obj\scrcpy\adb.exe;obj\scrcpy\AdbWinApi.dll;obj\scrcpy\AdbWinUsbApi.dll;obj\scrcpy\LICENSE">
             <Link>scrcpy\%(Filename)%(Extension)</Link>
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -500,6 +500,6 @@
         <Error Condition="!Exists('obj\terminal\xterm.LICENSE')" Text="Run python windows/restore-terminal.py before building the desktop client." />
     </Target>
     <Target Name="RequireVerifiedScrcpyResources" BeforeTargets="PrepareForBuild">
-        <Error Condition="!Exists('obj\scrcpy\scrcpy-server.jar') or !Exists('obj\scrcpy\adb.exe') or !Exists('obj\scrcpy\AdbWinApi.dll') or !Exists('obj\scrcpy\AdbWinUsbApi.dll') or !Exists('obj\scrcpy\LICENSE')" Text="Run python windows/restore-scrcpy.py before building the desktop client." />
+        <Error Condition="!Exists('obj\scrcpy\scrcpy-server.jar') or !Exists('obj\scrcpy\rdpsync-video-5.1-v1.jar') or !Exists('obj\scrcpy\adb.exe') or !Exists('obj\scrcpy\AdbWinApi.dll') or !Exists('obj\scrcpy\AdbWinUsbApi.dll') or !Exists('obj\scrcpy\LICENSE')" Text="Run python windows/restore-scrcpy.py before building the desktop client." />
     </Target>
 </Project>

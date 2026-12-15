@@ -219,14 +219,16 @@ public static class ScrcpyAdaptivePolicy
         return ResolveTier(profile, probe, initialIndex);
     }
 
-    public static ScrcpyAdaptiveDecision ResolveTier(ScrcpyProfile profile, ScrcpyDeviceProbe probe, int tierIndex)
+    public static ScrcpyAdaptiveDecision ResolveTier(ScrcpyProfile profile, ScrcpyDeviceProbe probe, int tierIndex,
+        int? liveBitRate = null, int? fixedSize = null)
     {
         if (profile is null) throw new ArgumentNullException(nameof(profile));
         if (probe is null) throw new ArgumentNullException(nameof(probe));
 
         var ladder = GetLadder(probe);
         var idx = Math.Clamp(tierIndex, 0, ladder.Count - 1);
-        var tier = ladder[idx];
+        var nominal = ladder[idx];
+        var tier = nominal with { BitRate = liveBitRate ?? nominal.BitRate, MaxSize = fixedSize ?? nominal.MaxSize };
 
         var effective = probe.IsSoftwareOnly
             ? profile with

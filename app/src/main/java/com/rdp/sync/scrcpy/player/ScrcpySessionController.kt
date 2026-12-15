@@ -99,7 +99,6 @@ data class ScrcpySessionUiState(
     val torchEnabled: Boolean = false,
     val displayPowerOn: Boolean = true,
     val isCameraMode: Boolean = false,
-    val uhidActive: Boolean = false,
     val uhidDegraded: Boolean = false,
     val hasVideo: Boolean = false,
     val adaptiveSummary: String? = null,
@@ -128,6 +127,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Volatile private var syncClient: AdbSyncClient? = null
     @Volatile private var protocolSession: ScrcpyProtocolSession? = null
     @Volatile private var controlDispatcher: ScrcpyControlDispatcher? = null
+    private var hardwareKeys: ScrcpyUhidHelper.Keyboard? = null
     @Volatile private var videoDecoder: ScrcpyVideoDecoder? = null
     @Volatile private var audioPlayer: ScrcpyAudioPlayer? = null
     @Volatile private var recorder: ScrcpyMp4Recorder? = null
@@ -273,11 +273,15 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 }
 
                 publishPhase(ScrcpyConnectionPhase.DEPLOYING_SERVER)
+                val server = ScrcpyServerOptions.serverFor(profile)
                 ScrcpyServerOptions.ensureServerDeployed(
                     adbClient = client,
                     syncClient = sync,
+                    expectedSha256 = server.sha256,
+                    expectedSize = server.size,
+                    remotePath = server.remotePath,
                     loadServerBytes = {
-                        appContext.assets.open(ScrcpyServerOptions.ASSET_PATH).use { it.readBytes() }
+                        appContext.assets.open(server.assetPath).use { it.readBytes() }
                     },
                 )
 
@@ -350,9 +354,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                 }
 
-                // The stock encoder keeps its launch format throughout the session.
+                // Only the adaptive server understands live encoder messages.
                 if (!current() || protocolSession !== session) return@launch
-                if (adaptiveDecision != null &&
+                if (server.remotePath != ScrcpyServerOptions.REMOTE_SERVER_PATH && adaptiveDecision != null &&
                     adaptiveDecision.ladder.size > 1 && probe != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
@@ -362,7 +366,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     synchronized(this@ScrcpySessionController) {
                         if (!current() || protocolSession !== session) return@launch
                         runtimeMonitor = monitor
-                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.effectiveProfile.videoBitRate, monitor)
+                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor)
                     }
                 }
 
@@ -388,6 +392,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val session = ScrcpyProtocolSession.start(
             adbClient = client,
             profile = launchProfile,
+            serverPath = ScrcpyServerOptions.serverFor(baseProfile).remotePath,
             controlEnabled = true,
         )
 
@@ -453,39 +458,20 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             throw IOException("Session cancelled")
         }
 
-        val uhidAllowed = probe?.uhidAvailable == true
-        var uhidActive = false
-        var uhidDegraded = false
-
-        if (dispatcher != null && baseProfile.videoSource == ScrcpyVideoSource.DISPLAY) {
-            if (baseProfile.turnScreenOff) {
-                dispatcher.enqueueSetDisplayPower(false)
-            }
-            if (baseProfile.inputMode == ScrcpyInputMode.UHID) {
-                if (uhidAllowed) {
-                    // Only an explicit hardware input profile registers devices.
-                    dispatcher.enqueueUhidCreate(
-                        ScrcpyUhidHelper.KEYBOARD_ID,
-                        ScrcpyUhidHelper.VENDOR_ID,
-                        ScrcpyUhidHelper.PRODUCT_ID_KEYBOARD,
-                        "RdpSync UHID Keyboard",
-                        ScrcpyUhidHelper.KEYBOARD_REPORT_DESC,
-                    )
-                    uhidActive = true
-                } else {
-                    uhidDegraded = true
-                }
-            }
-        }
+        val display = dispatcher != null && baseProfile.videoSource == ScrcpyVideoSource.DISPLAY
+        if (display && baseProfile.turnScreenOff) dispatcher?.enqueueSetDisplayPower(false)
+        val useHardware = display && baseProfile.inputMode == ScrcpyInputMode.UHID
 
         synchronized(this) {
             if (protocolSession !== session || closed.get()) throw IOException("Session cancelled")
+            hardwareKeys = if (useHardware && probe?.uhidAvailable == true && dispatcher != null) {
+                ScrcpyUhidHelper.Keyboard(dispatcher::enqueueBarrier)
+            } else null
             _uiState.value = _uiState.value.copy(
                 phase = ScrcpyConnectionPhase.CONNECTED,
                 deviceName = session.deviceName.ifBlank { baseProfile.name },
                 audioDegraded = session.audioDegraded,
-                uhidActive = uhidActive,
-                uhidDegraded = uhidDegraded,
+                uhidDegraded = useHardware && hardwareKeys == null,
                 adaptiveSummary = summaryLabel ?: _uiState.value.adaptiveSummary,
                 errorMessage = null,
             )
@@ -513,7 +499,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private fun startAdaptiveMonitorLoop(
         baseProfile: ScrcpyProfile,
         probe: ScrcpyDeviceProbe,
-        launchRate: Int,
+        ladder: List<com.rdp.sync.scrcpy.protocol.AdaptiveTier>,
         monitor: ScrcpyRuntimeAdaptiveMonitor,
     ) {
         adaptiveMonitorJob?.cancel()
@@ -564,16 +550,40 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     )
                 )
 
+                val previous = latestDecision ?: continue
+                val prior = previous.effectiveProfile
+                if (action is AdaptiveMonitorAction.Hold && monitor.bitRate == prior.videoBitRate) continue
                 synchronized(this@ScrcpySessionController) {
-                    if (closed.get() || session !== protocolSession || runtimeMonitor !== monitor || recorder != null)
+                    val dispatcher = controlDispatcher ?: return@synchronized
+                    if (closed.get() || session !== protocolSession || runtimeMonitor !== monitor) return@synchronized
+                    val now = SystemClock.elapsedRealtime()
+                    if (recorder != null || (action is AdaptiveMonitorAction.SwitchTier &&
+                        (touching.get() != 0 || now - lastUserInteractionMs.get() < 180 || editing(now)))) {
+                        monitor.reset(previous.tierIndex, now)
                         return@synchronized
-                    // Keep video buffering bounded, without shrinking credit as though the
-                    // stock encoder had already switched to a lower bitrate.
-                    val video = session.videoStream
-                    video.limitVideoCredit(ScrcpyStreamPressure.liveCredit(video.openingCredit, launchRate, monitor.bitRate))
-                    if (action is AdaptiveMonitorAction.SwitchTier) {
-                        reconnectHints.remember(baseProfile, probe, action.newTierIndex, nowMs)
                     }
+                    // Only the viewport planner owns a virtual display's dimensions.
+                    val next = ScrcpyAdaptivePolicy.resolveTier(
+                        baseProfile, probe, monitor.currentTierIndex, ladder,
+                        ctrlRtt.takeIf { it > 0 } ?: previous.rttMs, monitor.bitRate,
+                        prior.maxSize.takeIf { baseProfile.newDisplayEnabled || baseProfile.adaptiveResolution },
+                    )
+                    val effective = next.effectiveProfile
+                    val format = effective.maxFps != prior.maxFps || effective.maxSize != prior.maxSize
+                    if (format || effective.videoBitRate != prior.videoBitRate) {
+                        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(
+                            effective.videoBitRate, if (format) effective.maxSize else 0, if (format) effective.maxFps else 0,
+                        ))
+                    }
+                    session.videoStream.limitVideoCredit(
+                        ScrcpyStreamPressure.videoCredit(effective.videoBitRate, probe.rttMs),
+                    )
+                    currentTargetFps = effective.maxFps
+                    latestDecision = next
+                    if (action is AdaptiveMonitorAction.SwitchTier) {
+                        reconnectHints.remember(baseProfile, probe, monitor.currentTierIndex, nowMs)
+                    }
+                    _uiState.update { it.copy(adaptiveSummary = next.summaryLabel) }
                 }
             }
         }
@@ -763,16 +773,16 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     // --- Control actions (all routed non-blockingly through ScrcpyControlDispatcher) ---
 
-    fun sendKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0) {
+    @Synchronized fun sendKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0) {
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
-        if (_uiState.value.uhidActive) {
-            val report = ScrcpyUhidHelper.keyReport(keycode, metastate, down = action == KeyEvent.ACTION_DOWN)
-            if (report != null) dispatcher.enqueueUhidInput(ScrcpyUhidHelper.KEYBOARD_ID, report)
-            else dispatcher.enqueueKeycode(action, keycode, repeat, metastate)
-        } else {
+        if (hardwareKeys?.send(action, keycode, metastate) != true) {
             dispatcher.enqueueKeycode(action, keycode, repeat, metastate)
         }
+    }
+
+    @Synchronized fun releaseHardwareKeys() {
+        hardwareKeys?.release()
     }
 
     fun sendTapKey(keycode: Int) {
@@ -945,10 +955,13 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
     // --- Shared AdbClient queries & file manager ---
 
+    private fun activeServerPath(): String =
+        ScrcpyServerOptions.serverFor(activeProfile ?: throw IOException("Not connected")).remotePath
+
     suspend fun listRemoteApps(): Result<List<ScrcpyAppInfo>> = withContext(Dispatchers.IO) {
         runCatching {
             val client = adbClient ?: throw IOException("Not connected")
-            val out = client.execShell(ScrcpyServerOptions.buildQueryCommand("list_apps"))
+            val out = client.execShell(ScrcpyServerOptions.buildQueryCommand("list_apps", activeServerPath()))
             ScrcpyInfoParsers.parseApps(out)
         }
     }
@@ -956,7 +969,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     suspend fun listRemoteCameras(): Result<List<ScrcpyCameraInfo>> = withContext(Dispatchers.IO) {
         runCatching {
             val client = adbClient ?: throw IOException("Not connected")
-            val out = client.execShell(ScrcpyServerOptions.buildQueryCommand("list_cameras"))
+            val out = client.execShell(ScrcpyServerOptions.buildQueryCommand("list_cameras", activeServerPath()))
             ScrcpyInfoParsers.parseCameras(out)
         }
     }
@@ -1064,7 +1077,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
         lastPlannedResolution = null
 
-        val wasUhidActive = _uiState.value.uhidActive
+        val wasUhidActive = hardwareKeys?.registered == true
+        hardwareKeys = null
 
         val detachedDispatcher = controlDispatcher
         controlDispatcher = null

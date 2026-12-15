@@ -4,6 +4,7 @@ package com.rdp.sync.scrcpy.protocol
 import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -16,7 +17,54 @@ class ScrcpyPressureTest {
         recent: Boolean = false,
     ) = AdaptiveTelemetrySample(time, rtt, 24, 30, 41, touching, pending, traffic, recent)
 
-    @Test fun receiveBudgetCanChangeDuringTouchWithoutSwitchingTiers() {
+    @Test fun autoDisplayAloneGetsTheLiveEncoder() {
+        val profile = ScrcpyProfile(name = "Test", connectionMode = ScrcpyConnectionMode.SSH_TUNNEL)
+        for (quality in ScrcpyQualityPreset.entries) {
+            for (source in ScrcpyVideoSource.entries) {
+                val asset = ScrcpyServerOptions.serverFor(profile.copy(qualityPreset = quality, videoSource = source))
+                val auto = quality == ScrcpyQualityPreset.AUTO && source == ScrcpyVideoSource.DISPLAY
+                assertEquals(if (auto) "rdpsync-video-5.1-v1.jar" else "scrcpy-server.jar", asset.assetPath.substringAfterLast('/'))
+                assertEquals("/data/local/tmp/" + asset.assetPath.substringAfterLast('/'), asset.remotePath)
+                assertEquals(if (auto) 221228L else 734514L, asset.size)
+                assertEquals(if (auto) "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3" else ScrcpyServerOptions.SERVER_SHA256, asset.sha256)
+            }
+        }
+        assertEquals(48 * 1024, ScrcpyStreamPressure.openingVideoCredit(24 * 1024, true, true))
+        assertEquals(96 * 1024, ScrcpyStreamPressure.openingVideoCredit(150000, true, true))
+        assertEquals(256 * 1024, ScrcpyStreamPressure.openingVideoCredit(150000, true, false))
+        assertEquals(150000, ScrcpyStreamPressure.openingVideoCredit(150000, false, true))
+    }
+
+    @Test fun extendedDragOnCollapsedUplinkReducesRateWithoutResetAndRecovers() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 0)
+        for (i in 1..12) {
+            val before = m.bitRate
+            val busy = ScrcpyStreamPressure.Window(350L * i, 350, 600_000, 10)
+            assertEquals(AdaptiveMonitorAction.Hold, m.evaluate(tick(500L * i, 210, touching = true, traffic = busy)))
+            assertTrue(m.bitRate <= before)
+        }
+        assertEquals(0, m.currentTierIndex)
+        val floor = m.bitRate
+        assertTrue(floor in 300_000..510_000)
+        val clean = ScrcpyStreamPressure.Window(0, 0, 8_000_000, 22)
+        for (i in 13..16) m.evaluate(tick(500L * i, 20, touching = true, traffic = clean))
+        m.evaluate(tick(8500, 20, traffic = clean))
+        assertEquals(0, m.currentTierIndex)
+        assertTrue(m.bitRate > floor)
+    }
+
+    @Test fun fastAckAloneCannotUpgradeThinVideoAndHealthyProbeRampsGradually() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 4)
+        for (i in 1..90) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 120_000, 12)))
+        assertEquals(4, m.currentTierIndex)
+        for (i in 91..114) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 850_000, 12)))
+        assertEquals(3, m.currentTierIndex)
+        assertEquals(1_125_000, m.bitRate)
+        for (i in 115..140) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 1_720_000, 12)))
+        assertEquals(1_800_000, m.bitRate)
+    }
+
+    @Test fun liveRateChangesKeepTouchAndFormatUntilPressurePersists() {
         val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 2)
         for (i in 1..3) {
             val traffic = ScrcpyStreamPressure.Window(210L + i * 20L, 20, 3_000_000, 12)
@@ -40,10 +88,11 @@ class ScrcpyPressureTest {
         assertTrue(m.evaluate(tick(10_500)) is AdaptiveMonitorAction.SwitchTier)
     }
 
-    @Test fun stockStreamBoundsBackpressureAndRecoversFullCredit() {
-        assertEquals(75_000, ScrcpyStreamPressure.liveCredit(100_000, 4_000_000, 500_000))
-        assertEquals(80_000, ScrcpyStreamPressure.liveCredit(100_000, 4_000_000, 3_200_000))
-        assertEquals(100_000, ScrcpyStreamPressure.liveCredit(100_000, 4_000_000, 8_000_000))
+    @Test fun videoTuneUsesTheSameWireFormatOnBothClients() {
+        val rate = byteArrayOf(0x70, 0, 15, 66, 64)
+        assertArrayEquals(rate + byteArrayOf(0, 0, 0), ScrcpyControlWriter.encodeVideoTune(1_000_000))
+        assertArrayEquals(rate + byteArrayOf(3, -64, 24), ScrcpyControlWriter.encodeVideoTune(1_000_000, 960, 24))
+        assertThrows(IllegalArgumentException::class.java) { ScrcpyControlWriter.encodeVideoTune(1_000_000, 0, 24) }
     }
 
     @Test fun onlyReconnectsOnTheSameAutoProfileReuseRecentPressure() {

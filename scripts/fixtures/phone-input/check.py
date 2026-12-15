@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import struct
+import sys
 import subprocess
 import threading
 import time
@@ -13,6 +14,11 @@ from pathlib import Path
 
 if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true":
     raise SystemExit("Only run this fixture on the disposable GitHub emulator")
+
+
+adaptive = "--adaptive" in sys.argv
+server_file = "rdpsync-video-5.1-v1.jar" if adaptive else "server.jar"
+scid = "05486157" if adaptive else "05486156"
 
 
 def adb(*args):
@@ -58,6 +64,16 @@ def visible(lines):
     return next((s for s in reversed(lines) if s.startswith("visible=")), "")
 
 
+def focused(lines):
+    return next((s for s in reversed(lines) if s.startswith("focused=")), "") == "focused=true"
+
+
+def foreground():
+    # On some images, "window windows" omits focus information entirely.
+    return [line.strip() for line in shell("dumpsys", "window", "displays").splitlines()
+            if "mCurrentFocus=" in line or "mFocusedApp=" in line][:4]
+
+
 def expect(check, label, timeout=6):
     until = time.monotonic() + timeout
     while time.monotonic() < until:
@@ -66,8 +82,9 @@ def expect(check, label, timeout=6):
             print("PASS", label, flush=True)
             return
         time.sleep(0.09)
-    print([line for line in shell("dumpsys", "window", "windows").splitlines()
-           if "mCurrentFocus" in line or "mFocusedApp" in line][:4])
+    print(foreground())
+    print([line.strip() for line in shell("dumpsys", "input_method").splitlines()
+           if "mInputShown=" in line or "mCurMethodId=" in line or "mCurFocusedWindow=" in line][:6])
     raise AssertionError(f"{label}: {signals()[-20:]}")
 
 
@@ -94,13 +111,17 @@ def packet(video, n):
     return data
 
 
-def consume(video, frame, stopped):
+def consume(video, frame, stopped, dimensions):
     # Discard each payload in memory. A session header or codec configuration
     # alone doesn't prove a live video stream.
     try:
         while True:
             meta, size = struct.unpack(">QI", packet(video, 12))
             if meta & (1 << 63):
+                width = meta & 0xffffffff
+                assert width > 0 and size > 0
+                frame.clear()
+                dimensions.append((width, size))
                 continue  # new session (flags, width, height), no payload
             if not 0 < size <= 16 * 1024 * 1024:
                 raise ValueError("Invalid video packet size")
@@ -114,6 +135,7 @@ def consume(video, frame, stopped):
 def prepare_editor():
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
+    shell("input", "keyevent", "KEYCODE_HOME")
     print(shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor"))
     expect(lambda s: visible(s) == "visible=false", "editor ready", timeout=15)
     width, height = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]
@@ -121,20 +143,48 @@ def prepare_editor():
     # A fresh emulator can draw the activity before the keyboard service
     # has bound its first input connection. Warm it before starting capture.
     until = time.monotonic() + 35
-    while time.monotonic() < until and visible(signals()) != "visible=true":
-        focus = [line for line in shell("dumpsys", "window", "windows").splitlines() if "mCurrentFocus=" in line]
-        if focus and "org.rdpsync.fixture" not in focus[0]:
-            print("Restoring editor after emulator startup", focus[0])
+    while time.monotonic() < until:
+        lines = signals()
+        if not focused(lines):
+            print("Restoring editor after emulator startup", foreground(), flush=True)
+            shell("input", "keyevent", "KEYCODE_WAKEUP")
             shell("wm", "dismiss-keyguard")
+            shell("input", "keyevent", "KEYCODE_HOME")
             shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor")
+            time.sleep(1)
+            continue
+        if visible(lines) == "visible=true":
+            break
         shell("input", "tap", x, y)
         time.sleep(1.0)
-    expect(lambda s: visible(s) == "visible=true", "initial keyboard visible")
+    expect(lambda s: focused(s) and "tap" in s and visible(s) == "visible=true", "initial keyboard visible")
     shell("input", "keyevent", "KEYCODE_BACK")
-    expect(lambda s: visible(s) == "visible=false", "keyboard dismissed by user")
+    expect(lambda s: focused(s) and visible(s) == "visible=false", "keyboard dismissed by user")
 
 
-def exercise(link, size, frame):
+def tune(link, dimensions, frame, rate, size=0, fps=0):
+    # Keep both original sockets open. A live rate adjustment must not restart
+    # capture. A change of pixel limits must deliver a new format AND pixels.
+    sessions = len(dimensions)
+    link.sendall(struct.pack(">BIHB", 0x70, rate, size, fps))
+    expected = f"RdpSync video limits {size} {fps}" if size else f"RdpSync live bitrate {rate}"
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if stopped.is_set():
+            raise AssertionError("Stream ended during adaptive video adjustment")
+        if expected in Path("server.log").read_text(errors="replace"):
+            if not size:
+                assert len(dimensions) == sessions, "Rate-only change restarted video"
+                break
+            if len(dimensions) > sessions and max(dimensions[-1]) == size and frame.is_set():
+                break
+        time.sleep(0.08)
+    else:
+        raise AssertionError(f"No {expected}, observed {dimensions}")
+    print("PASS", expected, "on existing connection", dimensions[-1], flush=True)
+
+
+def exercise(link, size, frame, dimensions):
     w, h = size
     taps = signals().count("tap")
     destroyed = signals().count("destroyed")
@@ -147,6 +197,10 @@ def exercise(link, size, frame):
     expect(lambda s: s.count("tap") > taps and visible(s) == "visible=true", "native IME on remote tap")
     assert frame.wait(8), "Video stalled during the touch"
 
+    if adaptive:
+        tune(link, dimensions, frame, 650000)
+        tune(link, dimensions, frame, 900000)
+        tune(link, dimensions, frame, 500000, 480, 12)
     frame.clear()
     link.sendall(struct.pack(">BI", 1, 2) + b"ab")
     expect(lambda s: "ascii" in s, "two characters from INJECT_TEXT")
@@ -154,6 +208,9 @@ def exercise(link, size, frame):
     for action in (0, 1):
         link.sendall(struct.pack(">BBIII", 0, action, 67, 0, 0))
     expect(lambda s: s.count("single") > singles, "backspace down/up")
+    if adaptive:
+        tune(link, dimensions, frame, 1000000, max(size), 20)
+        frame.clear()
     text = "中文🙂".encode()
     link.sendall(struct.pack(">BQBI", 9, 0, 1, len(text)) + text)
     expect(lambda s: s.count("paste") == 1, "Unicode pasted once")
@@ -167,18 +224,22 @@ try:
     print("Android API", shell("getprop", "ro.build.version.sdk"), flush=True)
     await_system()
     print(shell("wm", "size"), shell("wm", "density"), shell("df", "-h", "/data"), flush=True)
-    adb("install", "--no-streaming", "-t", "editor.apk")
+    if adaptive:
+        shell("am", "force-stop", "org.rdpsync.fixture")
+        adb("logcat", "-c")
+    else:
+        adb("install", "--no-streaming", "-t", "editor.apk")
     before = shell("settings", "get", "secure", "show_ime_with_hard_keyboard")
-    adb("push", "server.jar", "/data/local/tmp/mirror-ci.jar")
+    adb("push", server_file, f"/data/local/tmp/{server_file}")
     prepare_editor()
 except Exception:
     print(adb("logcat", "-d", "-b", "crash", "-t", "60")[-3000:])
     raise
-port = adb("forward", "tcp:0", "localabstract:scrcpy_05486156")
+port = adb("forward", "tcp:0", "localabstract:scrcpy_" + scid)
 with Path("server.log").open("w") as log:
-    proc = subprocess.Popen(["adb", "-e", "shell", "CLASSPATH=/data/local/tmp/mirror-ci.jar",
+    proc = subprocess.Popen(["adb", "-e", "shell", f"CLASSPATH=/data/local/tmp/{server_file}",
                              "app_process", "/", "com.genymobile.scrcpy.Server", "5.1",
-                             "scid=05486156", "log_level=debug", "tunnel_forward=true",
+                             "scid=" + scid, "log_level=debug", "tunnel_forward=true",
                              "control=true", "video=true", "audio=false", "power_on=false",
                              "max_size=800", "max_fps=10", "video_bit_rate=1000000",
                              "clipboard_autosync=false", "send_device_meta=false", "cleanup=false"],
@@ -191,9 +252,10 @@ with Path("server.log").open("w") as log:
             size = width, height
             print("Encoded display", size, flush=True)
             frame, stopped = threading.Event(), threading.Event()
-            threading.Thread(target=consume, args=(video, frame, stopped), daemon=True).start()
+            dimensions = [size]
+            threading.Thread(target=consume, args=(video, frame, stopped, dimensions), daemon=True).start()
             assert frame.wait(12), "No encoded video frame before manual input"
-            exercise(stream, size, frame)
+            exercise(stream, size, frame, dimensions)
             assert not stopped.is_set() and proc.poll() is None, "Video ended during manual input"
             print("PASS encoded frames before and after manual input")
     except Exception:

@@ -2,6 +2,7 @@
 package com.rdp.sync.scrcpy.player
 
 import android.view.KeyEvent
+import com.rdp.sync.scrcpy.protocol.ScrcpyControlWriter
 
 /**
  * Standard USB HID keyboard descriptor and reports for
@@ -22,13 +23,44 @@ object ScrcpyUhidHelper {
         0x29, 0x65, 0x81.toByte(), 0x00, 0xC0.toByte(),
     )
 
-    fun keyReport(androidKeyCode: Int, metaState: Int, down: Boolean): ByteArray? {
-        val hidUsage = androidKeyCodeToHidUsage(androidKeyCode) ?: return null
-        val mods = metaStateToHidModifiers(metaState)
-        val report = ByteArray(8)
-        if (down) report[0] = mods.toByte()
-        if (down) report[2] = hidUsage.toByte()
-        return report
+    /** One instance per explicit hardware-mode session. A screen tap never attaches a keyboard. */
+    internal class Keyboard(private val enqueue: (ByteArray) -> Unit) {
+        private val held = linkedSetOf<Int>()
+        var registered = false
+            private set
+
+        fun send(action: Int, code: Int, meta: Int): Boolean {
+            val usage = androidKeyCodeToHidUsage(code) ?: return false
+            when (action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (usage in held) return true // Android generates hardware key repeats.
+                    if (held.size == 6) return false
+                    if (!registered) {
+                        enqueue(ScrcpyControlWriter.encodeUhidCreate(KEYBOARD_ID, VENDOR_ID,
+                            PRODUCT_ID_KEYBOARD, "RdpSync UHID Keyboard", KEYBOARD_REPORT_DESC))
+                        registered = true
+                    }
+                    held.add(usage)
+                }
+                KeyEvent.ACTION_UP -> if (!held.remove(usage)) return false
+                else -> return false
+            }
+            report(meta)
+            return true
+        }
+
+        fun release() {
+            if (held.isEmpty()) return
+            held.clear()
+            report(0)
+        }
+
+        private fun report(meta: Int) {
+            val data = ByteArray(8)
+            if (held.isNotEmpty()) data[0] = metaStateToHidModifiers(meta).toByte()
+            held.forEachIndexed { i, key -> data[i + 2] = key.toByte() }
+            enqueue(ScrcpyControlWriter.encodeUhidInput(KEYBOARD_ID, data))
+        }
     }
 
     private fun metaStateToHidModifiers(meta: Int): Int {
@@ -41,6 +73,11 @@ object ScrcpyUhidHelper {
         if ((meta and KeyEvent.META_SHIFT_RIGHT_ON) != 0) bits = bits or 0x20
         if ((meta and KeyEvent.META_ALT_RIGHT_ON) != 0) bits = bits or 0x40
         if ((meta and KeyEvent.META_META_RIGHT_ON) != 0) bits = bits or 0x80
+        // Some keyboards only supply aggregate modifier flags.
+        if (bits and 0x11 == 0 && meta and KeyEvent.META_CTRL_ON != 0) bits = bits or 0x01
+        if (bits and 0x22 == 0 && meta and KeyEvent.META_SHIFT_ON != 0) bits = bits or 0x02
+        if (bits and 0x44 == 0 && meta and KeyEvent.META_ALT_ON != 0) bits = bits or 0x04
+        if (bits and 0x88 == 0 && meta and KeyEvent.META_META_ON != 0) bits = bits or 0x08
         return bits
     }
 
@@ -64,6 +101,11 @@ object ScrcpyUhidHelper {
         KeyEvent.KEYCODE_COMMA -> 0x36
         KeyEvent.KEYCODE_PERIOD -> 0x37
         KeyEvent.KEYCODE_SLASH -> 0x38
+        KeyEvent.KEYCODE_MOVE_HOME -> 0x4A
+        KeyEvent.KEYCODE_PAGE_UP -> 0x4B
+        KeyEvent.KEYCODE_FORWARD_DEL -> 0x4C
+        KeyEvent.KEYCODE_MOVE_END -> 0x4D
+        KeyEvent.KEYCODE_PAGE_DOWN -> 0x4E
         KeyEvent.KEYCODE_DPAD_RIGHT -> 0x4F
         KeyEvent.KEYCODE_DPAD_LEFT -> 0x50
         KeyEvent.KEYCODE_DPAD_DOWN -> 0x51

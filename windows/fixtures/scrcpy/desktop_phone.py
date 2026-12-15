@@ -15,7 +15,7 @@ import time
 
 WINDOW = "RdpSync - hosted mobile display"
 CYCLES = 3
-SHA = b"7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
+SHA = b"85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3"
 
 
 def gesture(drag, enter=False):
@@ -199,7 +199,7 @@ def run_peer(listener, report):
                     send(b"OKAY", client)
                     if dest.startswith(b"shell:"):
                         if b"app_process" in dest:
-                            assert b"/data/local/tmp/scrcpy-server.jar" in dest
+                            assert b"/data/local/tmp/rdpsync-video-5.1-v1.jar" in dest
                             continue
                         assert b"sha256sum" in dest or b"getprop ro.hardware" in dest, "Unexpected shell request"
                         response = SHA + b"\n" if b"sha256sum" in dest else (
@@ -229,10 +229,18 @@ def run_peer(listener, report):
                             cmd = stat[:4]
                             stat.clear()
                             if cmd == b"STAT":
-                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 734514, 1))
+                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 221228, 1))
                     elif client == control:
                         touch.extend(data)
                         while touch:
+                            if touch[0] == 0x70:
+                                if len(touch) < 8:
+                                    break
+                                rate, size, fps = struct.unpack_from(">IHB", touch, 1)
+                                assert 100000 <= rate <= 50000000
+                                assert (size, fps) == (0, 0) or (256 <= size <= 4096 and 5 <= fps <= 120)
+                                del touch[:8]
+                                continue
                             assert touch[0] in (0, 1, 2, 4, 9), f"Unexpected control type {touch[0]}"
                             if touch[0] in (1, 9):
                                 start = 5 if touch[0] == 1 else 14

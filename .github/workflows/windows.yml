@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'scripts/scrcpy-live/**'
+      - 'scripts/restore-scrcpy-server.py'
       - '.github/workflows/windows.yml'
       - '.gitmodules'
   pull_request:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'scripts/scrcpy-live/**'
+      - 'scripts/restore-scrcpy-server.py'
       - '.github/workflows/windows.yml'
       - '.gitmodules'
   workflow_dispatch:
@@ -46,6 +50,15 @@ jobs:
           name: rdpsync-windows-dependency-callers-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/rdpsync-windows-license-callers.json
           if-no-files-found: error
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
 
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -87,7 +100,7 @@ jobs:
             -o "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
           Get-ChildItem "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
           $scrcpyDir = Join-Path "$env:RUNNER_TEMP\publish\RdpSync-win-x64" "scrcpy"
-          foreach ($f in @("scrcpy-server.jar", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "LICENSE")) {
+          foreach ($f in @("scrcpy-server.jar", "rdpsync-video-5.1-v1.jar", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "LICENSE")) {
             $fp = Join-Path $scrcpyDir $f
             if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) {
               throw "Missing required scrcpy asset in publish directory: $fp"
@@ -100,6 +113,8 @@ jobs:
           if ($srvHash -ne "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739") {
             throw "Published scrcpy-server.jar SHA-256 mismatch: $srvHash"
           }
+          $videoHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "rdpsync-video-5.1-v1.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($videoHash -ne "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3") { throw "Invalid live video server: $videoHash" }
           $adbHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "adb.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($adbHash -ne "850de62ff164027a78f23f4ff3e38b1c0b697d84b3271e72f27c345aac02bb5a") {
             throw "Published adb.exe SHA-256 mismatch: $adbHash"

@@ -25,9 +25,9 @@
 
 新建设备默认使用智能自适应。需要固定帧率或码率时，在 Android 设备详情中展开「清晰度」，或在 Windows 编辑窗口打开「高级选项」。
 
-智能自适应会在连接时根据设备编码能力和链路延迟选档。两端每半秒检查控制回执和画面到达情况。在支持 ADB 延迟确认的连接上，客户端可以按拥堵情况缩小或恢复视频接收窗口，期间保持触控和画面连接。
+智能自适应在连接时根据设备编码能力和链路延迟选档。两端每半秒观察控制回执、画面到达与积压情况。使用[视频调节服务端](scripts/scrcpy-live/README.md)时，支持在线调节的编码器可在拖动期间改变码率。如果持续拥堵，待手势和文字输入结束后再调低帧率和镜像分辨率。独立虚拟屏保留布局，可继续跟随窗口调整尺寸。画面持续更新、链路有余量时分步恢复画质。录屏期间暂停自动调节。
 
-[官方 scrcpy 5.1 服务端](https://github.com/Genymobile/scrcpy/releases/tag/v5.1) 的目标码率、帧率上限和编码尺寸上限在连接时确定。持续拥堵后，程序最多在内存中保留 5 分钟的降档建议，仅供同一设备以相同方式重新连接时使用。自定义设置保持原值。独立虚拟屏仍可跟随本机窗口调整尺寸。录屏期间暂停自动调节。
+程序在内存中保留最多 5 分钟的拥堵记录，仅用于同一设备、同一连接方式的下次自动选档，不改已保存的配置。固定档位、自定义画质与摄像头使用[官方 scrcpy 5.1 原版服务端](https://github.com/Genymobile/scrcpy/releases/tag/v5.1)。
 
 在 Android 的「工具」或 Windows 的「更多操作」中可以查看连接信息、切换适应或填满窗口、打开快捷设置、调节远端音量。积压时间反映画面相对于视频时间戳逐渐落后的程度。RTT 来自控制回执。Windows 会话标签的「编辑」会打开当前保存的手机配置，重新连接后生效。
 
@@ -128,7 +128,7 @@ bash scripts/test-native.sh
 ```
 
 ### Windows
-准备 .NET 9、Windows SDK、PowerShell 7、Git 和 Python 3.11 及以上版本。Windows 构建脚本与 Android 使用同一份官方手机服务端，并校验 SHA-256。
+准备 .NET 9、Windows SDK、PowerShell 7、Git、Python 3.11 及以上版本、JDK 21 和 Android SDK 35（含 build-tools 35.0.0）。将 ANDROID_HOME 指向 SDK 根目录。Windows 会编译与 Android 相同的[手机服务端](scripts/scrcpy-live/README.md)。
 
 ```powershell
 git submodule update --init --recursive

@@ -3,7 +3,7 @@ package com.rdp.sync.scrcpy.protocol
 
 /** Per stream. Only compare deltas: the remote PTS and the local clock have unrelated origins. */
 class ScrcpyStreamPressure {
-    data class Window(val backlogMs: Long, val growthMs: Long, val receivedBps: Long, val frames: Int)
+    data class Window(val backlogMs: Long, val growthMs: Long, val receivedBps: Long, val frames: Int, val elapsedMs: Long = 500L)
 
     private var lastArrival = -1L
     private var lastPts = -1L
@@ -44,7 +44,7 @@ class ScrcpyStreamPressure {
         if (lastArrival >= 0 && nowMs - lastArrival < 1500) backlog else 0L
 
     @Synchronized fun sample(elapsedMs: Long): Window {
-        val result = Window(backlog, backlog - previousBacklog, bytes * 8000L / elapsedMs.coerceAtLeast(1), frames)
+        val result = Window(backlog, backlog - previousBacklog, bytes * 8000L / elapsedMs.coerceAtLeast(1), frames, elapsedMs)
         previousBacklog = backlog
         bytes = 0
         frames = 0
@@ -71,14 +71,10 @@ class ScrcpyStreamPressure {
         fun videoCredit(bitRate: Int, openRttMs: Long): Int =
             budget(bitRate, openRttMs).coerceIn(24L * 1024, 256L * 1024).toInt()
 
-        // Upstream 5.1 has a fixed encoder rate. Keep at least 1.5 of the two
-        // opening RTTs, including under prolonged pressure, and restore the full
-        // window on recovery. This is receive flow control, not transcoding.
-        fun liveCredit(opening: Int, launchRate: Int, budget: Int): Int {
-            if (launchRate <= 0 || budget >= launchRate) return opening
-            val scaled = opening.toLong() * budget.coerceAtLeast(0) / launchRate
-            return maxOf(opening * 3L / 4, scaled).toInt()
-        }
+        // ADB can only return credit already granted at OPEN. Reserve headroom
+        // for recovery, then withhold it until needed. Bound shared SSH queues.
+        fun openingVideoCredit(current: Int, adaptive: Boolean, tunnel: Boolean): Int =
+            if (!adaptive) current else minOf(current * 2, if (tunnel) 96 * 1024 else 256 * 1024)
 
         fun audioCredit(bitRate: Int, openRttMs: Long): Int =
             budget(bitRate, openRttMs).coerceIn(12L * 1024, 96L * 1024).toInt()

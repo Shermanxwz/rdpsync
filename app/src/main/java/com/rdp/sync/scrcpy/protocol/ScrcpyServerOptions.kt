@@ -16,6 +16,19 @@ object ScrcpyServerOptions {
     const val REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar"
     const val ASSET_PATH = "scrcpy/scrcpy-server.jar"
 
+    internal data class ServerAsset(val assetPath: String, val remotePath: String, val sha256: String, val size: Long)
+
+    private val stock = ServerAsset(ASSET_PATH, REMOTE_SERVER_PATH, SERVER_SHA256, SERVER_SIZE)
+    private val adaptive = ServerAsset(
+        "scrcpy/rdpsync-video-5.1-v1.jar", "/data/local/tmp/rdpsync-video-5.1-v1.jar",
+        "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3", 221228L,
+    )
+
+    // Select before tier resolution converts Auto into a concrete encoder configuration.
+    internal fun serverFor(profile: ScrcpyProfile): ServerAsset =
+        if (profile.qualityPreset == ScrcpyQualityPreset.AUTO && profile.videoSource == ScrcpyVideoSource.DISPLAY)
+            adaptive else stock
+
     fun generateScid(random: SecureRandom = SecureRandom()): String {
         val value = random.nextInt() and 0x7FFFFFFF
         return "%08x".format(value)

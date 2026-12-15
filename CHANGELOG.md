@@ -3,8 +3,8 @@
 ## 1.6.8 - 2026-12-16
 
 - Leave the phone keyboard under Android control. Use the Android toolbar for local typing or the focused desktop editor on Windows. Retire automatic keyboard takeover, input-field polling and remote settings scripts. Existing profiles remain readable.
-- Use the official SHA-256 verified scrcpy 5.1 server on both platforms. Keep explicit UHID keyboard input optional.
-- Keep automatic quality selection at launch, adapt the receive window during playback and reuse recent congestion information on reconnect. The stock server keeps its launch encoder settings while a session is open.
+- Use the unmodified scrcpy 5.1 release for fixed presets and cameras, and a pinned [adaptive video variant](scripts/scrcpy-live/README.md) for Auto display sessions. UHID keyboard input remains optional.
+- Keep live bitrate changes during drags. Delay format changes until input settles, recover in smaller steps, and reuse recent congestion hints for the same device and transport for up to five minutes.
 - Test native phone input against real Android editors, verify desktop focus changes, and reject unexpected server commands in hosted playback tests.
 
 ## 1.6.7 - 2026-12-15

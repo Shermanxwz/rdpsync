@@ -16,7 +16,7 @@ RdpSync supports Android and Windows. Its main features are remote desktops, SSH
 Recommended baseline:
 
 - JDK 21
-- Android SDK 35 and build-tools 35.0.0
+- Android SDK 35 and build-tools 35.0.0 (also required for the [adaptive video server](scripts/scrcpy-live/README.md) in the Windows build)
 - Android NDK installed locally
 - CMake/Ninja from Android SDK tooling
 - Gradle wrapper from this repository

@@ -193,12 +193,17 @@ class RemotePhonePlaybackTest {
                 assertTrue(commits.isEmpty())
                 assertTrue(ic.commitText("你好🙂", 1))
                 assertTrue(ic.finishComposingText())
-                assertTrue(ic.setComposingText("pending", 1))
+                assertTrue(ic.setComposingText("word", 1))
+                editor.performStripAction { commits.add("enter") }
+                assertFalse(ic.commitText("word", 1))
+                val reopened = requireNotNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                assertTrue(reopened.setComposingText("pending", 1))
                 editor.hideSoftKeyboard()
-                assertFalse(ic.finishComposingText())
-                assertFalse(ic.commitText("stale", 1))
+                assertFalse(reopened.finishComposingText())
+                assertFalse(reopened.commitText("stale", 1))
                 assertFalse(editor.onCheckIsTextEditor())
-                assertEquals(listOf("你好🙂"), commits)
+                editor.performStripAction { commits.add("stale") }
+                assertEquals(listOf("你好🙂", "word", "enter"), commits)
             }
             compose.waitForIdle()
             val originalTop = top.get()
@@ -721,16 +726,22 @@ class RemotePhonePlaybackTest {
                         val command = "am start -W --display $displayId -f 0x18000000 " +
                             "-n $pkg/com.rdp.sync.RemoteTouchTarget --es editor $marker"
                         assertFalse(shell(command).contains("Error"))
+                        fun awaitEditor(stage: String) {
+                            // -t counts unrelated system messages too. Select this editor first.
+                            val signal = "editor-$stage-$marker"
+                            compose.waitUntil(8_000) {
+                                shell("logcat -d -s RemotePhoneProof:I").contains(signal)
+                            }
+                        }
+                        awaitEditor("ready")
                         val (width, height) = sessions.last()
                         dispatcher.enqueueTouch(MotionEvent.ACTION_DOWN, 0, width / 2, height / 3, width, height, 1f)
                         dispatcher.enqueueTouch(MotionEvent.ACTION_UP, 0, width / 2, height / 3, width, height, 0f)
-                        SystemClock.sleep(400)
+                        awaitEditor("tap")
                         dispatcher.enqueueTextOrUnicode("1234")
                         dispatcher.enqueueKeycode(0, android.view.KeyEvent.KEYCODE_DEL)
                         dispatcher.enqueueKeycode(1, android.view.KeyEvent.KEYCODE_DEL)
-                        compose.waitUntil(8_000) {
-                            shell("logcat -d -t 20 -s RemotePhoneProof:I").contains("editor-ok-$marker")
-                        }
+                        awaitEditor("ok")
                     } finally {
                         dispatcher.close()
                         video.close()

@@ -198,7 +198,7 @@ object ScrcpyAdaptivePolicy {
 
         val ladder = selectLadder(probe)
         // An SSH open measures latency, not available uplink. Start below the
-        // high-throughput tiers on unproven WAN paths on a new connection.
+        // high-throughput tiers on unproven WAN paths and earn them at runtime.
         val initialTier = if (profile.connectionMode == ScrcpyConnectionMode.SSH_TUNNEL &&
             !probe.isSoftwareOnly && probe.rttMs !in 1L..24L
         ) {
@@ -212,10 +212,17 @@ object ScrcpyAdaptivePolicy {
         probe: ScrcpyDeviceProbe,
         tierIndex: Int,
         ladder: List<AdaptiveTier> = selectLadder(probe),
+        rttOverrideMs: Long? = null,
+        liveBitRate: Int? = null,
+        fixedSize: Int? = null,
     ): ScrcpyAdaptiveDecision {
         val safeIdx = tierIndex.coerceIn(0, (ladder.size - 1).coerceAtLeast(0))
-        val tier = ladder[safeIdx]
-        val displayRtt = probe.rttMs
+        val nominal = ladder[safeIdx]
+        val tier = nominal.copy(
+            videoBitRate = liveBitRate ?: nominal.videoBitRate,
+            maxSize = fixedSize ?: nominal.maxSize,
+        )
+        val displayRtt = rttOverrideMs ?: probe.rttMs
 
         val effective = if (probe.isSoftwareOnly) {
             val audioEnabled = if (probe.isRedroid) false else baseProfile.audioEnabled

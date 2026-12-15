@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.EditText;
 
 /** A disposable, full-screen editor. Only the emulator's own IME state is reported. */
@@ -12,6 +13,7 @@ public final class Editor extends Activity {
     @Override
     public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         EditText field = new EditText(this);
         field.setSingleLine();
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -46,6 +48,11 @@ public final class Editor extends Activity {
             }
         });
         field.requestApplyInsets();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        Log.i("MirrorTest", "focused=" + focused);
     }
 
     @Override public void onDestroy() {

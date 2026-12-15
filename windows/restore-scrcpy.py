@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import runpy
 from pathlib import Path
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
+VIDEO = runpy.run_path(str(ROOT.parent / "scripts" / "restore-scrcpy-server.py"))
 TARGET = ROOT / "Ui" / "obj" / "scrcpy"
 
 SCRCPY_VERSION = "5.1"
@@ -53,6 +55,7 @@ ADB_ARCHIVE_FILES: dict[str, tuple[str, int, str]] = {
 
 EXPECTED_FILES: dict[str, tuple[int, str]] = {
     "scrcpy-server.jar": (SERVER_SIZE, SERVER_SHA256),
+    VIDEO["VIDEO_NAME"]: (VIDEO["VIDEO_SIZE"], VIDEO["VIDEO_SHA256"]),
     "LICENSE": (LICENSE_SIZE, LICENSE_SHA256),
     **{name: (size, digest) for name, (_, size, digest) in ADB_ARCHIVE_FILES.items()},
 }
@@ -115,6 +118,7 @@ def atomic_write(path: Path, data: bytes) -> None:
 
 
 def restore(target_dir: Path = TARGET) -> Path:
+    VIDEO["restore_video"](target_dir)
     if all_verified(target_dir):
         print(f"scrcpy v{SCRCPY_VERSION} Windows assets already verified at {target_dir}")
         return target_dir

@@ -115,6 +115,7 @@ fun ScrcpySessionRoute(
     fun openLocalKeyboard() {
         hudExpanded = false
         if (state.phase != ScrcpyConnectionPhase.CONNECTED || state.isCameraMode || directImeViewRef == null) return
+        controller.releaseHardwareKeys()
         localPanAnchor = controller.consumeTapPosition()
         localKeyboardOpen = true
     }
@@ -293,19 +294,23 @@ fun ScrcpySessionRoute(
                 if (localKeyboardOpen) {
                     ScrcpyDirectImeStrip(
                         composingPreview = imeComposingText,
-                        onPasteClipboard = { controller.pasteLocalClipboardToRemote() },
-                        onSendEnter = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) },
+                        onPasteClipboard = {
+                            directImeViewRef?.performStripAction { controller.pasteLocalClipboardToRemote() }
+                        },
+                        onSendEnter = {
+                            directImeViewRef?.performStripAction { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
+                        },
                         onHideKeyboard = { closeLocalKeyboard() },
                     )
                 } else {
                     ScrcpyBottomNavBar(
-                        keyboardActive = localKeyboardOpen,
+                        keyboardAvailable = !state.isCameraMode,
                         hudExpanded = hudExpanded,
                         isRecording = state.isRecording,
                         onBackKey = { controller.sendBackOrScreenOn() },
                         onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
                         onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
-                        onToggleKeyboard = { openLocalKeyboard() },
+                        onOpenKeyboard = { openLocalKeyboard() },
                         onToggleTools = { hudExpanded = !hudExpanded },
                     )
                 }
@@ -766,13 +771,13 @@ fun ScrcpySessionPreviewScreen(
         }
 
         ScrcpyBottomNavBar(
-            keyboardActive = false,
+            keyboardAvailable = true,
             hudExpanded = hudExpanded,
             isRecording = isRecording,
             onBackKey = {},
             onHomeKey = {},
             onRecentsKey = {},
-            onToggleKeyboard = {},
+            onOpenKeyboard = {},
             onToggleTools = {},
         )
     }

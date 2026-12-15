@@ -87,7 +87,7 @@ touch "$OUT/instrumentation-start.marker"
 FILTER=""
 # Loop back through the hosted emulator's adbd to the real pinned server.
 # Neither socket nor the separate touch target exists on a production phone.
-adb_owned push app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar /data/local/tmp/rdpsync-ci.jar
+adb_owned push app/build/generated/scrcpy-assets/scrcpy/rdpsync-video-5.1-v1.jar /data/local/tmp/rdpsync-ci.jar
 phone_forward=$(adb_owned forward tcp:0 localabstract:scrcpy_06416400 | tr -d '\r')
 [[ "$phone_forward" =~ ^[0-9]+$ ]]
 RDPSYNC_PHONE_FORWARD_PORT=$(adb_owned forward tcp:0 tcp:27185 | tr -d '\r')

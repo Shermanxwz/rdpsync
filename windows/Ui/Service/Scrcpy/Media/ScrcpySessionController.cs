@@ -36,7 +36,9 @@ public sealed class ScrcpySessionController : IDisposable
     private const long InteractiveActiveWindowMs = 2_000L;
 
     private readonly AdbKeyStore _keyStore;
-    private readonly Func<byte[]> _loadServerBytes;
+    private readonly Func<byte[]>? _loadServerBytes;
+    private ScrcpyServerOptions.ServerAsset ActiveServer =>
+        ScrcpyServerOptions.ServerFor(_baseProfile ?? throw new InvalidOperationException("Not connected"));
     private readonly object _gate = new();
 
     private IAdbTransport? _transport;
@@ -101,7 +103,7 @@ public sealed class ScrcpySessionController : IDisposable
     public ScrcpySessionController(AdbKeyStore? keyStore = null, Func<byte[]>? loadServerBytes = null)
     {
         _keyStore = keyStore ?? new AdbKeyStore();
-        _loadServerBytes = loadServerBytes ?? (() => File.ReadAllBytes(AdbHostBridgeClient.ResolveBundledServerJarPath()));
+        _loadServerBytes = loadServerBytes;
     }
 
     /// <summary>
@@ -145,7 +147,10 @@ public sealed class ScrcpySessionController : IDisposable
 
             _syncClient = new AdbSyncClient(_adbClient);
             SetState(ScrcpySessionState.DeployingServer, "正在校验 scrcpy-server v5.1...");
-            await Task.Run(() => ScrcpyServerOptions.EnsureServerDeployed(_adbClient, _syncClient, _loadServerBytes), ct)
+            var server = ScrcpyServerOptions.ServerFor(profile);
+            await Task.Run(() => ScrcpyServerOptions.EnsureServerDeployed(_adbClient, _syncClient,
+                _loadServerBytes ?? (() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "scrcpy", server.FileName))),
+                server.Sha256, server.Size, server.RemotePath), ct)
                 .ConfigureAwait(false);
 
             var adaptiveDecision = await ProbeAndResolveAdaptiveAsync(profile, ct).ConfigureAwait(false);
@@ -154,7 +159,7 @@ public sealed class ScrcpySessionController : IDisposable
             _activeEffectiveProfile = effectiveProfile;
 
             var launchProfile = BuildLaunchProfile(effectiveProfile, enableAudioPlayer);
-            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true), ct)
+            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true, serverPath: server.RemotePath), ct)
                 .ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
@@ -215,7 +220,8 @@ public sealed class ScrcpySessionController : IDisposable
             _usbSerial = serial;
 
             SetState(ScrcpySessionState.DeployingServer, "正在通过 USB 部署 scrcpy-server v5.1...");
-            await EnsureUsbServerDeployedAsync(hostBridge, serial, ct).ConfigureAwait(false);
+            var server = ScrcpyServerOptions.ServerFor(profile);
+            await EnsureUsbServerDeployedAsync(hostBridge, serial, server, ct).ConfigureAwait(false);
 
             var adaptiveDecision = await ProbeAndResolveAdaptiveAsync(profile, ct).ConfigureAwait(false);
             AdaptiveDecision = adaptiveDecision;
@@ -224,7 +230,7 @@ public sealed class ScrcpySessionController : IDisposable
 
             var launchProfile = BuildLaunchProfile(effectiveProfile, enableAudioPlayer);
             _protocol = await Task.Run(
-                () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, launchProfile, controlEnabled: true, ct: ct),
+                () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, launchProfile, controlEnabled: true, serverPath: server.RemotePath, ct: ct),
                 ct).ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
@@ -491,13 +497,34 @@ public sealed class ScrcpySessionController : IDisposable
                     CurrentTierMaxRttMs: currentTierMaxRtt);
 
                 var decision = monitor.Evaluate(sample);
+                if (decision.Action == AdaptiveActionKind.Hold && monitor.BitRate == activeProfile.VideoBitRate)
+                    continue;
                 lock (_gate)
                 {
-                    if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol != session) return;
-                    if (IsRecording) continue;
-                    if (session.VideoAdbStream is { } video)
-                        video.LimitVideoCredit(ScrcpyStreamPressure.LiveCredit(video.OpeningCredit,
-                            activeProfile.VideoBitRate, monitor.BitRate));
+                    if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol != session ||
+                        _controlDispatcher is not { } dispatcher || AdaptiveDecision is not { } previous) return;
+                    var last = Interlocked.Read(ref _lastUserInteractionTicks);
+                    if (IsRecording || (decision.Action != AdaptiveActionKind.Hold &&
+                        (Volatile.Read(ref _touching) != 0 || Editing ||
+                         (last > 0 && Stopwatch.GetTimestamp() - last < Stopwatch.Frequency * 0.18))))
+                    {
+                        monitor.Reset(previous.TierIndex, now);
+                        continue;
+                    }
+                    // Keep the existing Surface, display, audio, keyboard and control connection.
+                    var next = ScrcpyAdaptivePolicy.ResolveTier(activeProfile,
+                        probe with { RttMs = controlRtt > 0 ? controlRtt : previous.RttMs },
+                        monitor.CurrentTierIndex, monitor.BitRate,
+                        activeProfile.NewDisplayEnabled || activeProfile.AdaptiveResolution ? activeProfile.MaxSize : null);
+                    var effective = next.EffectiveProfile;
+                    var format = effective.MaxFps != activeProfile.MaxFps || effective.MaxSize != activeProfile.MaxSize;
+                    if ((format || effective.VideoBitRate != activeProfile.VideoBitRate) &&
+                        !dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeVideoTune(effective.VideoBitRate,
+                            format ? effective.MaxSize : 0, format ? effective.MaxFps : 0))) return;
+                    session.VideoAdbStream?.LimitVideoCredit(
+                        ScrcpyStreamPressure.VideoCredit(effective.VideoBitRate, probe.RttMs));
+                    _activeEffectiveProfile = effective;
+                    AdaptiveDecision = next;
                     if (decision.Action != AdaptiveActionKind.Hold)
                         ReconnectHints.Remember(baseProfile, probe, monitor.CurrentTierIndex, Environment.TickCount64);
                 }
@@ -511,30 +538,31 @@ public sealed class ScrcpySessionController : IDisposable
         }
     }
 
-    private async Task EnsureUsbServerDeployedAsync(AdbHostBridgeClient bridge, string serial, CancellationToken ct)
+    private async Task EnsureUsbServerDeployedAsync(AdbHostBridgeClient bridge, string serial,
+        ScrcpyServerOptions.ServerAsset server, CancellationToken ct)
     {
         var hashOut = string.Empty;
         try
         {
             hashOut = await ExecShellViaActiveLinkAsync(
-                $"sha256sum {ScrcpyServerOptions.RemoteServerPath} 2>/dev/null || toybox sha256sum {ScrcpyServerOptions.RemoteServerPath} 2>/dev/null",
+                $"sha256sum {server.RemotePath} 2>/dev/null || toybox sha256sum {server.RemotePath} 2>/dev/null",
                 ct).ConfigureAwait(false);
         }
         catch { }
 
-        if (hashOut.Trim().StartsWith(ScrcpyServerOptions.ServerSha256, StringComparison.OrdinalIgnoreCase))
+        if (hashOut.Trim().StartsWith(server.Sha256, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var jarPath = AdbHostBridgeClient.ResolveBundledServerJarPath();
-        if (!File.Exists(jarPath))
+        var jarPath = Path.Combine(AppContext.BaseDirectory, "scrcpy", server.FileName);
+        if (_loadServerBytes is not null)
         {
             var tmpPath = Path.Combine(Path.GetTempPath(), $"rdpsync-scrcpy-server-{Guid.NewGuid():N}.jar");
             try
             {
                 var data = _loadServerBytes();
-                ScrcpyServerOptions.VerifyServer(data);
+                ScrcpyServerOptions.VerifyServer(data, server.Sha256, server.Size);
                 await File.WriteAllBytesAsync(tmpPath, data, ct).ConfigureAwait(false);
-                await RunUsbAdbPushAsync(bridge, serial, tmpPath, ScrcpyServerOptions.RemoteServerPath, ct).ConfigureAwait(false);
+                await RunUsbAdbPushAsync(bridge, serial, tmpPath, server.RemotePath, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -543,8 +571,8 @@ public sealed class ScrcpySessionController : IDisposable
         }
         else
         {
-            ScrcpyServerOptions.VerifyServer(await File.ReadAllBytesAsync(jarPath, ct).ConfigureAwait(false));
-            await RunUsbAdbPushAsync(bridge, serial, jarPath, ScrcpyServerOptions.RemoteServerPath, ct).ConfigureAwait(false);
+            ScrcpyServerOptions.VerifyServer(await File.ReadAllBytesAsync(jarPath, ct).ConfigureAwait(false), server.Sha256, server.Size);
+            await RunUsbAdbPushAsync(bridge, serial, jarPath, server.RemotePath, ct).ConfigureAwait(false);
         }
     }
 
@@ -778,19 +806,19 @@ public sealed class ScrcpySessionController : IDisposable
 
     public async Task<IReadOnlyList<ScrcpyAppInfo>> QueryAppsAsync(CancellationToken ct = default)
     {
-        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_apps"), ct).ConfigureAwait(false);
+        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_apps", ActiveServer.RemotePath), ct).ConfigureAwait(false);
         return ScrcpyInfoParsers.ParseApps(output);
     }
 
     public async Task<IReadOnlyList<ScrcpyCameraInfo>> QueryCamerasAsync(CancellationToken ct = default)
     {
-        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_cameras"), ct).ConfigureAwait(false);
+        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_cameras", ActiveServer.RemotePath), ct).ConfigureAwait(false);
         return ScrcpyInfoParsers.ParseCameras(output);
     }
 
     public async Task<IReadOnlyList<ScrcpyDisplayInfo>> QueryDisplaysAsync(CancellationToken ct = default)
     {
-        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_displays"), ct).ConfigureAwait(false);
+        var output = await ExecShellViaActiveLinkAsync(ScrcpyServerOptions.BuildQueryCommand("list_displays", ActiveServer.RemotePath), ct).ConfigureAwait(false);
         return ScrcpyInfoParsers.ParseDisplays(output);
     }
 

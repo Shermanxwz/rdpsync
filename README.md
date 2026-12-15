@@ -25,9 +25,9 @@ Use the built-in scrcpy 5.1 client over an SSH tunnel, TCP or USB. For a tunnel,
 
 Smart Auto is the default for new devices. To set a frame rate or bit rate, expand the quality section on the Android device details page or open advanced options in the Windows editor.
 
-Smart Auto uses a fresh device and link probe to choose the encoder settings at connection time. Both clients sample control acknowledgements and frame delivery twice a second. On links supporting delayed ADB acknowledgements, the receive window can shrink and recover without interrupting input or restarting the display.
+Smart Auto checks device and link capabilities on connection. During playback both clients sample control acknowledgements, frame delivery and queue growth twice a second. The [adaptive video build](scripts/scrcpy-live/README.md) adjusts bitrate in place on supported codecs, even during a drag. If congestion persists, Auto can reduce frame rate and mirror resolution after the gesture or text composition ends. Virtual displays retain their layout. Quality recovers in steps when moving video shows headroom. Recording pauses adaptation.
 
-The [official scrcpy 5.1 server](https://github.com/Genymobile/scrcpy/releases/tag/v5.1) keeps its launch bitrate, frame rate limit and encoder size cap. Sustained pressure can lower the next Auto launch tier for the same device and transport for up to five minutes in memory. These hints never change a saved profile. A virtual display can still follow the local window. Recording pauses adaptation.
+An in-memory congestion hint can lower the next Auto launch tier for the same device and transport for up to five minutes. It never changes your saved profile. Fixed presets, custom settings and camera sessions use the [unmodified scrcpy 5.1 server](https://github.com/Genymobile/scrcpy/releases/tag/v5.1).
 
 Open Tools on Android or More on Windows to view connection details, switch fit/fill, open quick settings or adjust remote volume. Backlog reports how much frame delivery has fallen behind the video timestamps. RTT comes from control acknowledgements. The Windows tab menu opens the latest saved phone profile for editing. Reconnect to apply changes.
 
@@ -130,7 +130,7 @@ bash scripts/test-native.sh
 ```
 
 ### Windows
-Use Windows with .NET 9, the Windows SDK, PowerShell 7, Git and Python 3.11+. The restore script downloads the same SHA-256 verified upstream phone server as the Android build.
+Use Windows with .NET 9, the Windows SDK, PowerShell 7, Git, Python 3.11+, JDK 21 and Android SDK 35 with build-tools 35.0.0. Set ANDROID_HOME to the SDK root. The desktop checkout uses the same [phone servers](scripts/scrcpy-live/README.md) as Android.
 
 ```powershell
 git submodule update --init --recursive

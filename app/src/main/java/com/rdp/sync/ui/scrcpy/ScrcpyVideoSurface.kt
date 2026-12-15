@@ -37,7 +37,13 @@ internal fun createScrcpyVideoSurface(
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
         controller.attachSurface(holder.surface)
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) controller.releaseHardwareKeys()
+    }
+
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        controller.releaseHardwareKeys()
         releaseTouches()
         controller.attachSurface(null)
     }

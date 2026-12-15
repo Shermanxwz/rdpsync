@@ -48,7 +48,11 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
     assert len(scrcpy_server_blob) == 734514 and hashlib.sha256(scrcpy_server_blob).hexdigest() == (
         "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
     ), "Missing or corrupted pinned scrcpy-server v5.1 asset in APK"
-    print("scrcpy-server v5.1 asset: 734514 bytes, SHA-256 verified")
+    video_blob = archive.read("assets/scrcpy/rdpsync-video-5.1-v1.jar")
+    assert len(video_blob) == 221228 and hashlib.sha256(video_blob).hexdigest() == (
+        "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3"
+    ), "Invalid live video server"
+    print("scrcpy-server v5.1 and adaptive video assets verified")
     notice_manifest = json.loads((notice_root / "manifest.json").read_text())
     assert notice_manifest["schema"] == 1
     assert set(notice_manifest["assets"]) == required_notices - {"manifest.json"}

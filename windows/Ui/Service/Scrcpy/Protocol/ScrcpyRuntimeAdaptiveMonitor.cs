@@ -22,7 +22,7 @@ public sealed record AdaptiveSample(
 
 public sealed record AdaptiveMonitorDecision(AdaptiveActionKind Action, int TargetTierIndex, string Reason);
 
-/// <summary>AUTO receive budget and reconnect hints. Never restart the encoder mid-session.</summary>
+/// <summary>Only AUTO. Rate changes are live. Format changes wait for a clean input boundary.</summary>
 public sealed class ScrcpyRuntimeAdaptiveMonitor
 {
     public const long EvalIntervalMs = 500L;
@@ -91,8 +91,10 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             Math.Max(250, Math.Min(320, _baseline) * 3 + 80));
         var late = active && rtt > 0 && rtt > Math.Min(320, _baseline) * 2 + 75;
         var urgent = sample.PendingMs >= 1500 || growing && traffic.BacklogMs >= 900 && _congested > 0;
+        var receivedFps = traffic.Frames * 1000.0 / Math.Max(1L, traffic.ElapsedMs);
         var decoderBusy = !sample.IsStaticScreen && active &&
-            (sample.DecodeLatencyMs >= 65 || traffic.Frames >= 6 && sample.VideoFps == 0);
+            (sample.DecodeLatencyMs >= 65 || traffic.Frames >= 6 && sample.VideoFps * 2 < receivedFps &&
+                (sample.DecodeLatencyMs >= 35 || sample.VideoFps == 0));
         var pressure = urgent || queued || sample.PendingMs >= 500 || rtt >= threshold || decoderBusy;
         if (growing && traffic.ReceivedBps > 0)
             _drainEstimate = _drainEstimate == 0 ? traffic.ReceivedBps : (_drainEstimate * 2 + traffic.ReceivedBps) / 3;
@@ -105,17 +107,22 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             _clearWindows = 0;
             if (now - _lastRateChange >= 900 && (queued || sample.PendingMs >= 500 || late || rtt >= threshold))
             {
-                var floor = Math.Max(300_000, nominal / 3);
+                // During an extended drag, cut rate further rather than changing geometry.
+                var severe = urgent && _congested > 0 || growing && _congested >= 2 ||
+                             _slow >= 4 && traffic.BacklogMs >= 450;
+                var floor = severe ? 300_000 : Math.Max(300_000, nominal / 3);
                 var cut = BitRate * (urgent ? 55 : growing ? 70 : 82) / 100;
                 var limit = _drainEstimate > 0 && growing ? (int)Math.Min(cut, _drainEstimate * 85 / 100) : cut;
-                BitRate = Math.Clamp(limit, Math.Min(floor, nominal), nominal);
+                BitRate = Math.Clamp(limit, Math.Min(floor, BitRate), BitRate);
                 _lastRateChange = now;
             }
         }
         else if (moving && active && traffic.BacklogMs < 140 && sample.PendingMs < 120 &&
                  traffic.ReceivedBps >= BitRate / 4 && rtt < threshold)
         {
-            if (++_clearWindows >= 4 && BitRate < nominal && now - _lastRateChange >= 1000)
+            _clearWindows = Math.Min(_clearWindows + 1, 4);
+            if (_clearWindows >= 3 && traffic.ReceivedBps >= nominal * 3L / 4) _deferredTier = -1;
+            if (_clearWindows >= 4 && BitRate < nominal && now - _lastRateChange >= 1000)
             {
                 BitRate = Math.Min(nominal, BitRate + Math.Max(50_000, BitRate / 8));
                 _lastRateChange = now;
@@ -157,7 +164,7 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         if (pressure || CurrentTierIndex == 0) return hold;
         var nextRtt = Math.Min(1000L, _ladder?[CurrentTierIndex - 1].MaxControlRttMs ?? 120L);
         var delivered = active && traffic.ReceivedBps >= nominal / 2;
-        var safe = moving && !late && (rtt > 0 || delivered) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
+        var safe = moving && !late && (delivered || !active && rtt > 0) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
                    (!active || BitRate == nominal) && traffic.BacklogMs < 150 &&
                    (now - _lastAckAt > 5000 || _lastAckRtt <= nextRtt * 85 / 100);
         if (!safe)
@@ -171,6 +178,7 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             sample.IsInteractiveActive || sample.RecentInput) return hold;
         _lastUpgrade = now;
         Reset(CurrentTierIndex - 1, now);
+        if (delivered) BitRate = Math.Min(BitRate, nominal + nominal / 4);
         return new AdaptiveMonitorDecision(AdaptiveActionKind.Upgrade, CurrentTierIndex, "recovered");
     }
 }

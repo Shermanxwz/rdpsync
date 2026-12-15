@@ -331,8 +331,11 @@ public sealed class ScrcpyProtocolSession : IDisposable
 
             // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
             var credit = ScrcpyStreamPressure.VideoCredit(ScrcpyServerOptions.EffectiveVideoBitRate(profile), adbClient.LastOpenRttMs);
+            var opening = ScrcpyStreamPressure.OpeningVideoCredit(credit,
+                serverPath != ScrcpyServerOptions.RemoteServerPath, profile.ConnectionMode == ScrcpyConnectionMode.SshTunnel);
             videoStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs,
-                receiveCredit: credit), socketName, connectTimeoutMs);
+                receiveCredit: opening), socketName, connectTimeoutMs);
+            videoStream.LimitVideoCredit(credit);
             videoStream.ReadTimeoutMs = Math.Max(8_000, connectTimeoutMs);
             var dummy = videoStream.InputStream.ReadByte();
             if (dummy != 0)
