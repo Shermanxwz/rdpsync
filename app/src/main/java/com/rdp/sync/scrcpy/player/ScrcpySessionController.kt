@@ -589,7 +589,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         probe = probe,
                         tierIndex = action.newTierIndex,
                         ladder = ladder,
-                        rttOverrideMs = ctrlRtt.takeIf { it > 0L },
+                        rttOverrideMs = ctrlRtt.coerceAtLeast(0L),
                     )
                     hotRestartStream(baseProfile, newDecision, probe, monitor)
                 }

@@ -35,6 +35,8 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
     public int CurrentTierIndex { get; private set; }
     public int TierCount { get; }
     private int _congested, _healthy, _deferredTier = -1;
+    private long? _lastUpgrade;
+    private long _retryMs = UpgradeCooldownMs;
     private long _lastSwitch, _healthySince, _deferredUntil;
     private long _baseline = long.MaxValue, _lastAckRtt, _lastAckAt;
 
@@ -96,11 +98,15 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         if (_deferredTier >= 0)
         {
             if (sample.IsInteractiveActive || now - _lastSwitch < (urgent ? 1500 : 3500)) return hold;
+            // Back off an unsuccessful higher-quality trial on a saturated link.
+            _retryMs = _lastUpgrade is long upgraded && now - upgraded < 15_000
+                ? Math.Min(240_000L, _retryMs * 2) : UpgradeCooldownMs;
+            _lastUpgrade = null;
             Reset(_deferredTier, now);
             return new AdaptiveMonitorDecision(AdaptiveActionKind.Downgrade, CurrentTierIndex, "congestion");
         }
         if (pressure || CurrentTierIndex == 0) return hold;
-        var nextRtt = _ladder?[CurrentTierIndex - 1].MaxControlRttMs ?? 120L;
+        var nextRtt = Math.Min(1000L, _ladder?[CurrentTierIndex - 1].MaxControlRttMs ?? 120L);
         var moving = !sample.IsStaticScreen && sample.VideoFps >= Math.Min(8, Math.Max(1, sample.TargetFps));
         var delivered = traffic.Frames >= 3 && traffic.ReceivedBps >= (_ladder?[CurrentTierIndex].BitRate ?? 900_000) / 3;
         var safe = moving && (rtt > 0 || delivered) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
@@ -112,8 +118,9 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         }
         if (_healthy == 0) _healthySince = now;
         _healthy = Math.Min(UpgradeStreakRequired, _healthy + 1);
-        if (_healthy < UpgradeStreakRequired || now - _healthySince < 11_500 || now - _lastSwitch < UpgradeCooldownMs ||
+        if (_healthy < UpgradeStreakRequired || now - _healthySince < 11_500 || now - _lastSwitch < _retryMs ||
             sample.IsInteractiveActive || sample.RecentInput) return hold;
+        _lastUpgrade = now;
         Reset(CurrentTierIndex - 1, now);
         return new AdaptiveMonitorDecision(AdaptiveActionKind.Upgrade, CurrentTierIndex, "recovered");
     }

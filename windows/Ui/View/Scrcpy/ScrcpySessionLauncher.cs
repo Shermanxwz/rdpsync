@@ -44,8 +44,7 @@ internal static class ScrcpySessionLauncher
         try
         {
             profile.Validate();
-            var openTransport = BuildTransportFactory(owner, profile);
-            var host = new ScrcpyTabHost(profile, openTransport);
+            var host = new ScrcpyTabHost(profile, profiles: ProfilesStore);
             var svc = IoC.Get<SessionControlService>();
             svc.OpenCustomHostInTab(host, profile.Name);
         }
@@ -67,7 +66,7 @@ internal static class ScrcpySessionLauncher
             }
             else
             {
-                var openTransport = BuildTransportFactory(owner, profile);
+                var openTransport = BuildTransportFactory(profile);
                 await controller.ConnectAsync(profile, openTransport, enableVideoDecoder: false, enableAudioPlayer: false);
             }
 
@@ -85,7 +84,7 @@ internal static class ScrcpySessionLauncher
         }
     }
 
-    public static Func<CancellationToken, Task<IAdbTransport>> BuildTransportFactory(Window owner, ScrcpyProfile profile)
+    public static Func<CancellationToken, Task<IAdbTransport>> BuildTransportFactory(ScrcpyProfile profile)
     {
         if (profile.ConnectionMode == ScrcpyConnectionMode.Tcp)
         {

@@ -502,7 +502,7 @@ public sealed class ScrcpySessionController : IDisposable
                 if (decision.Action == AdaptiveActionKind.Hold)
                     continue;
 
-                var nextAdaptive = ScrcpyAdaptivePolicy.ResolveTier(baseProfile, probe, decision.TargetTierIndex);
+                var nextAdaptive = ScrcpyAdaptivePolicy.ResolveTier(baseProfile, probe with { RttMs = controlRtt }, decision.TargetTierIndex);
                 await HotRestartStreamAsync(nextAdaptive, decision.Action, ct).ConfigureAwait(false);
                 lastWindow = sw.ElapsedMilliseconds;
                 Interlocked.Exchange(ref _videoFramesInWindow, 0);

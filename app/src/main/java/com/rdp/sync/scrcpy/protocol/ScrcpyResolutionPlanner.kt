@@ -80,7 +80,7 @@ object ScrcpyResolutionPlanner {
     }
 
     /**
-     * Computes an encoder-friendly, 16px-aligned target resolution & DPI preserving the exact
+     * Computes an encoder-friendly, 16px-aligned target resolution & DPI approximating the
      * aspect ratio of [clientWidthPx] x [clientHeightPx].
      */
     fun plan(
@@ -93,58 +93,27 @@ object ScrcpyResolutionPlanner {
     ): PlannedResolution? {
         if (clientWidthPx <= 0 || clientHeightPx <= 0) return null
 
-        val ratio = clientWidthPx.toDouble() / clientHeightPx.toDouble()
-        var targetW: Double
-        var targetH: Double
-
-        if (isSoftwareOnly && cpuCores <= 2) {
-            // Software-only constrained devices (e.g., 1-2 core cloud Android) use a strict pixel budget.
-            val pixelBudget = when {
-                tierMaxSize in 1..720 -> 360_000.0
-                tierMaxSize in 721..960 -> 520_000.0
-                else -> SW_CONSTRAINED_PIXEL_BUDGET.toDouble()
-            }
-            targetW = sqrt(pixelBudget * ratio)
-            targetH = targetW / ratio
-        } else {
-            val capLong = if (tierMaxSize > 0) {
-                min(tierMaxSize, HW_MAX_LONG_EDGE)
-            } else {
-                HW_MAX_LONG_EDGE
-            }.coerceIn(MIN_EDGE, MAX_EDGE)
-
-            if (clientWidthPx >= clientHeightPx) {
-                targetW = capLong.toDouble()
-                targetH = targetW / ratio
-            } else {
-                targetH = capLong.toDouble()
-                targetW = targetH * ratio
-            }
+        // Both clients use the same long-edge and total pixel limits. Scaling a
+        // small viewport up to the largest tier wastes bandwidth and hurts latency.
+        val deviceLimit = if (isSoftwareOnly) 1280 else HW_MAX_LONG_EDGE
+        val edge = (if (tierMaxSize > 0) min(tierMaxSize, deviceLimit) else deviceLimit).coerceAtLeast(MIN_EDGE)
+        val constrained = isSoftwareOnly && cpuCores < 4
+        val budget = when {
+            !constrained -> Int.MAX_VALUE
+            edge <= 720 -> 360_000
+            edge <= 960 -> 520_000
+            else -> SW_CONSTRAINED_PIXEL_BUDGET
         }
-
-        // Align down to 16px boundaries to stay strictly within budget/cap, then clamp to [480, 2560].
-        var w = alignDown16(targetW).coerceIn(alignUp16(MIN_EDGE), alignDown16(MAX_EDGE.toDouble()))
-        var h = alignDown16(targetH).coerceIn(alignUp16(MIN_EDGE), alignDown16(MAX_EDGE.toDouble()))
-
-        // Final safety check for SW-constrained pixel budget after clamping.
-        if (isSoftwareOnly && cpuCores <= 2) {
-            val budget = when {
-                tierMaxSize in 1..720 -> 360_000
-                tierMaxSize in 721..960 -> 520_000
-                else -> SW_CONSTRAINED_PIXEL_BUDGET
-            }
-            while (w.toLong() * h.toLong() > budget.toLong() && (w > alignUp16(MIN_EDGE) || h > alignUp16(MIN_EDGE))) {
-                if (w >= h && w > alignUp16(MIN_EDGE)) {
-                    w -= 16
-                    h = alignDown16(w / ratio).coerceAtLeast(alignUp16(MIN_EDGE))
-                } else if (h > alignUp16(MIN_EDGE)) {
-                    h -= 16
-                    w = alignDown16(h * ratio).coerceAtLeast(alignUp16(MIN_EDGE))
-                } else {
-                    break
-                }
-            }
-        }
+        val longSide = maxOf(clientWidthPx, clientHeightPx).toDouble()
+        val shortSide = min(clientWidthPx, clientHeightPx).toDouble()
+        val scale = minOf(
+            maxOf(1.0, MIN_EDGE / shortSide),
+            edge / longSide,
+            sqrt(budget / (longSide * shortSide)),
+            budget / (MIN_EDGE * longSide),
+        )
+        val w = alignDown16(clientWidthPx * scale).coerceAtLeast(MIN_EDGE)
+        val h = alignDown16(clientHeightPx * scale).coerceAtLeast(MIN_EDGE)
 
         val physDpi = physMetrics?.physicalDensity?.takeIf { it > 0 } ?: DEFAULT_PHYS_DPI
         val physShort = physMetrics?.let { min(it.physicalWidth, it.physicalHeight) }?.takeIf { it > 0 }
@@ -175,6 +144,4 @@ object ScrcpyResolutionPlanner {
     }
 
     private fun alignDown16(value: Double): Int = (value.toInt() / 16) * 16
-
-    private fun alignUp16(value: Int): Int = ((value + 15) / 16) * 16
 }

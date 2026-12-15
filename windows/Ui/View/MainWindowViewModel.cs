@@ -904,8 +904,7 @@ namespace _1RM.View
                     SelectedProtocolTab = "SCRCPY";
                     try
                     {
-                        var current = ScrcpySessionLauncher.ProfilesStore.LoadAll()
-                            .FirstOrDefault(p => string.Equals(p.Id, phone.Id, StringComparison.Ordinal));
+                        var current = ScrcpySessionLauncher.ProfilesStore.Find(phone.Id);
                         if (current == null)
                             MessageBoxHelper.ErrorAlert("未找到此远程手机，请刷新设备列表后重试。");
                         else

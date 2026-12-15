@@ -622,7 +622,8 @@ namespace _1RM.Service.SelfTest
                 // this disposable runner's phone store, using synthetic metadata.
                 var phoneStore = ScrcpySessionLauncher.ProfilesStore;
                 var phoneBefore = seededScrcpy[0] with { Id = Guid.NewGuid().ToString("D") };
-                var phoneTab = new ScrcpyProtocolAdapter(phoneBefore);
+                var editedHost = new ScrcpyTabHost(phoneBefore, previewMode: true, profiles: phoneStore);
+                var phoneTab = editedHost.ProtocolServer;
                 try
                 {
                     phoneStore.Upsert(phoneBefore with { Name = "Synced before edit" });
@@ -647,9 +648,19 @@ namespace _1RM.Service.SelfTest
                         Ensure(after.Name == "Saved via tab" && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
                             "Tab edit must persist once, retain the SSH link and respect Cancel.");
                     }
+                    Ensure(editedHost.Profile.Name == phoneBefore.Name, "Editing must not mutate the current transport.");
+                    editedHost.ReloadSavedProfile();
+                    Ensure(editedHost.Profile.Name == "Saved via tab" && phoneTab.DisplayName == "Saved via tab",
+                        "Reconnecting must load the latest profile into the same tab.");
+                    phoneStore.Delete(phoneBefore.Id);
+                    Ensure(phoneStore.Find(phoneBefore.Id) == null, "Deleted phone must not resolve from stale tab metadata.");
                     steps.Add(new JObject { ["step"] = "phone-tab-edit", ["ok"] = true, ["saveAndCancel"] = true });
                 }
-                finally { phoneStore.Delete(phoneBefore.Id); }
+                finally
+                {
+                    editedHost.Close();
+                    if (phoneStore.Find(phoneBefore.Id) != null) phoneStore.Delete(phoneBefore.Id);
+                }
 
                 mvm.SetScrcpyPreviewDevices(seededScrcpy);
                 mvm.SelectedProtocolTab = "SCRCPY";

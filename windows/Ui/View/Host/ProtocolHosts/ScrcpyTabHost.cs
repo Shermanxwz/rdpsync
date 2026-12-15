@@ -30,7 +30,7 @@ namespace _1RM.View.Host.ProtocolHosts;
 /// </summary>
 public sealed class ScrcpyProtocolAdapter : ProtocolBase
 {
-    private readonly string _subTitle;
+    private string _subTitle;
 
     public ScrcpyProtocolAdapter() : base(string.Empty, "1", "SCRCPY")
     {
@@ -40,8 +40,14 @@ public sealed class ScrcpyProtocolAdapter : ProtocolBase
     public ScrcpyProtocolAdapter(ScrcpyProfile profile) : base("SCRCPY", "1", "远程手机")
     {
         Id = profile.Id;
-        DisplayName = profile.Name;
         _subTitle = profile.EndpointSummary();
+        DisplayName = profile.Name;
+    }
+
+    internal void Refresh(ScrcpyProfile profile)
+    {
+        _subTitle = profile.EndpointSummary();
+        DisplayName = profile.Name;
     }
 
     public override bool IsOnlyOneInstance() => false;
@@ -72,8 +78,9 @@ public sealed class ScrcpyTabHost : HostBase
     private const int KeyPower = 26;
     private const int KeyAppSwitch = 187;
 
-    private readonly ScrcpyProfile _profile;
-    private readonly Func<CancellationToken, Task<IAdbTransport>>? _openTransport;
+    private readonly LocalScrcpyProfiles? _profiles;
+    private ScrcpyProfile _profile;
+    private Func<CancellationToken, Task<IAdbTransport>>? _openTransport;
     private readonly ScrcpySessionController _controller;
 
     private readonly Grid _rootGrid;
@@ -125,10 +132,12 @@ public sealed class ScrcpyTabHost : HostBase
         ScrcpyProfile profile,
         Func<CancellationToken, Task<IAdbTransport>>? openTransport = null,
         ScrcpySessionController? controller = null,
-        bool previewMode = false)
+        bool previewMode = false,
+        LocalScrcpyProfiles? profiles = null)
         : base(new ScrcpyProtocolAdapter(profile), canFullScreen: true)
     {
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
+        _profiles = profiles;
         _openTransport = openTransport;
         _controller = controller ?? new ScrcpySessionController();
         _previewMode = previewMode;
@@ -301,17 +310,22 @@ public sealed class ScrcpyTabHost : HostBase
             if (backlog >= 250) timing += $" · 画面积压 +{backlog} ms";
             ShowToast($"{video.Width}×{video.Height} · {video.CodecName.ToUpperInvariant()} · {video.Fps:F0} FPS{timing}");
         });
-        if (profile.VideoSource == ScrcpyVideoSource.Camera)
+        var cameraStart = tools.Items.Count;
+        AddCommand("闪光灯开关", () =>
         {
-            AddCommand("闪光灯开关", () =>
-            {
-                _torchOn = !_torchOn;
-                _controller.CameraSetTorch(_torchOn);
-                ShowToast(_torchOn ? "已开启闪光灯" : "已关闭闪光灯");
-            });
-            AddCommand("镜头放大", () => _controller.CameraZoomIn());
-            AddCommand("镜头缩小", () => _controller.CameraZoomOut());
-        }
+            _torchOn = !_torchOn;
+            _controller.CameraSetTorch(_torchOn);
+            ShowToast(_torchOn ? "已开启闪光灯" : "已关闭闪光灯");
+        });
+        AddCommand("镜头放大", () => _controller.CameraZoomIn());
+        AddCommand("镜头缩小", () => _controller.CameraZoomOut());
+        var cameraEnd = tools.Items.Count;
+        tools.Opened += (_, _) =>
+        {
+            for (var i = cameraStart; i < cameraEnd; i++)
+                ((MenuItem)tools.Items[i]).Visibility = _profile.VideoSource == ScrcpyVideoSource.Camera
+                    ? Visibility.Visible : Visibility.Collapsed;
+        };
         AddCommand("旋转屏幕", () => _controller.RotateDevice());
         AddCommand("打开应用", OpenAppLauncher);
         AddCommand("展开快捷设置", () => _controller.ExpandSettingsPanel());
@@ -511,6 +525,22 @@ public sealed class ScrcpyTabHost : HostBase
         }
     }
 
+    // Only an explicit connection/retry reloads the endpoint. A running
+    // session and its in-place quality changes retain their original transport.
+    internal void ReloadSavedProfile()
+    {
+        if (_profiles == null) return;
+        var current = _profiles.Find(_profile.Id) ??
+            throw new InvalidOperationException("未找到此远程手机，请刷新设备列表后重试。");
+        current.Validate();
+        _openTransport = ScrcpySessionLauncher.BuildTransportFactory(current);
+        _profile = current;
+        ((ScrcpyProtocolAdapter)ProtocolServer).Refresh(current);
+        _statusTitle.Text = current.Name;
+        _videoImage.Stretch = current.DisplayScaleMode == ScrcpyDisplayScaleMode.Fill
+            ? Stretch.UniformToFill : Stretch.Uniform;
+    }
+
     private async Task OpenSessionAsync(CancellationToken ct)
     {
 
@@ -549,6 +579,8 @@ public sealed class ScrcpyTabHost : HostBase
 
         try
         {
+            ct.ThrowIfCancellationRequested();
+            Dispatcher.Invoke(ReloadSavedProfile);
             using var abort = ct.Register(_controller.Disconnect);
             ct.ThrowIfCancellationRequested();
             if (_profile.ConnectionMode == ScrcpyConnectionMode.Usb)

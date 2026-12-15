@@ -81,6 +81,30 @@ public sealed class ScrcpyPressureTests
     }
 
     [TestMethod]
+    public void FailedProbeBacksOffUntilThereIsSustainedHeadroom()
+    {
+        var m = Monitor(4);
+        for (var i = 1; i <= 60; i++) m.Evaluate(Tick(i * 500, 25));
+        Assert.AreEqual(3, m.CurrentTierIndex);
+        for (var i = 61; i <= 68; i++) m.Evaluate(Tick(i * 500, 750));
+        Assert.AreEqual(4, m.CurrentTierIndex);
+        for (var i = 69; i <= 180; i++) m.Evaluate(Tick(i * 500, 25));
+        Assert.AreEqual(4, m.CurrentTierIndex);
+        for (var i = 181; i <= 190; i++) m.Evaluate(Tick(i * 500, 25));
+        Assert.AreEqual(3, m.CurrentTierIndex);
+    }
+
+    [TestMethod]
+    public void VirtualViewportMatchesAndroidUnderEachCap()
+    {
+        var hw = new ScrcpyDeviceProbe("qcom", false, 8, new[] { "c2.qti.avc.encoder" }, 15);
+        var sw = new ScrcpyDeviceProbe("redroid", false, 2, new[] { "OMX.google.h264.encoder" }, 50);
+        Assert.AreEqual("640x960/249", ScrcpyResolutionPlanner.Plan(640, 960, hw, 1920, null, true)!.Spec);
+        Assert.AreEqual("480x960/200", ScrcpyResolutionPlanner.Plan(480, 3000, sw, 960, null, true)!.Spec);
+        Assert.AreEqual("720x480/200", ScrcpyResolutionPlanner.Plan(3000, 480, sw, 720, null, true)!.Spec);
+    }
+
+    [TestMethod]
     public void LiveTrafficGetsBoundedGraceAndCreditIsBounded()
     {
         var p = new ScrcpyStreamPressure();

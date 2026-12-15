@@ -93,6 +93,9 @@ jobs:
               throw "Missing required scrcpy asset in publish directory: $fp"
             }
           }
+          if (-not (Test-Path (Join-Path $scrcpyDir "..\Concentus.LICENSE") -PathType Leaf)) {
+            throw "Missing audio decoder license in portable distribution."
+          }
           $srvHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "scrcpy-server.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($srvHash -ne "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739") {
             throw "Published scrcpy-server.jar SHA-256 mismatch: $srvHash"
@@ -178,6 +181,8 @@ jobs:
 
           $report = $reportRaw | ConvertFrom-Json
           if ($report.version -ne "1.6.4") { throw "Unexpected desktop version: $($report.version)" }
+          $phoneEdit = @($report.steps | Where-Object { $_.step -eq 'phone-tab-edit' -and $_.ok -and $_.saveAndCancel })
+          if ($phoneEdit.Count -ne 1) { throw "Missing phone tab menu edit, save and cancel check." }
           $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
           $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
           $peer = @($report.steps | Where-Object { $_.step -eq '08-windows-ssh-loopback' -and $_.ok -eq $true })

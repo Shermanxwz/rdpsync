@@ -70,6 +70,27 @@ class ScrcpyPressureTest {
         assertEquals(ladder.lastIndex, floor.currentTierIndex)
     }
 
+    @Test fun failedProbeBacksOffUntilThereIsSustainedHeadroom() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 4)
+        for (i in 1..60) m.evaluate(tick(i * 500L, rtt = 25))
+        assertEquals(3, m.currentTierIndex)
+        for (i in 61..68) m.evaluate(tick(i * 500L, rtt = 750))
+        assertEquals(4, m.currentTierIndex)
+        for (i in 69..180) m.evaluate(tick(i * 500L, rtt = 25))
+        assertEquals(4, m.currentTierIndex)
+        for (i in 181..190) m.evaluate(tick(i * 500L, rtt = 25))
+        assertEquals(3, m.currentTierIndex)
+    }
+
+    @Test fun virtualViewportMatchesTheDesktopUnderEachCap() {
+        val small = ScrcpyResolutionPlanner.plan(640, 960, false, 8, 1920)!!
+        assertEquals("640x960/249", small.toNewDisplaySpec())
+        val narrow = ScrcpyResolutionPlanner.plan(480, 3000, true, 2, 960)!!
+        assertEquals("480x960/200", narrow.toNewDisplaySpec())
+        val rotated = ScrcpyResolutionPlanner.plan(3000, 480, true, 2, 720)!!
+        assertEquals("720x480/200", rotated.toNewDisplaySpec())
+    }
+
     @Test fun liveTrafficGetsBoundedGraceAndCreditIsBounded() {
         val p = ScrcpyStreamPressure()
         assertFalse(p.controlTimedOut(9500, 9500, 0))

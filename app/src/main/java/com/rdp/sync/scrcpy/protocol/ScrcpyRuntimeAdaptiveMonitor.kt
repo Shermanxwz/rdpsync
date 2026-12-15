@@ -38,6 +38,8 @@ class ScrcpyRuntimeAdaptiveMonitor(
     private var healthy = 0
     private var healthySince = 0L
     private var lastSwitch = initialNowMs
+    private var lastUpgrade: Long? = null
+    private var retryMs = UPGRADE_COOLDOWN_MS
     private var deferredTier = -1
     private var deferredUntil = 0L
     private var baseline = Long.MAX_VALUE
@@ -91,20 +93,30 @@ class ScrcpyRuntimeAdaptiveMonitor(
         val moving = sample.renderedFps >= minOf(8, sample.targetFps.coerceAtLeast(1))
         val delivered = traffic.frames >= 3 && traffic.receivedBps >= tier.videoBitRate / 3
         val safe = moving && (rtt > 0 || delivered) && sample.pendingMs < 150 &&
-            traffic.backlogMs < 150 && (now - lastAckAt > 5000 || lastAckRtt <= next.maxControlRttMs * 85 / 100)
+            traffic.backlogMs < 150 && (now - lastAckAt > 5000 || lastAckRtt <= next.maxControlRttMs.coerceAtMost(1000) * 85 / 100)
         if (!safe) {
             healthy = 0
             return hold
         }
         if (healthy == 0) healthySince = now
         healthy = (healthy + 1).coerceAtMost(UPGRADE_STREAK)
-        if (healthy < UPGRADE_STREAK || now - healthySince < 11_500 || now - lastSwitch < UPGRADE_COOLDOWN_MS ||
+        if (healthy < UPGRADE_STREAK || now - healthySince < 11_500 || now - lastSwitch < retryMs ||
             sample.isInteractiveActive || sample.recentInput
         ) return hold
         return switch(currentTierIndex - 1, now, "recovered")
     }
 
     private fun switch(index: Int, now: Long, reason: String): AdaptiveMonitorAction {
+        // A healthy low tier does not prove headroom for the next one. If a
+        // trial fails, progressively space probes instead of cycling forever.
+        if (index < currentTierIndex) {
+            lastUpgrade = now
+        } else {
+            retryMs = if (lastUpgrade?.let { now - it < 15_000 } == true) {
+                (retryMs * 2).coerceAtMost(240_000L)
+            } else UPGRADE_COOLDOWN_MS
+            lastUpgrade = null
+        }
         reset(index, now)
         return AdaptiveMonitorAction.SwitchTier(index, reason)
     }
