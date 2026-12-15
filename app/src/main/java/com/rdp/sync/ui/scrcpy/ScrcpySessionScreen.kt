@@ -103,8 +103,8 @@ fun ScrcpySessionRoute(
 
     var profile by remember(loaded) { mutableStateOf(loaded) }
     var hudExpanded by remember { mutableStateOf(false) }
-    var keyboardHintShown by remember(controller) { mutableStateOf(false) }
-    var localKeyboardOpen by remember { mutableStateOf(false) }
+    var localKeyboardOpen by remember(controller) { mutableStateOf(false) }
+    var localPanAnchor by remember(controller) { mutableStateOf<Float?>(null) }
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
     var showStats by remember { mutableStateOf(false) }
@@ -114,8 +114,9 @@ fun ScrcpySessionRoute(
 
     fun openLocalKeyboard() {
         hudExpanded = false
-        if (!controller.requestLocalKeyboard()) return
-        directImeViewRef?.useEditorType(null)
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED || state.isCameraMode || directImeViewRef == null) return
+        controller.releaseHardwareKeys()
+        localPanAnchor = controller.consumeTapPosition()
         localKeyboardOpen = true
     }
 
@@ -123,7 +124,8 @@ fun ScrcpySessionRoute(
         localKeyboardOpen = false
         imeComposingText = ""
         directImeViewRef?.hideSoftKeyboard()
-        controller.clearRemoteInputFocus()
+        localPanAnchor = null
+        controller.setImeComposing(false)
     }
 
     var pendingSave by remember(profileId) { mutableStateOf<Job?>(null) }
@@ -142,13 +144,6 @@ fun ScrcpySessionRoute(
                 Toast.makeText(context, R.string.scrcpy_profile_save_failed, Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    fun updateLocalImeTakeover(enabled: Boolean) {
-        // A temporary handoff must not change the saved startup preference or sync to other hosts.
-        if (!enabled) closeLocalKeyboard()
-        if (enabled) openLocalKeyboard() else controller.setLocalImeTakeover(false)
-        hudExpanded = false
     }
 
     // File manager sheet state
@@ -248,59 +243,29 @@ fun ScrcpySessionRoute(
         }
     }
 
-    // A single consumed tap may open the keyboard. Neither recomposition nor a
-    // delayed shell response may steal focus after dismissal, navigation or a modal.
-    LaunchedEffect(controller) {
-        controller.keyboardAction.collect { action ->
-            if (action == null) return@collect
-            if (hudExpanded || showAppsSheet || showFileSheet || surfaceViewRef?.hasWindowFocus() != true) {
-                controller.cancelInputProbe()
-                return@collect
-            }
-            if (!controller.acceptKeyboardAction(action)) return@collect
-            if (action.type == null) closeLocalKeyboard() else {
-                directImeViewRef?.useEditorType(action.type)
-                localKeyboardOpen = true
-            }
-        }
-    }
-    LaunchedEffect(hudExpanded, showAppsSheet, showFileSheet) {
-        if (hudExpanded || showAppsSheet || showFileSheet) controller.cancelInputProbe()
-    }
-    LaunchedEffect(state.localImeTakeover, state.phase) {
-        if (localKeyboardOpen && (!state.localImeTakeover || state.phase != ScrcpyConnectionPhase.CONNECTED)) {
-            closeLocalKeyboard()
-        }
-    }
-
+    // Screen taps only control the remote device. Only the dock can start a local IME session.
     // A system back gesture can close the IME without reaching BackHandler.
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     val density = LocalDensity.current
     LaunchedEffect(controller, localKeyboardOpen, state.phase) {
         if (!localKeyboardOpen) return@LaunchedEffect
-        // Reclaiming a remote keyboard can suspend until an ADB worker completes.
-        // Keep focus, insets and dismissal bound to the View's main thread across that wait.
-        withContext(Dispatchers.Main.immediate) {
-            if (state.phase == ScrcpyConnectionPhase.CONNECTED && controller.awaitLocalKeyboard()) {
-                if (!localKeyboardOpen) return@withContext
-                if (!keyboardHintShown && !controller.remoteKeyboardSuppressed()) {
-                    keyboardHintShown = true
-                    Toast.makeText(context, R.string.scrcpy_ime_fallback, Toast.LENGTH_SHORT).show()
-                }
-                directImeViewRef?.showSoftKeyboard()
-                val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
-                if (kotlinx.coroutines.withTimeoutOrNull(3_000L) { shown.first { it } } == true) {
-                    shown.first { !it }
-                }
-            }
-            if (localKeyboardOpen) closeLocalKeyboard()
+        val editor = directImeViewRef
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED || state.isCameraMode || editor == null) {
+            closeLocalKeyboard()
+            return@LaunchedEffect
         }
+        editor.showSoftKeyboard()
+        // Floating and hardware keyboards may never cover the bottom inset. In that
+        // case keep the explicit hide button usable instead of imposing a timeout.
+        val docked = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
+        docked.first { it }
+        docked.first { !it }
+        closeLocalKeyboard()
     }
 
     // Back gesture guard: first press warns, second press within 2s disconnects cleanly
     BackHandler {
-        controller.cancelInputProbe()
         if (hudExpanded) {
             hudExpanded = false
             return@BackHandler
@@ -321,7 +286,7 @@ fun ScrcpySessionRoute(
 
     ScrcpySessionFrame(
         typing = localKeyboardOpen,
-        focusFraction = state.remoteInputAnchor,
+        focusFraction = localPanAnchor,
         onViewport = controller::onClientViewportChanged,
         modifier = Modifier.background(CanvasBackdrop),
         dock = {
@@ -329,21 +294,23 @@ fun ScrcpySessionRoute(
                 if (localKeyboardOpen) {
                     ScrcpyDirectImeStrip(
                         composingPreview = imeComposingText,
-                        localImeTakeover = state.localImeTakeover,
-                        onPasteClipboard = { controller.pasteLocalClipboardToRemote() },
-                        onSendEnter = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) },
-                        onSwitchToRemoteIme = { updateLocalImeTakeover(false) },
+                        onPasteClipboard = {
+                            directImeViewRef?.performStripAction { controller.pasteLocalClipboardToRemote() }
+                        },
+                        onSendEnter = {
+                            directImeViewRef?.performStripAction { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
+                        },
                         onHideKeyboard = { closeLocalKeyboard() },
                     )
                 } else {
                     ScrcpyBottomNavBar(
-                        keyboardActive = localKeyboardOpen,
+                        keyboardAvailable = !state.isCameraMode,
                         hudExpanded = hudExpanded,
                         isRecording = state.isRecording,
                         onBackKey = { controller.sendBackOrScreenOn() },
                         onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
                         onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
-                        onToggleKeyboard = { openLocalKeyboard() },
+                        onOpenKeyboard = { openLocalKeyboard() },
                         onToggleTools = { hudExpanded = !hudExpanded },
                     )
                 }
@@ -433,7 +400,6 @@ fun ScrcpySessionRoute(
                 isMuted = state.isMuted,
                 displayPowerOn = state.displayPowerOn,
                 torchEnabled = state.torchEnabled,
-                localImeTakeover = state.localImeTakeover,
                 scaleMode = scaleMode,
                 showStats = showStats,
                 actions = ScrcpyHudActions(
@@ -449,8 +415,6 @@ fun ScrcpySessionRoute(
                         hudExpanded = false
                         controller.refreshVideo()
                     },
-                    onToggleIme = { openLocalKeyboard() },
-                    onToggleLocalImeTakeover = { updateLocalImeTakeover(!state.localImeTakeover) },
                     onOpenFiles = {
                         hudExpanded = false
                         showFileSheet = true
@@ -799,7 +763,6 @@ fun ScrcpySessionPreviewScreen(
                 isMuted = false,
                 displayPowerOn = true,
                 torchEnabled = false,
-                localImeTakeover = true,
                 scaleMode = ScrcpyDisplayScaleMode.FIT,
                 showStats = showStats,
                 actions = ScrcpyHudActions(),
@@ -808,13 +771,13 @@ fun ScrcpySessionPreviewScreen(
         }
 
         ScrcpyBottomNavBar(
-            keyboardActive = false,
+            keyboardAvailable = true,
             hudExpanded = hudExpanded,
             isRecording = isRecording,
             onBackKey = {},
             onHomeKey = {},
             onRecentsKey = {},
-            onToggleKeyboard = {},
+            onOpenKeyboard = {},
             onToggleTools = {},
         )
     }

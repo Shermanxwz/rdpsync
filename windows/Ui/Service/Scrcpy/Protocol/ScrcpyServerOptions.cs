@@ -10,14 +10,29 @@ namespace _1RM.Service.Scrcpy.Protocol;
 
 /// <summary>
 /// Builds <c>scrcpy-server v5.1</c> launch and query commands and verifies/deploys
-/// <c>/data/local/tmp/rdpsync-server-5.1-r1.jar</c> over <see cref="AdbSyncClient"/>.
+/// the selected, pinned server over <see cref="AdbSyncClient"/>.
 /// </summary>
 public static class ScrcpyServerOptions
 {
     public const string ServerVersion = "5.1";
-    public const string ServerSha256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259";
-    public const long ServerSize = 223744L;
-    public const string RemoteServerPath = "/data/local/tmp/rdpsync-server-5.1-r1.jar";
+    public const string ServerSha256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739";
+    public const long ServerSize = 734514L;
+    public const string RemoteServerPath = "/data/local/tmp/scrcpy-server.jar";
+
+    internal sealed record ServerAsset(string FileName, string RemotePath, string Sha256, long Size)
+    {
+        public string BundledPath => Path.Combine(AppContext.BaseDirectory, "scrcpy", FileName);
+    }
+
+    private static readonly ServerAsset Stock = new("scrcpy-server.jar", RemoteServerPath, ServerSha256, ServerSize);
+    private static readonly ServerAsset Adaptive = new("rdpsync-video-5.1-v1.jar",
+        "/data/local/tmp/rdpsync-video-5.1-v1.jar",
+        "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3", 221228L);
+
+    // Use the original preset. A resolved Auto tier is a concrete custom encoder configuration.
+    internal static ServerAsset ServerFor(ScrcpyProfile profile) =>
+        profile.QualityPreset == ScrcpyQualityPreset.Auto && profile.VideoSource == ScrcpyVideoSource.Display
+            ? Adaptive : Stock;
 
     private static readonly Regex ScidRegex = new(@"^[0-9a-f]{8}$", RegexOptions.Compiled);
     private static readonly HashSet<string> ValidQueryFlags = new(StringComparer.Ordinal)
@@ -153,8 +168,7 @@ public static class ScrcpyServerOptions
     }
 
     /// <summary>
-    /// Verifies whether <c>/data/local/tmp/rdpsync-server-5.1-r1.jar</c> already exists with matching size and SHA-256;
-    /// pushes it with mode <c>0644</c> otherwise. Returns <c>true</c> if pushed, <c>false</c> if already up to date.
+    /// Verify the selected server by length and SHA-256. Returns true if pushed.
     /// </summary>
     public static bool EnsureServerDeployed(
         AdbClient adbClient,

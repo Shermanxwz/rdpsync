@@ -1,7 +1,7 @@
 --- a/AndroidVersions.java
 +++ b/AndroidVersions.java
 @@ -1,2 +1,3 @@
-+// Modified by RdpSync for live video control and resilient input. Apache-2.0.
++// Modified by RdpSync for live video control. Apache-2.0.
  package com.genymobile.scrcpy;
  
 @@ -29,6 +30,6 @@
@@ -16,16 +16,14 @@
 --- a/control/ControlMessage.java
 +++ b/control/ControlMessage.java
 @@ -1,2 +1,3 @@
-+// Modified by RdpSync for live video control and resilient input. Apache-2.0.
++// Modified by RdpSync for live video control. Apache-2.0.
  package com.genymobile.scrcpy.control;
  
-@@ -7,4 +8,24 @@
+@@ -7,4 +8,22 @@
   */
  public final class ControlMessage {
 +
 +    public static final int TYPE_VIDEO_TUNE = 0x70;
-+    public static final int TYPE_LOCAL_IME = 0x71;
-+    public static final int TYPE_REMOTE_IME = 0x72;
 +    private int bitRate;
 +    private int maxSize;
 +    private int maxFps;
@@ -47,15 +45,12 @@
 --- a/control/ControlMessageReader.java
 +++ b/control/ControlMessageReader.java
 @@ -1,2 +1,3 @@
-+// Modified by RdpSync for live video control and resilient input. Apache-2.0.
++// Modified by RdpSync for live video control. Apache-2.0.
  package com.genymobile.scrcpy.control;
  
-@@ -26,4 +27,9 @@
+@@ -26,4 +27,6 @@
          int type = dis.readUnsignedByte();
          switch (type) {
-+            case ControlMessage.TYPE_LOCAL_IME:
-+            case ControlMessage.TYPE_REMOTE_IME:
-+                return ControlMessage.createEmpty(type);
 +            case ControlMessage.TYPE_VIDEO_TUNE:
 +                return ControlMessage.createVideoTune(dis.readInt(), dis.readUnsignedShort(), dis.readUnsignedByte());
              case ControlMessage.TYPE_INJECT_KEYCODE:
@@ -63,35 +58,12 @@
 --- a/control/Controller.java
 +++ b/control/Controller.java
 @@ -1,2 +1,3 @@
-+// Modified by RdpSync for live video control and resilient input. Apache-2.0.
++// Modified by RdpSync for live video control. Apache-2.0.
  package com.genymobile.scrcpy.control;
  
-@@ -88,3 +89,4 @@
-     private final boolean camera;
-+    private final com.genymobile.scrcpy.wrappers.ImeGuard imeGuard = new com.genymobile.scrcpy.wrappers.ImeGuard();
-     private final int displayId;
-     private final boolean supportsInputEvents;
-@@ -169,3 +171,6 @@
-         DisplayData old = this.displayData.getAndSet(data);
-+        if (displayId == Device.DISPLAY_ID_NONE && (old == null || old.virtualDisplayId != virtualDisplayId)) {
-+            imeGuard.displayReady(virtualDisplayId);
-+        }
-         if (old == null) {
-             // The very first time the Controller is notified of a new virtual display
-@@ -285,3 +290,4 @@
-             } finally {
-+                imeGuard.setLocal(false, -1, false);
-                 Ln.d("Controller stopped");
-                 if (uhidManager != null) {
-@@ -335,4 +341,15 @@
+@@ -335,4 +336,9 @@
          // Events for all sources (display or camera)
          switch (type) {
-+            case ControlMessage.TYPE_LOCAL_IME:
-+            case ControlMessage.TYPE_REMOTE_IME:
-+                if (!camera) {
-+                    imeGuard.setLocal(type == ControlMessage.TYPE_LOCAL_IME, getActionDisplayId(), displayId == Device.DISPLAY_ID_NONE);
-+                }
-+                return true;
 +            case ControlMessage.TYPE_VIDEO_TUNE:
 +                if (!camera && surfaceCapture != null) {
 +                    surfaceCapture.getCaptureControl().tune(msg.getBitRate(), msg.getMaxSize(), msg.getMaxFps());
@@ -99,21 +71,23 @@
 +                return true;
              case ControlMessage.TYPE_RESET_VIDEO:
                  resetVideo();
-@@ -344,4 +361,5 @@
+@@ -343,4 +349,8 @@
+ 
          if (!camera) {
-+            if (type <= ControlMessage.TYPE_INJECT_SCROLL_EVENT || type == ControlMessage.TYPE_SET_CLIPBOARD) imeGuard.input();
++            if (surfaceCapture != null && (type <= ControlMessage.TYPE_INJECT_SCROLL_EVENT
++                    || type == ControlMessage.TYPE_SET_CLIPBOARD || type == ControlMessage.TYPE_UHID_INPUT)) {
++                surfaceCapture.getCaptureControl().interact(type == ControlMessage.TYPE_INJECT_TOUCH_EVENT ? msg.getAction() : -1);
++            }
              switch (type) {
                  case ControlMessage.TYPE_INJECT_KEYCODE:
-                     if (supportsInputEvents) {
-@@ -397,8 +415,18 @@
+@@ -397,8 +407,16 @@
                      return true;
                  case ControlMessage.TYPE_UHID_CREATE:
 -                    getUhidManager().open(msg.getId(), msg.getVendorId(), msg.getProductId(), msg.getText(), msg.getData());
 +                    try {
 +                        getUhidManager().open(msg.getId(), msg.getVendorId(), msg.getProductId(), msg.getText(), msg.getData());
 +                    } catch (IOException | SecurityException e) {
-+                        // Permission or device loss must not take the touch controller down.
-+                        Ln.w("Virtual input device unavailable");
++                        Ln.w("Optional UHID device unavailable");
 +                    }
                      return true;
                  case ControlMessage.TYPE_UHID_INPUT:
@@ -121,26 +95,37 @@
 +                    try {
 +                        getUhidManager().writeInput(msg.getId(), msg.getData());
 +                    } catch (IOException | SecurityException e) {
-+                        // Permission or device loss must not take the touch controller down.
-+                        Ln.w("Virtual input device unavailable");
++                        Ln.w("Optional UHID device disconnected");
 +                    }
                      return true;
                  case ControlMessage.TYPE_UHID_DESTROY:
 --- a/video/CaptureControl.java
 +++ b/video/CaptureControl.java
 @@ -1,2 +1,3 @@
-+// Modified by RdpSync for live video control and resilient input. Apache-2.0.
++// Modified by RdpSync for live video control. Apache-2.0.
  package com.genymobile.scrcpy.video;
  
-@@ -9,4 +10,30 @@
+@@ -9,4 +10,42 @@
      public static final int RESET_REASON_CLIENT_RESET = 1 << 2;
      public static final int RESET_REASON_CLIENT_RESIZED = 1 << 3;
 +
-+    // Rate-only updates are consumed by the encoder thread, never on the
-+    // input thread. A size/fps change reuses the normal video reset path.
++    // The control thread only records a rate. It never waits for setParameters().
 +    private volatile int desiredBitRate;
 +    private int pendingSize;
 +    private int pendingFps;
++    private volatile long lastInput;
++    private volatile int touches;
++
++    public void interact(int action) {
++        lastInput = android.os.SystemClock.elapsedRealtime();
++        if (action == 0) ++touches;
++        if (action == 1 && touches > 0) --touches;
++        if (action == 3) touches = 0;
++    }
++
++    public boolean idle(long now) {
++        return touches == 0 && now - lastInput >= 1000;
++    }
 +
 +    public synchronized void tune(int bitRate, int maxSize, int maxFps) {
 +        if (bitRate < 100000 || bitRate > 50000000) return;
@@ -166,48 +151,68 @@
 --- a/video/SurfaceEncoder.java
 +++ b/video/SurfaceEncoder.java
 @@ -1,2 +1,3 @@
-+// Modified by RdpSync for live video control and resilient input. Apache-2.0.
++// Modified by RdpSync for live video control. Apache-2.0.
  package com.genymobile.scrcpy.video;
  
-@@ -48,4 +49,5 @@
+@@ -48,4 +49,7 @@
      private final boolean ignoreVideoEncoderConstraints;
  
++    private boolean dynamicRate = true;
++    private long configuredAt;
 +    private int configuredRate;
      private boolean firstFrameSent;
      private int consecutiveErrors;
-@@ -119,4 +121,15 @@
+@@ -119,4 +123,16 @@
                  }
  
-+                int[] tune = captureControl.consumeFormat();
-+                if (tune != null) {
-+                    VideoConstraints next = videoConstraints.withMaxSize(tune[0]);
++                int[] limits = captureControl.consumeFormat();
++                if (limits != null) {
++                    VideoConstraints next = videoConstraints.withMaxSize(limits[0]);
 +                    if (capture.applyNewVideoConstraints(next)) videoConstraints = next;
-+                    format.setFloat(KEY_MAX_FPS_TO_ENCODER, tune[1]);
-+                    Ln.i("RdpSync video limits " + tune[0] + " " + tune[1]);
++                    format.setFloat(KEY_MAX_FPS_TO_ENCODER, limits[1]);
++                    Ln.i("RdpSync video limits " + limits[0] + " " + limits[1]);
 +                }
 +                int desired = captureControl.desiredRate();
 +                if (desired != 0) format.setInteger(MediaFormat.KEY_BIT_RATE, desired);
 +                configuredRate = format.getInteger(MediaFormat.KEY_BIT_RATE);
++                configuredAt = SystemClock.elapsedRealtime();
 +
                  capture.prepare();
                  Size size = capture.getSize();
-@@ -261,4 +274,19 @@
+@@ -256,4 +272,30 @@
+     }
+ 
++    private void applyRate(MediaCodec codec) {
++        int desired = captureControl.desiredRate();
++        if (desired == 0 || desired == configuredRate || captureControl.isResetRequested()) return;
++        if (dynamicRate) {
++            android.os.Bundle params = new android.os.Bundle();
++            params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, desired);
++            try {
++                codec.setParameters(params);
++                configuredRate = desired;
++                Ln.i("RdpSync live bitrate " + desired);
++                return;
++            } catch (RuntimeException e) {
++                // Some vendor codecs require configure(). Avoid an endless reset
++                // loop on small corrections, and never reconfigure during a drag.
++                dynamicRate = false;
++                Ln.i("RdpSync bitrate requires idle reconfiguration");
++            }
++        }
++        long now = SystemClock.elapsedRealtime();
++        if (now - configuredAt >= 6000 && captureControl.idle(now)
++                && Math.abs(configuredRate - desired) >= configuredRate / 4) {
++            Ln.i("RdpSync configure bitrate " + desired);
++            captureControl.reset(CaptureControl.RESET_REASON_CLIENT_RESET);
++        }
++    }
++
+     private void encode(MediaCodec codec, Streamer streamer) throws IOException {
+         MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
+@@ -261,4 +303,5 @@
          boolean eos;
          do {
-+            int desired = captureControl.desiredRate();
-+            if (desired > 0 && desired != configuredRate && !captureControl.isResetRequested()) {
-+                android.os.Bundle params = new android.os.Bundle();
-+                params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, desired);
-+                try {
-+                    codec.setParameters(params);
-+                    configuredRate = desired;
-+                    Ln.i("RdpSync live bitrate " + desired);
-+                } catch (RuntimeException e) {
-+                    // Some vendor encoders require configure() for a rate change.
-+                    // Reconfigure just video once, preserving the display, audio and control.
-+                    Ln.i("RdpSync configure bitrate " + desired);
-+                    captureControl.reset(CaptureControl.RESET_REASON_CLIENT_RESET);
-+                }
-+            }
++            applyRate(codec);
              int outputBufferId = codec.dequeueOutputBuffer(bufferInfo, -1);
              try {

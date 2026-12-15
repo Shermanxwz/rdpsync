@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build the RdpSync scrcpy 5.1 variant from hash-pinned upstream source. No Gradle plugins."""
+"""Build the RdpSync adaptive video server from hash-pinned upstream source. No Gradle plugins."""
 import hashlib
 import io
 import os
@@ -40,7 +40,6 @@ def sources(work):
             out.write_bytes(source.read(entry))
     src = work / "java/com/genymobile/scrcpy"
     subprocess.run(["git", "apply", "--whitespace=nowarn", HERE / "live.patch"], cwd=src, check=True)
-    (src / "wrappers/ImeGuard.java").write_bytes((HERE / "ImeGuard.java").read_bytes())
     (src / "BuildConfig.java").write_text(
         'package com.genymobile.scrcpy;\npublic final class BuildConfig {\n'
         '    public static final boolean DEBUG = false;\n'
@@ -87,7 +86,7 @@ def build():
         work = Path(tmp)
         sources(work)
         data = compile_server(work)
-        print("scrcpy 5.1 RdpSync", len(data), hashlib.sha256(data).hexdigest())
+        print("scrcpy 5.1 RdpSync video", len(data), hashlib.sha256(data).hexdigest())
         return data
 
 

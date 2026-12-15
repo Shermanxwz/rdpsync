@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.scrcpy.protocol
 
+import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -12,6 +16,64 @@ class ScrcpyPressureTest {
         traffic: ScrcpyStreamPressure.Window = ScrcpyStreamPressure.Window(0, 0, 0, 0),
         recent: Boolean = false,
     ) = AdaptiveTelemetrySample(time, rtt, 24, 30, 41, touching, pending, traffic, recent)
+
+    @Test fun recordingPauseKeepsAppliedRateUntilRecoveryIsMeasured() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder)
+        m.reset(0, 1000, 600_000)
+        repeat(6) { m.evaluate(tick(1500 + 500L * it, 25)) }
+        assertEquals(600_000, m.bitRate)
+        val moving = ScrcpyStreamPressure.Window(0, 0, 550_000, 12)
+        repeat(4) { m.evaluate(tick(4500 + 500L * it, 25, traffic = moving)) }
+        assertEquals(675_000, m.bitRate)
+        assertEquals(0, m.currentTierIndex)
+    }
+
+    @Test fun autoDisplayAloneGetsTheLiveEncoder() {
+        val profile = ScrcpyProfile(name = "Test", connectionMode = ScrcpyConnectionMode.SSH_TUNNEL)
+        for (quality in ScrcpyQualityPreset.entries) {
+            for (source in ScrcpyVideoSource.entries) {
+                val asset = ScrcpyServerOptions.serverFor(profile.copy(qualityPreset = quality, videoSource = source))
+                val auto = quality == ScrcpyQualityPreset.AUTO && source == ScrcpyVideoSource.DISPLAY
+                assertEquals(if (auto) "rdpsync-video-5.1-v1.jar" else "scrcpy-server.jar", asset.assetPath.substringAfterLast('/'))
+                assertEquals("/data/local/tmp/" + asset.assetPath.substringAfterLast('/'), asset.remotePath)
+                assertEquals(if (auto) 221228L else 734514L, asset.size)
+                assertEquals(if (auto) "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3" else ScrcpyServerOptions.SERVER_SHA256, asset.sha256)
+            }
+        }
+        assertEquals(48 * 1024, ScrcpyStreamPressure.openingVideoCredit(24 * 1024, true, true))
+        assertEquals(96 * 1024, ScrcpyStreamPressure.openingVideoCredit(150000, true, true))
+        assertEquals(256 * 1024, ScrcpyStreamPressure.openingVideoCredit(150000, true, false))
+        assertEquals(150000, ScrcpyStreamPressure.openingVideoCredit(150000, false, true))
+    }
+
+    @Test fun extendedDragOnCollapsedUplinkReducesRateWithoutResetAndRecovers() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 0)
+        for (i in 1..12) {
+            val before = m.bitRate
+            val busy = ScrcpyStreamPressure.Window(350L * i, 350, 600_000, 10)
+            assertEquals(AdaptiveMonitorAction.Hold, m.evaluate(tick(500L * i, 210, touching = true, traffic = busy)))
+            assertTrue(m.bitRate <= before)
+        }
+        assertEquals(0, m.currentTierIndex)
+        val floor = m.bitRate
+        assertTrue(floor in 300_000..510_000)
+        val clean = ScrcpyStreamPressure.Window(0, 0, 8_000_000, 22)
+        for (i in 13..16) m.evaluate(tick(500L * i, 20, touching = true, traffic = clean))
+        m.evaluate(tick(8500, 20, traffic = clean))
+        assertEquals(0, m.currentTierIndex)
+        assertTrue(m.bitRate > floor)
+    }
+
+    @Test fun fastAckAloneCannotUpgradeThinVideoAndHealthyProbeRampsGradually() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 4)
+        for (i in 1..90) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 120_000, 12)))
+        assertEquals(4, m.currentTierIndex)
+        for (i in 91..114) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 850_000, 12)))
+        assertEquals(3, m.currentTierIndex)
+        assertEquals(1_125_000, m.bitRate)
+        for (i in 115..140) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 1_720_000, 12)))
+        assertEquals(1_800_000, m.bitRate)
+    }
 
     @Test fun liveRateChangesKeepTouchAndFormatUntilPressurePersists() {
         val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 2)
@@ -42,6 +104,26 @@ class ScrcpyPressureTest {
         assertArrayEquals(rate + byteArrayOf(0, 0, 0), ScrcpyControlWriter.encodeVideoTune(1_000_000))
         assertArrayEquals(rate + byteArrayOf(3, -64, 24), ScrcpyControlWriter.encodeVideoTune(1_000_000, 960, 24))
         assertThrows(IllegalArgumentException::class.java) { ScrcpyControlWriter.encodeVideoTune(1_000_000, 0, 24) }
+    }
+
+    @Test fun onlyReconnectsOnTheSameAutoProfileReuseRecentPressure() {
+        val history = ScrcpyReconnectHints()
+        val p = ScrcpyProfile(name = "A", connectionMode = ScrcpyConnectionMode.TCP)
+        val fast = ScrcpyDeviceProbe("phone", false, 8, emptyList(), 10)
+        val active = history.resolve(p, fast, 0)
+        history.remember(p, fast, 3, 100)
+        assertEquals(0, active.tierIndex)
+        assertEquals(3, history.resolve(p, fast, 101).tierIndex)
+        assertEquals(0, history.resolve(p.copy(id = "other"), fast, 102).tierIndex)
+        assertEquals(0, history.resolve(p.copy(connectionMode = ScrcpyConnectionMode.USB), fast, 103).tierIndex)
+        assertEquals(0, history.resolve(p, fast.copy(isQemu = true), 104).tierIndex)
+        assertTrue(history.resolve(p, fast.copy(rttMs = 900), 105).tierIndex > 3)
+        val manual = p.copy(qualityPreset = ScrcpyQualityPreset.CUSTOM)
+        assertEquals(manual, history.resolve(manual, fast, 106).effectiveProfile)
+        assertEquals(active, history.resolve(p, fast, 300_100))
+        history.remember(p, fast, 2, 400_000)
+        history.remember(p, fast, 0, 400_100)
+        assertEquals(active, history.resolve(p, fast, 400_200))
     }
 
     @Test fun frozenAckCounterTriggersBeforeTheDeadlineButNeverCutsADrag() {

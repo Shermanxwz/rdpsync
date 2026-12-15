@@ -15,13 +15,15 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
+SERVERS = runpy.run_path(str(ROOT.parent / "scripts" / "restore-scrcpy-server.py"))
 TARGET = ROOT / "Ui" / "obj" / "scrcpy"
 
-SCRCPY_VERSION = "5.1"
+SCRCPY_VERSION = SERVERS["SCRCPY_VERSION"]
 USER_AGENT = "RdpSync-Build/1.6.0 (+https://github.com/Shermanxwz/rdpsync)"
 
-SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
-SERVER_SIZE = 223744
+SERVER_URL = SERVERS["SCRCPY_URL"]
+SERVER_SHA256 = SERVERS["SCRCPY_SHA256"]
+SERVER_SIZE = SERVERS["SCRCPY_SIZE"]
 
 LICENSE_URL = "https://raw.githubusercontent.com/Genymobile/scrcpy/v5.1/LICENSE"
 LICENSE_SHA256 = "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"
@@ -53,6 +55,7 @@ ADB_ARCHIVE_FILES: dict[str, tuple[str, int, str]] = {
 
 EXPECTED_FILES: dict[str, tuple[int, str]] = {
     "scrcpy-server.jar": (SERVER_SIZE, SERVER_SHA256),
+    SERVERS["VIDEO_NAME"]: (SERVERS["VIDEO_SIZE"], SERVERS["VIDEO_SHA256"]),
     "LICENSE": (LICENSE_SIZE, LICENSE_SHA256),
     **{name: (size, digest) for name, (_, size, digest) in ADB_ARCHIVE_FILES.items()},
 }
@@ -115,6 +118,7 @@ def atomic_write(path: Path, data: bytes) -> None:
 
 
 def restore(target_dir: Path = TARGET) -> Path:
+    SERVERS["restore_video"](target_dir)
     if all_verified(target_dir):
         print(f"scrcpy v{SCRCPY_VERSION} Windows assets already verified at {target_dir}")
         return target_dir
@@ -122,9 +126,7 @@ def restore(target_dir: Path = TARGET) -> Path:
     target_dir.mkdir(parents=True, exist_ok=True)
 
     if not verify_file(target_dir / "scrcpy-server.jar", SERVER_SIZE, SERVER_SHA256):
-        server_bytes = runpy.run_path(str(ROOT.parent / "scripts/scrcpy-live/build.py"))["build"]()
-        if len(server_bytes) != SERVER_SIZE or sha256_bytes(server_bytes) != SERVER_SHA256:
-            raise ValueError("Unexpected live server build. Check the pinned Java and Android toolchains.")
+        server_bytes = download(SERVER_URL, SERVER_SIZE, SERVER_SHA256, "scrcpy-server-v5.1")
         atomic_write(target_dir / "scrcpy-server.jar", server_bytes)
 
     if not verify_file(target_dir / "LICENSE", LICENSE_SIZE, LICENSE_SHA256):

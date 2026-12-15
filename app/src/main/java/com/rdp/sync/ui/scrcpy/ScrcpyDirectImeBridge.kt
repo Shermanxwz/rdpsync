@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.KeyboardHide
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,38 +66,12 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
         importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     }
 
-    private val defaultType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    private var editorType = defaultType
-
-    fun useEditorType(remote: Int?) {
-        // Copy keyboard layout hints only. Never request the remote field's contents.
-        val next = when ((remote ?: 0) and InputType.TYPE_MASK_CLASS) {
-            InputType.TYPE_CLASS_NUMBER -> remote!! and (InputType.TYPE_MASK_CLASS or
-                InputType.TYPE_MASK_VARIATION or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED)
-            InputType.TYPE_CLASS_PHONE -> InputType.TYPE_CLASS_PHONE
-            InputType.TYPE_CLASS_DATETIME -> remote!! and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
-            InputType.TYPE_CLASS_TEXT -> (remote!! and (InputType.TYPE_MASK_CLASS or
-                InputType.TYPE_MASK_VARIATION or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS)) or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            else -> defaultType
-        }
-        if (armed) {
-            generation++
-            composingText = ""
-            onComposingTextChanged("")
-        }
-        editorType = next
-        if (armed) context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
-    }
-
     override fun onCheckIsTextEditor(): Boolean = armed
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!armed) return null
         val epoch = ++generation
-        outAttrs.inputType = editorType
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
@@ -124,12 +97,7 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
             override fun finishComposingText(): Boolean {
                 if (!current()) return false
-                if (composingText.isNotEmpty()) {
-                    val flush = composingText
-                    composingText = ""
-                    onComposingTextChanged("")
-                    onCommitText(flush)
-                }
+                commitPendingText()
                 return true
             }
 
@@ -190,16 +158,31 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
             override fun performEditorAction(editorAction: Int): Boolean {
                 if (!current()) return false
-                if (composingText.isNotEmpty()) {
-                    val flush = composingText
-                    composingText = ""
-                    onComposingTextChanged("")
-                    onCommitText(flush)
-                }
+                commitPendingText()
                 onEnterAction()
                 return true
             }
         }
+    }
+
+    private fun commitPendingText() {
+        if (composingText.isEmpty()) return
+        val pending = composingText
+        composingText = ""
+        onComposingTextChanged("")
+        onCommitText(pending)
+    }
+
+    // The strip is outside the IME. Complete its pending word first and prevent a
+    // late commit from the old input connection from duplicating it after Enter.
+    internal fun performStripAction(action: () -> Unit) {
+        if (!armed) return
+        if (composingText.isNotEmpty()) {
+            generation++
+            commitPendingText()
+            context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+        }
+        action()
     }
 
     // A focused view is not necessarily the editor served by the IME yet.
@@ -284,15 +267,13 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 
 /**
  * Fixed-height companion strip anchored flush above the local soft keyboard while typing.
- * Displays live composing preview + quick Paste, Enter, Switch-to-Remote-IME, and Hide pills.
+ * Displays live composing preview + quick Paste, Enter and Hide pills.
  */
 @Composable
 fun ScrcpyDirectImeStrip(
     composingPreview: String,
-    localImeTakeover: Boolean,
     onPasteClipboard: () -> Unit,
     onSendEnter: () -> Unit,
-    onSwitchToRemoteIme: () -> Unit,
     onHideKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -338,14 +319,6 @@ fun ScrcpyDirectImeStrip(
                     showLabel = labels,
                     onClick = onSendEnter,
                 )
-                if (localImeTakeover) {
-                    ImeStripChip(
-                        icon = Icons.Default.PhoneAndroid,
-                        label = stringResource(R.string.scrcpy_ime_switch_remote),
-                        showLabel = labels,
-                        onClick = onSwitchToRemoteIme,
-                    )
-                }
                 ImeStripChip(
                     icon = Icons.Default.KeyboardHide,
                     label = stringResource(R.string.scrcpy_ime_hide),

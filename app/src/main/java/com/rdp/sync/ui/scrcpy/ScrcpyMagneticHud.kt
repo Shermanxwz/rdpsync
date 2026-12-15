@@ -78,8 +78,6 @@ data class ScrcpyHudActions(
     val onVolumeDown: () -> Unit = {},
     val onVolumeUp: () -> Unit = {},
     val onNotifications: () -> Unit = {},
-    val onToggleIme: () -> Unit = {},
-    val onToggleLocalImeTakeover: () -> Unit = {},
     val onOpenFiles: () -> Unit = {},
     val onOpenApps: () -> Unit = {},
     val onScreenshot: () -> Unit = {},
@@ -103,13 +101,13 @@ data class ScrcpyHudActions(
  */
 @Composable
 fun ScrcpyBottomNavBar(
-    keyboardActive: Boolean,
+    keyboardAvailable: Boolean,
     hudExpanded: Boolean,
     isRecording: Boolean,
     onBackKey: () -> Unit,
     onHomeKey: () -> Unit,
     onRecentsKey: () -> Unit,
-    onToggleKeyboard: () -> Unit,
+    onOpenKeyboard: () -> Unit,
     onToggleTools: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -144,13 +142,14 @@ fun ScrcpyBottomNavBar(
                 onClick = onRecentsKey,
                 modifier = Modifier.weight(1f),
             )
-            BottomNavItem(
-                icon = Icons.Default.Keyboard,
-                label = stringResource(R.string.scrcpy_hud_keyboard),
-                active = keyboardActive,
-                onClick = onToggleKeyboard,
-                modifier = Modifier.weight(1f),
-            )
+            if (keyboardAvailable) {
+                BottomNavItem(
+                    icon = Icons.Default.Keyboard,
+                    label = stringResource(R.string.scrcpy_hud_keyboard),
+                    onClick = onOpenKeyboard,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             BottomNavItem(
                 icon = Icons.Default.Tune,
                 label = stringResource(R.string.scrcpy_hud_tools),
@@ -214,7 +213,7 @@ private fun BottomNavItem(
 /**
  * Streamlined 24dp frosted-glass tools HUD for Scrcpy remote phone sessions.
  * High-frequency navigation & keyboard live permanently in `ScrcpyBottomNavBar`, keeping this HUD
- * airy, symmetrical (5x2 grid + bottom Local-IME-Takeover & Disconnect pill row), and completely unambiguous.
+ * with only the disconnect action in its footer.
  */
 @Composable
 fun ScrcpyMagneticHud(
@@ -227,7 +226,6 @@ fun ScrcpyMagneticHud(
     isMuted: Boolean,
     displayPowerOn: Boolean,
     torchEnabled: Boolean,
-    localImeTakeover: Boolean,
     scaleMode: ScrcpyDisplayScaleMode,
     showStats: Boolean,
     actions: ScrcpyHudActions,
@@ -439,50 +437,10 @@ fun ScrcpyMagneticHud(
 
                     HorizontalDivider(color = Color(0x209AB4BA))
 
-                    // Name the keyboard the action switches to.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        if (!isCameraMode) Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0x1C9AB4BA),
-                            border = BorderStroke(
-                                1.dp,
-                                Color(0x339AB4BA),
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(onClick = actions.onToggleLocalImeTakeover),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Keyboard,
-                                    contentDescription = null,
-                                    tint = Color(0xFFAABBC0),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (localImeTakeover) R.string.scrcpy_hud_local_ime_on else R.string.scrcpy_hud_local_ime_off
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFC5D6DA),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 6.dp),
-                                )
-                            }
-                        }
-
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0x30FF5449),

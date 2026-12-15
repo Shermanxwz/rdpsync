@@ -289,9 +289,7 @@ public sealed class ScrcpyControlWriter
     public static byte[] EncodeCameraZoomIn() => new[] { TypeCameraZoomIn };
     public static byte[] EncodeCameraZoomOut() => new[] { TypeCameraZoomOut };
 
-    public static byte[] EncodeKeyboardPolicy(bool local) => new[] { (byte)(local ? 0x71 : 0x72) };
-
-    // RdpSync 5.1-r1. Zero size and fps leave the running encoder in place.
+    // RdpSync live video. Zero size and fps leave the running encoder in place.
     public static byte[] EncodeVideoTune(int bitRate, int maxSize = 0, int maxFps = 0)
     {
         if (bitRate is < 100_000 or > 50_000_000) throw new ArgumentOutOfRangeException(nameof(bitRate));

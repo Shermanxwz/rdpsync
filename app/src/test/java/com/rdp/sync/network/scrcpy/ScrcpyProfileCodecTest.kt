@@ -54,6 +54,13 @@ class ScrcpyProfileCodecTest {
         val encoded = ScrcpyProfileCodec.encode(listOf(profile))
         val decoded = ScrcpyProfileCodec.decode(encoded)
         assertEquals(listOf(profile), decoded)
+        for (flag in listOf(true, false)) {
+            val old = org.json.JSONObject(encoded)
+            old.getJSONArray("profiles").getJSONObject(0).put("localImeTakeover", flag)
+            val upgraded = ScrcpyProfileCodec.decode(old.toString())
+            assertEquals(decoded, upgraded)
+            assertEquals(false, ScrcpyProfileCodec.encode(upgraded).contains("localImeTakeover"))
+        }
     }
 
     @Test

@@ -11,10 +11,23 @@ import java.security.SecureRandom
 
 object ScrcpyServerOptions {
     const val SERVER_VERSION = "5.1"
-    const val SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
-    const val SERVER_SIZE = 223744L
-    const val REMOTE_SERVER_PATH = "/data/local/tmp/rdpsync-server-5.1-r1.jar"
+    const val SERVER_SHA256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
+    const val SERVER_SIZE = 734514L
+    const val REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar"
     const val ASSET_PATH = "scrcpy/scrcpy-server.jar"
+
+    internal data class ServerAsset(val assetPath: String, val remotePath: String, val sha256: String, val size: Long)
+
+    private val stock = ServerAsset(ASSET_PATH, REMOTE_SERVER_PATH, SERVER_SHA256, SERVER_SIZE)
+    private val adaptive = ServerAsset(
+        "scrcpy/rdpsync-video-5.1-v1.jar", "/data/local/tmp/rdpsync-video-5.1-v1.jar",
+        "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3", 221228L,
+    )
+
+    // Select before tier resolution converts Auto into a concrete encoder configuration.
+    internal fun serverFor(profile: ScrcpyProfile): ServerAsset =
+        if (profile.qualityPreset == ScrcpyQualityPreset.AUTO && profile.videoSource == ScrcpyVideoSource.DISPLAY)
+            adaptive else stock
 
     fun generateScid(random: SecureRandom = SecureRandom()): String {
         val value = random.nextInt() and 0x7FFFFFFF
@@ -115,8 +128,7 @@ object ScrcpyServerOptions {
     }
 
     /**
-     * Verifies whether `/data/local/tmp/rdpsync-server-5.1-r1.jar` already exists with matching size and SHA-256;
-     * pushes it with mode `0644` otherwise.
+     * Verify the selected server by length and SHA-256 before deciding whether to transfer it.
      */
     fun ensureServerDeployed(
         adbClient: AdbClient,

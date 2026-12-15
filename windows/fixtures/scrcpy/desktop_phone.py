@@ -15,7 +15,7 @@ import time
 
 WINDOW = "RdpSync - hosted mobile display"
 CYCLES = 3
-SHA = b"273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
+SHA = b"85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3"
 
 
 def gesture(drag, enter=False):
@@ -154,9 +154,7 @@ def run_peer(listener, report):
         video = control = None
         touch = bytearray()
         drags, taps, path, keys, back = [], [], [], [], []
-        ime, switches, commits = [1], [], []
-        requests = []
-        policies = []
+        commits = []
         tunes = []
         stat = bytearray()
 
@@ -202,19 +200,9 @@ def run_peer(listener, report):
                     send(b"OKAY", client)
                     if dest.startswith(b"shell:"):
                         if b"app_process" in dest:
+                            assert b"/data/local/tmp/rdpsync-video-5.1-v1.jar" in dest
                             continue
-                        if dest.startswith(b"shell:rdpsync_hardware="):
-                            assert dest.startswith(b"shell:rdpsync_hardware=1\n")
-                            assert b"dumpsys input " in dest and b"KeyboardType:" in dest
-                            assert ime[-1] == 1
-                            ime.append(0)
-                            send(b"WRTE", client, b"H")
-                            continue
-                        if b"key=show_ime_with_hard_keyboard" in dest:
-                            requests.append(ime[-1])
-                            send(b"WRTE", client, b"OK")
-                            send(b"CLSE", client)
-                            continue
+                        assert b"sha256sum" in dest or b"getprop ro.hardware" in dest, "Unexpected shell request"
                         response = SHA + b"\n" if b"sha256sum" in dest else (
                             b"fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n"
                             b"__SEP__\n1\n__SEP__\nPhysical size: 480x968\n__WM__\nPhysical density: 240\n")
@@ -236,51 +224,26 @@ def run_peer(listener, report):
                         receipts.put((time.monotonic() + .085, client))
                     else:
                         send(b"OKAY", client)
-                    if streams[client].startswith(b"shell:rdpsync_hardware="):
-                        assert data in (b"stop\n", b"keep\n", b"verify\n")
-                        if data == b"stop\n":
-                            ime.append(1)
-                            send(b"WRTE", client, b"D")
-                            send(b"CLSE", client)
-                        else:
-                            send(b"WRTE", client, b"R")
-                        continue
                     if streams[client] == b"sync:":
                         stat.extend(data)
                         if len(stat) >= 8 and len(stat) >= 8 + struct.unpack_from("<I", stat, 4)[0]:
                             cmd = stat[:4]
                             stat.clear()
                             if cmd == b"STAT":
-                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 223744, 1))
+                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 221228, 1))
                     elif client == control:
                         touch.extend(data)
                         while touch:
-                            if touch[0] in (0x71, 0x72):
-                                policies.append(touch.pop(0))
-                                continue
                             if touch[0] == 0x70:
                                 if len(touch) < 8:
                                     break
-                                rate, cap, fps = struct.unpack_from(">IHB", touch, 1)
-                                assert 100_000 <= rate <= 50_000_000
-                                assert (cap, fps) == (0, 0) or (256 <= cap <= 4096 and 5 <= fps <= 120)
-                                tunes.append((rate, cap, fps))
+                                rate, size, fps = struct.unpack_from(">IHB", touch, 1)
+                                assert 100000 <= rate <= 50000000
+                                assert (size, fps) == (0, 0) or (256 <= size <= 4096 and 5 <= fps <= 120)
+                                tunes.append((rate, size, fps))
                                 del touch[:8]
                                 continue
-                            if touch[0] in (12, 14):
-                                size = 3
-                                if touch[0] == 12:
-                                    if len(touch) < 8 or len(touch) < 10 + touch[7]:
-                                        break
-                                    size = 10 + touch[7] + struct.unpack_from(">H", touch, 8 + touch[7])[0]
-                                if len(touch) < size:
-                                    break
-                                assert struct.unpack_from(">H", touch, 1)[0] == 1
-                                if touch[0] == 12:
-                                    assert touch[10 + touch[7]:size].startswith(bytes.fromhex("05 01 09 06"))
-                                switches.append(touch[0])
-                                del touch[:size]
-                                continue
+                            assert touch[0] in (0, 1, 2, 4, 9), f"Unexpected control type {touch[0]}"
                             if touch[0] in (1, 9):
                                 start = 5 if touch[0] == 1 else 14
                                 if len(touch) < start:
@@ -342,15 +305,12 @@ def run_peer(listener, report):
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, live_tunes=tunes, complete=done.is_set(), errors=failures,
-                      keyboard_policy=policies, keyboard_switches=switches, remote_requests=requests, ime_values=ime, text_types=[kind for kind, _ in commits],
+                      text_types=[kind for kind, _ in commits],
                       control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
         assert any(cap == fps == 0 for rate, cap, fps in tunes), "No live bitrate response under video pressure"
-        assert requests == [1], "Expected one explicit remote request after restoration"
-        assert policies == [0x71, 0x72, 0x71], "Unexpected keyboard policy"
-        assert switches == [12, 14, 12] and ime == [1, 0, 1, 0, 1], "Keyboard lease not restored"
         assert commits == [(9, "拼音🙂"), (1, "A4!")], "Unexpected text commits"
         assert keys == back == [0, 1] * CYCLES
         assert len(drags) == len(taps) == 4 * CYCLES

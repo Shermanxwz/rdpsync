@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.8 - 2026-12-16
+
+- Leave the phone keyboard under Android control. Use the Android toolbar for local typing or the focused desktop editor on Windows. Retire automatic keyboard takeover, input-field polling and remote settings scripts. Existing profiles remain readable.
+- Use the unmodified scrcpy 5.1 release for fixed presets and cameras, and a pinned [adaptive video variant](scripts/scrcpy-live/README.md) for Auto display sessions. UHID keyboard input remains optional.
+- Keep live bitrate changes during drags. Delay format changes until input settles, recover in smaller steps, and reuse recent congestion hints for the same device and transport for up to five minutes.
+- Test native phone input against real Android editors, verify desktop focus changes, and reject unexpected server commands in hosted playback tests.
+
 ## 1.6.7 - 2026-12-15
 
 - Restore drag and double-click on unused Windows title bar space, including narrow session windows. Keep the recent sessions toggle and Exit in the tray.

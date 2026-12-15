@@ -285,12 +285,6 @@ public sealed class AdbHostBridgeClient
         return Path.Combine(baseDir, "scrcpy", "adb.exe");
     }
 
-    public static string ResolveBundledServerJarPath()
-    {
-        var baseDir = AppContext.BaseDirectory;
-        return Path.Combine(baseDir, "scrcpy", "scrcpy-server.jar");
-    }
-
     public static IReadOnlyList<AdbUsbDeviceInfo> ParseDevicesOutput(string output)
     {
         var result = new List<AdbUsbDeviceInfo>();

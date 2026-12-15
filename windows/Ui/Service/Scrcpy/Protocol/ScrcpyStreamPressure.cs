@@ -6,7 +6,7 @@ namespace _1RM.Service.Scrcpy.Protocol;
 /// <summary>Per-stream clock deltas. Remote capture time is not a round-trip measurement.</summary>
 public sealed class ScrcpyStreamPressure
 {
-    public readonly record struct Window(long BacklogMs, long GrowthMs, long ReceivedBps, int Frames);
+    public readonly record struct Window(long BacklogMs, long GrowthMs, long ReceivedBps, int Frames, long ElapsedMs = 500);
     private readonly object _gate = new();
     private long _lastArrival = -1, _lastPts = -1, _backlog, _previousBacklog, _bytes;
     private int _frames;
@@ -48,7 +48,7 @@ public sealed class ScrcpyStreamPressure
     {
         lock (_gate)
         {
-            var result = new Window(_backlog, _backlog - _previousBacklog, _bytes * 8000 / Math.Max(1, elapsedMs), _frames);
+            var result = new Window(_backlog, _backlog - _previousBacklog, _bytes * 8000 / Math.Max(1, elapsedMs), _frames, elapsedMs);
             _previousBacklog = _backlog;
             _bytes = _frames = 0;
             return result;
@@ -77,6 +77,10 @@ public sealed class ScrcpyStreamPressure
 
     public static int VideoCredit(int bitRate, long openRttMs) =>
         (int)Math.Clamp(Budget(bitRate, openRttMs), 24L * 1024, 256L * 1024);
+
+    // Reserve bounded credit at ADB OPEN, then release it as the encoder recovers.
+    internal static int OpeningVideoCredit(int current, bool adaptive, bool tunnel) =>
+        !adaptive ? current : Math.Min(current * 2, tunnel ? 96 * 1024 : 256 * 1024);
 
     public static int AudioCredit(int bitRate, long openRttMs) =>
         (int)Math.Clamp(Budget(bitRate, openRttMs), 12L * 1024, 96L * 1024);

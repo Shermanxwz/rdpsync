@@ -165,7 +165,6 @@ data class ScrcpyProfile(
     val powerOffOnClose: Boolean = false,
     val showTouches: Boolean = false,
     val inputMode: ScrcpyInputMode = ScrcpyInputMode.INJECT,
-    val localImeTakeover: Boolean = true,
     val displayScaleMode: ScrcpyDisplayScaleMode = ScrcpyDisplayScaleMode.FIT,
     val remembered: Boolean = false,
 )
@@ -329,7 +328,6 @@ object ScrcpyProfileCodec {
         obj.put("powerOffOnClose", p.powerOffOnClose)
         obj.put("showTouches", p.showTouches)
         obj.put("inputMode", p.inputMode.wire)
-        obj.put("localImeTakeover", p.localImeTakeover)
         obj.put("displayScaleMode", p.displayScaleMode.wire)
         obj.put("remembered", p.remembered)
         return obj
@@ -381,7 +379,6 @@ object ScrcpyProfileCodec {
             powerOffOnClose = obj.optBoolean("powerOffOnClose", false),
             showTouches = obj.optBoolean("showTouches", false),
             inputMode = ScrcpyInputMode.fromWire(obj.optString("inputMode", ScrcpyInputMode.INJECT.wire)),
-            localImeTakeover = obj.optBoolean("localImeTakeover", true),
             displayScaleMode = ScrcpyDisplayScaleMode.fromWire(obj.optString("displayScaleMode", ScrcpyDisplayScaleMode.FIT.wire)),
             remembered = obj.optBoolean("remembered", false),
         )

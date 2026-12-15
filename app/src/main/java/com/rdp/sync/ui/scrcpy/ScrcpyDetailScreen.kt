@@ -299,13 +299,10 @@ fun ScrcpyDetailScreen(
                             }
                             if (!camera) {
                                 OptionDivider()
-                                val keyboard = stringResource(if (profile.localImeTakeover) R.string.scrcpy_keyboard_local
-                                    else R.string.scrcpy_keyboard_remote)
-                                ScrcpyOptionRow(stringResource(R.string.scrcpy_input_section), keyboard, Icons.Default.Keyboard,
+                                val summary = stringResource(if (profile.inputMode == ScrcpyInputMode.UHID)
+                                    R.string.scrcpy_input_hardware else R.string.scrcpy_input_standard)
+                                ScrcpyOptionRow(stringResource(R.string.scrcpy_input_section), summary, Icons.Default.Keyboard,
                                     open == "input", { toggle("input") }) {
-                                    DetailSwitchRow(stringResource(R.string.scrcpy_toggle_local_ime), profile.localImeTakeover) {
-                                        onUpdateProfile(profile.copy(localImeTakeover = it))
-                                    }
                                     DetailSwitchRow(stringResource(R.string.scrcpy_toggle_clipboard), profile.clipboardAutosync) {
                                         onUpdateProfile(profile.copy(clipboardAutosync = it))
                                     }

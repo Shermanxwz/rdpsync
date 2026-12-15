@@ -2,6 +2,7 @@
 package com.rdp.sync.scrcpy.protocol
 
 import com.rdp.sync.network.scrcpy.ScrcpyAudioCodec
+import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.scrcpy.adb.AdbClient
 import com.rdp.sync.scrcpy.adb.AdbStream
@@ -300,7 +301,12 @@ class ScrcpyProtocolSession private constructor(
                 val credit = ScrcpyStreamPressure.videoCredit(
                     ScrcpyServerOptions.effectiveVideoBitRate(profile), adbClient.lastOpenRttMs,
                 )
-                videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, receiveCredit = credit)
+                val opening = ScrcpyStreamPressure.openingVideoCredit(
+                    credit, serverPath != ScrcpyServerOptions.REMOTE_SERVER_PATH,
+                    profile.connectionMode == ScrcpyConnectionMode.SSH_TUNNEL,
+                )
+                videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, receiveCredit = opening)
+                videoStream.limitVideoCredit(credit)
                 videoStream.readTimeoutMs = maxOf(8_000L, connectTimeoutMs)
                 val dummy = videoStream.inputStream.read()
                 if (dummy != 0) throw IOException("Expected scrcpy dummy byte 0x00, got $dummy")
