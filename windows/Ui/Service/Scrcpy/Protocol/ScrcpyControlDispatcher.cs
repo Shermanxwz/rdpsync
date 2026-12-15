@@ -42,6 +42,7 @@ public sealed class ScrcpyControlDispatcher : IDisposable
     private readonly Thread _worker;
 
     private bool _closed;
+    private bool _writing;
     private bool _disposed;
     private double _ewmaWriteMs;
     private bool _hasEwma;
@@ -118,7 +119,7 @@ public sealed class ScrcpyControlDispatcher : IDisposable
         {
             if (_closed) return false;
             _queue.Add(new QueuedItem(isMove: false, pointerId: 0L, payload: payload));
-            Monitor.Pulse(_queueLock);
+            Monitor.PulseAll(_queueLock);
             return true;
         }
     }
@@ -147,7 +148,7 @@ public sealed class ScrcpyControlDispatcher : IDisposable
                 }
             }
             _queue.Add(new QueuedItem(isMove: true, pointerId: pointerId, payload: payload));
-            Monitor.Pulse(_queueLock);
+            Monitor.PulseAll(_queueLock);
             return true;
         }
     }
@@ -155,17 +156,18 @@ public sealed class ScrcpyControlDispatcher : IDisposable
     /// <summary>
     /// Waits briefly for pending items to flush (primarily for graceful shutdown and unit tests).
     /// </summary>
-    public void Flush(int timeoutMs = 1500)
+    public bool Flush(int timeoutMs = 1500)
     {
         var deadline = Stopwatch.GetTimestamp() + (long)(timeoutMs * (Stopwatch.Frequency / 1000.0));
         lock (_queueLock)
         {
-            while (!_closed && _queue.Count > 0)
+            while (!_closed && (_queue.Count > 0 || _writing))
             {
                 var remainingMs = (int)((deadline - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency);
-                if (remainingMs <= 0) break;
-                Monitor.Wait(_queueLock, Math.Min(remainingMs, 25));
+                if (remainingMs <= 0) return false;
+                Monitor.Wait(_queueLock, remainingMs);
             }
+            return !_closed;
         }
     }
 
@@ -226,8 +228,7 @@ public sealed class ScrcpyControlDispatcher : IDisposable
                 if (takeCount > 0)
                 {
                     _queue.RemoveRange(0, takeCount);
-                    if (_queue.Count == 0)
-                        Monitor.PulseAll(_queueLock);
+                    _writing = true;
                 }
             }
 
@@ -270,9 +271,22 @@ public sealed class ScrcpyControlDispatcher : IDisposable
             }
             catch (Exception ex)
             {
-                if (_closed) return;
+                lock (_queueLock)
+                {
+                    if (_closed) return;
+                    _closed = true;
+                    _queue.Clear();
+                }
                 DispatchError?.Invoke(ex);
                 return;
+            }
+            finally
+            {
+                lock (_queueLock)
+                {
+                    _writing = false;
+                    if (_queue.Count == 0) Monitor.PulseAll(_queueLock);
+                }
             }
         }
     }

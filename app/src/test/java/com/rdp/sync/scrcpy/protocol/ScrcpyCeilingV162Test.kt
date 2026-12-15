@@ -47,6 +47,7 @@ class ScrcpyCeilingV162Test {
             // Trigger first write to block worker thread so subsequent enqueues coalesce deterministically
             dispatcher.enqueueRotateDevice()
             assertTrue(firstWriteStarted.await(3, TimeUnit.SECONDS))
+            assertTrue("An in-progress write is not flushed", !dispatcher.flush(25))
 
             // Enqueue DOWN barrier, 3 MOVEs on pointer 1, 2 MOVEs on pointer 2, then UP barrier
             dispatcher.enqueueTouch(action = 0, pointerId = 1L, x = 10, y = 10, screenW = 720, screenH = 1280, pressure = 1f)
@@ -58,7 +59,7 @@ class ScrcpyCeilingV162Test {
             dispatcher.enqueueTouch(action = 1, pointerId = 1L, x = 40, y = 40, screenW = 720, screenH = 1280, pressure = 0f)
 
             gate.countDown()
-            assertTrue(dispatcher.drainForTest(3_000L))
+            assertTrue(dispatcher.flush(3_000L))
             assertTrue("Expected at least 3 coalesced moves", dispatcher.totalCoalescedMoves >= 3L)
         }
 

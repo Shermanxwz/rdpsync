@@ -37,6 +37,7 @@ public class ScrcpyCeilingV162Tests
         {
             dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeRotateDevice());
             Assert.IsTrue(firstWriteStarted.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsFalse(dispatcher.Flush(25), "An in-progress write is not flushed.");
 
             dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeInjectTouchEvent(0, 1L, 10, 10, 720, 1280, 1.0f));
             dispatcher.EnqueueTouchMove(1L, ScrcpyControlWriter.EncodeInjectTouchEvent(2, 1L, 20, 20, 720, 1280, 1.0f));
@@ -47,7 +48,7 @@ public class ScrcpyCeilingV162Tests
             dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeInjectTouchEvent(1, 1L, 40, 40, 720, 1280, 0.0f));
 
             gate.Set();
-            dispatcher.Flush(3000);
+            Assert.IsTrue(dispatcher.Flush(3000));
             Assert.IsTrue(dispatcher.MovesCoalesced >= 3, $"Expected >=3 coalesced moves, got {dispatcher.MovesCoalesced}");
         }
 

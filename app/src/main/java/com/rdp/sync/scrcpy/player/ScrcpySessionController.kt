@@ -1304,7 +1304,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 } else if (imeUhidRegistered) {
                     dispatcher.enqueueUhidDestroy(ScrcpyUhidHelper.KEYBOARD_ID)
                 }
-                dispatcher.drainForTest(150L)
+                dispatcher.flush(150L)
             }
             runCatching { dispatcher.close() }
         }

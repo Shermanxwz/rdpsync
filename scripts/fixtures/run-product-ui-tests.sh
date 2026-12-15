@@ -12,7 +12,7 @@ esac
 OUT="build/product-ui-evidence/$LAYOUT"
 mkdir -p "$OUT"
 git rev-parse HEAD >"$OUT/source-commit.txt"
-sha256sum app/src/androidTest/java/com/rdp/sync/{ProductUiInstrumentedTest,AppNavigationTest,SshProfilesUiTest,SshDeviceLoopbackTest,RemotePhonePlaybackTest}.kt app/src/androidTest/java/com/rdp/sync/RemoteTouchTarget.java scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
+sha256sum app/src/androidTest/java/com/rdp/sync/{ProductUiInstrumentedTest,AppNavigationTest,SshProfilesUiTest,SshDeviceLoopbackTest,RemotePhonePlaybackTest,HostedPhonePeer}.kt app/src/androidTest/java/com/rdp/sync/RemoteTouchTarget.java scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
 export ANDROID_SERIAL=emulator-5554
 adb_owned() { timeout 10 adb -s "$ANDROID_SERIAL" "$@"; }
 timeout 10 adb devices >"$OUT/adb-devices-before.txt"
@@ -36,6 +36,7 @@ original_density=$(sed -n 's/^Override density: //p' "$OUT/original-wm-density.t
 [[ -z "$original_density" || "$original_density" =~ ^[0-9]+$ ]]
 collected=false
 phone_forward=""
+RDPSYNC_PHONE_FORWARD_PORT=""
 restore_configuration() {
   adb_owned shell wm size "${original_size:-reset}" &&
   adb_owned shell wm density "${original_density:-reset}" &&
@@ -58,6 +59,9 @@ cleanup() {
     python3 scripts/fixtures/collect_product_ui.py "$LAYOUT" "$OUT" --best-effort
   fi
   adb_owned logcat -d >"$OUT/logcat.txt"
+  if [[ -n "$RDPSYNC_PHONE_FORWARD_PORT" ]]; then
+    adb_owned forward --remove "tcp:$RDPSYNC_PHONE_FORWARD_PORT"
+  fi
   if [[ -n "$phone_forward" ]]; then
     adb_owned reverse --remove tcp:27184
     adb_owned forward --remove "tcp:$phone_forward"
@@ -88,12 +92,16 @@ adb_owned push app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar /data/
 phone_forward=$(adb_owned forward tcp:0 localabstract:scrcpy_06416400 | tr -d '\r')
 [[ "$phone_forward" =~ ^[0-9]+$ ]]
 adb_owned reverse tcp:27184 "tcp:$phone_forward"
+RDPSYNC_PHONE_FORWARD_PORT=$(adb_owned forward tcp:0 tcp:27185 | tr -d '\r')
+[[ "$RDPSYNC_PHONE_FORWARD_PORT" =~ ^[0-9]+$ ]]
+export RDPSYNC_PHONE_FORWARD_PORT
 for method in "${METHODS[@]}"; do FILTER+="${FILTER:+,}com.rdp.sync.ProductUiInstrumentedTest#$method"; done
 FILTER+=",com.rdp.sync.AppNavigationTest,com.rdp.sync.RemotePhonePlaybackTest"
 FILTER+=",com.rdp.sync.SshProfilesUiTest#localMetadataPersistsWhenReopeningItsRoute"
 FILTER+=",com.rdp.sync.SshDeviceLoopbackTest#verifiedTerminalAndSftpWithDeviceKeystore"
 java --class-path "$RUNNER_TEMP/rdpsync-ssh-jars/*" windows/fixtures/ssh/WindowsSshFixture.java --emulator \
   ./gradlew --no-daemon -PnativeAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.disposableSsh=true -Pandroid.testInstrumentationRunnerArguments.disposableRemotePhone=true \
+  -Pandroid.testInstrumentationRunnerArguments.phoneForwardPort="$RDPSYNC_PHONE_FORWARD_PORT" \
   -Pandroid.testInstrumentationRunnerArguments.class="$FILTER" \
   -Pandroid.testInstrumentationRunnerArguments.sourceCommit="$(cat "$OUT/source-commit.txt")" \
   :app:connectedDebugAndroidTest

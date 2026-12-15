@@ -12,6 +12,9 @@ import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.digest.BuiltinDigests;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
+import org.apache.sshd.common.session.Session;
+import org.apache.sshd.common.util.net.SshdSocketAddress;
+import org.apache.sshd.server.forward.StaticDecisionForwardingFilter;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.ExitCallback;
 import org.apache.sshd.server.Signal;
@@ -79,6 +82,8 @@ public class WindowsSshFixture {
         var key = generator.generateKeyPair();
         String secret = UUID.randomUUID().toString();
         var attempts = new AtomicInteger();
+        var phoneSessions = new AtomicInteger();
+        int phonePort = android ? Integer.parseInt(System.getenv("RDPSYNC_PHONE_FORWARD_PORT")) : -1;
         var receipt = new CompletableFuture<Boolean>();
         Path root = Files.createTempDirectory("rdpsync-home-");
         Path sample = Files.writeString(root.resolve("roundtrip.txt"), "hello", StandardCharsets.UTF_8);
@@ -89,14 +94,30 @@ public class WindowsSshFixture {
             peer.setFileSystemFactory(new VirtualFileSystemFactory(root));
             peer.setSubsystemFactories(List.of(new SftpSubsystemFactory.Builder().build()));
             peer.setPasswordAuthenticator((user, password, session) -> {
+                if (android && user.equals("phone") && secret.equals(password)) {
+                    phoneSessions.incrementAndGet();
+                    return true;
+                }
                 attempts.incrementAndGet();
                 return user.equals("fixture") && secret.equals(password);
             });
+            if (android) {
+                peer.setForwardingFilter(new StaticDecisionForwardingFilter(false) {
+                    @Override public boolean canConnect(Type type, SshdSocketAddress address, Session session) {
+                        return type == Type.Direct && "phone".equals(session.getUsername())
+                                && "127.0.0.1".equals(address.getHostName()) && address.getPort() == phonePort;
+                    }
+                });
+            }
             peer.setShellFactory(channel -> new Probe(receipt));
             peer.start();
             String pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.getPublic());
             if (android) {
-                runEmulator(peer.getPort(), pin, secret, args);
+                adb("--no-rebind", "tcp:49214", "tcp:" + peer.getPort());
+                try {
+                    runEmulator(peer.getPort(), pin, secret, args);
+                    require(phoneSessions.get() == 1, "one phone SSH connection");
+                } finally { adb("--remove", "tcp:49214"); }
                 checkPeer(receipt, attempts, root, sample);
                 return;
             }
@@ -142,7 +163,7 @@ public class WindowsSshFixture {
         }
     }
 
-    // A single-use control socket carries the generated login and expected host
+    // One read for each of the SSH and phone tests carries the generated login and expected host
     // fingerprint without persisting them in Gradle arguments, XML or logcat.
     private static void runEmulator(int port, String pin, String secret, String[] args) throws Exception {
         try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -151,11 +172,13 @@ public class WindowsSshFixture {
                 adb("--no-rebind", "tcp:49212", "tcp:" + control.getLocalPort());
                 try {
                     var sent = CompletableFuture.runAsync(() -> {
-                        try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
-                            out.writeUTF(pin);
-                            out.writeUTF(secret);
-                            out.flush();
-                        } catch (IOException failure) { throw new UncheckedIOException(failure); }
+                        for (int i = 0; i < 2; ++i) {
+                            try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
+                                out.writeUTF(pin);
+                                out.writeUTF(secret);
+                                out.flush();
+                            } catch (IOException failure) { throw new UncheckedIOException(failure); }
+                        }
                     });
                     var tests = new ProcessBuilder(Arrays.copyOfRange(args, 1, args.length)).inheritIO().start();
                     try {

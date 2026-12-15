@@ -243,7 +243,7 @@ class ScrcpySilkyV163Test {
         ScrcpyControlDispatcher(writer, maxBatchBytes = 4096, moveMinIntervalMs = 60L).use { dispatcher ->
             // Send first MOVE so pacing timer starts
             dispatcher.enqueueTouch(action = 2, pointerId = 1L, x = 10, y = 10, screenW = 720, screenH = 1280, pressure = 1f)
-            assertTrue(dispatcher.drainForTest(1_000L))
+            assertTrue(dispatcher.flush(1_000L))
 
             // Enqueue a second MOVE (would be paced for ~60ms), then immediately enqueue ACTION_UP barrier
             dispatcher.enqueueTouch(action = 2, pointerId = 1L, x = 50, y = 50, screenW = 720, screenH = 1280, pressure = 1f)

@@ -8,7 +8,10 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.PixelCopy
 import android.view.SurfaceView
 import androidx.activity.compose.setContent
@@ -23,10 +26,20 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
+import com.rdp.sync.network.scrcpy.LocalScrcpyProfiles
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import com.rdp.sync.network.ssh.LocalSshHostPins
+import com.rdp.sync.network.ssh.SshAuth
+import com.rdp.sync.network.ssh.SshEndpoint
 import com.rdp.sync.scrcpy.player.ScrcpyVideoDecoder
 import com.rdp.sync.scrcpy.protocol.ScrcpyCodecIds
 import com.rdp.sync.scrcpy.protocol.ScrcpyControlDispatcher
@@ -34,7 +47,10 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyControlWriter
 import com.rdp.sync.scrcpy.protocol.ScrcpyPacket
 import com.rdp.sync.scrcpy.protocol.ScrcpyPacketReader
 import com.rdp.sync.ui.MainActivity
+import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyDirectImeView
+import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
+import com.rdp.sync.ui.theme.RdpSyncTheme
 import com.rdp.sync.ui.scrcpy.ScrcpySessionFrame
 import java.io.DataInputStream
 import java.net.InetSocketAddress
@@ -160,6 +176,169 @@ class RemotePhonePlaybackTest {
         }
     }
 
+    private fun checkColor(view: SurfaceView, expected: Int, verify: () -> Unit) {
+        val end = SystemClock.elapsedRealtime() + 8_000L
+        var color = Color.BLACK
+        while (SystemClock.elapsedRealtime() < end) {
+            verify()
+            color = centerColor(view)
+            if (Color.red(color) / 160 == Color.red(expected) / 160 &&
+                Color.green(color) / 160 == Color.green(expected) / 160 &&
+                Color.blue(color) / 160 == Color.blue(expected) / 160) return
+            SystemClock.sleep(60)
+        }
+        fail("Expected $expected, saw $color")
+    }
+
+    private fun startServer(display: AtomicInteger): Pair<ParcelFileDescriptor, Thread> {
+        val command = "env CLASSPATH=/data/local/tmp/rdpsync-ci.jar app_process / com.genymobile.scrcpy.Server 5.1 " +
+            "scid=06416400 log_level=info tunnel_forward=true cleanup=false send_dummy_byte=true " +
+            "send_device_meta=true send_frame_meta=true video=true video_codec=h264 video_bit_rate=2000000 " +
+            "max_fps=30 new_display=480x960/200 flex_display=true display_ime_policy=local " +
+            "audio=false control=true clipboard_autosync=false stay_awake=false power_off_on_close=false"
+        val server = instrumentation.uiAutomation.executeShellCommand(command)
+        val logs = thread(isDaemon = true, name = "fixture-server") {
+            ParcelFileDescriptor.AutoCloseInputStream(server).bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    Log.i("RemotePhoneProof", line)
+                    Regex("New display:.*id=([0-9]+)").find(line)?.let { display.set(it.groupValues[1].toInt()) }
+                }
+            }
+        }
+        return server to logs
+    }
+
+    private fun findVideo(node: View): SurfaceView? {
+        if (node is SurfaceView && node.width > 0 && node.holder.surface.isValid) return node
+        if (node is ViewGroup) {
+            for (i in 0 until node.childCount) findVideo(node.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    private fun sendGesture(view: SurfaceView, from: Float, to: Float) {
+        val started = SystemClock.uptimeMillis()
+        val activity = compose.activity
+        val position = IntArray(2)
+        fun send(action: Int, y: Float) = instrumentation.runOnMainSync {
+            view.getLocationInWindow(position)
+            val event = MotionEvent.obtain(started, SystemClock.uptimeMillis(), action,
+                position[0] + view.width / 2f, position[1] + view.height * y, 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                activity.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        send(MotionEvent.ACTION_DOWN, from)
+        if (from != to) repeat(18) {
+            SystemClock.sleep(16)
+            send(MotionEvent.ACTION_MOVE, from + (to - from) * (it + 1) / 18)
+        }
+        SystemClock.sleep(32)
+        send(MotionEvent.ACTION_UP, to)
+    }
+
+    private fun exerciseTunnel(profile: ScrcpyProfile, peer: HostedPhonePeer, display: AtomicInteger) {
+        val context = instrumentation.targetContext
+        val active = mutableStateOf(false)
+        val activity = compose.activity
+        compose.runOnUiThread {
+            activity.setContent {
+                RdpSyncTheme {
+                    if (active.value) ScrcpySessionRoute(profile.id, onExit = { active.value = false })
+                    else ScrcpyDetailRoute(profile.id, onBack = {}, onEdit = {}, onConnect = { active.value = true })
+                }
+            }
+        }
+        val connect = context.getString(R.string.scrcpy_connect_phone)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(connect).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(connect).performClick()
+        var surface: SurfaceView? = null
+        compose.waitUntil(20_000) {
+            peer.assertHealthy()
+            instrumentation.runOnMainSync { surface = findVideo(activity.window.decorView) }
+            display.get() > 0 && surface != null
+        }
+        val view = checkNotNull(surface)
+        val pkg = instrumentation.context.packageName
+        shell("am start -W --display " + display.get() + " -n $pkg/com.rdp.sync.RemoteTouchTarget")
+        fun expect(rgb: Int) = checkColor(view, rgb, peer::assertHealthy)
+        expect(Color.RED)
+        SystemClock.sleep(300)
+        sendGesture(view, .75f, .25f)
+        expect(Color.GREEN)
+        sendGesture(view, .25f, .75f)
+        expect(Color.BLUE)
+        // Withhold only video. A second gesture must still reach the peer while stale
+        // pixels remain on screen. Resume the same stream without reconnecting.
+        peer.pause = true
+        sendGesture(view, .5f, .5f)
+        assertTrue("Expected a held video frame", peer.videoPaused.await(5, TimeUnit.SECONDS))
+        sendGesture(view, .75f, .25f)
+        assertTrue("Touch blocked by video", peer.controlDuringPause.await(3, TimeUnit.SECONDS))
+        expect(Color.BLUE)
+        peer.pause = false
+        peer.videoResume.countDown()
+        expect(Color.GREEN)
+        repeat(4) {
+            sendGesture(view, .25f, .75f)
+            expect(Color.BLUE)
+            sendGesture(view, .75f, .25f)
+            expect(Color.GREEN)
+        }
+        sendGesture(view, .5f, .5f)
+        expect(Color.RED)
+        peer.assertHealthy()
+        Log.i("RemotePhoneProof", "SSH detail to live display: 11 drags, 2 taps, input during paused video, " +
+            "recovered without reconnect. Touch writes=" + peer.touches)
+    }
+
+    @Test fun sshDetailToLiveSessionSurvivesVideoPause() {
+        requireFixture()
+        val context = instrumentation.targetContext
+        val endpoint = SshEndpoint.of("127.0.0.1", 49214)
+        val pins = LocalSshHostPins(context)
+        val profiles = LocalScrcpyProfiles(context)
+        val credentials = LocalScrcpyCredentialStore(context)
+        val port = InstrumentationRegistry.getArguments().getString("phoneForwardPort")!!.toInt()
+        val profile = ScrcpyProfile(
+            name = "Hosted phone", adbPort = port,
+            sshHost = endpoint.host, sshPort = endpoint.port, sshUsername = "phone",
+            newDisplayEnabled = true, newDisplaySpec = "480x960/200", localImeTakeover = false,
+            audioEnabled = false, clipboardAutosync = false, stayAwake = false,
+            qualityPreset = ScrcpyQualityPreset.CUSTOM, maxFps = 30, videoBitRate = 2_000_000,
+        )
+        val (pin, login) = Socket().use { socket ->
+            socket.soTimeout = 5_000
+            socket.connect(InetSocketAddress("127.0.0.1", 49212), 5_000)
+            DataInputStream(socket.getInputStream()).use { it.readUTF() to it.readUTF().toByteArray() }
+        }
+        try {
+            check(pins.compareAndSet(endpoint, null, pin))
+            profiles.saveProfile(profile, standaloneAuth = SshAuth.Password(login), credentials = credentials)
+        } finally {
+            login.fill(0)
+        }
+        val display = AtomicInteger(-1)
+        val (server, logs) = startServer(display)
+        try {
+            HostedPhonePeer(waitForVideo(), connectSocket()).use { peer ->
+                try {
+                    exerciseTunnel(profile, peer, display)
+                } finally {
+                    compose.runOnUiThread { compose.activity.setContent {} }
+                    compose.waitForIdle()
+                }
+            }
+        } finally {
+            profiles.removeProfile(profile.id, credentials)
+            logs.join(2_000)
+            server.close()
+        }
+    }
+
     @Test fun realH264DragTapRefreshAndRotate() {
         requireFixture()
         lateinit var view: SurfaceView
@@ -170,24 +349,11 @@ class RemotePhonePlaybackTest {
         }
         compose.waitForIdle()
         compose.waitUntil(5_000) { view.holder.surface.isValid && view.width > 0 }
-        val command = "env CLASSPATH=/data/local/tmp/rdpsync-ci.jar app_process / com.genymobile.scrcpy.Server 5.1 " +
-            "scid=06416400 log_level=info tunnel_forward=true cleanup=false send_dummy_byte=true " +
-            "send_device_meta=true send_frame_meta=true video=true video_codec=h264 video_bit_rate=2000000 " +
-            "max_fps=30 new_display=480x960/200 flex_display=true display_ime_policy=local " +
-            "audio=false control=true clipboard_autosync=false stay_awake=false power_off_on_close=false"
-        val server = instrumentation.uiAutomation.executeShellCommand(command)
         val display = AtomicInteger(-1)
         val outputs = AtomicInteger()
         val errors = AtomicReference<Throwable?>(null)
         val sessions = CopyOnWriteArrayList<Pair<Int, Int>>()
-        val logs = thread(isDaemon = true, name = "fixture-server") {
-            ParcelFileDescriptor.AutoCloseInputStream(server).bufferedReader().useLines { lines ->
-                lines.forEach { line ->
-                    Log.i("RemotePhoneProof", line)
-                    Regex("New display:.*id=([0-9]+)").find(line)?.let { display.set(it.groupValues[1].toInt()) }
-                }
-            }
-        }
+        val (server, logs) = startServer(display)
         val decoder = ScrcpyVideoDecoder(ScrcpyCodecIds.H264,
             onFrameRendered = { outputs.incrementAndGet() },
             onReferencesLost = { errors.compareAndSet(null, AssertionError("Lost H.264 references")) })
@@ -219,20 +385,10 @@ class RemotePhonePlaybackTest {
                         val pkg = instrumentation.context.packageName
                         val start = shell("am start -W --display " + display.get() + " -n $pkg/com.rdp.sync.RemoteTouchTarget")
                         Log.i("RemotePhoneProof", "target $start")
-                        fun expectColor(expected: Int) {
-                            val end = SystemClock.elapsedRealtime() + 8_000L
-                            var color = Color.BLACK
-                            while (SystemClock.elapsedRealtime() < end) {
-                                errors.get()?.let { throw it }
-                                if (outputs.get() > 0) color = centerColor(view)
-                                if (Color.red(color) / 160 == Color.red(expected) / 160 &&
-                                    Color.green(color) / 160 == Color.green(expected) / 160 &&
-                                    Color.blue(color) / 160 == Color.blue(expected) / 160) return
-                                SystemClock.sleep(60)
-                            }
-                            fail("Expected $expected, saw $color, sessions=$sessions, outputs=" + outputs.get())
-                        }
-                        fun gesture(up: Boolean, tap: Boolean = false) {
+                        fun expectColor(expected: Int) = checkColor(view, expected) {
+                        errors.get()?.let { throw it }
+                    }
+                    fun gesture(up: Boolean, tap: Boolean = false) {
                             val (w, h) = sessions.last()
                             val y0 = if (up) h * 3 / 4 else h / 4
                             val y1 = h - y0
