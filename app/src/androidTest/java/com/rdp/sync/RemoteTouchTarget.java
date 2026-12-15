@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -23,6 +24,8 @@ public final class RemoteTouchTarget extends Activity {
         private float startY;
         private float currentY;
         private int moves;
+        private int finished;
+        private int drawn;
 
         Target(Context context) {
             super(context);
@@ -31,6 +34,10 @@ public final class RemoteTouchTarget extends Activity {
 
         @Override protected void onDraw(Canvas canvas) {
             canvas.drawColor(color);
+            if (drawn != finished) {
+                drawn = finished;
+                Log.i("RemotePhoneProof", "target draw #" + drawn + " color=" + Integer.toHexString(color));
+            }
             canvas.drawCircle(getWidth() * .2f, currentY, 22, brush);
         }
 
@@ -38,6 +45,7 @@ public final class RemoteTouchTarget extends Activity {
             currentY = event.getY();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    Log.i("RemotePhoneProof", "target down #" + (finished + 1));
                     startY = currentY;
                     moves = 0;
                     break;
@@ -50,6 +58,8 @@ public final class RemoteTouchTarget extends Activity {
                     } else if (Math.abs(startY - currentY) < 10) {
                         color = Color.RED;
                     }
+                    Log.i("RemotePhoneProof", "target up #" + (++finished) + " moves=" + moves
+                            + " color=" + Integer.toHexString(color));
                     break;
                 case MotionEvent.ACTION_CANCEL:
                     color = Color.BLACK;

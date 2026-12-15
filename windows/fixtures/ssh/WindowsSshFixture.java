@@ -83,7 +83,8 @@ public class WindowsSshFixture {
         String secret = UUID.randomUUID().toString();
         var attempts = new AtomicInteger();
         var phoneSessions = new AtomicInteger();
-        int phonePort = android ? Integer.parseInt(System.getenv("RDPSYNC_PHONE_FORWARD_PORT")) : -1;
+        int phonePort = Integer.parseInt(System.getenv(android ? "RDPSYNC_PHONE_FORWARD_PORT" : "RDPSYNC_TEST_PHONE_PORT"));
+        require(phonePort > 0 && phonePort <= 65535, "local phone fixture port");
         var receipt = new CompletableFuture<Boolean>();
         Path root = Files.createTempDirectory("rdpsync-home-");
         Path sample = Files.writeString(root.resolve("roundtrip.txt"), "hello", StandardCharsets.UTF_8);
@@ -94,21 +95,19 @@ public class WindowsSshFixture {
             peer.setFileSystemFactory(new VirtualFileSystemFactory(root));
             peer.setSubsystemFactories(List.of(new SftpSubsystemFactory.Builder().build()));
             peer.setPasswordAuthenticator((user, password, session) -> {
-                if (android && user.equals("phone") && secret.equals(password)) {
+                if (user.equals("phone") && secret.equals(password)) {
                     phoneSessions.incrementAndGet();
                     return true;
                 }
                 attempts.incrementAndGet();
                 return user.equals("fixture") && secret.equals(password);
             });
-            if (android) {
-                peer.setForwardingFilter(new StaticDecisionForwardingFilter(false) {
-                    @Override public boolean canConnect(Type type, SshdSocketAddress address, Session session) {
-                        return type == Type.Direct && "phone".equals(session.getUsername())
-                                && "127.0.0.1".equals(address.getHostName()) && address.getPort() == phonePort;
-                    }
-                });
-            }
+            peer.setForwardingFilter(new StaticDecisionForwardingFilter(false) {
+                @Override public boolean canConnect(Type type, SshdSocketAddress address, Session session) {
+                    return type == Type.Direct && "phone".equals(session.getUsername())
+                            && "127.0.0.1".equals(address.getHostName()) && address.getPort() == phonePort;
+                }
+            });
             peer.setShellFactory(channel -> new Probe(receipt));
             peer.start();
             String pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.getPublic());
@@ -131,6 +130,7 @@ public class WindowsSshFixture {
             try {
                 require(process.waitFor(180, TimeUnit.SECONDS), "desktop timeout");
                 require(process.exitValue() == 0, "desktop report");
+                require(phoneSessions.get() == 1, "one desktop phone SSH connection");
                 checkPeer(receipt, attempts, root, sample);
             } finally {
                 if (process.isAlive()) process.destroyForcibly().waitFor();

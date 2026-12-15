@@ -179,7 +179,8 @@ def verify_xml(out, layout):
                           'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
                           'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
     assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found
-    assert sorted(phone_checks) == ['keyboardKeepsVideoSizeAndPansOnlyCoveredTarget',
+    assert sorted(phone_checks) == ['customQualityStaysOnDetailsAndKeepsExactRates',
+                                    'keyboardKeepsVideoSizeAndPansOnlyCoveredTarget',
                                     'realH264DragTapRefreshAndRotate',
                                     'sshDetailToLiveSessionSurvivesVideoPause'], phone_checks
     (out / 'verified-remote-phone.json').write_text(json.dumps({'methods': phone_checks, 'layout': layout}, indent=2))

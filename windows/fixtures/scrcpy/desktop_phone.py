@@ -64,7 +64,7 @@ def segments(data):
     assert offset == len(data)
 
 
-def stream_video(send, client, done):
+def stream_video(send, client, done, ready, held, released):
     # Materialize each Session before scheduling the next one.
     data = (Path(os.environ["RUNNER_TEMP"]) / "rdpsync-remote-video.bin").read_bytes()
     groups = list(segments(data))
@@ -82,16 +82,24 @@ def stream_video(send, client, done):
             if count % 3 == 0:
                 send(b"WRTE", client, batch)
                 batch.clear()
+                if count == 3:
+                    ready[index].set()
+                if index == 1 and count == 12:
+                    # Keep the same SSH transport open. Release this burst only once the
+                    # WPF client has sent the entire drag, including a translated UP.
+                    held.set()
+                    assert released.wait(4), "Control blocked by missing video"
                 time.sleep(max(0, start + count / 30 - time.monotonic()))
         assert count == 60 and not batch
     done.set()
 
 
-def drive_mouse(done):
-    # Begin only after the first decoded pictures have reached the WPF compositor.
-    for index in range(4):
-        if done.wait(.78 if index == 0 else 1.35):
-            break
+def drive_mouse(ready, held):
+    for index, event in enumerate(ready):
+        assert event.wait(8), "Missing H.264 session"
+        if index == 1:
+            assert held.wait(3)
+        time.sleep(.78 if index == 0 else .48)
         gesture(True)
         gesture(False)
 
@@ -110,6 +118,9 @@ def run_peer(listener, report):
         peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         write = threading.Lock()
         done = threading.Event()
+        ready = [threading.Event() for _ in range(4)]
+        held = threading.Event()
+        released = threading.Event()
         failures = []
         workers = []
         streams = {}
@@ -163,8 +174,8 @@ def run_peer(listener, report):
                         else:
                             assert control is None
                             control = client
-                            worker(stream_video, send, video, done)
-                            worker(drive_mouse, done)
+                            worker(stream_video, send, video, done, ready, held, released)
+                            worker(drive_mouse, ready, held)
                     else:
                         assert dest == b"sync:"
                 elif code == b"WRTE":
@@ -192,6 +203,8 @@ def run_peer(listener, report):
                                 if len(path) > 2:
                                     assert path[0] - y / h > .25
                                     drags.append([w, h, len(path) + 1])
+                                    if len(drags) == 2 and held.is_set():
+                                        released.set()
                                 else:
                                     taps.append([w, h])
                                 path.clear()
@@ -203,10 +216,11 @@ def run_peer(listener, report):
             pass
         for t in workers:
             t.join(2)
-        result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures)
+        result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
+                      control_during_pause=released.is_set())
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
-        assert done.is_set() and not failures and not path and not touch
+        assert done.is_set() and released.is_set() and not failures and not path and not touch
         assert len(drags) == 4 and len(taps) == 4
         assert [d[:2] for d in drags] == taps == [[480, 968], [480, 968], [816, 544], [480, 968]]
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync
 
+import android.util.Log
 import com.rdp.sync.scrcpy.adb.AdbMessage
 import com.rdp.sync.scrcpy.adb.AdbProtocol
 import com.rdp.sync.scrcpy.protocol.ScrcpyServerOptions
@@ -32,6 +33,11 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
     val controlDuringPause = CountDownLatch(1)
     @Volatile var pause = false
     @Volatile var touches = 0
+        private set
+
+    @Volatile var gestures = 0
+        private set
+    @Volatile var videoReads = 0
         private set
 
     private val server = launch("hosted-adb") {
@@ -85,6 +91,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                         while (!stopped) {
                                             val n = video.getInputStream().read(buf)
                                             if (n < 0) throw EOFException()
+                                            videoReads++
                                             if (pause) {
                                                 videoPaused.countDown()
                                                 check(videoResume.await(10, java.util.concurrent.TimeUnit.SECONDS))
@@ -100,9 +107,23 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                     AdbProtocol.A_WRTE -> {
                         if (id == controlId) {
                             control.getOutputStream().write(bytes)
-                            if (bytes.firstOrNull()?.toInt() == 2) {
-                                touches++
-                                if (pause && videoPaused.count == 0L) controlDuringPause.countDown()
+                            // The fixture only sends touch packets and refresh requests.
+                            val batch = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+                            while (batch.hasRemaining()) {
+                                when (val type = batch.get().toInt()) {
+                                    2 -> {
+                                        val action = batch.get().toInt()
+                                        batch.position(batch.position() + 30)
+                                        touches++
+                                        if (action == 1) {
+                                            gestures++
+                                            Log.i("RemotePhoneProof", "tunnel up #$gestures after $touches packets, $videoReads video reads")
+                                            if (pause && videoPaused.count == 0L && gestures == 4) controlDuringPause.countDown()
+                                        }
+                                    }
+                                    17 -> Log.i("RemotePhoneProof", "video reset")
+                                    else -> error("Unexpected remote phone message $type")
+                                }
                             }
                         } else if (id == syncId) {
                             request.write(bytes)
@@ -134,6 +155,9 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
             if (!stopped) fault.compareAndSet(null, ex)
         }
     }
+
+    /** After a failed pixel assertion, determine whether a fresh IDR reflects the gesture. */
+    fun diagnosticRefresh() { control.getOutputStream().write(17) }
 
     fun assertHealthy() { fault.get()?.let { throw it } }
 

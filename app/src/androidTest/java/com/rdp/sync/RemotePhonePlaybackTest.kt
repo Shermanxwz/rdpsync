@@ -29,6 +29,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -48,6 +50,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyPacket
 import com.rdp.sync.scrcpy.protocol.ScrcpyPacketReader
 import com.rdp.sync.ui.MainActivity
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
+import com.rdp.sync.ui.scrcpy.ScrcpyDetailScreen
 import com.rdp.sync.ui.scrcpy.ScrcpyDirectImeView
 import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
 import com.rdp.sync.ui.theme.RdpSyncTheme
@@ -79,6 +82,36 @@ class RemotePhonePlaybackTest {
     private fun requireFixture() {
         check(InstrumentationRegistry.getArguments().getString("disposableRemotePhone") == "true")
         check(shell("getprop ro.kernel.qemu") == "1")
+    }
+
+    @Test fun customQualityStaysOnDetailsAndKeepsExactRates() {
+        requireFixture()
+        val context = instrumentation.targetContext
+        val initial = ScrcpyProfile(name = "Test phone", qualityPreset = ScrcpyQualityPreset.CUSTOM,
+            maxFps = 30, videoBitRate = 2_500_001)
+        val profile = mutableStateOf(initial)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                RdpSyncTheme {
+                    ScrcpyDetailScreen(profile.value, onBack = {}, onEdit = { error("Unexpected navigation") },
+                        onConnect = {}, onUpdateProfile = { profile.value = it })
+                }
+            }
+        }
+        fun tapChoice(label: Int) {
+            compose.onNodeWithText(context.getString(label)).performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        tapChoice(R.string.scrcpy_label_quality)
+        tapChoice(R.string.scrcpy_quality_manual)
+        compose.onNodeWithText("2.500001").performScrollTo().performTextReplacement("1.75")
+        compose.onNodeWithText(context.getString(R.string.cancel)).performClick()
+        compose.runOnIdle { assertEquals(initial, profile.value) }
+        tapChoice(R.string.scrcpy_quality_manual)
+        compose.onNodeWithText("2.500001").performScrollTo().performTextReplacement("2,5")
+        compose.onNodeWithText(context.getString(R.string.save)).performClick()
+        compose.runOnIdle { assertEquals(initial.copy(videoBitRate = 2_500_000), profile.value) }
+        compose.onNodeWithText(context.getString(R.string.scrcpy_connect_phone)).assertExists()
     }
 
     @Test fun keyboardKeepsVideoSizeAndPansOnlyCoveredTarget() {
@@ -226,7 +259,7 @@ class RemotePhonePlaybackTest {
                 position[0] + view.width / 2f, position[1] + view.height * y, 0)
             try {
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
-                activity.dispatchTouchEvent(event)
+                check(activity.dispatchTouchEvent(event)) { "Gesture did not reach activity: $action" }
             } finally {
                 event.recycle()
             }
@@ -264,7 +297,22 @@ class RemotePhonePlaybackTest {
         val view = checkNotNull(surface)
         val pkg = instrumentation.context.packageName
         shell("am start -W --display " + display.get() + " -n $pkg/com.rdp.sync.RemoteTouchTarget")
-        fun expect(rgb: Int) = checkColor(view, rgb, peer::assertHealthy)
+        fun expect(rgb: Int) {
+            try {
+                checkColor(view, rgb, peer::assertHealthy)
+            } catch (mismatch: AssertionError) {
+                // This is diagnostics only. The original mismatch always fails the test.
+                if (!peer.pause) runCatching {
+                    peer.diagnosticRefresh()
+                    SystemClock.sleep(1_000L)
+                    Log.i("RemotePhoneProof", "After forced video refresh: " + Integer.toHexString(centerColor(view)))
+                }
+                throw mismatch
+            } finally {
+                Log.i("RemotePhoneProof", "client expecting " + Integer.toHexString(rgb) +
+                    ", completed gestures=" + peer.gestures + ", video reads=" + peer.videoReads)
+            }
+        }
         expect(Color.RED)
         SystemClock.sleep(300)
         sendGesture(view, .75f, .25f)
@@ -291,8 +339,9 @@ class RemotePhonePlaybackTest {
         sendGesture(view, .5f, .5f)
         expect(Color.RED)
         peer.assertHealthy()
+        assertEquals(13, peer.gestures)
         Log.i("RemotePhoneProof", "SSH detail to live display: 11 drags, 2 taps, input during paused video, " +
-            "recovered without reconnect. Touch writes=" + peer.touches)
+            "recovered without reconnect. Touch packets=" + peer.touches)
     }
 
     @Test fun sshDetailToLiveSessionSurvivesVideoPause() {
@@ -388,16 +437,17 @@ class RemotePhonePlaybackTest {
                         fun expectColor(expected: Int) = checkColor(view, expected) {
                         errors.get()?.let { throw it }
                     }
-                    fun gesture(up: Boolean, tap: Boolean = false) {
+                    fun gesture(up: Boolean, tap: Boolean = false, holdMs: Long = 0) {
                             val (w, h) = sessions.last()
-                            val y0 = if (up) h * 3 / 4 else h / 4
+                            val y0 = if (holdMs > 0) h / 2 else if (up) h * 3 / 4 else h / 4
                             val y1 = h - y0
                             fun touch(action: Int, y: Int) {
                                 dispatcher.enqueueTouch(action, 0, w / 2, y, w, h,
                                     if (action == MotionEvent.ACTION_UP) 0f else 1f)
                             }
                             touch(MotionEvent.ACTION_DOWN, y0)
-                            if (!tap) repeat(24) {
+                            if (holdMs > 0) SystemClock.sleep(holdMs)
+                        if (!tap) repeat(24) {
                                 touch(MotionEvent.ACTION_MOVE, y0 + (y1 - y0) * (it + 1) / 24)
                                 SystemClock.sleep(12)
                             }
@@ -411,6 +461,7 @@ class RemotePhonePlaybackTest {
                         dispatcher.enqueueResetVideo()
                         compose.waitUntil(10_000) { sessions.size > beforeRefresh }
                         gesture(true)
+                        gesture(true, tap = true, holdMs = 32)
                         dispatcher.enqueueResizeDisplay(960, 480)
                         compose.waitUntil(10_000) { sessions.last() == (960 to 480) }
                         expectColor(Color.RED)
@@ -418,7 +469,7 @@ class RemotePhonePlaybackTest {
                         gesture(false, tap = true)
                         assertTrue(outputs.get() >= 16)
                         assertNull(errors.get())
-                        Log.i("RemotePhoneProof", "13 drags, 2 taps, refresh, rotation: $sessions outputs=" + outputs.get())
+                        Log.i("RemotePhoneProof", "13 drags, 3 taps, refresh, rotation: $sessions outputs=" + outputs.get())
                     } finally {
                         dispatcher.close()
                         video.close()

@@ -53,6 +53,8 @@ namespace _1RM.Service.SelfTest
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             var testLogin = Guid.NewGuid().ToString("N");
+            // The terminal test consumes the same short-lived fixture login from the environment.
+            var phoneLogin = Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_LOGIN");
             using var webDavServer = new LocalWebDavTestServer("devuser", testLogin);
             const int rdpFixturePort = 33939;
 
@@ -659,8 +661,16 @@ namespace _1RM.Service.SelfTest
                            scrcpyAddWin.PanelManualSsh.Visibility == Visibility.Collapsed,
                            "New phone should start with a compact SSH selector and collapsed advanced options.");
                     CaptureWindowPng(scrcpyAddWin, Path.Combine(fullReportDir, "24a-scrcpy-add-modal-dark.png"));
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 1;
+                    Ensure(scrcpyAddWin.TxtName.Text == seededSsh[0].Name, "Missing suggested name.");
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 2;
+                    Ensure(scrcpyAddWin.TxtName.Text == seededSsh[1].Name, "Stale suggested name.");
+                    scrcpyAddWin.TxtName.Text = "My phone";
+                    scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 3;
+                    Ensure(scrcpyAddWin.TxtName.Text == "My phone", "Manually entered name changed.");
                     scrcpyAddWin.CmbDisplayMode.SelectedIndex = 2;
-                    Ensure(scrcpyAddWin.PanelDisplaySpec.IsVisible, "Custom virtual display must reveal its dimensions.");
+                    Ensure(scrcpyAddWin.PanelDisplaySpec.IsVisible && !scrcpyAddWin.PanelVideoAdvanced.IsVisible,
+                           "Custom virtual display must reveal only its dimensions.");
                     scrcpyAddWin.CmbDisplayMode.SelectedIndex = 1;
                     Ensure(!scrcpyAddWin.PanelDisplaySpec.IsVisible, "Fit mode must hide the fixed display size.");
                     scrcpyAddWin.CmbLinkedSsh.SelectedIndex = 0;
@@ -700,9 +710,18 @@ namespace _1RM.Service.SelfTest
                 // The hosted peer sends bursty H.264 and checks mouse packets from this exact executable.
                 Ensure(int.TryParse(Environment.GetEnvironmentVariable("RDPSYNC_TEST_PHONE_PORT"), out int phonePort)
                        && phonePort > 0 && phonePort <= 65535, "Missing disposable video peer.");
+                if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+                    !int.TryParse(Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_PORT"), out var sshPort) ||
+                    !Guid.TryParseExact(phoneLogin, "D", out _) ||
+                    Environment.GetEnvironmentVariable("RDPSYNC_FIXTURE_PIN") is not { Length: > 0 } phonePin)
+                    throw new InvalidDataException("Missing loopback phone tunnel.");
                 var livePhone = seededScrcpy[1] with
                 {
                     Name = "Loopback screen",
+                    ConnectionMode = ScrcpyConnectionMode.SshTunnel,
+                    SshHost = "127.0.0.1",
+                    SshPort = sshPort,
+                    SshUsername = "phone",
                     AdbHost = "127.0.0.1",
                     AdbPort = phonePort,
                     RemoteAdbHost = "127.0.0.1",
@@ -714,7 +733,8 @@ namespace _1RM.Service.SelfTest
                     AudioEnabled = false,
                     AdaptiveResolution = false,
                 };
-                steps.Add(await ExercisePhoneAsync(livePhone, fullReportDir));
+                steps.Add(await ExercisePhoneAsync(livePhone, fullReportDir, phoneLogin, phonePin));
+                phoneLogin = null;
 
                 // 26: Scrcpy Remote File Explorer (Dark)
                 using var previewController = new ScrcpySessionController();
@@ -819,9 +839,13 @@ namespace _1RM.Service.SelfTest
                 throw new InvalidOperationException("UI Self-Test Assertion Failed: " + message);
         }
 
-        private static async Task<JObject> ExercisePhoneAsync(ScrcpyProfile phone, string output)
+        private static async Task<JObject> ExercisePhoneAsync(ScrcpyProfile phone, string output,
+            string? login, string pin)
         {
-            var host = new ScrcpyTabHost(phone);
+            var host = new ScrcpyTabHost(phone, async token =>
+                await SshTunneledAdbTransport.ConnectAsync(
+                    "127.0.0.1", phone.SshPort, phone.SshUsername, login, null, null, pin,
+                    "127.0.0.1", phone.EffectiveAdbPort, ct: token).ConfigureAwait(false));
             var window = new Window
             {
                 Title = "RdpSync - hosted mobile display",
@@ -871,7 +895,7 @@ namespace _1RM.Service.SelfTest
                 return new JObject
                 {
                     ["step"] = "25a-remote-phone-playback", ["ok"] = true,
-                    ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
+                    ["transport"] = "SSH", ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
                 };
             }
             finally
