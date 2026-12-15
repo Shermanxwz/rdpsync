@@ -11,8 +11,8 @@ internal object ScrcpyEditorFocus {
     // Old ROMs dump the live EditorInfo. AOSP also keeps start/show rings, oldest first.
     // Filter on device before crossing the transport. Both clocks below are the phone's.
     const val QUERY = "date '+now=%Y-%m-%d %H:%M:%S.%N'; " +
-        "dumpsys input_method | sed '/mImeTrackerService#History:/q' | grep -oE '" +
-        "mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|" +
+        "dumpsys input_method | sed '/mImeTrackerService#History:/,\$ { /mIsInputViewShown=/!d; }' | grep -oE '" +
+        "mIsInputViewShown=(true|false)|mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|" +
         "mCurSeq=[0-9]+|m(Cur)?FocusedWindow=android.os.BinderProxy@[0-9a-fA-F]+|" +
         "StartInput #[0-9]+|SoftInputShowHide(History)? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
         "reason=[A-Z_]+|inputType=0x[0-9a-fA-F]+' | head -n 512"
@@ -33,13 +33,19 @@ internal object ScrcpyEditorFocus {
         val hasHistory: Boolean,
         val hidden: Boolean,
         val recentFocus: Boolean,
+        val inputViewVisible: Boolean?,
+        val focusOnNavigation: Boolean,
     ) {
+        // mInputShown means an IME was requested. It remains true even when
+        // Android correctly hides the soft input view for a hardware keyboard.
+        fun canTakeOver(verified: Boolean) = verified && inputViewVisible != true
+
         fun shouldOpen(before: Sample?, consumed: String?, policyHidden: Boolean): Boolean {
-            if (inputType == null || (hidden && !policyHidden)) return false
+            if (inputType == null || focusOnNavigation || (hidden && !policyHidden)) return false
             if (recentShow && requestId != consumed) return true
             // Some Android builds omit the visibility history or suppress requests
             // while a hard keyboard is attached. Require a new same-window focus.
-            if (hasHistory && !policyHidden) return false
+            if (hasHistory && (!policyHidden || !hidden)) return false
             return recentFocus && windowId != null && windowId == before?.windowId &&
                 sequence != null && sequence != before.sequence && before.inputType == null
         }
@@ -78,6 +84,12 @@ internal object ScrcpyEditorFocus {
             hasHistory = last != null,
             hidden = hidden,
             recentFocus = recent(focusTime) && "reason=CHECK_FOCUS" in start,
+            inputViewVisible = status.substringAfterLast("mIsInputViewShown=", "")
+                .substringBefore('\n').trim().toBooleanStrictOrNull(),
+            // A new screen may request its first field without an editor tap.
+            // A later explicit tap in the same editor still has a fresh show time.
+            focusOnNavigation = recent(focusTime) && "reason=WINDOW_FOCUS_GAIN" in start &&
+                (time == null || Duration.between(focusTime, time).toMillis() < 100L),
         )
     }
 

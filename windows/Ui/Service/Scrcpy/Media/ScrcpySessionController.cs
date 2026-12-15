@@ -301,7 +301,7 @@ public sealed class ScrcpySessionController : IDisposable
                     _keyboard ??= new ScrcpyRemoteKeyboard(
                         command => KeyboardShellAsync(adb, usb, serial, command),
                         () => NoticeRaised?.Invoke(LocalImeTakeover ? "本机输入已开启，设备未允许隐藏远端键盘。" : "请轻点被控端输入框以显示键盘。"),
-                        () => ScrcpyImeLease.OpenAsync(adb, usb, serial,
+                        hardware => ScrcpyImeLease.OpenAsync(adb, usb, serial, hardware,
                             () => NoticeRaised?.Invoke("与被控端的键盘控制连接已中断。")));
                     _ = _keyboard.Update(LocalImeTakeover, UhidAvailable ? _controlDispatcher.EnqueueControl : null);
                 }
@@ -716,7 +716,7 @@ public sealed class ScrcpySessionController : IDisposable
         _composing = active;
     }
 
-    private bool Editing => _composing ||
+    private bool Editing => _composing || _keyboard?.Transitioning == true ||
         Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastEditingTicks)).TotalMilliseconds < 1200;
 
     private void MarkUserInteraction() =>

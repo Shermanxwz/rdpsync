@@ -277,8 +277,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     adbClient = client
                     fun script(name: String) = appContext.assets.open("phone-input/$name.sh").bufferedReader().use { it.readText() }
                     remoteImeSetting = ScrcpyRemoteImeSetting(
-                        acquire = {
-                            val link = client.openStream("shell:" + script("lease"), timeoutMs = 4_000L)
+                        acquire = { hardware ->
+                            val mode = if (hardware) 1 else 0
+                            val link = client.openStream("shell:rdpsync_hardware=$mode\n" + script("lease"), timeoutMs = 4_000L)
                             ScrcpyImeLease(link, scope) {
                                 if (client === adbClient) keyboardSuppressed = false
                             }
@@ -287,7 +288,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             val result = client.execShell(script("show"), timeoutMs = 2_500L)
                             check(result.trim() == "OK")
                         },
-                    ) { command -> client.execShell(command, timeoutMs = 2_500L) }
+                    )
                 }
                 client.connect(
                     onAwaitingDeviceAuth = {
@@ -668,6 +669,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 videoDecoder = null
                 protocolSession = null
                 imeUhidKeyboardRegistered = false
+                keyboardSuppressed = false
                 touching.set(0)
                 currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
                 windowFramesRendered.set(0)
@@ -917,7 +919,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         composing = active
     }
 
-    private fun editing(now: Long) = composing || now - lastEditingMs.get() < 1_200L
+    private fun editing(now: Long) = composing || keyboardSyncJob?.isActive == true ||
+        tapProbeJob?.isActive == true || now - lastEditingMs.get() < 1_200L
 
     fun sendTextOrUnicode(text: String) {
         if (text.isEmpty()) return
@@ -998,25 +1001,44 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val id = tapNumber
         val started = SystemClock.elapsedRealtime()
         tapProbeJob = scope.launch {
-            // One bounded query after UP, never poll navigation or block the control queue.
-            delay(145L)
-            val out = runCatching {
-                client.execShell(ScrcpyEditorFocus.QUERY, timeoutMs = 1_300L)
-            }.getOrNull() ?: return@launch
-            val age = SystemClock.elapsedRealtime() - started
-            val sample = ScrcpyEditorFocus.sample(out, (age + 120L).coerceAtMost(900L))
-            synchronized(this@ScrcpySessionController) {
-                if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
-                    age > 1_400L || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
-                val open = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed && !imeUhidKeyboardRegistered)
-                previousEditor = sample
-                lastShowId = sample.requestId ?: lastShowId
-                if (open) {
-                    lastEditorTap = started to anchor
-                    _keyboardAction.value = KeyboardAction(id, sample.inputType, anchor)
-                } else if (localEditorOpen && (sample.hidden || sample.inputType == null && sample.sequence != null)) {
-                    _keyboardAction.value = KeyboardAction(id, null, anchor)
+            // Only a completed tap can start a probe. Start it in parallel with
+            // keyboard registration. A slow reply cannot reopen an old editor.
+            delay(105L)
+            for (attempt in 0..1) {
+                val out = runCatching {
+                    client.execShell(ScrcpyEditorFocus.QUERY, timeoutMs = 1_300L)
+                }.getOrNull() ?: return@launch
+                val age = SystemClock.elapsedRealtime() - started
+                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(1_000L))
+                if (sample.inputType != null) keyboardSyncJob?.join()
+                val retry = synchronized(this@ScrcpySessionController) {
+                    if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
+                        SystemClock.elapsedRealtime() - started > 1_700L ||
+                        _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
+                    val intent = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed)
+                    val open = intent && sample.canTakeOver(keyboardSuppressed)
+                    if (attempt == 0 && !open && age < 850L && sample.inputType != null &&
+                        !sample.focusOnNavigation && (intent || sample.recentFocus && !sample.recentShow)
+                    ) {
+                        true // InputReader or the IME may still be finishing the transition.
+                    } else {
+                        val previous = previousEditor
+                        previousEditor = sample
+                        lastShowId = sample.requestId ?: lastShowId
+                        if (open) {
+                            lastEditorTap = started to anchor
+                            _keyboardAction.value = KeyboardAction(id, sample.inputType, anchor)
+                        } else if (localEditorOpen && (sample.hidden || sample.inputViewVisible == true ||
+                                sample.inputType == null && sample.sequence != null ||
+                                previous?.windowId != null && sample.windowId != null && previous.windowId != sample.windowId)
+                        ) {
+                            _keyboardAction.value = KeyboardAction(id, null, anchor)
+                        }
+                        false
+                    }
                 }
+                if (!retry) break
+                delay(160L)
             }
         }
     }
@@ -1024,6 +1046,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Synchronized internal fun acceptKeyboardAction(action: KeyboardAction): Boolean {
         if (!_keyboardAction.compareAndSet(action, null) || action.tap != tapNumber ||
             !localImeRequested || closed.get() || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return false
+        if (action.type != null && !keyboardSuppressed) return false
         localEditorOpen = action.type != null
         _uiState.update { it.copy(remoteInputAnchor = action.anchor.takeIf { localEditorOpen }) }
         return true
@@ -1052,6 +1075,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val setting = remoteImeSetting ?: return
         val session = protocolSession
         val requested = localImeRequested
+        keyboardSuppressed = false
         setting.request(requested, useSoftware = !uhidAllowed, reveal = reveal)
         keyboardSyncJob = scope.launch {
             val applied = syncKeyboardSetting(setting)
@@ -1069,7 +1093,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private fun syncKeyboardSetting(setting: ScrcpyRemoteImeSetting): Boolean {
         return try {
             setting.reconcile()
-            true
         } catch (_: Exception) {
             // The ADB client may already be closed. Do not abort teardown or playback.
             android.util.Log.w("Scrcpy", "Remote keyboard preference unavailable")

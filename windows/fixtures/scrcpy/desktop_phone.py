@@ -198,18 +198,16 @@ def run_peer(listener, report):
                     if dest.startswith(b"shell:"):
                         if b"app_process" in dest:
                             continue
+                        if dest.startswith(b"shell:rdpsync_hardware="):
+                            assert dest.startswith(b"shell:rdpsync_hardware=1\n")
+                            assert b"dumpsys input " in dest and b"KeyboardType:" in dest
+                            assert ime[-1] == 1
+                            ime.append(0)
+                            send(b"WRTE", client, b"R")
+                            continue
                         if b"key=show_ime_with_hard_keyboard" in dest:
                             requests.append(ime[-1])
                             send(b"WRTE", client, b"OK")
-                            send(b"CLSE", client)
-                            continue
-                        if dest.startswith(b"shell:settings "):
-                            key = b"secure show_ime_with_hard_keyboard"
-                            if dest == b"shell:settings get " + key:
-                                send(b"WRTE", client, str(ime[-1]).encode())
-                            else:
-                                assert dest in (b"shell:settings put " + key + b" 0", b"shell:settings put " + key + b" 1")
-                                ime.append(int(dest[-1:]))
                             send(b"CLSE", client)
                             continue
                         response = SHA + b"\n" if b"sha256sum" in dest else (
@@ -233,6 +231,15 @@ def run_peer(listener, report):
                         receipts.put((time.monotonic() + .085, client))
                     else:
                         send(b"OKAY", client)
+                    if streams[client].startswith(b"shell:rdpsync_hardware="):
+                        assert data in (b"stop\n", b"keep\n", b"verify\n")
+                        if data == b"stop\n":
+                            ime.append(1)
+                            send(b"WRTE", client, b"D")
+                            send(b"CLSE", client)
+                        else:
+                            send(b"WRTE", client, b"R")
+                        continue
                     if streams[client] == b"sync:":
                         stat.extend(data)
                         if len(stat) >= 8 and len(stat) >= 8 + struct.unpack_from("<I", stat, 4)[0]:

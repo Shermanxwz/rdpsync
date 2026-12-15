@@ -41,6 +41,25 @@ class ScrcpyEditorFocusTest {
         )) assertFalse(stale, ScrcpyEditorFocus.sample(stale, 350).shouldOpen(null, null, false))
     }
 
+    @Test fun aShowRequestIsNotTheVisibilityOfTheRemoteKeyboard() {
+        val hidden = ScrcpyEditorFocus.sample(live + "\nmIsInputViewShown=false", 320)
+        assertTrue(hidden.shouldOpen(null, null, true))
+        assertTrue(hidden.canTakeOver(true))
+        assertFalse(hidden.canTakeOver(false))
+        val visible = ScrcpyEditorFocus.sample(live + "\nmIsInputViewShown=true", 320)
+        assertFalse(visible.canTakeOver(true))
+        assertFalse(visible.canTakeOver(false))
+        assertTrue(ScrcpyEditorFocus.sample(live, 320).canTakeOver(true))
+    }
+
+    @Test fun ignoreAutomaticFirstFieldButAllowLaterExplicitTapInThatWindow() {
+        val launch = live.replace("reason=CHECK_FOCUS", "reason=WINDOW_FOCUS_GAIN")
+        assertFalse(ScrcpyEditorFocus.sample(launch, 350).shouldOpen(null, null, true))
+        val entered = launch.replace("12:00:00.121", "11:59:59.121")
+        assertTrue(ScrcpyEditorFocus.sample(entered, 350).shouldOpen(null, null, true))
+        assertFalse(ScrcpyEditorFocus.sample(entered, 350).shouldOpen(null, "4", true))
+    }
+
     @Test fun missingShowHistoryNeedsSameWindowAndAFreshFocusTransition() {
         val sample = ScrcpyEditorFocus.sample(live.substringBefore("SoftInputShowHideHistory"), 350)
         assertFalse(sample.shouldOpen(null, null, false))

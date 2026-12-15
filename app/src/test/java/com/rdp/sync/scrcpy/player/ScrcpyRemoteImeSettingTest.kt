@@ -3,110 +3,93 @@ package com.rdp.sync.scrcpy.player
 
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
 class ScrcpyRemoteImeSettingTest {
-    private val get = "settings get secure show_ime_with_hard_keyboard"
-    private val put = "settings put secure show_ime_with_hard_keyboard"
-    private val delete = "settings delete secure show_ime_with_hard_keyboard"
-
-    @Test fun noHardwareLeaseIsReleasedBeforeOneExplicitShowAndNeverShownOnDisconnect() {
-        val seen = mutableListOf<String>()
-        val mode = ScrcpyRemoteImeSetting(
-            acquire = { seen += "lease"; java.io.Closeable { seen += "release" } },
-            show = { seen += "reveal" },
-        ) { error("Software-only takeover should not change hard keyboard preferences") }
-        mode.request(false)
-        mode.reconcile()
-        mode.request(true, useSoftware = true)
-        mode.reconcile()
-        mode.reconcile()
-        mode.request(false, reveal = true)
-        mode.reconcile()
-        mode.reconcile()
-        mode.request(true, useSoftware = true)
-        mode.reconcile()
-        mode.retire()
-        mode.reconcile()
-        assertEquals(listOf("lease", "release", "reveal", "lease", "release"), seen)
+    private class Lease(private val events: MutableList<String>) : RemoteKeyboardLease {
+        override var active = true
+        var failed = false
+        override fun verify() {
+            events.add("verify")
+            if (failed) throw IOException()
+        }
+        override fun close() {
+            events.add("release")
+            active = false
+        }
     }
 
-    @Test fun neverWriteWhenNoChangeOrUnknownSetting() {
-        for (initial in listOf("0", "", "Permission denied")) {
+    @Test fun verifyReplacementAndOnlyShowRemoteOnExplicitRequest() {
+        for (software in listOf(false, true)) {
             val seen = mutableListOf<String>()
-            val mode = ScrcpyRemoteImeSetting { seen.add(it); initial }
+            val mode = ScrcpyRemoteImeSetting({ hardware ->
+                assertEquals(!software, hardware)
+                seen.add("lease")
+                Lease(seen)
+            }, { seen.add("show") })
             mode.request(false)
             mode.reconcile()
-            assertTrue(seen.isEmpty())
-            mode.request(true)
-            if (initial == "0") mode.reconcile()
-            else assertThrows(IOException::class.java) { mode.reconcile() }
-            mode.retire()
+            mode.request(true, software)
+            assertTrue(mode.reconcile())
             mode.reconcile()
-            assertEquals(listOf(get), seen)
+            mode.request(false, reveal = true)
+            mode.request(true, software)
+            mode.reconcile()
+            mode.request(false, reveal = true)
+            mode.reconcile()
+            mode.reconcile()
+            mode.request(true, software)
+            mode.reconcile()
+            mode.retire()
+            assertFalse(mode.reconcile())
+            val expected = mutableListOf("lease")
+            if (!software) expected.add("verify")
+            assertEquals(expected + listOf("release", "show", "lease", "release"), seen)
         }
     }
 
-    @Test fun keepOneOriginalPerConnectionAcrossRestartsAndRapidToggles() {
-        for (initial in listOf("1", "null")) {
-            val seen = mutableListOf<String>()
-            val mode = ScrcpyRemoteImeSetting {
-                seen.add(it)
-                if (it == get) initial else ""
-            }
-            mode.request(true)
-            mode.reconcile()
-            mode.request(false)
-            mode.request(true)
-            mode.reconcile()
-            mode.reconcile()
-            mode.request(false)
-            mode.reconcile()
-            mode.retire()
-            mode.reconcile()
-            assertEquals(listOf(get, "$put 0", if (initial == "1") "$put 1" else delete), seen)
-        }
-    }
-
-    @Test fun closingDuringSlowReadCannotApplyLateChange() {
-        val started = CountDownLatch(1)
-        val gate = CountDownLatch(1)
-        val mode = ScrcpyRemoteImeSetting {
-            assertEquals(get, it)
-            started.countDown()
-            assertTrue(gate.await(3, TimeUnit.SECONDS))
-            "1"
-        }
-        mode.request(true)
-        val work = FutureTask { mode.reconcile() }
-        Thread(work).start()
-        assertTrue(started.await(2, TimeUnit.SECONDS))
-        try {
-            mode.retire()
-        } finally {
-            gate.countDown()
-        }
-        work.get(4, TimeUnit.SECONDS)
-        mode.reconcile()
-    }
-
-    @Test fun aTimedOutWriteStillRestoresOnExit() {
+    @Test fun noFalseSuccessOnRejectionAndRetryAfterLoss() {
         val seen = mutableListOf<String>()
-        val mode = ScrcpyRemoteImeSetting {
-            seen.add(it)
-            when (it) {
-                get -> "1"
-                "$put 0" -> throw IOException("Late response")
-                else -> ""
-            }
-        }
+        var attempt = 0
+        lateinit var acquired: Lease
+        val mode = ScrcpyRemoteImeSetting({
+            if (++attempt == 1) throw IOException()
+            Lease(seen).also { acquired = it }
+        }, { fail() })
         mode.request(true)
         assertThrows(IOException::class.java) { mode.reconcile() }
+        assertTrue(mode.reconcile())
+        acquired.failed = true
+        mode.request(true)
+        assertTrue(mode.reconcile())
+        acquired.active = false
+        assertTrue(mode.reconcile())
+        assertEquals(4, attempt)
+        assertEquals(listOf("verify", "release", "release"), seen)
         mode.retire()
+        assertFalse(mode.reconcile())
+    }
+
+    @Test fun disconnectDuringSlowRegistrationImmediatelyReleasesIt() {
+        val seen = mutableListOf<String>()
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val mode = ScrcpyRemoteImeSetting({
+            started.countDown()
+            assertTrue(gate.await(3, TimeUnit.SECONDS))
+            Lease(seen)
+        }, { fail() })
+        mode.request(true)
+        val work = FutureTask<Boolean> { mode.reconcile() }
+        Thread(work).start()
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        mode.retire()
+        gate.countDown()
+        assertFalse(work.get(4, TimeUnit.SECONDS))
         mode.reconcile()
-        assertEquals(listOf(get, "$put 0", "$put 1"), seen)
+        assertEquals(listOf("release"), seen)
     }
 }

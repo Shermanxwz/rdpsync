@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using _1RM.Service.Scrcpy.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -12,7 +12,11 @@ namespace RdpSync.Tests;
 [TestClass]
 public sealed class ScrcpyRemoteKeyboardTests
 {
-    private const string Key = "secure show_ime_with_hard_keyboard";
+    private static ScrcpyImeLease Lease(MemoryStream output, string replies = "RD")
+    {
+        var input = new MemoryStream(Encoding.ASCII.GetBytes(replies));
+        return new ScrcpyImeLease(input, input, output, () => Assert.Fail());
+    }
 
     [TestMethod]
     public async Task SoftwareControlReleasesBeforeExplicitRequestAndRestoresOnExit()
@@ -22,16 +26,16 @@ public sealed class ScrcpyRemoteKeyboardTests
         var keyboard = new ScrcpyRemoteKeyboard(command =>
         {
             StringAssert.Contains(command, "key=show_ime_with_hard_keyboard");
-            Assert.AreEqual("stop\n", System.Text.Encoding.ASCII.GetString(outputs[0].ToArray()));
+            Assert.AreEqual("stop\n", Encoding.ASCII.GetString(outputs[0].ToArray()));
             events.Add("show");
             return Task.FromResult("OK");
-        }, () => Assert.Fail("Unexpected keyboard failure"), () =>
+        }, () => Assert.Fail("Unexpected keyboard failure"), hardware =>
         {
+            Assert.IsFalse(hardware);
             events.Add("lease");
             var wire = new MemoryStream();
             outputs.Add(wire);
-            var input = new MemoryStream("RD"u8.ToArray());
-            return Task.FromResult<IDisposable>(new ScrcpyImeLease(input, input, wire, () => Assert.Fail()));
+            return Task.FromResult(Lease(wire));
         });
         await keyboard.Update(false, null);
         await keyboard.Update(true, null);
@@ -41,79 +45,73 @@ public sealed class ScrcpyRemoteKeyboardTests
         await keyboard.Update(true, null);
         await keyboard.Retire();
         CollectionAssert.AreEqual(new[] { "lease", "show", "lease" }, events);
-        Assert.AreEqual("stop\n", System.Text.Encoding.ASCII.GetString(outputs[1].ToArray()));
+        Assert.AreEqual("stop\n", Encoding.ASCII.GetString(outputs[1].ToArray()));
         StringAssert.Contains(ScrcpyImeLease.Script("lease"), "trap restore EXIT");
     }
 
     [TestMethod]
-    public async Task ReattachOnNewStreamOnlyAndRestoreExactlyOnce()
+    public async Task ReattachAndVerifyReplacementStreamWithoutRepeatedSettingChanges()
     {
-        foreach (var original in new[] { "1", "0", "null" })
-        {
-            var calls = new List<string>();
-            var packets = new List<int>();
-            var keyboard = new ScrcpyRemoteKeyboard(command =>
+        var wire = new MemoryStream();
+        var packets = new List<int>();
+        var acquisitions = 0;
+        var keyboard = new ScrcpyRemoteKeyboard(_ => throw new InvalidOperationException(),
+            () => Assert.Fail("Unexpected keyboard failure"), hardware =>
             {
-                calls.Add(command);
-                return Task.FromResult(command.StartsWith("settings get ", StringComparison.Ordinal) ? original : "");
-            }, () => Assert.Fail("unexpected setting failure"));
-            Func<byte[], bool> first = b => { packets.Add(b[0]); return true; };
-            Func<byte[], bool> second = b => { packets.Add(b[0]); return true; };
-            await keyboard.Update(true, first);
-            await keyboard.Update(true, first);
-            await keyboard.Update(true, second);
-            await keyboard.Update(false, second);
-            await keyboard.Retire();
-            await keyboard.Update(true, second);
-            CollectionAssert.AreEqual(new[] { 12, 12, 14 }, packets);
-            var expected = new List<string> { $"settings get {Key}" };
-            if (original != "0")
-            {
-                expected.Add($"settings put {Key} 0");
-                expected.Add(original == "1" ? $"settings put {Key} 1" : $"settings delete {Key}");
-            }
-            CollectionAssert.AreEqual(expected, calls);
-        }
+                Assert.IsTrue(hardware);
+                acquisitions++;
+                return Task.FromResult(Lease(wire, "RRD"));
+            });
+        Func<byte[], bool> first = b => { packets.Add(b[0]); return true; };
+        Func<byte[], bool> second = b => { packets.Add(b[0]); return true; };
+        await keyboard.Update(true, first);
+        await keyboard.Update(true, first);
+        await keyboard.Update(true, second);
+        await keyboard.Update(false, second);
+        await keyboard.Retire();
+        await keyboard.Update(true, second);
+        CollectionAssert.AreEqual(new[] { 12, 12, 14 }, packets);
+        Assert.AreEqual(1, acquisitions);
+        Assert.AreEqual("verify\nstop\n", Encoding.ASCII.GetString(wire.ToArray()));
     }
 
     [TestMethod]
-    public async Task DisconnectWhileWaitingForSettingNeverWritesLate()
+    public async Task ShutdownDuringDelayedAttachStillReleasesTheDevice()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var read = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = new List<string>();
-        var keyboard = new ScrcpyRemoteKeyboard(cmd =>
-        {
-            calls.Add(cmd);
-            started.TrySetResult();
-            return read.Task;
-        }, () => Assert.Fail());
+        var read = new TaskCompletionSource<ScrcpyImeLease>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wire = new MemoryStream();
+        var keyboard = new ScrcpyRemoteKeyboard(_ => throw new InvalidOperationException(),
+            () => Assert.Fail(), _ =>
+            {
+                started.TrySetResult();
+                return read.Task;
+            });
         var opening = keyboard.Update(true, _ => true);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(keyboard.Transitioning);
         var closed = keyboard.Retire();
-        read.SetResult("1");
+        read.SetResult(Lease(wire));
         await Task.WhenAll(opening, closed);
-        Assert.AreEqual($"settings get {Key}", calls.Single());
+        Assert.AreEqual("stop\n", Encoding.ASCII.GetString(wire.ToArray()));
+        Assert.IsFalse(keyboard.Transitioning);
     }
 
     [TestMethod]
-    public async Task TimeoutsKeepUndoAndInvalidSettingsAreNotOverwritten()
+    public async Task RejectedKeyboardUsesFallbackAndLostAcknowledgementIsReported()
     {
-        foreach (var value in new[] { "1", "not allowed" })
+        var notices = 0;
+        var wire = new MemoryStream();
+        var keyboard = new ScrcpyRemoteKeyboard(_ => throw new InvalidOperationException(), () => notices++, hardware =>
         {
-            var calls = new List<string>();
-            var notices = 0;
-            var keyboard = new ScrcpyRemoteKeyboard(cmd =>
-            {
-                calls.Add(cmd);
-                if (cmd == $"settings put {Key} 0") throw new IOException();
-                return Task.FromResult(cmd == $"settings get {Key}" ? value : "");
-            }, () => notices++);
-            await keyboard.Update(true, _ => true);
-            await keyboard.Retire();
-            Assert.AreEqual(1, notices);
-            Assert.AreEqual(value == "1" ? 3 : 1, calls.Count);
-            if (value == "1") Assert.AreEqual($"settings put {Key} 1", calls.Last());
-        }
+            Assert.IsFalse(hardware);
+            return Task.FromResult(Lease(wire, notices == 0 ? "D" : "RD"));
+        });
+        await keyboard.Update(true, _ => false);
+        Assert.AreEqual(1, notices);
+        await keyboard.Update(true, null);
+        await keyboard.Retire();
+        Assert.AreEqual(1, notices);
+        Assert.AreEqual("stop\n", Encoding.ASCII.GetString(wire.ToArray()));
     }
 }

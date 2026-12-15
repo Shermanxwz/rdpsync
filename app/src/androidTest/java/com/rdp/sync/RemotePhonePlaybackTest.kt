@@ -156,7 +156,7 @@ class RemotePhonePlaybackTest {
     }
 
     @android.annotation.TargetApi(31)
-    private fun verifyKeyboardLease() {
+    private fun verifyKeyboardLease(field: android.widget.EditText) {
         fun script(name: String) = instrumentation.targetContext.assets.open("phone-input/$name.sh")
             .bufferedReader().use { it.readText() }
         fun attached() = android.view.InputDevice.getDeviceIds().any { id ->
@@ -177,6 +177,19 @@ class RemotePhonePlaybackTest {
                         assertEquals("Lease start", 'R'.code, input.read())
                         assertEquals("0", shell("settings get $keyboard"))
                         compose.waitUntil(3_000) { attached() }
+                        output.write("verify\n".toByteArray())
+                        assertEquals("InputReader confirmation", 'R'.code, input.read())
+                        val xy = IntArray(2)
+                        compose.runOnUiThread { field.getLocationOnScreen(xy) }
+                        shell("input -d 0 tap " + (xy[0] + field.width / 2) + " " + (xy[1] + field.height / 2))
+                        SystemClock.sleep(500)
+                        val sample = ScrcpyEditorFocus.sample(runImeScript(ScrcpyEditorFocus.QUERY), 3_000)
+                        val visible = ViewCompat.getRootWindowInsets(field)?.isVisible(WindowInsetsCompat.Type.ime())
+                        assertTrue("Remote IME appeared under takeover ($sample, visible=$visible)",
+                            sample.inputViewVisible == false || sample.inputViewVisible == null && visible == false)
+                        assertEquals("Numeric editor lost during takeover", field.inputType, sample.inputType)
+                        assertTrue(sample.canTakeOver(true))
+                        Log.i("RemotePhoneProof", "InputReader verified and remote soft keyboard hidden, stop=$clean")
                         output.write("keep\n".toByteArray())
                         assertEquals("Heartbeat", 'R'.code, input.read())
                         if (clean) output.write("stop\n".toByteArray())
@@ -196,7 +209,7 @@ class RemotePhonePlaybackTest {
     }
 
     @android.annotation.TargetApi(31)
-    private fun verifyRemoteEditor() {
+    private fun verifyRemoteEditor(): android.widget.EditText {
         // Use a stock target EditText, independent of the controller's IME bridge.
         lateinit var field: android.widget.EditText
         compose.runOnUiThread {
@@ -221,6 +234,7 @@ class RemotePhonePlaybackTest {
             field.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 ?.hideSoftInputFromWindow(field.windowToken, 0)
         }
+        return field
     }
 
     @Test fun keyboardKeepsVideoSizeAndPansOnlyCoveredTarget() {
@@ -311,8 +325,7 @@ class RemotePhonePlaybackTest {
             assertEquals("IME caused remote viewport changes: $sizes", initialCount, sizes.size)
             Log.i("RemotePhoneProof", "IME cycles=3 unchanged viewport=$sizes covered target panned")
             if (android.os.Build.VERSION.SDK_INT >= 31) {
-                verifyRemoteEditor()
-                verifyKeyboardLease()
+                verifyKeyboardLease(verifyRemoteEditor())
             }
         } finally {
             if (old == "null") shell("settings delete secure show_ime_with_hard_keyboard")
@@ -664,6 +677,14 @@ class RemotePhonePlaybackTest {
             compose.waitUntil(5_000) { peer.focusQueries > queried }
             SystemClock.sleep(400)
             waitForIme(false) // The previous editor's show request must not replay.
+            // Simulate an OEM keyboard ignoring the hardware preference.
+            peer.remoteKeyboardVisible = true
+            peer.showNumber++
+            val queries = peer.focusQueries
+            tapField()
+            compose.waitUntil(5_000) { peer.focusQueries >= queries + 2 }
+            waitForIme(false)
+            peer.remoteKeyboardVisible = false
             assertEquals("Only attach, manual handoff and reclaim", 3, peer.keyboardTransitions)
             assertEquals(0, changed.get())
             assertEquals(0, destroyed.get())

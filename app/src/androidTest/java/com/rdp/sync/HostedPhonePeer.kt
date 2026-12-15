@@ -42,6 +42,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
         private set
     @Volatile var imePreference = 1
         private set
+    @Volatile var remoteKeyboardVisible = false
     @Volatile var keyboardAttached = false
         private set
     @Volatile var keyboardTransitions = 0
@@ -78,6 +79,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                 }
             }
 
+            var leaseId = 0
             var videoId = 0
             var controlId = 0
             var syncId = 0
@@ -96,19 +98,24 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                             dst == "sync:" -> syncId = id
                             dst.startsWith("shell:") -> {
                                 if ("app_process" in dst) continue
-                                val key = "secure show_ime_with_hard_keyboard"
+                                if (dst.startsWith("shell:rdpsync_hardware=")) {
+                                    check(leaseId == 0 && dst.startsWith("shell:rdpsync_hardware=1\n"))
+                                    check("dumpsys input " in dst && "KeyboardType:" in dst)
+                                    leaseId = id
+                                    imePreference = 0
+                                    send(AdbProtocol.A_WRTE, id, byteArrayOf('R'.code.toByte()))
+                                    continue
+                                }
                                 val reply = when {
                                     "sha256sum" in dst -> ScrcpyServerOptions.SERVER_SHA256
-                                    dst == "shell:settings get $key" -> imePreference.toString()
-                                    dst == "shell:settings put $key 0" -> { imePreference = 0; "" }
-                                    dst == "shell:settings put $key 1" -> { imePreference = 1; "" }
                                     "key=show_ime_with_hard_keyboard" in dst -> { requestedRemote++; "OK" }
                                     "dumpsys input_method" in dst -> {
                                         focusQueries++
                                         if (editorTapped) {
                                             "now=2026-04-01 12:00:00.300000000\nmInputShown=true\n" +
                                                 "StartInput #4\ninputType=0x1\nSoftInputShowHideHistory #$showNumber\n" +
-                                                "time=2026-04-01 12:00:00.180\nreason=SHOW_SOFT_INPUT"
+                                                "time=2026-04-01 12:00:00.180\nreason=SHOW_SOFT_INPUT\n" +
+                                                "mIsInputViewShown=$remoteKeyboardVisible"
                                         } else "mShowRequested=true\nmInputShown=true\ninputType=0x0\ninputType=0x1"
                                     }
                                     else -> "fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n__SEP__\n1\n"
@@ -143,6 +150,18 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                         }
                     }
                     AdbProtocol.A_WRTE -> {
+                        if (id == leaseId) {
+                            val cmd = bytes.decodeToString().trim()
+                            check(cmd in listOf("keep", "verify", "stop"))
+                            send(AdbProtocol.A_OKAY, id)
+                            if (cmd == "stop") {
+                                imePreference = 1
+                                leaseId = 0
+                                send(AdbProtocol.A_WRTE, id, "D".toByteArray())
+                                send(AdbProtocol.A_CLSE, id)
+                            } else send(AdbProtocol.A_WRTE, id, "R".toByteArray())
+                            continue
+                        }
                         if (id == controlId) {
                             // Check real gesture, Enter and refresh packets in wire order.
                             val batch = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
