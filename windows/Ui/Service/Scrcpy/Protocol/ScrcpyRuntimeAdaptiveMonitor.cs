@@ -22,7 +22,7 @@ public sealed record AdaptiveSample(
 
 public sealed record AdaptiveMonitorDecision(AdaptiveActionKind Action, int TargetTierIndex, string Reason);
 
-/// <summary>Only AUTO. Rate changes are live. Format changes wait for a clean input boundary.</summary>
+/// <summary>AUTO receive budget and reconnect hints. Never restart the encoder mid-session.</summary>
 public sealed class ScrcpyRuntimeAdaptiveMonitor
 {
     public const long EvalIntervalMs = 500L;

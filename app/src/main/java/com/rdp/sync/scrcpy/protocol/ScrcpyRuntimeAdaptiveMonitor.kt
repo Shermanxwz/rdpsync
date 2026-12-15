@@ -18,7 +18,7 @@ sealed class AdaptiveMonitorAction {
     data class SwitchTier(val newTierIndex: Int, val reason: String) : AdaptiveMonitorAction()
 }
 
-/** Only AUTO. A rate change is live. Format changes wait for a clean input boundary. */
+/** AUTO receive budget and reconnect hints. Never restart the encoder mid-session. */
 class ScrcpyRuntimeAdaptiveMonitor(
     private val ladder: List<AdaptiveTier>,
     initialTierIndex: Int = 0,
@@ -87,7 +87,7 @@ class ScrcpyRuntimeAdaptiveMonitor(
                 (drainEstimate * 2 + traffic.receivedBps) / 3
         } else if (!delayed) drainEstimate = 0
         val nominal = tier.videoBitRate
-        // Fast loop: trim even mid-gesture, without a new decoder, session or layout.
+        // Fast loop: trim the receive budget even mid-gesture, without a new decoder, session or layout.
         // A single slow sample is not enough to cut resolution.
         if (pressure || late) {
             clearWindows = 0
@@ -108,7 +108,7 @@ class ScrcpyRuntimeAdaptiveMonitor(
             }
         } else clearWindows = 0
 
-        // If pressure does not drain after a rate cut, reduce pixel cost too.
+        // Sustained pressure also informs the next connection’s pixel budget.
         overshoot = if (active && bitRate <= nominal / 2 && traffic.backlogMs >= 220 &&
             traffic.growthMs >= -20) (overshoot + 1).coerceAtMost(6) else 0
         if (pressure || overshoot >= 3) {

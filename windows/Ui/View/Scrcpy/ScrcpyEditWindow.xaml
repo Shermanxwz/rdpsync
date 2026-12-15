@@ -764,7 +764,7 @@
                                     <TextBlock Text="输入模式" Style="{StaticResource FieldLabelStyle}"/>
                                     <ComboBox x:Name="CmbInputMode" Style="{StaticResource EditComboStyle}">
                                         <ComboBoxItem Content="标准注入（支持中文输入法）" Tag="inject"/>
-                                        <ComboBoxItem Content="UHID 硬件键鼠模拟" Tag="uhid"/>
+                                        <ComboBoxItem Content="UHID 硬件键盘" Tag="uhid"/>
                                     </ComboBox>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
@@ -776,7 +776,6 @@
                                 </StackPanel>
                             </Grid>
                             <WrapPanel>
-                                <CheckBox x:Name="ChkLocalIme" Content="连接时由本机键盘接管" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                                 <CheckBox x:Name="ChkClipboard" Content="双向剪贴板同步" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                                 <CheckBox x:Name="ChkStayAwake" Content="连接期间保持常亮" IsChecked="True" Style="{StaticResource EditCheckStyle}"/>
                                 <CheckBox x:Name="ChkTurnScreenOff" Content="连接后关闭实体屏" Style="{StaticResource EditCheckStyle}"/>

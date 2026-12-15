@@ -87,14 +87,6 @@ touch "$OUT/instrumentation-start.marker"
 FILTER=""
 # Loop back through the hosted emulator's adbd to the real pinned server.
 # Neither socket nor the separate touch target exists on a production phone.
-# Exercise the device shell and require its receipt before the longer UI run.
-# This path uses the emulator shell's uinput fallback, not the controller's mock ADB peer.
-ime_before=$(adb_owned shell settings get secure show_ime_with_hard_keyboard | tr -d '\r')
-lease_command=$(cat app/src/main/assets/phone-input/lease.sh)
-printf 'verify\nkeep\nstop\n' | adb_owned shell -T "rdpsync_hardware=0
-$lease_command" >"$OUT/keyboard-lease.txt"
-[[ "$(cat "$OUT/keyboard-lease.txt")" == RRRD ]]
-[[ "$(adb_owned shell settings get secure show_ime_with_hard_keyboard | tr -d '\r')" == "$ime_before" ]]
 adb_owned push app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar /data/local/tmp/rdpsync-ci.jar
 phone_forward=$(adb_owned forward tcp:0 localabstract:scrcpy_06416400 | tr -d '\r')
 [[ "$phone_forward" =~ ^[0-9]+$ ]]

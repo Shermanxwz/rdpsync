@@ -79,7 +79,7 @@
     </PropertyGroup>
 
     <PropertyGroup>
-        <AssemblyVersion>1.6.7.0</AssemblyVersion>
+        <AssemblyVersion>1.6.8.0</AssemblyVersion>
         <FileVersion>$(AssemblyVersion)</FileVersion>
         <Version>$(AssemblyVersion)</Version>
         <Authors>RdpSync Contributors (based on 1Remote)</Authors>
@@ -484,9 +484,6 @@
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Web.WebView2" Version="[1.0.4314.35]" />
-        <EmbeddedResource Include="..\..\app\src\main\assets\phone-input\*.sh">
-            <LogicalName>RdpSync.PhoneInput.%(Filename)%(Extension)</LogicalName>
-        </EmbeddedResource>
         <EmbeddedResource Include="Resources\SshTerminal\index.html;Resources\SshTerminal\terminal.js;obj\terminal\xterm.js;obj\terminal\xterm.css;obj\terminal\xterm.LICENSE">
             <LogicalName>RdpSync.SshTerminal.%(Filename)%(Extension)</LogicalName>
         </EmbeddedResource>

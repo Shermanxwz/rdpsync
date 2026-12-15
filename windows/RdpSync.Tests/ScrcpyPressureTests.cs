@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using Concentus;
+using _1RM.Service.Scrcpy;
 using _1RM.Service.Scrcpy.Media;
 using _1RM.Service.Scrcpy.Protocol;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -42,12 +43,33 @@ public sealed class ScrcpyPressureTests
     }
 
     [TestMethod]
-    public void VideoTuneUsesTheSameWireFormatOnBothClients()
+    public void StockStreamBoundsBackpressureAndRecoversFullCredit()
     {
-        CollectionAssert.AreEqual(new byte[] { 0x70, 0, 15, 66, 64, 0, 0, 0 },
-            ScrcpyControlWriter.EncodeVideoTune(1_000_000));
-        CollectionAssert.AreEqual(new byte[] { 0x70, 0, 15, 66, 64, 3, 192, 24 },
-            ScrcpyControlWriter.EncodeVideoTune(1_000_000, 960, 24));
+        Assert.AreEqual(75_000, ScrcpyStreamPressure.LiveCredit(100_000, 4_000_000, 500_000));
+        Assert.AreEqual(80_000, ScrcpyStreamPressure.LiveCredit(100_000, 4_000_000, 3_200_000));
+        Assert.AreEqual(100_000, ScrcpyStreamPressure.LiveCredit(100_000, 4_000_000, 8_000_000));
+    }
+
+    [TestMethod]
+    public void OnlyReconnectsOnTheSameAutoProfileReuseRecentPressure()
+    {
+        var hints = new ScrcpyReconnectHints();
+        var p = new ScrcpyProfile { Name = "A", ConnectionMode = ScrcpyConnectionMode.Tcp };
+        var fast = new ScrcpyDeviceProbe("phone", false, 8, System.Array.Empty<string>(), 10);
+        var active = hints.Resolve(p, fast, 0);
+        hints.Remember(p, fast, 3, 100);
+        Assert.AreEqual(0, active.TierIndex);
+        Assert.AreEqual(3, hints.Resolve(p, fast, 101).TierIndex);
+        Assert.AreEqual(0, hints.Resolve(p with { Id = "other" }, fast, 102).TierIndex);
+        Assert.AreEqual(0, hints.Resolve(p with { ConnectionMode = ScrcpyConnectionMode.Usb }, fast, 103).TierIndex);
+        Assert.AreEqual(0, hints.Resolve(p, fast with { IsQemu = true }, 104).TierIndex);
+        Assert.IsTrue(hints.Resolve(p, fast with { RttMs = 900 }, 105).TierIndex > 3);
+        var manual = p with { QualityPreset = ScrcpyQualityPreset.Custom };
+        Assert.AreEqual(manual, hints.Resolve(manual, fast, 106).EffectiveProfile);
+        Assert.AreEqual(active, hints.Resolve(p, fast, 300_100));
+        hints.Remember(p, fast, 2, 400_000);
+        hints.Remember(p, fast, 0, 400_100);
+        Assert.AreEqual(active, hints.Resolve(p, fast, 400_200));
     }
 
     [TestMethod]

@@ -685,9 +685,9 @@ namespace _1RM.Service.SelfTest
                             var dialog = Application.Current.Windows.OfType<ScrcpyEditWindow>().SingleOrDefault();
                             if (dialog == null) return;
                             shownName = dialog.TxtName.Text;
-                            Ensure(dialog.ChkLocalIme.IsChecked == (save && phoneBefore.LocalImeTakeover),
-                                "Editor must load the saved phone keyboard preference.");
-                            dialog.ChkLocalIme.IsChecked = !save;
+                            Ensure(dialog.ChkClipboard.IsChecked == (save ? phoneBefore.ClipboardAutosync : !phoneBefore.ClipboardAutosync),
+                                "Editor must load the saved phone clipboard preference.");
+                            dialog.ChkClipboard.IsChecked = save ? !phoneBefore.ClipboardAutosync : phoneBefore.ClipboardAutosync;
                             dialog.TxtName.Text = save ? "Saved via tab" : "Discarded via tab";
                             if (save) dialog.BtnSave.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                             if (dialog.IsVisible) dialog.Close();
@@ -696,12 +696,12 @@ namespace _1RM.Service.SelfTest
                         Ensure(shownName == (save ? "Synced before edit" : "Saved via tab"),
                             "Phone tab must open the latest saved profile.");
                         var after = phoneStore.LoadAll().Single(p => p.Id == phoneBefore.Id);
-                        Ensure(after.Name == "Saved via tab" && !after.LocalImeTakeover && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
+                        Ensure(after.Name == "Saved via tab" && after.ClipboardAutosync != phoneBefore.ClipboardAutosync && after.LinkedSshProfileId == phoneBefore.LinkedSshProfileId,
                             "Tab edit must persist once, retain the SSH link and respect Cancel.");
                     }
                     Ensure(editedHost.Profile.Name == phoneBefore.Name, "Editing must not mutate the current transport.");
                     editedHost.ReloadSavedProfile();
-                    Ensure(editedHost.Profile.Name == "Saved via tab" && !editedHost.Profile.LocalImeTakeover && phoneTab.DisplayName == "Saved via tab",
+                    Ensure(editedHost.Profile.Name == "Saved via tab" && editedHost.Profile.ClipboardAutosync != phoneBefore.ClipboardAutosync && phoneTab.DisplayName == "Saved via tab",
                         "Reconnecting must load the latest profile into the same tab.");
                     phoneStore.Delete(phoneBefore.Id);
                     Ensure(phoneStore.Find(phoneBefore.Id) == null, "Deleted phone must not resolve from stale tab metadata.");
@@ -1188,22 +1188,19 @@ namespace _1RM.Service.SelfTest
                     segments[^1].Add(hash);
                     if (Environment.TickCount64 - first > 25_500) break;
                 }
-                // Drive the native editor while the transport is still live. The peer
-                // checks exact commit count, device attach/detach and restoration.
-                Ensure(host.Controller.LocalImeTakeover && host.Controller.UhidAvailable, "Missing keyboard lease");
+                // Exercise explicit desktop input on the same session as the drag test.
+                // The peer rejects every keyboard policy, shell probe and extra commit.
                 host.FocusOnMe();
                 Ensure(editor.IsKeyboardFocused, "Phone editor missing keyboard focus");
                 Compose(TextCompositionManager.PreviewTextInputStartEvent, "pin");
                 Compose(TextCompositionManager.PreviewTextInputUpdateEvent, "pinyin");
                 Compose(TextCompositionManager.PreviewTextInputEvent, "拼音🙂");
                 await Task.Delay(200);
-                host.SwitchKeyboard(false);
-                await Task.Delay(350);
-                Ensure(!editor.IsKeyboardFocused && !host.Controller.LocalImeTakeover, "Remote keyboard did not take over");
+                Keyboard.ClearFocus();
+                Ensure(!editor.IsKeyboardFocused, "Editor retained focus after a focus switch");
                 Compose(TextCompositionManager.PreviewTextInputEvent, "stale");
-                host.SwitchKeyboard(true);
-                await Task.Delay(350);
-                Ensure(editor.IsKeyboardFocused && host.Controller.LocalImeTakeover, "Local keyboard did not resume");
+                host.FocusOnMe();
+                Ensure(editor.IsKeyboardFocused, "Desktop typing did not resume");
                 Compose(TextCompositionManager.PreviewTextInputEvent, "A4!");
                 await Task.Delay(300);
                 CaptureWindowPng(window, Path.Combine(output, "25a-scrcpy-playback-dark.png"));
@@ -1214,7 +1211,7 @@ namespace _1RM.Service.SelfTest
                 Ensure(rendered.Count >= 32, $"Insufficient WPF motion ({rendered.Count} distinct images).");
                 return new JObject
                 {
-                    ["step"] = "25a-remote-phone-playback", ["ok"] = true, ["keyboardHandoff"] = true,
+                    ["step"] = "25a-remote-phone-playback", ["ok"] = true, ["manualPhoneInput"] = true,
                     ["transport"] = "SSH", ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
                     ["controlRttMs"] = measuredAckMs, ["imagesPerOrientation"] = new JArray(segments.Select(x => x.Count)),
                 };

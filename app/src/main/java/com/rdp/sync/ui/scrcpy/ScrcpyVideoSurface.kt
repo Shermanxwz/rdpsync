@@ -80,7 +80,7 @@ internal fun createScrcpyVideoSurface(
             MotionEvent.ACTION_DOWN -> {
                 if (last.isNotEmpty()) releaseTouches()
                 parent?.requestDisallowInterceptTouchEvent(true)
-                controller.cancelInputProbe()
+                controller.clearTapPosition()
                 tap = true
                 startX = event.x
                 startY = event.y
@@ -100,7 +100,7 @@ internal fun createScrcpyVideoSurface(
                 if (tap && event.eventTime - event.downTime <= 380L &&
                     hypot(event.x - startX, event.y - startY) <= slop) {
                     performClick()
-                    controller.onRemoteScreenTapped((event.y / height.coerceAtLeast(1)).coerceIn(0f, 1f))
+                    controller.rememberTapPosition((event.y / height.coerceAtLeast(1)).coerceIn(0f, 1f))
                 }
                 releaseTouches()
             }

@@ -78,6 +78,12 @@ public sealed class ScrcpyStreamPressure
     public static int VideoCredit(int bitRate, long openRttMs) =>
         (int)Math.Clamp(Budget(bitRate, openRttMs), 24L * 1024, 256L * 1024);
 
+    // Preserve at least 1.5 of the two opening RTTs. The stock encoder
+    // still sends at its launch rate even when the receive budget falls.
+    internal static int LiveCredit(int opening, int launchRate, int budget) =>
+        launchRate <= 0 || budget >= launchRate ? opening :
+            (int)Math.Max(opening * 3L / 4, opening * (long)Math.Max(0, budget) / launchRate);
+
     public static int AudioCredit(int bitRate, long openRttMs) =>
         (int)Math.Clamp(Budget(bitRate, openRttMs), 12L * 1024, 96L * 1024);
 }

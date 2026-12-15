@@ -325,9 +325,6 @@ public sealed class ScrcpyTabHost : HostBase
             if (backlog >= 250) timing += $" · 画面积压 +{backlog} ms";
             ShowToast($"{video.Width}×{video.Height} · {video.CodecName.ToUpperInvariant()} · {video.Fps:F0} FPS{timing}");
         });
-        var keyboard = new MenuItem { MinWidth = 152, Padding = new Thickness(8, 6, 12, 6) };
-        keyboard.Click += (_, _) => SwitchKeyboard(!_controller.LocalImeTakeover);
-        tools.Items.Add(keyboard);
         var cameraStart = tools.Items.Count;
         AddCommand("闪光灯开关", () =>
         {
@@ -340,10 +337,6 @@ public sealed class ScrcpyTabHost : HostBase
         var cameraEnd = tools.Items.Count;
         tools.Opened += (_, _) =>
         {
-            keyboard.Visibility = _profile.VideoSource == ScrcpyVideoSource.Display
-                ? Visibility.Visible : Visibility.Collapsed;
-            keyboard.IsEnabled = CanControl;
-            keyboard.Header = _controller.LocalImeTakeover ? "唤起被控端键盘" : "切回本机键盘";
             for (var i = cameraStart; i < cameraEnd; i++)
                 ((MenuItem)tools.Items[i]).Visibility = _profile.VideoSource == ScrcpyVideoSource.Camera
                     ? Visibility.Visible : Visibility.Collapsed;
@@ -491,7 +484,7 @@ public sealed class ScrcpyTabHost : HostBase
         TextCompositionManager.AddPreviewTextInputUpdateHandler(_imeEditor, (_, _) => SetComposing(true));
         TextCompositionManager.AddPreviewTextInputHandler(_imeEditor, OnHostTextInput);
         _imeEditor.LostKeyboardFocus += (_, _) => ResetComposition();
-        _imeEditor.GotKeyboardFocus += (_, _) => _acceptText = _controller.LocalImeTakeover;
+        _imeEditor.GotKeyboardFocus += (_, _) => _acceptText = true;
         DragOver += OnHostDragOver;
         Drop += OnHostDrop;
     }
@@ -501,7 +494,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     public override void FocusOnMe()
     {
-        if (_controller.LocalImeTakeover && _profile.VideoSource == ScrcpyVideoSource.Display)
+        if (_profile.VideoSource == ScrcpyVideoSource.Display)
         {
             Keyboard.Focus(_imeEditor);
             _acceptText = _imeEditor.IsKeyboardFocused;
@@ -520,15 +513,6 @@ public sealed class ScrcpyTabHost : HostBase
         _acceptText = false;
         SetComposing(false);
         if (_imeEditor.Text.Length != 0) _imeEditor.Clear();
-    }
-
-    internal void SwitchKeyboard(bool local)
-    {
-        if (!CanControl || _profile.VideoSource != ScrcpyVideoSource.Display) return;
-        ReleaseInput();
-        _controller.SetLocalImeTakeover(local);
-        ShowToast(local ? "本机键盘已接管" : "已请求显示被控端键盘");
-        Dispatcher.BeginInvoke(() => { if (CanControl && IsVisible) FocusOnMe(); });
     }
 
     public override void Conn()
@@ -985,7 +969,7 @@ public sealed class ScrcpyTabHost : HostBase
             return;
         if (!_rootGrid.IsVisible || _rootGrid.ActualWidth < 120 || _rootGrid.ActualHeight < 120 ||
             Window.GetWindow(this)?.WindowState == WindowState.Minimized) return;
-        if (_pointerDown)
+        if (_pointerDown || _composing)
         {
             _virtualResizeTimer.Start();
             return;
@@ -1081,7 +1065,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (!CanControl || !_controller.LocalImeTakeover || !_imeEditor.IsKeyboardFocused ||
+        if (!CanControl || !_imeEditor.IsKeyboardFocused ||
             _composing || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
 
@@ -1127,7 +1111,7 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnHostTextInput(object sender, TextCompositionEventArgs e)
     {
         SetComposing(false);
-        if (!_acceptText || !_controller.LocalImeTakeover || !CanControl || !_imeEditor.IsKeyboardFocused) return;
+        if (!_acceptText || !CanControl || !_imeEditor.IsKeyboardFocused) return;
         if (string.IsNullOrEmpty(e.Text)) return;
         if (e.Text.Length == 1 && char.IsControl(e.Text[0])) return;
         try

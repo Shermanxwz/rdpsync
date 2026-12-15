@@ -1,5 +1,2 @@
 windows/Ui/Resources/SshTerminal/index.html text eol=lf
 windows/Ui/Resources/SshTerminal/terminal.js text eol=lf
-app/src/main/assets/phone-input/*.sh text eol=lf
-scripts/scrcpy-live/*.patch text eol=lf
-scripts/scrcpy-live/*.java text eol=lf

@@ -71,6 +71,15 @@ class ScrcpyStreamPressure {
         fun videoCredit(bitRate: Int, openRttMs: Long): Int =
             budget(bitRate, openRttMs).coerceIn(24L * 1024, 256L * 1024).toInt()
 
+        // Upstream 5.1 has a fixed encoder rate. Keep at least 1.5 of the two
+        // opening RTTs, including under prolonged pressure, and restore the full
+        // window on recovery. This is receive flow control, not transcoding.
+        fun liveCredit(opening: Int, launchRate: Int, budget: Int): Int {
+            if (launchRate <= 0 || budget >= launchRate) return opening
+            val scaled = opening.toLong() * budget.coerceAtLeast(0) / launchRate
+            return maxOf(opening * 3L / 4, scaled).toInt()
+        }
+
         fun audioCredit(bitRate: Int, openRttMs: Long): Int =
             budget(bitRate, openRttMs).coerceIn(12L * 1024, 96L * 1024).toInt()
     }

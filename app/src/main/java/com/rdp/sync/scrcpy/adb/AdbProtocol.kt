@@ -321,7 +321,7 @@ class AdbStream internal constructor(
     val localId: Int,
     private val delayedAckNegotiated: Boolean = false,
     private val pipelinedWrites: Boolean = false,
-    private val openingCredit: Int = AdbProtocol.INITIAL_DELAYED_ACK_BYTES,
+    internal val openingCredit: Int = AdbProtocol.INITIAL_DELAYED_ACK_BYTES,
 ) : Closeable {
     @Volatile
     var remoteId: Int = 0

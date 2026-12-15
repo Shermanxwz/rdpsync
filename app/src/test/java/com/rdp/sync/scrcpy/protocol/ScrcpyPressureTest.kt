@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.scrcpy.protocol
 
+import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
+import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,7 +16,7 @@ class ScrcpyPressureTest {
         recent: Boolean = false,
     ) = AdaptiveTelemetrySample(time, rtt, 24, 30, 41, touching, pending, traffic, recent)
 
-    @Test fun liveRateChangesKeepTouchAndFormatUntilPressurePersists() {
+    @Test fun receiveBudgetCanChangeDuringTouchWithoutSwitchingTiers() {
         val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 2)
         for (i in 1..3) {
             val traffic = ScrcpyStreamPressure.Window(210L + i * 20L, 20, 3_000_000, 12)
@@ -37,11 +40,30 @@ class ScrcpyPressureTest {
         assertTrue(m.evaluate(tick(10_500)) is AdaptiveMonitorAction.SwitchTier)
     }
 
-    @Test fun videoTuneUsesTheSameWireFormatOnBothClients() {
-        val rate = byteArrayOf(0x70, 0, 15, 66, 64)
-        assertArrayEquals(rate + byteArrayOf(0, 0, 0), ScrcpyControlWriter.encodeVideoTune(1_000_000))
-        assertArrayEquals(rate + byteArrayOf(3, -64, 24), ScrcpyControlWriter.encodeVideoTune(1_000_000, 960, 24))
-        assertThrows(IllegalArgumentException::class.java) { ScrcpyControlWriter.encodeVideoTune(1_000_000, 0, 24) }
+    @Test fun stockStreamBoundsBackpressureAndRecoversFullCredit() {
+        assertEquals(75_000, ScrcpyStreamPressure.liveCredit(100_000, 4_000_000, 500_000))
+        assertEquals(80_000, ScrcpyStreamPressure.liveCredit(100_000, 4_000_000, 3_200_000))
+        assertEquals(100_000, ScrcpyStreamPressure.liveCredit(100_000, 4_000_000, 8_000_000))
+    }
+
+    @Test fun onlyReconnectsOnTheSameAutoProfileReuseRecentPressure() {
+        val history = ScrcpyReconnectHints()
+        val p = ScrcpyProfile(name = "A", connectionMode = ScrcpyConnectionMode.TCP)
+        val fast = ScrcpyDeviceProbe("phone", false, 8, emptyList(), 10)
+        val active = history.resolve(p, fast, 0)
+        history.remember(p, fast, 3, 100)
+        assertEquals(0, active.tierIndex)
+        assertEquals(3, history.resolve(p, fast, 101).tierIndex)
+        assertEquals(0, history.resolve(p.copy(id = "other"), fast, 102).tierIndex)
+        assertEquals(0, history.resolve(p.copy(connectionMode = ScrcpyConnectionMode.USB), fast, 103).tierIndex)
+        assertEquals(0, history.resolve(p, fast.copy(isQemu = true), 104).tierIndex)
+        assertTrue(history.resolve(p, fast.copy(rttMs = 900), 105).tierIndex > 3)
+        val manual = p.copy(qualityPreset = ScrcpyQualityPreset.CUSTOM)
+        assertEquals(manual, history.resolve(manual, fast, 106).effectiveProfile)
+        assertEquals(active, history.resolve(p, fast, 300_100))
+        history.remember(p, fast, 2, 400_000)
+        history.remember(p, fast, 0, 400_100)
+        assertEquals(active, history.resolve(p, fast, 400_200))
     }
 
     @Test fun frozenAckCounterTriggersBeforeTheDeadlineButNeverCutsADrag() {

@@ -25,15 +25,15 @@ Use the built-in scrcpy 5.1 client over an SSH tunnel, TCP or USB. For a tunnel,
 
 Smart Auto is the default for new devices. To set a frame rate or bit rate, expand the quality section on the Android device details page or open advanced options in the Windows editor.
 
-With Smart Auto, both clients sample control acknowledgements, frame delivery and queue growth twice a second. The [bundled server](scripts/scrcpy-live/README.md) adjusts the encoder bitrate in place where the device supports it, including during a drag. If congestion persists, Auto can reduce the frame rate and mirror resolution after the gesture or keyboard composition ends. Virtual displays retain their layout, apps and input channel. Fit-to-window still follows actual viewport changes.
+Smart Auto uses a fresh device and link probe to choose the encoder settings at connection time. Both clients sample control acknowledgements and frame delivery twice a second. On links supporting delayed ADB acknowledgements, the receive window can shrink and recover without interrupting input or restarting the display.
 
-Recovery requires sustained motion and headroom. A failed upgrade increases the interval before the next attempt. Recording pauses adaptation. Manual presets and cameras keep their configured quality.
+The [official scrcpy 5.1 server](https://github.com/Genymobile/scrcpy/releases/tag/v5.1) keeps its launch bitrate, frame rate limit and encoder size cap. Sustained pressure can lower the next Auto launch tier for the same device and transport for up to five minutes in memory. These hints never change a saved profile. A virtual display can still follow the local window. Recording pauses adaptation.
 
 Open Tools on Android or More on Windows to view connection details, switch fit/fill, open quick settings or adjust remote volume. Backlog reports how much frame delivery has fallen behind the video timestamps. RTT comes from control acknowledgements. The Windows tab menu opens the latest saved phone profile for editing. Reconnect to apply changes.
 
-**Use local keyboard on connect** starts each session with the controller in charge of typing. On Android, tap a remote text field to open the local keyboard. If the phone does not report a fresh editor request, tap **Keys**. On Windows, click the field and type with your usual input method. To request the phone's keyboard for the focused field, use **Show remote** on the typing strip or in Tools, or choose the remote keyboard in the Windows session menu. Switch back at any time. This choice lasts for the current connection. Clear the saved checkbox to start with the phone's own keyboard.
+Tap a field to use the phone's own keyboard. On Windows, click the field and type with your desktop keyboard or IME. On Android, tap **Keys** in the bottom bar to type with your local keyboard. Use the hide button to dismiss it. The remote keyboard follows the remote OS and may remain visible while you type locally.
 
-During takeover the controller temporarily attaches a virtual hardware keyboard and checks that Android recognizes it as an alphabetic keyboard. If UHID is unavailable, it tries Android’s built-in uinput tool and releases the keyboard when the connection ends or stops responding. Some Android builds restrict both mechanisms and may still show the phone keyboard. The Android controller checks input type and request timing after taps without retrieving field contents.
+Standard input never polls for editors, registers a hardware keyboard or edits the phone's IME settings. **UHID hardware keyboard** is optional and can change how Android displays its own keyboard. Old profiles load without the discontinued takeover setting.
 
 Windows remembers the normal window size after you resize a saved session. Each device has its own size on this computer. Maximizing and entering full screen preserve it. Use the arrow beside the app icon to switch tabs in a narrow window.
 
@@ -130,7 +130,7 @@ bash scripts/test-native.sh
 ```
 
 ### Windows
-Use Windows with .NET 9, the Windows SDK, PowerShell 7, Git, Python 3.11+, JDK 21 and Android SDK 35 with build-tools 35.0.0. Set ANDROID_HOME to the SDK root. The desktop checkout uses the same [phone server](scripts/scrcpy-live/README.md) as Android.
+Use Windows with .NET 9, the Windows SDK, PowerShell 7, Git and Python 3.11+. The restore script downloads the same SHA-256 verified upstream phone server as the Android build.
 
 ```powershell
 git submodule update --init --recursive

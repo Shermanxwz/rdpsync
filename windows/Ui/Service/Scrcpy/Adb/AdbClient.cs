@@ -672,6 +672,7 @@ public sealed class AdbStream : IDisposable
     // Withhold only earned video credit. On recovery return exactly the withheld
     // bytes, never exceeding the opening window or affecting audio/control ACKs.
     private readonly int _openingCredit;
+    internal int OpeningCredit => _openingCredit;
     private int _deferredCredit, _retainedCredit;
 
     internal void LimitVideoCredit(int limit)

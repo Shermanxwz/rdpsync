@@ -20,12 +20,22 @@ public final class RemoteTouchTarget extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        if (getIntent().getBooleanExtra("editor", false)) {
+        String marker = getIntent().getStringExtra("editor");
+        if (marker != null) {
             android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
             frame.setFocusableInTouchMode(true);
             android.widget.EditText editor = new android.widget.EditText(this);
             editor.setSingleLine();
             editor.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            editor.addTextChangedListener(new android.text.TextWatcher() {
+                boolean complete;
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                public void afterTextChanged(android.text.Editable text) {
+                    if (complete && "123".contentEquals(text)) Log.i("RemotePhoneProof", "editor-ok-" + marker);
+                    complete = "1234".contentEquals(text);
+                }
+            });
             frame.addView(editor, new android.widget.FrameLayout.LayoutParams(
                     -1, -1, android.view.Gravity.CENTER));
             setContentView(frame);

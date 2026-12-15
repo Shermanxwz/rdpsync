@@ -2,18 +2,15 @@
 package com.rdp.sync.scrcpy.player
 
 import android.view.KeyEvent
-import com.rdp.sync.scrcpy.protocol.ScrcpyControlWriter
 
 /**
- * Standard USB HID Keyboard & Relative Mouse descriptors and report builders for
+ * Standard USB HID keyboard descriptor and reports for
  * `scrcpy-server v5.1` UHID (`TYPE_UHID_CREATE` / `TYPE_UHID_INPUT` / `TYPE_UHID_DESTROY`).
  */
 object ScrcpyUhidHelper {
     const val KEYBOARD_ID = 1
-    const val MOUSE_ID = 2
     const val VENDOR_ID = 0x18D1
     const val PRODUCT_ID_KEYBOARD = 0x4EE7
-    const val PRODUCT_ID_MOUSE = 0x4EE8
 
     // Standard 8-byte USB HID Boot Keyboard report descriptor
     val KEYBOARD_REPORT_DESC: ByteArray = byteArrayOf(
@@ -25,54 +22,11 @@ object ScrcpyUhidHelper {
         0x29, 0x65, 0x81.toByte(), 0x00, 0xC0.toByte(),
     )
 
-    // Standard 4-byte USB HID Relative Mouse report descriptor (buttons, dx, dy, wheel)
-    val MOUSE_REPORT_DESC: ByteArray = byteArrayOf(
-        0x05, 0x01, 0x09, 0x02, 0xA1.toByte(), 0x01, 0x09, 0x01,
-        0xA1.toByte(), 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x03,
-        0x15, 0x00, 0x25, 0x01, 0x95.toByte(), 0x03, 0x75, 0x01,
-        0x81.toByte(), 0x02, 0x95.toByte(), 0x01, 0x75, 0x05, 0x81.toByte(), 0x01,
-        0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38,
-        0x15, 0x81.toByte(), 0x25, 0x7F, 0x75, 0x08, 0x95.toByte(), 0x03,
-        0x81.toByte(), 0x06, 0xC0.toByte(), 0xC0.toByte(),
-    )
-
-    fun registerDevices(writer: ScrcpyControlWriter) {
-        writer.uhidCreate(KEYBOARD_ID, VENDOR_ID, PRODUCT_ID_KEYBOARD, "RdpSync UHID Keyboard", KEYBOARD_REPORT_DESC)
-        writer.uhidCreate(MOUSE_ID, VENDOR_ID, PRODUCT_ID_MOUSE, "RdpSync UHID Mouse", MOUSE_REPORT_DESC)
-    }
-
-    fun registerKeyboard(writer: ScrcpyControlWriter) {
-        writer.uhidCreate(KEYBOARD_ID, VENDOR_ID, PRODUCT_ID_KEYBOARD, "RdpSync UHID Keyboard", KEYBOARD_REPORT_DESC)
-    }
-
-    fun unregisterKeyboard(writer: ScrcpyControlWriter) {
-        runCatching { writer.uhidDestroy(KEYBOARD_ID) }
-    }
-
-    fun unregisterDevices(writer: ScrcpyControlWriter) {
-        runCatching { writer.uhidDestroy(KEYBOARD_ID) }
-        runCatching { writer.uhidDestroy(MOUSE_ID) }
-    }
-
-    fun sendMouseReport(writer: ScrcpyControlWriter, buttons: Int, dx: Int, dy: Int, wheel: Int = 0) {
-        val report = byteArrayOf(
-            (buttons and 0x07).toByte(),
-            dx.coerceIn(-127, 127).toByte(),
-            dy.coerceIn(-127, 127).toByte(),
-            wheel.coerceIn(-127, 127).toByte(),
-        )
-        writer.uhidInput(MOUSE_ID, report)
-    }
-
-    fun sendKeyPress(writer: ScrcpyControlWriter, androidKeyCode: Int, metaState: Int, down: Boolean) {
-        keyReport(androidKeyCode, metaState, down)?.let { writer.uhidInput(KEYBOARD_ID, it) }
-    }
-
     fun keyReport(androidKeyCode: Int, metaState: Int, down: Boolean): ByteArray? {
         val hidUsage = androidKeyCodeToHidUsage(androidKeyCode) ?: return null
         val mods = metaStateToHidModifiers(metaState)
         val report = ByteArray(8)
-        report[0] = mods.toByte()
+        if (down) report[0] = mods.toByte()
         if (down) report[2] = hidUsage.toByte()
         return report
     }

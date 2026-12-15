@@ -26,7 +26,7 @@ public enum ScrcpySessionState
 /// Full-lifecycle Windows Scrcpy session orchestrator:
 /// manages transport (TCP / SSH.NET tunnel / USB host-bridge), ADB authentication, <c>scrcpy-server v5.1</c>
 /// deployment, single-thread FIFO coalescing control dispatch, UHID pre-probe gating, two-stage adaptive quality
-/// with live encoder control, RDP-like adaptive client resolution via native <c>flex_display</c> virtual display, Video/Audio/Control
+/// with live flow control, native <c>flex_display</c> virtual display, Video/Audio/Control
 /// stream loops, clipboard sync, MP4 recording, remote file manager, APK install, and app launcher.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -41,9 +41,8 @@ public sealed class ScrcpySessionController : IDisposable
 
     private IAdbTransport? _transport;
     private AdbKeyPair? _keyPair;
-    private ScrcpyRemoteKeyboard? _keyboard;
-    private Task _restored = Task.CompletedTask;
-    public bool LocalImeTakeover { get; private set; } = true;
+    private static readonly ScrcpyReconnectHints ReconnectHints = new();
+    private ScrcpyHardwareKeyboard? _hardwareKeys;
     private AdbClient? _adbClient;
     private AdbSyncClient? _syncClient;
     private AdbHostBridgeClient? _usbBridge;
@@ -130,8 +129,6 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
-        await _restored.WaitAsync(ct).ConfigureAwait(false);
-        LocalImeTakeover = profile.LocalImeTakeover && profile.VideoSource == ScrcpyVideoSource.Display;
         _baseProfile = profile;
         UhidDegraded = false;
         SetState(ScrcpySessionState.Connecting, $"正在连接 {profile.Name}...");
@@ -188,8 +185,6 @@ public sealed class ScrcpySessionController : IDisposable
         profile.Validate();
 
         Disconnect();
-        await _restored.WaitAsync(ct).ConfigureAwait(false);
-        LocalImeTakeover = profile.LocalImeTakeover && profile.VideoSource == ScrcpyVideoSource.Display;
         _baseProfile = profile;
         UhidDegraded = false;
         SetState(ScrcpySessionState.Connecting, $"正在连接 USB 设备 {profile.Name}...");
@@ -280,23 +275,9 @@ public sealed class ScrcpySessionController : IDisposable
                 ScrcpyControlDispatcher.DefaultMoveMinIntervalMs,
                 rttProvider);
             _controlDispatcher.DispatchError += ex => StreamFailed(session, ex.Message);
-            lock (_gate)
-            {
-                if (_protocol == session && profile.VideoSource == ScrcpyVideoSource.Display)
-                {
-                    // Capture this link, never a replacement established by a rapid reconnect.
-                    var adb = _adbClient;
-                    var usb = _usbBridge;
-                    var serial = _usbSerial;
-                    _keyboard ??= new ScrcpyRemoteKeyboard(
-                        command => KeyboardShellAsync(adb, usb, serial, command),
-                        () => NoticeRaised?.Invoke(LocalImeTakeover ? "本机输入已开启，设备未允许隐藏远端键盘。" : "请轻点被控端输入框以显示键盘。"),
-                        hardware => ScrcpyImeLease.OpenAsync(adb, usb, serial, hardware,
-                            () => NoticeRaised?.Invoke("与被控端的键盘控制连接已中断。")));
-                    _controlDispatcher.EnqueueControl(ScrcpyControlWriter.EncodeKeyboardPolicy(LocalImeTakeover));
-                    _ = _keyboard.Update(LocalImeTakeover, UhidAvailable ? _controlDispatcher.EnqueueControl : null);
-                }
-            }
+            // Never register a keyboard in standard mode, even if the phone supports UHID.
+            if (profile.VideoSource == ScrcpyVideoSource.Display && profile.InputMode == ScrcpyInputMode.Uhid && UhidAvailable)
+                _hardwareKeys = new ScrcpyHardwareKeyboard(_controlDispatcher.EnqueueControl);
         }
 
         if (enableVideoDecoder)
@@ -379,7 +360,7 @@ public sealed class ScrcpySessionController : IDisposable
 
         var probe = ScrcpyAdaptivePolicy.ParseProbeOutput(probeOutput, measuredRtt);
         _deviceProbe = probe;
-        return ScrcpyAdaptivePolicy.Resolve(profile, probe);
+        return ReconnectHints.Resolve(profile, probe, Environment.TickCount64);
     }
 
     private Task<ScrcpyProfile> ApplyInitialAdaptiveResolutionAsync(ScrcpyProfile effectiveProfile, CancellationToken ct)
@@ -510,34 +491,15 @@ public sealed class ScrcpySessionController : IDisposable
                     CurrentTierMaxRttMs: currentTierMaxRtt);
 
                 var decision = monitor.Evaluate(sample);
-                if (decision.Action == AdaptiveActionKind.Hold && monitor.BitRate == activeProfile.VideoBitRate)
-                    continue;
                 lock (_gate)
                 {
-                    if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol != session ||
-                        _controlDispatcher is not { } dispatcher || AdaptiveDecision is not { } previous) return;
-                    var last = Interlocked.Read(ref _lastUserInteractionTicks);
-                    if (IsRecording || (decision.Action != AdaptiveActionKind.Hold &&
-                        (Volatile.Read(ref _touching) != 0 || Editing ||
-                         (last > 0 && Stopwatch.GetTimestamp() - last < Stopwatch.Frequency * 0.18))))
-                    {
-                        monitor.Reset(previous.TierIndex, now);
-                        continue;
-                    }
-                    // Keep the existing Surface, display, audio, keyboard and control connection.
-                    var next = ScrcpyAdaptivePolicy.ResolveTier(activeProfile,
-                        probe with { RttMs = controlRtt > 0 ? controlRtt : previous.RttMs },
-                        monitor.CurrentTierIndex, monitor.BitRate,
-                        activeProfile.NewDisplayEnabled || activeProfile.AdaptiveResolution ? activeProfile.MaxSize : null);
-                    var effective = next.EffectiveProfile;
-                    var format = effective.MaxFps != activeProfile.MaxFps || effective.MaxSize != activeProfile.MaxSize;
-                    if ((format || effective.VideoBitRate != activeProfile.VideoBitRate) &&
-                        !dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeVideoTune(effective.VideoBitRate,
-                            format ? effective.MaxSize : 0, format ? effective.MaxFps : 0))) return;
-                    session.VideoAdbStream?.LimitVideoCredit(
-                        ScrcpyStreamPressure.VideoCredit(effective.VideoBitRate, probe.RttMs));
-                    _activeEffectiveProfile = effective;
-                    AdaptiveDecision = next;
+                    if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol != session) return;
+                    if (IsRecording) continue;
+                    if (session.VideoAdbStream is { } video)
+                        video.LimitVideoCredit(ScrcpyStreamPressure.LiveCredit(video.OpeningCredit,
+                            activeProfile.VideoBitRate, monitor.BitRate));
+                    if (decision.Action != AdaptiveActionKind.Hold)
+                        ReconnectHints.Remember(baseProfile, probe, monitor.CurrentTierIndex, Environment.TickCount64);
                 }
             }
         }
@@ -608,32 +570,6 @@ public sealed class ScrcpySessionController : IDisposable
             throw new IOException($"USB adb push failed (exit {proc.ExitCode}): {stderr.Trim()}");
     }
 
-    public void SetLocalImeTakeover(bool enabled)
-    {
-        lock (_gate)
-        {
-            if (_baseProfile?.VideoSource != ScrcpyVideoSource.Display || State != ScrcpySessionState.Connected) return;
-            if (LocalImeTakeover == enabled) return;
-            LocalImeTakeover = enabled;
-            if (_keyboard != null && _controlDispatcher is { } dispatcher)
-            {
-                dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeKeyboardPolicy(enabled));
-                _ = _keyboard.Update(enabled, UhidAvailable ? dispatcher.EnqueueControl : null, reveal: !enabled);
-            }
-        }
-    }
-
-    private static async Task<string> KeyboardShellAsync(AdbClient? adb, AdbHostBridgeClient? bridge,
-        string? serial, string command)
-    {
-        if (adb != null) return adb.ExecShell(command, 2500);
-        if (bridge == null || string.IsNullOrWhiteSpace(serial)) throw new IOException("Keyboard link closed.");
-        using var timeout = new CancellationTokenSource(2500);
-        using var socket = await bridge.OpenServerServiceAsync(serial, $"shell:{command}", timeout.Token).ConfigureAwait(false);
-        using var reader = new StreamReader(socket.GetStream());
-        return await reader.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
-    }
-
     private async Task<string> ExecShellViaActiveLinkAsync(string command, CancellationToken ct)
     {
         if (_adbClient is not null)
@@ -649,14 +585,14 @@ public sealed class ScrcpySessionController : IDisposable
         throw new InvalidOperationException("ADB client is not connected.");
     }
 
-    // Never replace the control socket in the middle of a candidate selection.
+    // Keep candidates local until the editor commits the final text.
     internal void SetImeComposing(bool active)
     {
         if (active || _composing) Interlocked.Exchange(ref _lastEditingTicks, Stopwatch.GetTimestamp());
         _composing = active;
     }
 
-    private bool Editing => _composing || _keyboard?.Transitioning == true ||
+    private bool Editing => _composing ||
         Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastEditingTicks)).TotalMilliseconds < 1200;
 
     private void MarkUserInteraction() =>
@@ -704,6 +640,7 @@ public sealed class ScrcpySessionController : IDisposable
     public void SendKeycode(int action, int keycode, int repeat = 0, int metastate = 0)
     {
         MarkUserInteraction();
+        if (_hardwareKeys?.Send(action, keycode, metastate) == true) return;
         DispatchControl(ScrcpyControlWriter.EncodeInjectKeycode(action, keycode, repeat, metastate));
     }
 
@@ -871,16 +808,10 @@ public sealed class ScrcpySessionController : IDisposable
         string? usbSerial;
         IAdbTransport? transport;
         AdbKeyPair? keyPair;
-        Task restored;
 
         lock (_gate)
         {
-            if (_keyboard != null)
-            {
-                _restored = _keyboard.Retire();
-                _keyboard = null;
-            }
-            restored = _restored;
+            _hardwareKeys = null;
             sessionCts = _sessionCts;
             _sessionCts = null;
             streamCts = _streamCts;
@@ -938,9 +869,8 @@ public sealed class ScrcpySessionController : IDisposable
         if (!hasResources) return;
 
         // Offload blocking transport and decoder teardown so WPF UI never stalls
-        _ = Task.Run(async () =>
+        _ = Task.Run(() =>
         {
-            try { await restored.ConfigureAwait(false); } catch { }
             try { controlDispatcher?.Dispose(); } catch { }
             try { recorder?.Finish(); } catch { }
             try { protocol?.Dispose(); } catch { }

@@ -1,0 +1,125 @@
+name: Stock scrcpy phone input
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/phone-input.yml'
+      - 'scripts/fixtures/phone-input/**'
+      - 'scripts/restore-scrcpy-server.py'
+      - 'windows/restore-scrcpy.py'
+      - 'app/src/main/java/com/rdp/sync/scrcpy/**'
+      - 'app/src/main/java/com/rdp/sync/ui/scrcpy/**'
+      - 'windows/Ui/Service/Scrcpy/**'
+      - 'windows/Ui/View/Host/ProtocolHosts/ScrcpyTabHost.cs'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/phone-input.yml'
+      - 'scripts/fixtures/phone-input/**'
+      - 'scripts/restore-scrcpy-server.py'
+      - 'windows/restore-scrcpy.py'
+      - 'app/src/main/java/com/rdp/sync/scrcpy/**'
+      - 'app/src/main/java/com/rdp/sync/ui/scrcpy/**'
+      - 'windows/Ui/Service/Scrcpy/**'
+      - 'windows/Ui/View/Host/ProtocolHosts/ScrcpyTabHost.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-input-sdk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Verify the official Android and Windows server
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python3 scripts/restore-scrcpy-server.py server.jar
+          sha256sum server.jar > server.jar.sha256
+      - name: Build a disposable editor for the emulator
+        run: bash scripts/fixtures/phone-input/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: phone-input-${{ github.sha }}
+          retention-days: 7
+          path: |
+            server.jar
+            server.jar.sha256
+            editor.apk
+
+  keyboard:
+    needs: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: '30', image: default }
+          - { api: '33', image: default }
+          - { api: '35', image: google_apis }
+          - { api: '36', image: google_apis }
+          - { api: '36.1', image: google_apis }
+          - { api: '37.0', image: google_apis }
+          - { api: '37.1', image: google_apis_playstore_ps16k }
+          - { api: '37.2', image: google_apis_playstore_ps16k }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: phone-input-${{ github.sha }}
+      - name: Verify shared fixture and enable KVM
+        run: |
+          sha256sum -c server.jar.sha256
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Use the emulator action's command-line tools for minor SDKs
+        if: contains(matrix.api, '.')
+        run: |
+          grep '^Pkg.Revision' "$ANDROID_HOME/cmdline-tools/latest/source.properties" || true
+          echo "ANDROID_HOME=$RUNNER_TEMP/phone-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/phone-sdk" >> "$GITHUB_ENV"
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          # Exercise the AOSP IME and the Google image. The 36.1 SDK
+          # publishes a Google image but has no default x86_64 image.
+          target: ${{ matrix.image }}
+          arch: x86_64
+          enable-hw-keyboard: false
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 8G
+          # Use the final display from boot. Resizing the display at first
+          # unlock can interrupt package and window services on newer images.
+          pre-emulator-launch-script: |
+            grep '^Pkg.Revision' "$ANDROID_HOME/cmdline-tools/latest/source.properties"
+            cat "$ANDROID_AVD_HOME/test.ini"
+            grep -Fx 'target=android-${{ matrix.api }}' "$ANDROID_AVD_HOME/test.ini"
+            sed -i -e 's/^hw[.]lcd[.]width *=.*/hw.lcd.width=480/' -e 's/^hw[.]lcd[.]height *=.*/hw.lcd.height=800/' -e 's/^hw[.]lcd[.]density *=.*/hw.lcd.density=200/' "$ANDROID_AVD_HOME/test.avd/config.ini"
+          disable-animations: false
+          emulator-options: -no-window -no-snapshot -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 scripts/fixtures/phone-input/check.py

@@ -85,6 +85,14 @@ public sealed class ScrcpyProfileCodecTests
         Assert.AreEqual(IdB, decoded[1].Id);
         Assert.AreEqual(cameraTcpProfile, decoded[0]);
         Assert.AreEqual(sshProfile, decoded[1]);
+        foreach (var flag in new[] { true, false })
+        {
+            var old = JObject.Parse(json);
+            old["profiles"]![1]!["localImeTakeover"] = flag;
+            var upgraded = ScrcpyProfileCodec.Decode(old.ToString());
+            Assert.AreEqual(sshProfile, upgraded[1]);
+            Assert.IsFalse(ScrcpyProfileCodec.Encode(upgraded).Contains("localImeTakeover", StringComparison.Ordinal));
+        }
     }
 
     [TestMethod]
