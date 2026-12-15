@@ -10,14 +10,14 @@ namespace _1RM.Service.Scrcpy.Protocol;
 
 /// <summary>
 /// Builds <c>scrcpy-server v5.1</c> launch and query commands and verifies/deploys
-/// <c>/data/local/tmp/rdpsync-server-5.1-r1.jar</c> over <see cref="AdbSyncClient"/>.
+/// <c>/data/local/tmp/rdpsync-server-5.1-r2.jar</c> over <see cref="AdbSyncClient"/>.
 /// </summary>
 public static class ScrcpyServerOptions
 {
     public const string ServerVersion = "5.1";
-    public const string ServerSha256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259";
-    public const long ServerSize = 223744L;
-    public const string RemoteServerPath = "/data/local/tmp/rdpsync-server-5.1-r1.jar";
+    public const string ServerSha256 = "aea4e731b690f0b444819751217358e8793095c05283d640f010b5a22335cd45";
+    public const long ServerSize = 225760L;
+    public const string RemoteServerPath = "/data/local/tmp/rdpsync-server-5.1-r2.jar";
 
     private static readonly Regex ScidRegex = new(@"^[0-9a-f]{8}$", RegexOptions.Compiled);
     private static readonly HashSet<string> ValidQueryFlags = new(StringComparer.Ordinal)
@@ -153,7 +153,7 @@ public static class ScrcpyServerOptions
     }
 
     /// <summary>
-    /// Verifies whether <c>/data/local/tmp/rdpsync-server-5.1-r1.jar</c> already exists with matching size and SHA-256;
+    /// Verifies whether <c>/data/local/tmp/rdpsync-server-5.1-r2.jar</c> already exists with matching size and SHA-256;
     /// pushes it with mode <c>0644</c> otherwise. Returns <c>true</c> if pushed, <c>false</c> if already up to date.
     /// </summary>
     public static bool EnsureServerDeployed(

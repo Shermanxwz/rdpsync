@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.8 - 2026-12-16
+
+- Improve local typing in mirrored Android sessions on both Windows and Android. Check whether the device's IME actually appeared, dismiss it on supported devices and stop on manual keyboard handoff.
+- Recognize late keyboard dismissal and newer per-user Android input history. Keep the same editor focused and avoid replaying a previous tap.
+- Test the shared phone server and Android input decision with a real editor, video, touch and keyboard handoff on GitHub-hosted emulators.
+
 ## 1.6.7 - 2026-12-15
 
 - Restore drag and double-click on unused Windows title bar space, including narrow session windows. Keep the recent sessions toggle and Exit in the tray.

@@ -37,10 +37,30 @@ Control types `0x71` and `0x72` select local and remote typing respectively
 and carry no payload. For a virtual display created by this session, Android
 12+ can apply the HIDE or LOCAL input policy directly. For a mirrored phone,
 the client registers an alphabetic keyboard, verifies it in InputReader and
-restores the original soft keyboard preference on disconnect. On Android 15+
-some IMEs still open. During local typing the server can request a targeted
-dismissal on display 0 using the system's IME test interface if the ADB
-shell has that permission. It watches visibility for up to three seconds
-after input and stops on handoff. Devices without that interface retain the
-hardware keyboard path. No input method is installed or selected, no Back
-key is sent and no editor text is read by this helper.
+restores the original soft keyboard preference on disconnect.
+
+Some keyboards still open with a hardware keyboard attached. Starting with
+the `5.1-r2` companion, mirrored sessions on Android 11+ check the window
+service methods available on the device and read the primary display's IME
+inset. During local typing the helper can request a targeted dismissal via
+the input method service or the system status bar if the ADB shell has
+permission. It checks for a reappearing window after input, slows to at most
+one local visibility check per second when idle and stops on manual handoff
+or session close. Other devices retain the hardware keyboard path. The
+helper never changes the selected input method, sends Back or reads editor
+contents. Custom keyboards drawn inside an app can be outside OS IME control.
+
+The Android controller uses filtered editor metadata after a tap. It matches
+the original show request with its dismissal and waits for a visible input
+view to go away before opening the controller's keyboard. Navigation, stale
+events and an unrelated hide cannot act as a new tap.
+
+## Testing a new Android image
+
+Run the GitHub-hosted [Mirrored phone keyboard](../../.github/workflows/phone-ime.yml)
+workflow. To cover a new published x86_64 image, add its SDK
+package suffix to the matrix, retaining any minor version as a quoted string.
+The disposable editor and the controller parser run against the same server
+as both clients. The fixture reads actual IME insets, sends a touch through
+the encoded session, enters a key, hands control back and reclaims it. The
+test APK stays in the workflow artifacts and is never installed by RdpSync.

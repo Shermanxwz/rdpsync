@@ -11,9 +11,9 @@ import java.security.SecureRandom
 
 object ScrcpyServerOptions {
     const val SERVER_VERSION = "5.1"
-    const val SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
-    const val SERVER_SIZE = 223744L
-    const val REMOTE_SERVER_PATH = "/data/local/tmp/rdpsync-server-5.1-r1.jar"
+    const val SERVER_SHA256 = "aea4e731b690f0b444819751217358e8793095c05283d640f010b5a22335cd45"
+    const val SERVER_SIZE = 225760L
+    const val REMOTE_SERVER_PATH = "/data/local/tmp/rdpsync-server-5.1-r2.jar"
     const val ASSET_PATH = "scrcpy/scrcpy-server.jar"
 
     fun generateScid(random: SecureRandom = SecureRandom()): String {
@@ -115,7 +115,7 @@ object ScrcpyServerOptions {
     }
 
     /**
-     * Verifies whether `/data/local/tmp/rdpsync-server-5.1-r1.jar` already exists with matching size and SHA-256;
+     * Verifies whether `/data/local/tmp/rdpsync-server-5.1-r2.jar` already exists with matching size and SHA-256;
      * pushes it with mode `0644` otherwise.
      */
     fun ensureServerDeployed(

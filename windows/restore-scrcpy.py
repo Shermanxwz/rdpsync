@@ -20,8 +20,8 @@ TARGET = ROOT / "Ui" / "obj" / "scrcpy"
 SCRCPY_VERSION = "5.1"
 USER_AGENT = "RdpSync-Build/1.6.0 (+https://github.com/Shermanxwz/rdpsync)"
 
-SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
-SERVER_SIZE = 223744
+SERVER_SHA256 = "aea4e731b690f0b444819751217358e8793095c05283d640f010b5a22335cd45"
+SERVER_SIZE = 225760
 
 LICENSE_URL = "https://raw.githubusercontent.com/Genymobile/scrcpy/v5.1/LICENSE"
 LICENSE_SHA256 = "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"

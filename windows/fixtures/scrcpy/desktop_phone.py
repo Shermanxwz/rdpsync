@@ -15,7 +15,7 @@ import time
 
 WINDOW = "RdpSync - hosted mobile display"
 CYCLES = 3
-SHA = b"273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
+SHA = b"aea4e731b690f0b444819751217358e8793095c05283d640f010b5a22335cd45"
 
 
 def gesture(drag, enter=False):
@@ -251,7 +251,7 @@ def run_peer(listener, report):
                             cmd = stat[:4]
                             stat.clear()
                             if cmd == b"STAT":
-                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 223744, 1))
+                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 225760, 1))
                     elif client == control:
                         touch.extend(data)
                         while touch:

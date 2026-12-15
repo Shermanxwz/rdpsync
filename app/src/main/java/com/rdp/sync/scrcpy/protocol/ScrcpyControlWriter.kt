@@ -332,7 +332,7 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         fun encodeKeyboardPolicy(local: Boolean): ByteArray =
             byteArrayOf((if (local) 0x71 else 0x72).toByte())
 
-        /** RdpSync 5.1-r1. Zero size and fps leave the running encoder in place. */
+        /** RdpSync 5.1-r2. Zero size and fps leave the running encoder in place. */
         fun encodeVideoTune(bitRate: Int, maxSize: Int = 0, maxFps: Int = 0): ByteArray {
             require(bitRate in 100_000..50_000_000)
             require(maxSize == 0 && maxFps == 0 || maxSize in 256..4096 && maxFps in 5..120)

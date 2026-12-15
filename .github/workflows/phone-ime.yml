@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 31, 32, 33, 34, 35, 36]
+        api: [30, 31, 32, 33, 34, 35, 36, '36.1', '37.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -73,10 +73,12 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          # Exercise the AOSP IME and the Google image. The 36.1 SDK
+          # publishes a Google image but has no default x86_64 image.
+          target: ${{ (matrix.api == '36.1' || matrix.api == 35) && 'google_apis' || 'default' }}
           arch: x86_64
           profile: pixel_2
           ram-size: 2048M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: python3 scripts/fixtures/phone-ime/check.py

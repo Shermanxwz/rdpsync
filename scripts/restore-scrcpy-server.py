@@ -11,8 +11,8 @@ import tempfile
 import runpy
 
 SCRCPY_VERSION = "5.1"
-SCRCPY_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
-SCRCPY_SIZE = 223744
+SCRCPY_SHA256 = "aea4e731b690f0b444819751217358e8793095c05283d640f010b5a22335cd45"
+SCRCPY_SIZE = 225760
 
 DEFAULT_OUTPUT = Path("app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar")
 

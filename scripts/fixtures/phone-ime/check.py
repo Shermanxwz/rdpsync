@@ -65,13 +65,24 @@ def consume(video):
         return
 
 
-def exercise(link, size):
+def prepare_editor():
     print(shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor"))
-    expect(lambda s: visible(s) == "visible=false", "editor ready")
+    expect(lambda s: visible(s) == "visible=false", "editor ready", timeout=15)
     width, height = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]
     x, y = str(int(width) // 2), str(int(height) // 3)
-    shell("input", "tap", x, y)
+    # A fresh emulator can draw the activity before the keyboard service
+    # has bound its first input connection. Warm it before starting capture.
+    until = time.monotonic() + 35
+    while time.monotonic() < until and visible(signals()) != "visible=true":
+        shell("input", "tap", x, y)
+        time.sleep(1.0)
     expect(lambda s: visible(s) == "visible=true", "initial keyboard visible")
+    return x, y
+
+
+def exercise(link, size, point):
+    x, y = point
+    assert visible(signals()) == "visible=true", "Keyboard disappeared before takeover"
     # Configuration changes during emulator startup can recreate the activity
     # before the tap. Never accept a recreation after takeover starts.
     destroyed = signals().count("destroyed")
@@ -126,6 +137,7 @@ shell("wm", "density", "200")
 adb("install", "-t", "editor.apk")
 shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 adb("push", "server.jar", "/data/local/tmp/mirror-ci.jar")
+point = prepare_editor()
 port = adb("forward", "tcp:0", "localabstract:scrcpy_05486156")
 with Path("server.log").open("w") as log:
     proc = subprocess.Popen(["adb", "-e", "shell", "CLASSPATH=/data/local/tmp/mirror-ci.jar",
@@ -150,7 +162,7 @@ with Path("server.log").open("w") as log:
             size = width, height
             print("Encoded display", size, flush=True)
             threading.Thread(target=consume, args=(video,), daemon=True).start()
-            exercise(stream, size)
+            exercise(stream, size, point)
     finally:
         adb("forward", "--remove", "tcp:" + port)
         try:
