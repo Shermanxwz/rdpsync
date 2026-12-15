@@ -183,9 +183,12 @@ class ScrcpyRuntimeAdaptiveMonitor(
         return AdaptiveMonitorAction.SwitchTier(index, reason)
     }
 
-    fun reset(tierIndex: Int, nowMs: Long) {
+    // A suspended decision must not undo a live rate cut when recording
+    // finishes or a new touch arrives between evaluation and dispatch.
+    fun reset(tierIndex: Int, nowMs: Long, appliedBitRate: Int? = null) {
         currentTierIndex = tierIndex.coerceIn(0, ladder.lastIndex.coerceAtLeast(0))
-        bitRate = ladder.getOrNull(currentTierIndex)?.videoBitRate ?: 0
+        val nominal = ladder.getOrNull(currentTierIndex)?.videoBitRate ?: 0
+        bitRate = appliedBitRate?.takeIf { it in 1..nominal } ?: nominal
         slow = 0
         overshoot = 0
         clearWindows = 0

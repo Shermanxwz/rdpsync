@@ -292,7 +292,7 @@ class RemotePhonePlaybackTest {
         fail("Expected $expected, saw $color")
     }
 
-    private fun startServer(display: AtomicInteger): Pair<ParcelFileDescriptor, Thread> {
+    private fun startServer(display: AtomicInteger, tuning: MutableList<String>? = null): Pair<ParcelFileDescriptor, Thread> {
         val prefix = "env CLASSPATH=/data/local/tmp/rdpsync-ci.jar app_process / com.genymobile.scrcpy.Server 5.1 " +
             "scid=06416400 tunnel_forward=true cleanup=false send_dummy_byte=true "
         val command = prefix + "log_level=info " +
@@ -304,6 +304,7 @@ class RemotePhonePlaybackTest {
             ParcelFileDescriptor.AutoCloseInputStream(server).bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     Log.i("RemotePhoneProof", line)
+                    if ("RdpSync " in line) tuning?.add(line)
                     Regex("New display:.*id=([0-9]+)").find(line)?.let { display.set(it.groupValues[1].toInt()) }
                 }
             }
@@ -455,7 +456,13 @@ class RemotePhonePlaybackTest {
             delays.add(SystemClock.elapsedRealtime() - releasedAt)
         }
         repeat(rounds) { index ->
-            peer.ackDelayMs = if (index % 3 == 1) 105L else 80L
+            // A bounded burst of late ACKs after normal playback exercises
+            // the production controller's feedback loop on the same SSH link.
+            peer.ackDelayMs = when {
+                index in 6..8 -> 680L
+                index % 3 == 1 -> 105L
+                else -> 80L
+            }
             sendGesture(view, .75f, .25f)
             verifyResponse(Color.GREEN)
             sendGesture(view, .25f, .75f)
@@ -473,7 +480,8 @@ class RemotePhonePlaybackTest {
         Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
             "recovered without reconnect. Touch packets=" + peer.touches +
             ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
-        // The peer rejects nonstandard packets and any additional remote shell commands.
+        assertTrue("No live encoder adjustment during the delayed ACK exercise", peer.liveRateChanges > 0)
+        Log.i("RemotePhoneProof", "In-session bitrate commands on the original SSH link: " + peer.liveRateChanges)
         liveKeyboard(view, peer)
     }
 
@@ -648,7 +656,8 @@ class RemotePhonePlaybackTest {
         val outputs = AtomicInteger()
         val errors = AtomicReference<Throwable?>(null)
         val sessions = CopyOnWriteArrayList<Pair<Int, Int>>()
-        val (server, logs) = startServer(display)
+        val tuning = CopyOnWriteArrayList<String>()
+        val (server, logs) = startServer(display, tuning)
         val decoder = ScrcpyVideoDecoder(ScrcpyCodecIds.H264,
             onFrameRendered = { _, _, _ -> outputs.incrementAndGet() },
             onReferencesLost = { errors.compareAndSet(null, AssertionError("Lost H.264 references")) })
@@ -681,9 +690,9 @@ class RemotePhonePlaybackTest {
                         val start = shell("am start -W --display " + display.get() + " -n $pkg/com.rdp.sync.RemoteTouchTarget")
                         Log.i("RemotePhoneProof", "target $start")
                         fun expectColor(expected: Int) = checkColor(view, expected) {
-                        errors.get()?.let { throw it }
-                    }
-                    fun gesture(up: Boolean, tap: Boolean = false, holdMs: Long = 0) {
+                            errors.get()?.let { throw it }
+                        }
+                        fun gesture(up: Boolean, tap: Boolean = false, holdMs: Long = 0, bitrate: Int = 0) {
                             val (w, h) = sessions.last()
                             val y0 = if (holdMs > 0) h / 2 else if (up) h * 3 / 4 else h / 4
                             val y1 = h - y0
@@ -694,6 +703,9 @@ class RemotePhonePlaybackTest {
                             touch(MotionEvent.ACTION_DOWN, y0)
                             if (holdMs > 0) SystemClock.sleep(holdMs)
                             if (!tap) repeat(24) {
+                                if (it == 8 && bitrate > 0) {
+                                    dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(bitrate))
+                                }
                                 touch(MotionEvent.ACTION_MOVE, y0 + (y1 - y0) * (it + 1) / 24)
                                 SystemClock.sleep(12)
                             }
@@ -703,9 +715,19 @@ class RemotePhonePlaybackTest {
                         expectColor(Color.RED)
                         val displayId = display.get()
                         val firstSession = sessions.size
-                        repeat(8) { gesture(it % 2 == 0) }
-                        assertEquals("Drag must not reset the video session", firstSession, sessions.size)
-                        assertEquals("Drag must retain the virtual display", displayId, display.get())
+                        gesture(true, bitrate = 950_000)
+                        compose.waitUntil(5_000) { tuning.any { "bitrate 950000" in it } }
+                        gesture(false, bitrate = 1_800_000)
+                        compose.waitUntil(5_000) { tuning.any { "bitrate 1800000" in it } }
+                        if (tuning.none { "configure bitrate" in it }) {
+                            assertEquals("Live bitrate must not reset video", firstSession, sessions.size)
+                        }
+                        val beforeTune = sessions.size
+                        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(1_200_000, 960, 24))
+                        compose.waitUntil(10_000) { sessions.size > beforeTune && tuning.any { "video limits 960 24" in it } }
+                        repeat(6) { gesture(it % 2 == 0) }
+                        assertEquals("Tuning must retain the virtual display", displayId, display.get())
+                        Log.i("RemotePhoneProof", "In-gesture tune $tuning, sessions $firstSession -> $beforeTune -> " + sessions.size)
 
                         gesture(true, tap = true)
                         val beforeRefresh = sessions.size

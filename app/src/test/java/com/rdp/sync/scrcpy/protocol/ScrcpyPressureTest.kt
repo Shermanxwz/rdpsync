@@ -17,6 +17,17 @@ class ScrcpyPressureTest {
         recent: Boolean = false,
     ) = AdaptiveTelemetrySample(time, rtt, 24, 30, 41, touching, pending, traffic, recent)
 
+    @Test fun recordingPauseKeepsAppliedRateUntilRecoveryIsMeasured() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder)
+        m.reset(0, 1000, 600_000)
+        repeat(6) { m.evaluate(tick(1500 + 500L * it, 25)) }
+        assertEquals(600_000, m.bitRate)
+        val moving = ScrcpyStreamPressure.Window(0, 0, 550_000, 12)
+        repeat(4) { m.evaluate(tick(4500 + 500L * it, 25, traffic = moving)) }
+        assertEquals(675_000, m.bitRate)
+        assertEquals(0, m.currentTierIndex)
+    }
+
     @Test fun autoDisplayAloneGetsTheLiveEncoder() {
         val profile = ScrcpyProfile(name = "Test", connectionMode = ScrcpyConnectionMode.SSH_TUNNEL)
         for (quality in ScrcpyQualityPreset.entries) {

@@ -42,6 +42,8 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
     @Volatile var touches = 0
         private set
 
+    @Volatile var liveRateChanges = 0
+        private set
     @Volatile var gestures = 0
         private set
     @Volatile var videoReads = 0
@@ -146,10 +148,13 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                         }
                                     }
                                     0x70 -> {
-                                        check(batch.int in 100_000..50_000_000)
+                                        val rate = batch.int
+                                        check(rate in 100_000..50_000_000)
                                         val size = batch.short.toInt()
                                         val fps = batch.get().toInt()
                                         check((size == 0 && fps == 0) || (size in 256..4096 && fps in 5..120))
+                                        if (size == 0) liveRateChanges++
+                                        Log.i("RemotePhoneProof", "AUTO live $rate cap=$size fps=$fps")
                                     }
                                     17 -> {
                                         resets++

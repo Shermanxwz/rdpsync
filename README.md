@@ -25,7 +25,7 @@ Use the built-in scrcpy 5.1 client over an SSH tunnel, TCP or USB. For a tunnel,
 
 Smart Auto is the default for new devices. To set a frame rate or bit rate, expand the quality section on the Android device details page or open advanced options in the Windows editor.
 
-Smart Auto checks device and link capabilities on connection. During playback both clients sample control acknowledgements, frame delivery and queue growth twice a second. The [adaptive video build](scripts/scrcpy-live/README.md) adjusts bitrate in place on supported codecs, even during a drag. If congestion persists, Auto can reduce frame rate and mirror resolution after the gesture or text composition ends. Virtual displays retain their layout. Quality recovers in steps when moving video shows headroom. Recording pauses adaptation.
+Smart Auto checks device and link capabilities on connection. During playback both clients sample control acknowledgements, frame delivery and queue growth twice a second. The [adaptive video build](scripts/scrcpy-live/README.md) adjusts bitrate in place on supported codecs, even during a drag. If congestion persists, Auto can reduce frame rate and mirror resolution after the gesture or text composition ends. Virtual displays retain their layout. Quality recovers in steps when moving video shows headroom. Recording pauses adaptation. When recording ends, Auto resumes from the current bitrate.
 
 An in-memory congestion hint can lower the next Auto launch tier for the same device and transport for up to five minutes. It never changes your saved profile. Fixed presets, custom settings and camera sessions use the [unmodified scrcpy 5.1 server](https://github.com/Genymobile/scrcpy/releases/tag/v5.1).
 

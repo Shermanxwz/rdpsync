@@ -19,6 +19,19 @@ public sealed class ScrcpyPressureTests
             PendingMs: pending, Traffic: traffic, RecentInput: recent);
 
     [TestMethod]
+    public void RecordingPauseKeepsAppliedRateUntilRecoveryIsMeasured()
+    {
+        var m = Monitor(0);
+        m.Reset(0, 1000, 600_000);
+        for (int i = 0; i < 6; i++) m.Evaluate(Tick(1500 + 500L * i, 25));
+        Assert.AreEqual(600_000, m.BitRate);
+        var moving = new ScrcpyStreamPressure.Window(0, 0, 550_000, 12);
+        for (int i = 0; i < 4; i++) m.Evaluate(Tick(4500 + 500L * i, 25, traffic: moving));
+        Assert.AreEqual(675_000, m.BitRate);
+        Assert.AreEqual(0, m.CurrentTierIndex);
+    }
+
+    [TestMethod]
     public void AutoDisplayAloneGetsTheLiveEncoder()
     {
         foreach (var quality in System.Enum.GetValues<ScrcpyQualityPreset>())

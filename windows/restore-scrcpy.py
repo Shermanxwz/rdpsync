@@ -15,15 +15,15 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VIDEO = runpy.run_path(str(ROOT.parent / "scripts" / "restore-scrcpy-server.py"))
+SERVERS = runpy.run_path(str(ROOT.parent / "scripts" / "restore-scrcpy-server.py"))
 TARGET = ROOT / "Ui" / "obj" / "scrcpy"
 
-SCRCPY_VERSION = "5.1"
+SCRCPY_VERSION = SERVERS["SCRCPY_VERSION"]
 USER_AGENT = "RdpSync-Build/1.6.0 (+https://github.com/Shermanxwz/rdpsync)"
 
-SERVER_URL = "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
-SERVER_SHA256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
-SERVER_SIZE = 734514
+SERVER_URL = SERVERS["SCRCPY_URL"]
+SERVER_SHA256 = SERVERS["SCRCPY_SHA256"]
+SERVER_SIZE = SERVERS["SCRCPY_SIZE"]
 
 LICENSE_URL = "https://raw.githubusercontent.com/Genymobile/scrcpy/v5.1/LICENSE"
 LICENSE_SHA256 = "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"
@@ -55,7 +55,7 @@ ADB_ARCHIVE_FILES: dict[str, tuple[str, int, str]] = {
 
 EXPECTED_FILES: dict[str, tuple[int, str]] = {
     "scrcpy-server.jar": (SERVER_SIZE, SERVER_SHA256),
-    VIDEO["VIDEO_NAME"]: (VIDEO["VIDEO_SIZE"], VIDEO["VIDEO_SHA256"]),
+    SERVERS["VIDEO_NAME"]: (SERVERS["VIDEO_SIZE"], SERVERS["VIDEO_SHA256"]),
     "LICENSE": (LICENSE_SIZE, LICENSE_SHA256),
     **{name: (size, digest) for name, (_, size, digest) in ADB_ARCHIVE_FILES.items()},
 }
@@ -118,7 +118,7 @@ def atomic_write(path: Path, data: bytes) -> None:
 
 
 def restore(target_dir: Path = TARGET) -> Path:
-    VIDEO["restore_video"](target_dir)
+    SERVERS["restore_video"](target_dir)
     if all_verified(target_dir):
         print(f"scrcpy v{SCRCPY_VERSION} Windows assets already verified at {target_dir}")
         return target_dir

@@ -149,7 +149,7 @@ public sealed class ScrcpySessionController : IDisposable
             SetState(ScrcpySessionState.DeployingServer, "正在校验 scrcpy-server v5.1...");
             var server = ScrcpyServerOptions.ServerFor(profile);
             await Task.Run(() => ScrcpyServerOptions.EnsureServerDeployed(_adbClient, _syncClient,
-                _loadServerBytes ?? (() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "scrcpy", server.FileName))),
+                _loadServerBytes ?? (() => File.ReadAllBytes(server.BundledPath)),
                 server.Sha256, server.Size, server.RemotePath), ct)
                 .ConfigureAwait(false);
 
@@ -470,7 +470,7 @@ public sealed class ScrcpySessionController : IDisposable
                 lastAck = ack;
                 if (IsRecording)
                 {
-                    monitor.Reset(monitor.CurrentTierIndex, now);
+                    monitor.Reset(monitor.CurrentTierIndex, now, activeProfile.VideoBitRate);
                     continue;
                 }
                 var decodeLatencyMs = _videoDecoder?.Telemetry.LastDecodeLatencyMs ?? 0.0;
@@ -508,7 +508,7 @@ public sealed class ScrcpySessionController : IDisposable
                         (Volatile.Read(ref _touching) != 0 || Editing ||
                          (last > 0 && Stopwatch.GetTimestamp() - last < Stopwatch.Frequency * 0.18))))
                     {
-                        monitor.Reset(previous.TierIndex, now);
+                        monitor.Reset(previous.TierIndex, now, activeProfile.VideoBitRate);
                         continue;
                     }
                     // Keep the existing Surface, display, audio, keyboard and control connection.
@@ -553,7 +553,7 @@ public sealed class ScrcpySessionController : IDisposable
         if (hashOut.Trim().StartsWith(server.Sha256, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var jarPath = Path.Combine(AppContext.BaseDirectory, "scrcpy", server.FileName);
+        var jarPath = server.BundledPath;
         if (_loadServerBytes is not null)
         {
             var tmpPath = Path.Combine(Path.GetTempPath(), $"rdpsync-scrcpy-server-{Guid.NewGuid():N}.jar");

@@ -53,10 +53,13 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         _lastRateChange = -1000;
     }
 
-    public void Reset(int tierIndex, long nowMs = 0)
+    // Preserve the applied rate when recording freezes the controller or
+    // a touch cancels a pending format change before it reaches the wire.
+    public void Reset(int tierIndex, long nowMs = 0, int? appliedBitRate = null)
     {
         CurrentTierIndex = Math.Clamp(tierIndex, 0, TierCount - 1);
-        BitRate = _ladder?[CurrentTierIndex].BitRate ?? 900_000;
+        var nominal = _ladder?[CurrentTierIndex].BitRate ?? 900_000;
+        BitRate = appliedBitRate is int rate && rate > 0 && rate <= nominal ? rate : nominal;
         _slow = _overshoot = _clearWindows = 0;
         _drainEstimate = 0;
         _lastRateChange = nowMs;

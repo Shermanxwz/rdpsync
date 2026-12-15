@@ -524,12 +524,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 if (stream !== lastStream) {
                     lastStream = stream
                     lastAck = 0L
-                    monitor.reset(monitor.currentTierIndex, nowMs)
+                    monitor.reset(monitor.currentTierIndex, nowMs, latestDecision?.effectiveProfile?.videoBitRate)
                     continue
                 }
                 val ack = stream.acknowledgedWrites
                 if (recorder != null) {
-                    monitor.reset(monitor.currentTierIndex, nowMs)
+                    monitor.reset(monitor.currentTierIndex, nowMs, latestDecision?.effectiveProfile?.videoBitRate)
                     lastAck = ack
                     continue
                 }
@@ -559,7 +559,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     val now = SystemClock.elapsedRealtime()
                     if (recorder != null || (action is AdaptiveMonitorAction.SwitchTier &&
                         (touching.get() != 0 || now - lastUserInteractionMs.get() < 180 || editing(now)))) {
-                        monitor.reset(previous.tierIndex, now)
+                        monitor.reset(previous.tierIndex, now, prior.videoBitRate)
                         return@synchronized
                     }
                     // Only the viewport planner owns a virtual display's dimensions.

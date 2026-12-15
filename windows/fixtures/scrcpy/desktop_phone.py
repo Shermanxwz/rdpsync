@@ -155,6 +155,7 @@ def run_peer(listener, report):
         touch = bytearray()
         drags, taps, path, keys, back = [], [], [], [], []
         commits = []
+        tunes = []
         stat = bytearray()
 
         def send(code, client=0, buf=b""):
@@ -239,6 +240,7 @@ def run_peer(listener, report):
                                 rate, size, fps = struct.unpack_from(">IHB", touch, 1)
                                 assert 100000 <= rate <= 50000000
                                 assert (size, fps) == (0, 0) or (256 <= size <= 4096 and 5 <= fps <= 120)
+                                tunes.append((rate, size, fps))
                                 del touch[:8]
                                 continue
                             assert touch[0] in (0, 1, 2, 4, 9), f"Unexpected control type {touch[0]}"
@@ -302,12 +304,13 @@ def run_peer(listener, report):
         receipts.put(None)
         for t in workers:
             t.join(2)
-        result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
+        result = dict(drags=drags, taps=taps, live_tunes=tunes, complete=done.is_set(), errors=failures,
                       text_types=[kind for kind, _ in commits],
                       control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
+        assert any(cap == fps == 0 for rate, cap, fps in tunes), "No live bitrate response under video pressure"
         assert commits == [(9, "拼音🙂"), (1, "A4!")], "Unexpected text commits"
         assert keys == back == [0, 1] * CYCLES
         assert len(drags) == len(taps) == 4 * CYCLES

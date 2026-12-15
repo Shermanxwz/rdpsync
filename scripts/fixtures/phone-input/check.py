@@ -133,30 +133,27 @@ def consume(video, frame, stopped, dimensions):
 
 
 def prepare_editor():
+    # A queued HOME can displace an already displayed Activity on cold boots.
+    # Wait for focus and insets from the real editor instead of am start -W.
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
-    shell("input", "keyevent", "KEYCODE_HOME")
-    print(shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor"))
-    expect(lambda s: visible(s) == "visible=false", "editor ready", timeout=15)
     width, height = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]
     x, y = str(int(width) // 2), str(int(height) // 3)
-    # A fresh emulator can draw the activity before the keyboard service
-    # has bound its first input connection. Warm it before starting capture.
-    until = time.monotonic() + 35
-    while time.monotonic() < until:
+    deadline = time.monotonic() + 60
+    relaunch_at = 0
+    while time.monotonic() < deadline:
         lines = signals()
-        if not focused(lines):
-            print("Restoring editor after emulator startup", foreground(), flush=True)
-            shell("input", "keyevent", "KEYCODE_WAKEUP")
-            shell("wm", "dismiss-keyguard")
-            shell("input", "keyevent", "KEYCODE_HOME")
-            shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor")
-            time.sleep(1)
-            continue
-        if visible(lines) == "visible=true":
-            break
-        shell("input", "tap", x, y)
-        time.sleep(1.0)
+        if focused(lines) and visible(lines):
+            if visible(lines) == "visible=true" and "tap" in lines:
+                break
+            shell("input", "tap", x, y)
+        elif time.monotonic() >= relaunch_at:
+            print("Waiting for editor", foreground(), flush=True)
+            print(shell("am", "start", "-n", "org.rdpsync.fixture/.Editor"), flush=True)
+            relaunch_at = time.monotonic() + 5
+        time.sleep(0.7)
+    # No retries after the server starts. Check both IME transitions and the
+    # effect of actual control packets, independent of the cold-boot wait above.
     expect(lambda s: focused(s) and "tap" in s and visible(s) == "visible=true", "initial keyboard visible")
     shell("input", "keyevent", "KEYCODE_BACK")
     expect(lambda s: focused(s) and visible(s) == "visible=false", "keyboard dismissed by user")
@@ -233,7 +230,8 @@ try:
     adb("push", server_file, f"/data/local/tmp/{server_file}")
     prepare_editor()
 except Exception:
-    print(adb("logcat", "-d", "-b", "crash", "-t", "60")[-3000:])
+    print(adb("logcat", "-d", "-s", "ActivityTaskManager:I", "WindowManager:W",
+              "AndroidRuntime:E", "MirrorTest:I", "*:S")[-4000:])
     raise
 port = adb("forward", "tcp:0", "localabstract:scrcpy_" + scid)
 with Path("server.log").open("w") as log:

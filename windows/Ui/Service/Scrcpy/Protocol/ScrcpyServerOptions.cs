@@ -19,7 +19,11 @@ public static class ScrcpyServerOptions
     public const long ServerSize = 734514L;
     public const string RemoteServerPath = "/data/local/tmp/scrcpy-server.jar";
 
-    internal sealed record ServerAsset(string FileName, string RemotePath, string Sha256, long Size);
+    internal sealed record ServerAsset(string FileName, string RemotePath, string Sha256, long Size)
+    {
+        public string BundledPath => Path.Combine(AppContext.BaseDirectory, "scrcpy", FileName);
+    }
+
     private static readonly ServerAsset Stock = new("scrcpy-server.jar", RemoteServerPath, ServerSha256, ServerSize);
     private static readonly ServerAsset Adaptive = new("rdpsync-video-5.1-v1.jar",
         "/data/local/tmp/rdpsync-video-5.1-v1.jar",
@@ -164,8 +168,7 @@ public static class ScrcpyServerOptions
     }
 
     /// <summary>
-    /// Verifies whether <c>/data/local/tmp/scrcpy-server.jar</c> already exists with matching size and SHA-256;
-    /// pushes it with mode <c>0644</c> otherwise. Returns <c>true</c> if pushed, <c>false</c> if already up to date.
+    /// Verify the selected server by length and SHA-256. Returns true if pushed.
     /// </summary>
     public static bool EnsureServerDeployed(
         AdbClient adbClient,

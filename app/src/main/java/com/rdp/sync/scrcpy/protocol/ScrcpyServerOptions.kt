@@ -128,8 +128,7 @@ object ScrcpyServerOptions {
     }
 
     /**
-     * Verifies whether `/data/local/tmp/scrcpy-server.jar` already exists with matching size and SHA-256;
-     * pushes it with mode `0644` otherwise.
+     * Verify the selected server by length and SHA-256 before deciding whether to transfer it.
      */
     fun ensureServerDeployed(
         adbClient: AdbClient,
