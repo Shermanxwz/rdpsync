@@ -8,6 +8,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Environment
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.Surface
 import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
@@ -44,6 +45,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyDeviceMessage
 import com.rdp.sync.scrcpy.protocol.ScrcpyDeviceProbe
 import com.rdp.sync.scrcpy.protocol.ScrcpyInfoParsers
 import com.rdp.sync.scrcpy.protocol.ScrcpyPacket
+import com.rdp.sync.scrcpy.protocol.ScrcpyPlaybackHealth
 import com.rdp.sync.scrcpy.protocol.ScrcpyProtocolSession
 import com.rdp.sync.scrcpy.protocol.ScrcpyResolutionPlanner
 import com.rdp.sync.scrcpy.protocol.ScrcpyRuntimeAdaptiveMonitor
@@ -57,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -155,7 +158,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Volatile private var lastPlannedResolution: PlannedResolution? = null
 
     private var tapProbeJob: Job? = null
-    private var lastTapProbeAtMs: Long = 0L
+    @Volatile private var lastTapProbeAtMs: Long = 0L
     private var adaptiveMonitorJob: Job? = null
     private var viewportResizeJob: Job? = null
     private val streamLoopJobs = mutableListOf<Job>()
@@ -196,16 +199,18 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         if (profile.videoSource != ScrcpyVideoSource.DISPLAY) return
         if (!profile.adaptiveResolution && !profile.newDisplayEnabled) return
 
+        // A -> B -> A during an inset animation must cancel the pending B too.
+        viewportResizeJob?.cancel()
         val dw = abs(widthPx - lastAppliedViewportW)
         val dh = abs(heightPx - lastAppliedViewportH)
         if (lastAppliedViewportW > 0 && dw < VIEWPORT_RESIZE_THRESHOLD_PX && dh < VIEWPORT_RESIZE_THRESHOLD_PX) {
             return
         }
 
-        viewportResizeJob?.cancel()
         viewportResizeJob = scope.launch {
             delay(VIEWPORT_RESIZE_DEBOUNCE_MS)
             if (!isActive || closed.get() || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
+            if (activeProfile !== profile || widthPx != clientViewportWidthPx || heightPx != clientViewportHeightPx) return@launch
             handleViewportResizeDebounced(profile, widthPx, heightPx)
         }
     }
@@ -317,8 +322,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                 }
 
-                // Stage 2: Start closed-loop runtime adaptive monitor if AUTO + DISPLAY + multi-tier ladder.
-                if (adaptiveDecision != null && adaptiveDecision.ladder.size > 1 && probe != null) {
+                // A tier restart destroys new_display and its apps. Keep that display alive,
+                // using live RESIZE_DISPLAY only for genuine viewport changes.
+                if (!launchProfile.newDisplayEnabled && adaptiveDecision != null &&
+                    adaptiveDecision.ladder.size > 1 && probe != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
                         initialTierIndex = adaptiveDecision.tierIndex,
@@ -365,14 +372,20 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 moveMinIntervalMs = ScrcpyControlDispatcher.DEFAULT_MOVE_MIN_INTERVAL_MS,
                 externalRttProvider = { session.controlStream?.ewmaWriteRttMs ?: -1L },
                 onRttSample = { rttMs -> latestControlRttMs.set(rttMs) },
+                onError = { failStream(session, it.message ?: "Control channel closed") },
             )
         }
         controlDispatcher = dispatcher
 
+        val health = ScrcpyPlaybackHealth()
         val decoder = ScrcpyVideoDecoder(
             codecId = session.videoCodecId,
             recorderProvider = { recorder },
-            onFrameRendered = { nowMs -> recordRenderedFrame(nowMs) },
+            onFrameRendered = { nowMs ->
+                health.presented()
+                if (protocolSession === session) recordRenderedFrame(nowMs)
+            },
+            onReferencesLost = health::referencesLost,
         )
         videoDecoder = decoder
         pendingSurface?.let { decoder.attachSurface(it) }
@@ -439,7 +452,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             errorMessage = null,
         )
 
-        startSessionLoops(session, decoder, audio)
+        startSessionLoops(session, decoder, audio, health)
+        if (baseProfile.adaptiveResolution && clientViewportWidthPx > 0 && clientViewportHeightPx > 0) {
+            onClientViewportChanged(clientViewportWidthPx, clientViewportHeightPx)
+        }
         return session
     }
 
@@ -463,6 +479,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     ) {
         adaptiveMonitorJob?.cancel()
         adaptiveMonitorJob = scope.launch {
+            var lastStream = protocolSession?.controlStream
+            var lastAck = 0L
             while (isActive && !closed.get()) {
                 delay(ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS)
                 if (_uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) continue
@@ -473,7 +491,14 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 val maxInterval = windowMaxFrameIntervalMs.getAndSet(0L)
                 val renderedFps = (frames * 1000L / ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS).toInt()
                 val isInteractive = (nowMs - lastUserInteractionMs.get()) <= INTERACTIVE_ACTIVE_WINDOW_MS
-                val ctrlRtt = latestControlRttMs.get()
+                val stream = protocolSession?.controlStream ?: continue
+                if (stream !== lastStream) {
+                    lastStream = stream
+                    lastAck = 0L
+                }
+                val ack = stream.acknowledgedWrites
+                val ctrlRtt = if (ack != lastAck && recorder == null) stream.ewmaWriteRttMs else -1L
+                lastAck = ack
 
                 val action = monitor.evaluate(
                     AdaptiveTelemetrySample(
@@ -541,7 +566,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         lastAppliedViewportW = widthPx
         lastAppliedViewportH = heightPx
 
-        if ((profile.newDisplayEnabled || profile.adaptiveResolution) && planned != lastPlannedResolution) {
+        val previous = lastPlannedResolution
+        if ((profile.newDisplayEnabled || profile.adaptiveResolution) &&
+            (planned.width != previous?.width || planned.height != previous?.height)) {
             lastPlannedResolution = planned
             controlDispatcher?.enqueueResizeDisplay(planned.width, planned.height)
         }
@@ -602,10 +629,20 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
+    private fun failStream(session: ScrcpyProtocolSession, reason: String) {
+        if (closed.get() || protocolSession !== session) return
+        scope.launch(Dispatchers.Main) {
+            if (closed.get() || protocolSession !== session) return@launch
+            disconnect()
+            _uiState.update { it.copy(phase = ScrcpyConnectionPhase.ERROR, errorMessage = reason) }
+        }
+    }
+
     private fun startSessionLoops(
         session: ScrcpyProtocolSession,
         decoder: ScrcpyVideoDecoder,
         audio: ScrcpyAudioPlayer?,
+        health: ScrcpyPlaybackHealth,
     ) {
         val jobs = mutableListOf<Job>()
 
@@ -622,26 +659,44 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             }
         }
 
+        jobs += scope.launch {
+            while (isActive && !closed.get() && protocolSession === session) {
+                delay(250)
+                if (!isActive || protocolSession !== session) break
+                if ((session.controlStream?.oldestPendingWriteMs ?: 0) > 8_000) {
+                    failStream(session, "Control channel timed out")
+                    break
+                }
+                val enabled = pendingSurface?.isValid == true && session.controlStream != null
+                when (health.evaluate(SystemClock.elapsedRealtime(), enabled)) {
+                    ScrcpyPlaybackHealth.Action.RESET_VIDEO -> {
+                        decoder.invalidateDecoder()
+                        controlDispatcher?.enqueueResetVideo()
+                    }
+                    ScrcpyPlaybackHealth.Action.RETRY_CONNECTION -> {
+                        failStream(session, "Video decoder stopped responding")
+                        break
+                    }
+                    ScrcpyPlaybackHealth.Action.HOLD -> Unit
+                }
+            }
+        }
+
         // Video reader loop
         jobs += scope.launch {
             try {
                 while (isActive && !closed.get()) {
-                    val pkt = session.videoReader.readNext() ?: break
+                    val pkt = session.videoReader.readNext() ?: throw IOException("Video channel closed")
+                    if (!isActive || protocolSession !== session) return@launch
                     if (pkt is ScrcpyPacket.Session && pkt.width > 0 && pkt.height > 0) {
-                        _uiState.value = _uiState.value.copy(
-                            videoWidth = pkt.width,
-                            videoHeight = pkt.height,
-                        )
+                        health.sessionChanged()
+                        _uiState.update { it.copy(videoWidth = pkt.width, videoHeight = pkt.height) }
                     }
+                    if (pkt is ScrcpyPacket.Frame) health.received(SystemClock.elapsedRealtime())
                     decoder.onPacket(pkt)
                 }
             } catch (ex: Exception) {
-                if (!closed.get() && !isHotRestarting.get() && _uiState.value.phase == ScrcpyConnectionPhase.CONNECTED) {
-                    _uiState.value = _uiState.value.copy(
-                        phase = ScrcpyConnectionPhase.DISCONNECTED,
-                        errorMessage = ex.message,
-                    )
-                }
+                if (isActive) failStream(session, ex.message ?: "Video channel closed")
             }
         }
 
@@ -664,7 +719,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             jobs += scope.launch {
                 runCatching {
                     while (isActive && !closed.get()) {
-                        val msg = dReader.readNext() ?: break
+                        val msg = dReader.readNext() ?: throw IOException("Control channel closed")
+                        if (!isActive || protocolSession !== session) return@launch
                         if (msg is ScrcpyDeviceMessage.Clipboard) {
                             synchronized(clipboardLock) { lastRemoteClipboard = msg.text }
                             withContext(Dispatchers.Main) {
@@ -674,7 +730,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             }
                         }
                     }
-                }
+                }.onFailure { if (isActive) failStream(session, it.message ?: "Control channel closed") }
             }
         }
 
@@ -728,12 +784,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(System.currentTimeMillis())
         if (_uiState.value.uhidActive) {
-            val writer = protocolSession?.controlWriter ?: return
-            scope.launch {
-                runCatching {
-                    ScrcpyUhidHelper.sendKeyPress(writer, keycode, metastate, down = action == KeyEvent.ACTION_DOWN)
-                }
-            }
+            val report = ScrcpyUhidHelper.keyReport(keycode, metastate, down = action == KeyEvent.ACTION_DOWN)
+            if (report != null) dispatcher.enqueueUhidInput(ScrcpyUhidHelper.KEYBOARD_ID, report)
+            else dispatcher.enqueueKeycode(action, keycode, repeat, metastate)
         } else {
             dispatcher.enqueueKeycode(action, keycode, repeat, metastate)
         }
@@ -807,7 +860,13 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
+    fun cancelInputProbe() {
+        tapProbeJob?.cancel()
+        tapProbeJob = null
+    }
+
     fun clearRemoteInputFocus() {
+        cancelInputProbe()
         if (_uiState.value.remoteInputFocused) {
             _uiState.value = _uiState.value.copy(remoteInputFocused = false)
         }
@@ -820,25 +879,23 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     fun onRemoteScreenTapped() {
         val st = _uiState.value
         if (!st.localImeTakeover || st.phase != ScrcpyConnectionPhase.CONNECTED || st.isCameraMode) return
-        val now = System.currentTimeMillis()
-        if (now - lastTapProbeAtMs < TAP_PROBE_COOLDOWN_MS) return
-        lastTapProbeAtMs = now
-
         val client = adbClient ?: return
-        tapProbeJob?.cancel()
+        cancelInputProbe()
         tapProbeJob = scope.launch {
-            delay(180L)
+            val now = SystemClock.elapsedRealtime()
+            delay(maxOf(180L, TAP_PROBE_COOLDOWN_MS - (now - lastTapProbeAtMs)))
+            lastTapProbeAtMs = SystemClock.elapsedRealtime()
             val out = runCatching {
                 client.execShell(
-                    "dumpsys input_method | grep -m 8 -E 'mInputShown=|mShowRequested=|mServedInputConnection=|mInputAttributes|inputType='"
+                    "dumpsys input_method | sed '/StartInput History/q' | " +
+                        "grep -oE 'mInputShown=(true|false)|mShowRequested=(true|false)|inputType=0x[0-9a-fA-F]+' | head -n 8"
                 )
             }.getOrNull() ?: return@launch
 
+            if (!isActive || client !== adbClient || !_uiState.value.localImeTakeover) return@launch
             val remoteImeShown = out.contains("mInputShown=true")
             val showRequested = out.contains("mShowRequested=true")
-            val hasNonZeroInputType = INPUT_TYPE_HEX_REGEX.findAll(out).any { m ->
-                (m.groupValues[1].toLongOrNull(16) ?: 0L) != 0L
-            }
+            val hasNonZeroInputType = (INPUT_TYPE_HEX_REGEX.find(out)?.groupValues?.get(1)?.toLongOrNull(16) ?: 0L) != 0L
             val editableFocused = remoteImeShown || showRequested || hasNonZeroInputType
 
             // Fallback suppression ONLY when /dev/uhid is unavailable (never inject unsolicited KEYCODE_BACK when UHID is active).
@@ -889,11 +946,11 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             }
             runCatching {
                 val restore = savedRemoteShowImeSetting
-                if (!restore.isNullOrBlank() && restore != "null" && restore != "0") {
-                    client.execShell("settings put secure show_ime_with_hard_keyboard $restore")
-                } else {
-                    client.execShell("settings put secure show_ime_with_hard_keyboard 1")
+                when (restore) {
+                    "", "null" -> client.execShell("settings delete secure show_ime_with_hard_keyboard")
+                    "0", "1" -> client.execShell("settings put secure show_ime_with_hard_keyboard $restore")
                 }
+                savedRemoteShowImeSetting = null
             }
         }
     }

@@ -73,6 +73,7 @@ object ScrcpyServerOptions {
                 val spec = profile.newDisplaySpec.orEmpty()
                 args.add("new_display=$spec")
                 args.add("flex_display=true")
+                args.add("display_ime_policy=local")
             } else if (profile.displayId != 0) {
                 args.add("display_id=${profile.displayId}")
             }

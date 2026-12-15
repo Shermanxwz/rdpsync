@@ -321,7 +321,11 @@ class ScrcpyControlDispatcher(
                 ewmaRttInternal.set(updated)
                 onRttSample?.invoke(updated)
             } catch (t: Throwable) {
-                if (!closed.get()) {
+                if (closed.compareAndSet(false, true)) {
+                    synchronized(lock) {
+                        queue.clear()
+                        lock.notifyAll()
+                    }
                     onError?.invoke(t)
                 }
                 return

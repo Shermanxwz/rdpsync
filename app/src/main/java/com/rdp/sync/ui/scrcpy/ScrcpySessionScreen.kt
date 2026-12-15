@@ -15,7 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,8 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -55,7 +55,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,6 +100,7 @@ fun ScrcpySessionRoute(
     var profile by remember { mutableStateOf<ScrcpyProfile?>(null) }
     var hudExpanded by remember { mutableStateOf(false) }
     var localKeyboardOpen by remember { mutableStateOf(false) }
+    var lastTapFraction by remember(profileId) { mutableStateOf<Float?>(null) }
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
     var showStats by remember { mutableStateOf(false) }
@@ -113,6 +116,7 @@ fun ScrcpySessionRoute(
 
     fun closeLocalKeyboard() {
         localKeyboardOpen = false
+        lastTapFraction = null
         imeComposingText = ""
         directImeViewRef?.hideSoftKeyboard()
         controller.clearRemoteInputFocus()
@@ -246,6 +250,20 @@ fun ScrcpySessionRoute(
         }
     }
 
+    // A system back gesture can close the IME without reaching BackHandler.
+    val ime = WindowInsets.ime
+    val nav = WindowInsets.navigationBars
+    val density = LocalDensity.current
+    LaunchedEffect(localKeyboardOpen, state.phase) {
+        if (!localKeyboardOpen) return@LaunchedEffect
+        if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
+            val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
+            shown.first { it }
+            shown.first { !it }
+        }
+        closeLocalKeyboard()
+    }
+
     // Back gesture guard: first press warns, second press within 2s disconnects cleanly
     BackHandler {
         if (hudExpanded) {
@@ -266,81 +284,175 @@ fun ScrcpySessionRoute(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CanvasBackdrop)
-            .imePadding(),
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .onSizeChanged { size ->
-                    controller.onClientViewportChanged(size.width, size.height)
-                },
-        ) {
-            // Invisible 1dp native direct-stream IME bridge (zero popup dialog, native phone typing speed)
-            AndroidView(
-                modifier = Modifier.size(1.dp),
-                factory = { ctx ->
-                    ScrcpyDirectImeView(ctx).apply {
-                        onCommitText = { text -> controller.sendTextOrUnicode(text) }
-                        onComposingTextChanged = { preview -> imeComposingText = preview }
-                        onDeleteBack = { count ->
-                            repeat(count) { controller.sendTapKey(KeyEvent.KEYCODE_DEL) }
-                        }
-                        onEnterAction = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
-                        directImeViewRef = this
+    ScrcpySessionFrame(
+        typing = localKeyboardOpen,
+        focusFraction = lastTapFraction,
+        onViewport = controller::onClientViewportChanged,
+        modifier = Modifier.background(CanvasBackdrop),
+        dock = {
+            if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
+                if (localKeyboardOpen) {
+                    ScrcpyDirectImeStrip(
+                        composingPreview = imeComposingText,
+                        localImeTakeover = state.localImeTakeover,
+                        onPasteClipboard = { controller.pasteLocalClipboardToRemote() },
+                        onSendEnter = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) },
+                        onSwitchToRemoteIme = { updateLocalImeTakeover(false) },
+                        onHideKeyboard = { closeLocalKeyboard() },
+                    )
+                } else {
+                    ScrcpyBottomNavBar(
+                        keyboardActive = localKeyboardOpen,
+                        hudExpanded = hudExpanded,
+                        isRecording = state.isRecording,
+                        onBackKey = { controller.sendBackOrScreenOn() },
+                        onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
+                        onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
+                        onToggleKeyboard = { openLocalKeyboard() },
+                        onToggleTools = { hudExpanded = !hudExpanded },
+                    )
+                }
+            }
+        },
+    ) { panModifier ->
+        // Invisible 1dp native direct-stream IME bridge (zero popup dialog, native phone typing speed)
+        AndroidView(
+            modifier = Modifier.size(1.dp),
+            factory = { ctx ->
+                ScrcpyDirectImeView(ctx).apply {
+                    onCommitText = { text -> controller.sendTextOrUnicode(text) }
+                    onComposingTextChanged = { preview -> imeComposingText = preview }
+                    onDeleteBack = { count ->
+                        repeat(count) { controller.sendTapKey(KeyEvent.KEYCODE_DEL) }
                     }
-                },
-            )
+                    onEnterAction = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) }
+                    directImeViewRef = this
+                }
+            },
+        )
 
-            // Video SurfaceView
-            val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
-                state.videoWidth.toFloat() / state.videoHeight.toFloat()
-            } else {
-                9f / 19.5f
-            }
-            val containerAspect = if (maxHeight.value > 0f) {
-                maxWidth.value / maxHeight.value
-            } else {
-                9f / 19.5f
-            }
-            val surfaceModifier = if (scaleMode == ScrcpyDisplayScaleMode.FILL) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier
-                    .align(Alignment.Center)
-                    .aspectRatio(videoAspect, matchHeightConstraintsFirst = containerAspect > videoAspect)
-            }
+        // Video SurfaceView
+        val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
+            state.videoWidth.toFloat() / state.videoHeight.toFloat()
+        } else {
+            9f / 19.5f
+        }
+        val containerAspect = if (maxHeight.value > 0f) {
+            maxWidth.value / maxHeight.value
+        } else {
+            9f / 19.5f
+        }
+        val surfaceModifier = if (scaleMode == ScrcpyDisplayScaleMode.FILL) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier
+                .align(Alignment.Center)
+                .aspectRatio(videoAspect, matchHeightConstraintsFirst = containerAspect > videoAspect)
+        }
 
-            AndroidView(
-                modifier = surfaceModifier,
-                factory = { ctx ->
-                    var tapDownX = 0f
-                    var tapDownY = 0f
-                    var tapDownTime = 0L
-                    var tapMoved = false
-                    val lastMoveCoords = HashMap<Long, Long>()
-                    SurfaceView(ctx).apply {
-                        isFocusable = true
-                        isFocusableInTouchMode = true
-                        // Zero FLAG_SECURE: screenshots and screen sharing remain permitted
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) {
-                                controller.attachSurface(holder.surface)
+        AndroidView(
+            modifier = surfaceModifier.then(panModifier),
+            factory = { ctx ->
+                var tapDownX = 0f
+                var tapDownY = 0f
+                var tapDownTime = 0L
+                var tapMoved = false
+                val lastMoveCoords = HashMap<Long, Long>()
+                SurfaceView(ctx).apply {
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    // Zero FLAG_SECURE: screenshots and screen sharing remain permitted
+                    holder.addCallback(object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(holder: SurfaceHolder) {
+                            controller.attachSurface(holder.surface)
+                        }
+
+                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                            controller.attachSurface(holder.surface)
+                        }
+
+                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            controller.attachSurface(null)
+                        }
+                    })
+                    setOnTouchListener { v, event ->
+                        val cur = controller.uiState.value
+                        val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
+                        val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
+                        val maxX = (vw - 1).coerceAtLeast(0)
+                        val maxY = (vh - 1).coerceAtLeast(0)
+                        val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
+                        val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
+                        val actionMasked = event.actionMasked
+                        val pointerIndex = event.actionIndex
+                        when (actionMasked) {
+                            MotionEvent.ACTION_DOWN,
+                            MotionEvent.ACTION_POINTER_DOWN,
+                            MotionEvent.ACTION_UP,
+                            MotionEvent.ACTION_POINTER_UP,
+                            -> {
+                                if (actionMasked == MotionEvent.ACTION_DOWN) {
+                                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    lastMoveCoords.clear()
+                                    controller.cancelInputProbe()
+                                    tapDownX = event.x
+                                    tapDownY = event.y
+                                    tapDownTime = event.eventTime
+                                    tapMoved = false
+                                } else if (actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                                    tapMoved = true
+                                }
+                                val pid = event.getPointerId(pointerIndex).toLong()
+                                val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, maxX)
+                                val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, maxY)
+                                val isDown = actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN
+                                if (isDown) {
+                                    lastMoveCoords[pid] = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
+                                } else {
+                                    lastMoveCoords.remove(pid)
+                                }
+                                val mappedAction = if (isDown) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
+                                val pressure = if (isDown) event.getPressure(pointerIndex).coerceIn(0.01f, 1f) else 0f
+                                controller.sendTouch(mappedAction, pid, x, y, vw, vh, pressure)
+                                if (actionMasked == MotionEvent.ACTION_UP &&
+                                    !tapMoved &&
+                                    event.eventTime - tapDownTime <= 380L
+                                ) {
+                                    lastTapFraction = (event.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    controller.onRemoteScreenTapped()
+                                }
                             }
-
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                                controller.attachSurface(holder.surface)
+                            MotionEvent.ACTION_MOVE -> {
+                                if (!tapMoved && event.pointerCount == 1) {
+                                    if (hypot((event.x - tapDownX).toDouble(), (event.y - tapDownY).toDouble()) > 24.0) {
+                                        tapMoved = true
+                                    }
+                                }
+                                for (i in 0 until event.pointerCount) {
+                                    val pid = event.getPointerId(i).toLong()
+                                    val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
+                                    val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
+                                    val packed = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
+                                    if (lastMoveCoords[pid] == packed) continue
+                                    lastMoveCoords[pid] = packed
+                                    controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i).coerceIn(0.01f, 1f))
+                                }
                             }
-
-                            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                controller.attachSurface(null)
+                            MotionEvent.ACTION_CANCEL -> {
+                                lastMoveCoords.clear()
+                                tapMoved = true
+                                for (i in 0 until event.pointerCount) {
+                                    val pid = event.getPointerId(i).toLong()
+                                    val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
+                                    val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
+                                    controller.sendTouch(MotionEvent.ACTION_UP, pid, x, y, vw, vh, 0f)
+                                }
                             }
-                        })
-                        setOnTouchListener { v, event ->
+                        }
+                        true
+                    }
+                    setOnGenericMotionListener { v, event ->
+                        if (event.action == MotionEvent.ACTION_SCROLL) {
                             val cur = controller.uiState.value
                             val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
                             val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
@@ -348,249 +460,148 @@ fun ScrcpySessionRoute(
                             val maxY = (vh - 1).coerceAtLeast(0)
                             val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
                             val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                            val actionMasked = event.actionMasked
-                            val pointerIndex = event.actionIndex
-                            when (actionMasked) {
-                                MotionEvent.ACTION_DOWN,
-                                MotionEvent.ACTION_POINTER_DOWN,
-                                MotionEvent.ACTION_UP,
-                                MotionEvent.ACTION_POINTER_UP,
-                                -> {
-                                    if (actionMasked == MotionEvent.ACTION_DOWN) {
-                                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                                        lastMoveCoords.clear()
-                                        tapDownX = event.x
-                                        tapDownY = event.y
-                                        tapDownTime = event.eventTime
-                                        tapMoved = false
-                                    } else if (actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                                        tapMoved = true
-                                    }
-                                    val pid = event.getPointerId(pointerIndex).toLong()
-                                    val x = (event.getX(pointerIndex) * sx).toInt().coerceIn(0, maxX)
-                                    val y = (event.getY(pointerIndex) * sy).toInt().coerceIn(0, maxY)
-                                    val isDown = actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN
-                                    if (isDown) {
-                                        lastMoveCoords[pid] = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
-                                    } else {
-                                        lastMoveCoords.remove(pid)
-                                    }
-                                    val mappedAction = if (isDown) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
-                                    val pressure = if (isDown) event.getPressure(pointerIndex).coerceIn(0.01f, 1f) else 0f
-                                    controller.sendTouch(mappedAction, pid, x, y, vw, vh, pressure)
-                                    if (actionMasked == MotionEvent.ACTION_UP &&
-                                        !tapMoved &&
-                                        event.eventTime - tapDownTime <= 380L
-                                    ) {
-                                        controller.onRemoteScreenTapped()
-                                    }
-                                }
-                                MotionEvent.ACTION_MOVE -> {
-                                    if (!tapMoved && event.pointerCount == 1) {
-                                        if (hypot((event.x - tapDownX).toDouble(), (event.y - tapDownY).toDouble()) > 24.0) {
-                                            tapMoved = true
-                                        }
-                                    }
-                                    for (i in 0 until event.pointerCount) {
-                                        val pid = event.getPointerId(i).toLong()
-                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
-                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
-                                        val packed = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
-                                        if (lastMoveCoords[pid] == packed) continue
-                                        lastMoveCoords[pid] = packed
-                                        controller.sendTouch(MotionEvent.ACTION_MOVE, pid, x, y, vw, vh, event.getPressure(i).coerceIn(0.01f, 1f))
-                                    }
-                                }
-                                MotionEvent.ACTION_CANCEL -> {
-                                    lastMoveCoords.clear()
-                                    tapMoved = true
-                                    for (i in 0 until event.pointerCount) {
-                                        val pid = event.getPointerId(i).toLong()
-                                        val x = (event.getX(i) * sx).toInt().coerceIn(0, maxX)
-                                        val y = (event.getY(i) * sy).toInt().coerceIn(0, maxY)
-                                        controller.sendTouch(MotionEvent.ACTION_UP, pid, x, y, vw, vh, 0f)
-                                    }
-                                }
-                            }
+                            val x = (event.x * sx).toInt().coerceIn(0, maxX)
+                            val y = (event.y * sy).toInt().coerceIn(0, maxY)
+                            val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                            controller.sendScroll(x, y, vw, vh, hScroll, vScroll)
                             true
+                        } else {
+                            false
                         }
-                        setOnGenericMotionListener { v, event ->
-                            if (event.action == MotionEvent.ACTION_SCROLL) {
-                                val cur = controller.uiState.value
-                                val vw = cur.videoWidth.takeIf { it > 0 } ?: v.width.coerceAtLeast(1)
-                                val vh = cur.videoHeight.takeIf { it > 0 } ?: v.height.coerceAtLeast(1)
-                                val maxX = (vw - 1).coerceAtLeast(0)
-                                val maxY = (vh - 1).coerceAtLeast(0)
-                                val sx = vw.toFloat() / v.width.coerceAtLeast(1).toFloat()
-                                val sy = vh.toFloat() / v.height.coerceAtLeast(1).toFloat()
-                                val x = (event.x * sx).toInt().coerceIn(0, maxX)
-                                val y = (event.y * sy).toInt().coerceIn(0, maxY)
-                                val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
-                                val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                                controller.sendScroll(x, y, vw, vh, hScroll, vScroll)
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        setOnKeyListener { _, keyCode, event ->
-                            if (keyCode == KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
-                            controller.sendKeycode(event.action, keyCode, event.repeatCount, event.metaState)
-                            true
-                        }
-                        surfaceViewRef = this
                     }
-                },
+                    setOnKeyListener { _, keyCode, event ->
+                        if (keyCode == KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+                        controller.sendKeycode(event.action, keyCode, event.repeatCount, event.metaState)
+                        true
+                    }
+                    surfaceViewRef = this
+                }
+            },
+        )
+
+        // Optional FPS / telemetry badge (default OFF)
+        if (showStats && state.phase == ScrcpyConnectionPhase.CONNECTED) {
+            ScrcpyTelemetryBadge(
+                telemetry = state.telemetry,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(top = 34.dp, start = 12.dp),
             )
-
-            // Optional FPS / telemetry badge (default OFF)
-            if (showStats && state.phase == ScrcpyConnectionPhase.CONNECTED) {
-                ScrcpyTelemetryBadge(
-                    telemetry = state.telemetry,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .statusBarsPadding()
-                        .padding(top = 34.dp, start = 12.dp),
-                )
-            }
-
-            // Connection / Error overlay
-            if (state.phase != ScrcpyConnectionPhase.CONNECTED) {
-                ScrcpyConnectionOverlay(
-                    phase = state.phase,
-                    errorMessage = state.errorMessage,
-                    onRetry = { profile?.let { controller.connect(it) } },
-                    onBack = {
-                        controller.disconnect()
-                        onExit()
-                    },
-                )
-            }
-
-            // Streamlined Tools HUD (floating above persistent bottom bar)
-            if (state.phase == ScrcpyConnectionPhase.CONNECTED && !localKeyboardOpen) {
-                ScrcpyMagneticHud(
-                    expanded = hudExpanded,
-                    onExpandedChange = { hudExpanded = it },
-                    deviceName = state.deviceName.ifBlank { profile?.name.orEmpty() },
-                    isCameraMode = state.isCameraMode,
-                    isRecording = state.isRecording,
-                    recordingSeconds = state.recordingSeconds,
-                    isMuted = state.isMuted,
-                    displayPowerOn = state.displayPowerOn,
-                    torchEnabled = state.torchEnabled,
-                    localImeTakeover = state.localImeTakeover,
-                    scaleMode = scaleMode,
-                    showStats = showStats,
-                    actions = ScrcpyHudActions(
-                        onBackKey = { controller.sendBackOrScreenOn() },
-                        onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
-                        onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
-                        onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
-                        onNotifications = { controller.expandNotifications() },
-                        onToggleIme = { openLocalKeyboard() },
-                        onToggleLocalImeTakeover = { updateLocalImeTakeover(!state.localImeTakeover) },
-                        onOpenFiles = {
-                            hudExpanded = false
-                            showFileSheet = true
-                            loadDir(currentDir)
-                        },
-                        onOpenApps = {
-                            hudExpanded = false
-                            showAppsSheet = true
-                            scope.launch {
-                                appsLoading = true
-                                controller.listRemoteApps().onSuccess { remoteApps = it }
-                                appsLoading = false
-                            }
-                        },
-                        onScreenshot = {
-                            val sv = surfaceViewRef ?: return@ScrcpyHudActions
-                            scope.launch {
-                                ScrcpyScreenshotHelper.captureToGallery(context, sv)
-                                    .onSuccess { name ->
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.scrcpy_screenshot_saved, name),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                            }
-                        },
-                        onToggleRecord = {
-                            val wasRecording = state.isRecording
-                            controller.toggleRecording().onSuccess { name ->
-                                if (wasRecording && name.isNotBlank()) {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.scrcpy_recording_saved, name),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
-                        },
-                        onToggleDisplayPower = { controller.toggleDisplayPower() },
-                        onRotate = { controller.rotateDevice() },
-                        onToggleMute = { controller.toggleMute() },
-                        onToggleScaleMode = {
-                            val next = if (scaleMode == ScrcpyDisplayScaleMode.FIT) {
-                                ScrcpyDisplayScaleMode.FILL
-                            } else {
-                                ScrcpyDisplayScaleMode.FIT
-                            }
-                            scaleMode = next
-                            profile?.let { p ->
-                                val updated = p.copy(displayScaleMode = next)
-                                profile = updated
-                                scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-                            }
-                        },
-                        onToggleStats = { showStats = !showStats },
-                        onDisconnect = {
-                            closeLocalKeyboard()
-                            controller.disconnect()
-                            onExit()
-                        },
-                        onToggleTorch = { controller.toggleTorch() },
-                        onZoomIn = { controller.cameraZoomIn() },
-                        onZoomOut = { controller.cameraZoomOut() },
-                        onSwitchToScreen = {
-                            profile?.let { p ->
-                                val updated = p.copy(videoSource = ScrcpyVideoSource.DISPLAY)
-                                profile = updated
-                                scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-                                controller.connect(updated)
-                            }
-                        },
-                    ),
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
         }
 
-        // Bottom Bar: Direct Native Local IME Strip (while typing) OR Persistent Back · Home · Recents · Keys · Tools Dock
-        if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
-            if (localKeyboardOpen) {
-                ScrcpyDirectImeStrip(
-                    composingPreview = imeComposingText,
-                    localImeTakeover = state.localImeTakeover,
-                    onPasteClipboard = { controller.pasteLocalClipboardToRemote() },
-                    onSendEnter = { controller.sendTapKey(KeyEvent.KEYCODE_ENTER) },
-                    onSwitchToRemoteIme = { updateLocalImeTakeover(false) },
-                    onHideKeyboard = { closeLocalKeyboard() },
-                )
-            } else {
-                ScrcpyBottomNavBar(
-                    keyboardActive = localKeyboardOpen,
-                    hudExpanded = hudExpanded,
-                    isRecording = state.isRecording,
+        // Connection / Error overlay
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED) {
+            ScrcpyConnectionOverlay(
+                phase = state.phase,
+                errorMessage = state.errorMessage,
+                onRetry = { profile?.let { controller.connect(it) } },
+                onBack = {
+                    controller.disconnect()
+                    onExit()
+                },
+            )
+        }
+
+        // Streamlined Tools HUD (floating above persistent bottom bar)
+        if (state.phase == ScrcpyConnectionPhase.CONNECTED && !localKeyboardOpen) {
+            ScrcpyMagneticHud(
+                expanded = hudExpanded,
+                onExpandedChange = { hudExpanded = it },
+                deviceName = state.deviceName.ifBlank { profile?.name.orEmpty() },
+                isCameraMode = state.isCameraMode,
+                isRecording = state.isRecording,
+                recordingSeconds = state.recordingSeconds,
+                isMuted = state.isMuted,
+                displayPowerOn = state.displayPowerOn,
+                torchEnabled = state.torchEnabled,
+                localImeTakeover = state.localImeTakeover,
+                scaleMode = scaleMode,
+                showStats = showStats,
+                actions = ScrcpyHudActions(
                     onBackKey = { controller.sendBackOrScreenOn() },
                     onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
                     onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
-                    onToggleKeyboard = { openLocalKeyboard() },
-                    onToggleTools = { hudExpanded = !hudExpanded },
-                )
-            }
+                    onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
+                    onNotifications = { controller.expandNotifications() },
+                    onToggleIme = { openLocalKeyboard() },
+                    onToggleLocalImeTakeover = { updateLocalImeTakeover(!state.localImeTakeover) },
+                    onOpenFiles = {
+                        hudExpanded = false
+                        showFileSheet = true
+                        loadDir(currentDir)
+                    },
+                    onOpenApps = {
+                        hudExpanded = false
+                        showAppsSheet = true
+                        scope.launch {
+                            appsLoading = true
+                            controller.listRemoteApps().onSuccess { remoteApps = it }
+                            appsLoading = false
+                        }
+                    },
+                    onScreenshot = {
+                        val sv = surfaceViewRef ?: return@ScrcpyHudActions
+                        scope.launch {
+                            ScrcpyScreenshotHelper.captureToGallery(context, sv)
+                                .onSuccess { name ->
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.scrcpy_screenshot_saved, name),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                        }
+                    },
+                    onToggleRecord = {
+                        val wasRecording = state.isRecording
+                        controller.toggleRecording().onSuccess { name ->
+                            if (wasRecording && name.isNotBlank()) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.scrcpy_recording_saved, name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    },
+                    onToggleDisplayPower = { controller.toggleDisplayPower() },
+                    onRotate = { controller.rotateDevice() },
+                    onToggleMute = { controller.toggleMute() },
+                    onToggleScaleMode = {
+                        val next = if (scaleMode == ScrcpyDisplayScaleMode.FIT) {
+                            ScrcpyDisplayScaleMode.FILL
+                        } else {
+                            ScrcpyDisplayScaleMode.FIT
+                        }
+                        scaleMode = next
+                        profile?.let { p ->
+                            val updated = p.copy(displayScaleMode = next)
+                            profile = updated
+                            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
+                        }
+                    },
+                    onToggleStats = { showStats = !showStats },
+                    onDisconnect = {
+                        closeLocalKeyboard()
+                        controller.disconnect()
+                        onExit()
+                    },
+                    onToggleTorch = { controller.toggleTorch() },
+                    onZoomIn = { controller.cameraZoomIn() },
+                    onZoomOut = { controller.cameraZoomOut() },
+                    onSwitchToScreen = {
+                        profile?.let { p ->
+                            val updated = p.copy(videoSource = ScrcpyVideoSource.DISPLAY)
+                            profile = updated
+                            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
+                            controller.connect(updated)
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 

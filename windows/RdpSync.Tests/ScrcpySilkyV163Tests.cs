@@ -105,6 +105,54 @@ public sealed class ScrcpySilkyV163Tests
         }
     }
 
+    [TestMethod, Timeout(15_000)]
+    public void SlowVideoConsumer_DoesNotBlockControlAndReturnsExactCredit()
+    {
+        using var kp = AdbKeyPair.Generate("stream@test");
+        using var transport = new InMemoryAdbTransport("device::features=shell_v2,delayed_ack", 31);
+        using var client = new AdbClient(transport, kp);
+        client.Connect();
+        using var video = client.OpenLocalAbstract("video");
+        using var control = client.OpenLocalAbstract("control", pipelinedWrites: true);
+        for (var i = 0; i < 640; i++)
+            transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_WRTE, video.RemoteId, video.LocalId,
+                Enumerable.Repeat((byte)(i % 256), 1024).ToArray()));
+        control.OutputStream.Write(new byte[85], 0, 85);
+        Assert.IsTrue(SpinWait.SpinUntil(() => control.AcknowledgedWrites == 3, 2_000));
+        CollectionAssert.AreEqual(new[] { 31, 31, 23 }, transport.Outbound
+            .Where(m => m.Command == AdbProtocol.A_WRTE && m.Arg0 == control.LocalId)
+            .Select(m => m.Data.Length).ToArray());
+        int Credit() => transport.Outbound.Where(m => m.Command == AdbProtocol.A_OKAY && m.Arg0 == video.LocalId)
+            .Sum(m => BinaryPrimitives.ReadInt32LittleEndian(m.Data));
+        Assert.IsTrue(Credit() > 0 && Credit() < 640 * 1024);
+        var block = new byte[1024];
+        for (var i = 0; i < 640; i++)
+        {
+            video.ReadFully(block);
+            Assert.IsTrue(block.All(b => b == (byte)(i % 256)));
+        }
+        Assert.AreEqual(640 * 1024, Credit());
+        transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_CLSE, video.RemoteId, video.LocalId));
+        Assert.AreEqual(-1, video.InputStream.ReadByte());
+    }
+
+    [TestMethod, Timeout(10_000)]
+    public void LegacyReader_WithholdsOnlyOneStreamsCreditAndPreservesEof()
+    {
+        using var kp = AdbKeyPair.Generate("stream@test");
+        using var transport = new InMemoryAdbTransport("device::features=shell_v2", null);
+        using var client = new AdbClient(transport, kp);
+        client.Connect();
+        using var video = client.OpenLocalAbstract("video");
+        transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_WRTE, video.RemoteId, video.LocalId, new byte[600_000]));
+        using var other = client.OpenLocalAbstract("other");
+        Assert.IsFalse(transport.Outbound.Any(m => m.Command == AdbProtocol.A_OKAY));
+        video.ReadFully(new byte[600_000]);
+        Assert.AreEqual(1, transport.Outbound.Count(m => m.Command == AdbProtocol.A_OKAY && m.Data.Length == 0));
+        transport.EnqueueInbound(new AdbMessage(AdbProtocol.A_CLSE, other.RemoteId, other.LocalId));
+        Assert.AreEqual(-1, other.InputStream.ReadByte());
+    }
+
     [TestMethod]
     public void AdbClient_NegotiatesDelayedAckAndFallsBackToLegacy()
     {

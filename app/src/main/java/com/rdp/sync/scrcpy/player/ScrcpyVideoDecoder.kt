@@ -14,11 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.Closeable
-import java.nio.ByteBuffer
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
+import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 data class ScrcpyTelemetry(
     val fps: Int = 0,
@@ -29,43 +26,39 @@ data class ScrcpyTelemetry(
 )
 
 /**
- * Hardware-accelerated Android `MediaCodec` video decoder rendering directly to a `Surface`
- * using true asynchronous `MediaCodec.Callback` on a dedicated urgent-display `HandlerThread`.
- *
- * Guarantees:
- * - Zero frame-stall on static screens: every decoded frame is rendered immediately in
- *   `onOutputBufferAvailable` without waiting for the next incoming packet.
- * - Zero silent P-frame corruption: input submission waits up to 500ms for a free input buffer
- *   instead of dropping frames after 10ms.
- * - Generation-guarded callbacks prevent stale callbacks from touching a released codec.
+ * Socket reads, SurfaceHolder callbacks and the IME never wait for a codec slot.
+ * A single handler owns MediaCodec, its input ids and output buffers. A callback
+ * from a retired codec cannot consume an id belonging to the next session.
  */
 class ScrcpyVideoDecoder(
     private val codecId: Int,
     private val recorderProvider: () -> ScrcpyMp4Recorder? = { null },
     private val onFrameRendered: ((nowMs: Long) -> Unit)? = null,
+    private val onReferencesLost: () -> Unit = {},
 ) : Closeable {
-    private val lock = Any()
     private val closed = AtomicBoolean(false)
-    private val codecGeneration = AtomicLong(0L)
-
-    private val decodeThread = HandlerThread("scrcpy-video-decode", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply {
-        start()
-    }
-    private val decodeHandler = Handler(decodeThread.looper)
-
-    private val availableInputIndices = ArrayBlockingQueue<Int>(16)
-
+    private val inbox = ScrcpyVideoInbox()
+    private val pumpPosted = AtomicBoolean(false)
+    private val decodeThread = HandlerThread("scrcpy-video-decode", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val handler = Handler(decodeThread.looper)
+    private val inputIds = ArrayDeque<Int>()
     private var surface: Surface? = null
     private var codec: MediaCodec? = null
-    private var configuredWidth: Int = 0
-    private var configuredHeight: Int = 0
-    private var lastConfigData: ByteArray? = null
-    private var awaitingKeyFrame: Boolean = false
+    private var width = 0
+    private var height = 0
+    private var requestedBufferSize = 1024 * 1024
+    private var preferLowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    private var pendingOutput = -1
+    private var pendingPtsUs = 0L
+    private var needsKeyAfterResume = false
+
+    // Read and written only on the socket reader, before the bounded display queue.
+    private var recordingWidth = 0
+    private var recordingHeight = 0
 
     private val _telemetry = MutableStateFlow(ScrcpyTelemetry(codecName = ScrcpyCodecIds.nameOf(codecId).uppercase()))
     val telemetry: StateFlow<ScrcpyTelemetry> = _telemetry.asStateFlow()
 
-    private val telemetryLock = Any()
     private var fpsWindowStartNs = System.nanoTime()
     private var fpsFrameCount = 0
     private var lastPtsUs = -1L
@@ -78,182 +71,183 @@ class ScrcpyVideoDecoder(
         else -> MediaFormat.MIMETYPE_VIDEO_AVC
     }
 
-    fun attachSurface(newSurface: Surface?) = synchronized(lock) {
-        if (surface === newSurface) return@synchronized
-        surface = newSurface
-        releaseCodecLocked()
-        if (newSurface != null && newSurface.isValid && configuredWidth > 0 && configuredHeight > 0) {
-            configureCodecLocked(configuredWidth, configuredHeight, newSurface)
+    fun attachSurface(newSurface: Surface?) {
+        if (closed.get()) return
+        handler.post {
+            if (closed.get() || surface === newSurface) return@post
+            if (surface != null && width > 0) {
+                releaseCodec()
+                inbox.rewind()
+                needsKeyAfterResume = true
+            }
+            surface = newSurface
+            if (newSurface?.isValid == true) {
+                if (needsKeyAfterResume) onReferencesLost()
+                needsKeyAfterResume = false
+                pump()
+            }
         }
     }
 
     fun onPacket(packet: ScrcpyPacket) {
         if (closed.get()) return
         when (packet) {
-            is ScrcpyPacket.Session -> onSessionChanged(packet.width, packet.height)
-            is ScrcpyPacket.Config -> onConfigPacket(packet.data)
-            is ScrcpyPacket.Frame -> onFramePacket(packet)
+            is ScrcpyPacket.Session -> {
+                require(packet.width > 0 && packet.height > 0) { "Invalid video dimensions" }
+                recordingWidth = packet.width
+                recordingHeight = packet.height
+            }
+            is ScrcpyPacket.Config -> if (recordingWidth > 0 && recordingHeight > 0) {
+                recorderProvider()?.configureVideo(mimeType(), recordingWidth, recordingHeight, packet.data)
+            }
+            is ScrcpyPacket.Frame -> recorderProvider()?.writeVideoFrame(packet.data, packet.ptsUs, packet.isKeyFrame)
+        }
+        if (inbox.offer(packet)) onReferencesLost()
+        requestPump()
+    }
+
+    private fun requestPump() {
+        if (pumpPosted.compareAndSet(false, true)) {
+            handler.post {
+                pumpPosted.set(false)
+                pump()
+            }
         }
     }
 
-    private fun onSessionChanged(width: Int, height: Int) = synchronized(lock) {
-        if (width <= 0 || height <= 0) return@synchronized
+    private fun pump() {
+        val target = surface?.takeIf { it.isValid } ?: return
+        if (closed.get()) return
+        // Do not starve output callbacks if the network delivers a burst.
+        repeat(6) {
+            val packet = inbox.poll(inputIds.isNotEmpty()) ?: return
+            try {
+                when (packet) {
+                    is ScrcpyPacket.Session -> {
+                        width = packet.width
+                        height = packet.height
+                        _telemetry.value = _telemetry.value.copy(width = width, height = height)
+                        // A reset carries fresh CSD and an IDR. Reuse a healthy
+                        // same-size codec, but recreate after an explicit fault.
+                        if (codec == null || configuredWidth != width || configuredHeight != height) {
+                            releaseCodec()
+                            try {
+                                configure(target)
+                            } catch (e: Exception) {
+                                releaseCodec()
+                                if (!preferLowLatency) throw e
+                                preferLowLatency = false
+                                configure(target)
+                            }
+                        }
+                    }
+                    is ScrcpyPacket.Config -> submit(packet.data, 0L, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                    is ScrcpyPacket.Frame -> submit(packet.data, packet.ptsUs,
+                        if (packet.isKeyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                }
+            } catch (_: Exception) {
+                decoderFailed()
+                return
+            }
+        }
+        requestPump()
+    }
+
+    private var configuredWidth = 0
+    private var configuredHeight = 0
+
+    private fun configure(target: Surface) {
+        val format = MediaFormat.createVideoFormat(mimeType(), width, height)
+        format.setInteger(MediaFormat.KEY_PRIORITY, 0)
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, requestedBufferSize)
+        if (preferLowLatency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        }
+        val decoder = MediaCodec.createDecoderByType(mimeType())
+        codec = decoder
+        decoder.setCallback(callback, handler)
+        decoder.configure(format, target, null, 0)
+        decoder.start()
         configuredWidth = width
         configuredHeight = height
-        lastConfigData = null
-        releaseCodecLocked()
-        val s = surface
-        if (s != null && s.isValid) {
-            configureCodecLocked(width, height, s)
+    }
+
+    private fun submit(data: ByteArray, ptsUs: Long, flags: Int) {
+        val decoder = checkNotNull(codec)
+        val id = inputIds.removeFirst()
+        val input = checkNotNull(decoder.getInputBuffer(id))
+        input.clear()
+        if (input.remaining() < data.size) {
+            requestedBufferSize = data.size.coerceIn(requestedBufferSize, 16 * 1024 * 1024)
+            error("Decoder buffer too small")
         }
-        _telemetry.value = _telemetry.value.copy(width = width, height = height)
+        input.put(data)
+        decoder.queueInputBuffer(id, 0, data.size, ptsUs, flags)
     }
 
-    private fun onConfigPacket(data: ByteArray) {
-        val target: Pair<MediaCodec, Long> = synchronized(lock) {
-            lastConfigData = data
-            val rec = recorderProvider()
-            if (rec != null && configuredWidth > 0 && configuredHeight > 0) {
-                rec.configureVideo(mimeType(), configuredWidth, configuredHeight, data)
-            }
-            val activeCodec = ensureCodecReadyLocked() ?: return
-            activeCodec to codecGeneration.get()
+    private val callback = object : MediaCodec.Callback() {
+        override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+            if (closed.get() || codec !== this@ScrcpyVideoDecoder.codec) return
+            inputIds.addLast(index)
+            pump()
         }
-        submitInputAsync(target.first, target.second, data, ptsUs = 0L, flags = MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
-    }
 
-    private fun onFramePacket(frame: ScrcpyPacket.Frame) {
-        recorderProvider()?.writeVideoFrame(frame.data, frame.ptsUs, frame.isKeyFrame)
-        val target: Pair<MediaCodec, Long> = synchronized(lock) {
-            val activeCodec = ensureCodecReadyLocked() ?: return
-            if (awaitingKeyFrame && !frame.isKeyFrame) return
-            if (frame.isKeyFrame) awaitingKeyFrame = false
-            activeCodec to codecGeneration.get()
-        }
-        val flags = if (frame.isKeyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-        submitInputAsync(target.first, target.second, frame.data, ptsUs = frame.ptsUs, flags = flags)
-    }
-
-    private fun ensureCodecReadyLocked(): MediaCodec? {
-        codec?.let { return it }
-        val s = surface ?: return null
-        if (!s.isValid || configuredWidth <= 0 || configuredHeight <= 0) return null
-        configureCodecLocked(configuredWidth, configuredHeight, s)
-        return codec
-    }
-
-    private fun configureCodecLocked(width: Int, height: Int, targetSurface: Surface) {
-        releaseCodecLocked()
-        val gen = codecGeneration.incrementAndGet()
-        availableInputIndices.clear()
-        try {
-            val format = MediaFormat.createVideoFormat(mimeType(), width, height)
-            format.setInteger(MediaFormat.KEY_PRIORITY, 0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            }
-            val config = lastConfigData
-            if (config != null) {
-                format.setByteBuffer("csd-0", ByteBuffer.wrap(config))
-            }
-            val mc = MediaCodec.createDecoderByType(mimeType())
-            mc.setCallback(
-                object : MediaCodec.Callback() {
-                    override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
-                        if (closed.get() || codecGeneration.get() != gen) return
-                        availableInputIndices.offer(index)
-                    }
-
-                    override fun onOutputBufferAvailable(
-                        codec: MediaCodec,
-                        index: Int,
-                        info: MediaCodec.BufferInfo,
-                    ) {
-                        if (closed.get() || codecGeneration.get() != gen) {
-                            runCatching { codec.releaseOutputBuffer(index, false) }
-                            return
-                        }
-                        try {
-                            codec.releaseOutputBuffer(index, true)
-                            val nowMs = System.currentTimeMillis()
-                            onFrameRendered?.invoke(nowMs)
-                            recordOutputTelemetry(info.presentationTimeUs, nowMs)
-                        } catch (_: Exception) {
-                            synchronized(lock) {
-                                if (codecGeneration.get() == gen && this@ScrcpyVideoDecoder.codec === codec) {
-                                    releaseCodecLocked()
-                                }
-                            }
-                        }
-                    }
-
-                    override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
-                        synchronized(lock) {
-                            if (codecGeneration.get() == gen && this@ScrcpyVideoDecoder.codec === codec) {
-                                releaseCodecLocked()
-                            }
-                        }
-                    }
-
-                    override fun onOutputFormatChanged(codec: MediaCodec, fmt: MediaFormat) {
-                        if (closed.get() || codecGeneration.get() != gen) return
-                        synchronized(lock) {
-                            // Never overwrite authoritative Session(width, height) dimensions with padded codec sizes.
-                            if (configuredWidth <= 0 || configuredHeight <= 0) {
-                                val w = if (fmt.containsKey("crop-right") && fmt.containsKey("crop-left")) {
-                                    fmt.getInteger("crop-right") - fmt.getInteger("crop-left") + 1
-                                } else {
-                                    fmt.getInteger(MediaFormat.KEY_WIDTH)
-                                }
-                                val h = if (fmt.containsKey("crop-bottom") && fmt.containsKey("crop-top")) {
-                                    fmt.getInteger("crop-bottom") - fmt.getInteger("crop-top") + 1
-                                } else {
-                                    fmt.getInteger(MediaFormat.KEY_HEIGHT)
-                                }
-                                if (w > 0 && h > 0) {
-                                    _telemetry.value = _telemetry.value.copy(width = w, height = h)
-                                }
-                            }
-                        }
-                    }
-                },
-                decodeHandler,
-            )
-            mc.configure(format, targetSurface, null, 0)
-            mc.start()
-            codec = mc
-            awaitingKeyFrame = true
-        } catch (_: Exception) {
-            releaseCodecLocked()
-        }
-    }
-
-    private fun submitInputAsync(mc: MediaCodec, gen: Long, data: ByteArray, ptsUs: Long, flags: Int) {
-        val inputIndex = try {
-            availableInputIndices.poll(INPUT_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            return
-        } ?: return
-
-        synchronized(lock) {
-            if (closed.get() || codecGeneration.get() != gen || codec !== mc) return
+        override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+            if (closed.get() || codec !== this@ScrcpyVideoDecoder.codec) return
             try {
-                val inputBuffer = mc.getInputBuffer(inputIndex) ?: return
-                inputBuffer.clear()
-                if (inputBuffer.capacity() < data.size) {
-                    mc.queueInputBuffer(inputIndex, 0, 0, 0L, 0)
+                if (info.size == 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                    codec.releaseOutputBuffer(index, false)
                     return
                 }
-                inputBuffer.put(data)
-                mc.queueInputBuffer(inputIndex, 0, data.size, ptsUs, flags)
+                // Only coalesce already decoded images in the same callback burst.
+                // Post immediately, so the final frame of a static screen still paints.
+                if (pendingOutput >= 0) codec.releaseOutputBuffer(pendingOutput, false)
+                else handler.post(presentLatest)
+                pendingOutput = index
+                pendingPtsUs = info.presentationTimeUs
             } catch (_: Exception) {
-                releaseCodecLocked()
+                decoderFailed()
             }
+        }
+
+        override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+            if (codec === this@ScrcpyVideoDecoder.codec && !closed.get()) decoderFailed()
+        }
+
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = Unit
+    }
+
+    private val presentLatest = Runnable {
+        val decoder = codec ?: return@Runnable
+        val index = pendingOutput
+        pendingOutput = -1
+        if (closed.get() || index < 0) return@Runnable
+        try {
+            val valid = surface?.isValid == true
+            decoder.releaseOutputBuffer(index, valid)
+            if (valid) {
+                val nowMs = System.currentTimeMillis()
+                onFrameRendered?.invoke(nowMs)
+                recordOutputTelemetry(pendingPtsUs, nowMs)
+            }
+        } catch (_: Exception) {
+            decoderFailed()
         }
     }
 
-    private fun recordOutputTelemetry(ptsUs: Long, nowMs: Long) = synchronized(telemetryLock) {
+    private fun decoderFailed() {
+        releaseCodec()
+        preferLowLatency = false
+        inbox.rewind()
+        onReferencesLost()
+    }
+
+    /** The next Session header must rebuild an unresponsive codec, even at the same size. */
+    fun invalidateDecoder() {
+        if (!closed.get()) handler.post { releaseCodec() }
+    }
+
+    private fun recordOutputTelemetry(ptsUs: Long, nowMs: Long) {
         fpsFrameCount++
         val nowNs = System.nanoTime()
         val jitterMs = if (lastPtsUs >= 0 && lastWallMs >= 0 && ptsUs > lastPtsUs) {
@@ -277,25 +271,21 @@ class ScrcpyVideoDecoder(
         }
     }
 
-    private fun releaseCodecLocked() {
-        codecGeneration.incrementAndGet()
-        availableInputIndices.clear()
-        val mc = codec ?: return
+    private fun releaseCodec() {
+        handler.removeCallbacks(presentLatest)
+        pendingOutput = -1
+        inputIds.clear()
+        val old = codec ?: return
         codec = null
-        runCatching { mc.stop() }
-        runCatching { mc.release() }
+        runCatching { old.release() }
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        synchronized(lock) {
+        handler.post {
+            releaseCodec()
             surface = null
-            releaseCodecLocked()
+            decodeThread.quitSafely()
         }
-        runCatching { decodeThread.quitSafely() }
-    }
-
-    companion object {
-        const val INPUT_WAIT_TIMEOUT_MS = 500L
     }
 }

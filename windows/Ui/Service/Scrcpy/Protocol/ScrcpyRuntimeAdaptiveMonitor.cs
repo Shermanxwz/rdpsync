@@ -81,7 +81,7 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         var rttThreshold = Math.Max(MinCongestionRttMs, tierRttDouble);
 
         // Guard: static screen (0 FPS, very low bitrate, normal control RTT) must NOT trigger downgrade.
-        var isStatic = sample.IsStaticScreen
+        var isStatic = sample.IsStaticScreen || sample.ControlRttMs < 0
             || (sample.VideoFps <= 0.5 && sample.BytesPerSec < 8_000 && sample.ControlRttMs < rttThreshold);
         if (isStatic)
         {
@@ -95,6 +95,11 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         var rttCongested = sample.ControlRttMs >= rttThreshold;
         var decodeCongested = sample.DecodeLatencyMs >= CongestedDecodeMs && sample.VideoFps >= 5.0;
         var congested = rttCongested || decodeCongested;
+        if (sample.ControlRttMs == 0 && !decodeCongested)
+        {
+            _congestedStreak = _healthyStreak = 0;
+            return new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, _currentTierIndex, "no_new_ack");
+        }
 
         if (congested)
         {

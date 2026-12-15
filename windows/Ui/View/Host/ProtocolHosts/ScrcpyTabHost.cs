@@ -149,7 +149,7 @@ public sealed class ScrcpyTabHost : HostBase
             VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
-        RenderOptions.SetBitmapScalingMode(_videoImage, BitmapScalingMode.HighQuality);
+        RenderOptions.SetBitmapScalingMode(_videoImage, BitmapScalingMode.Linear);
         _rootGrid.Children.Add(_videoImage);
 
         // 2. Status Overlay (only visible while connecting / awaiting auth / error)
@@ -370,7 +370,7 @@ public sealed class ScrcpyTabHost : HostBase
         };
         _rootGrid.SizeChanged += (_, _) =>
         {
-            if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
+            if (_rootGrid.IsVisible && _rootGrid.ActualWidth >= 120 && _rootGrid.ActualHeight >= 120)
             {
                 var dpi = VisualTreeHelper.GetDpi(this);
                 var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
@@ -394,6 +394,16 @@ public sealed class ScrcpyTabHost : HostBase
         // Input events
         _videoImage.MouseLeftButtonDown += OnVideoMouseDown;
         _videoImage.MouseMove += OnVideoMouseMove;
+        _videoImage.LostMouseCapture += (_, _) => FinishDrag();
+        _rootGrid.IsVisibleChanged += (_, _) =>
+        {
+            if (!_rootGrid.IsVisible)
+            {
+                _virtualResizeTimer.Stop();
+                FinishDrag();
+            }
+            else if (!_disposed && !_previewMode) _virtualResizeTimer.Start();
+        };
         _videoImage.MouseLeftButtonUp += OnVideoMouseUp;
         _videoImage.MouseRightButtonDown += OnVideoRightButtonDown;
         _videoImage.MouseRightButtonUp += OnVideoRightButtonUp;
@@ -553,6 +563,8 @@ public sealed class ScrcpyTabHost : HostBase
                     }
                     break;
                 case ScrcpySessionState.Error:
+                    Interlocked.Exchange(ref _pendingFrame, null);
+                    FinishDrag();
                     Status = ProtocolHostStatus.Disconnected;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _statusTitle.Text = "会话已中断";
@@ -560,6 +572,8 @@ public sealed class ScrcpyTabHost : HostBase
                     _retryButton.Visibility = Visibility.Visible;
                     break;
                 case ScrcpySessionState.Disconnected:
+                    Interlocked.Exchange(ref _pendingFrame, null);
+                    FinishDrag();
                     Status = ProtocolHostStatus.Disconnected;
                     break;
             }
@@ -572,7 +586,7 @@ public sealed class ScrcpyTabHost : HostBase
         Interlocked.Exchange(ref _pendingFrame, frame);
         if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) == 0)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, RenderLatestPendingFrame);
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, RenderLatestPendingFrame);
         }
     }
 
@@ -586,9 +600,22 @@ public sealed class ScrcpyTabHost : HostBase
         EnsureBitmap(frame.Width, frame.Height);
         if (_bitmap is null) return;
 
-        _bitmap.Lock();
+        // Do not block input on the compositor or a decoder reusing its BGRA
+        // buffers. Keep the newest pending frame, even on a static screen.
+        if (!Monitor.TryEnter(frame.Bgra32Buffer))
+        {
+            RetryPresentation(frame);
+            return;
+        }
+        var locked = false;
         try
         {
+            locked = _bitmap.TryLock(new Duration(TimeSpan.Zero));
+            if (!locked)
+            {
+                RetryPresentation(frame);
+                return;
+            }
             var rowBytes = frame.Width * 4;
             if (frame.Stride == rowBytes && frame.Stride == _bitmap.BackBufferStride)
             {
@@ -608,17 +635,26 @@ public sealed class ScrcpyTabHost : HostBase
         }
         finally
         {
-            _bitmap.Unlock();
+            if (locked) _bitmap.Unlock();
+            Monitor.Exit(frame.Bgra32Buffer);
         }
 
-        if (_statusOverlay.Visibility == Visibility.Visible)
+        if (_statusOverlay.Visibility == Visibility.Visible && Status == ProtocolHostStatus.Connected)
             _statusOverlay.Visibility = Visibility.Collapsed;
 
         // If another frame arrived while blitting, schedule one follow-up pass immediately
         if (Volatile.Read(ref _pendingFrame) is not null && Interlocked.CompareExchange(ref _renderScheduled, 1, 0) == 0)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, RenderLatestPendingFrame);
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, RenderLatestPendingFrame);
         }
+    }
+
+    private async void RetryPresentation(DecodedVideoFrame frame)
+    {
+        Interlocked.CompareExchange(ref _pendingFrame, frame, null);
+        if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) != 0) return;
+        await Task.Delay(12);
+        if (!_disposed) RenderLatestPendingFrame();
     }
 
     private void EnsureBitmap(int width, int height)
@@ -626,6 +662,7 @@ public sealed class ScrcpyTabHost : HostBase
         if (width <= 0 || height <= 0) return;
         if (_bitmap is not null && _videoWidth == width && _videoHeight == height)
             return;
+        FinishDrag();
         _videoWidth = width;
         _videoHeight = height;
         _bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
@@ -740,10 +777,10 @@ public sealed class ScrcpyTabHost : HostBase
     {
         FocusOnMe();
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
+        if (!_videoImage.CaptureMouse()) return;
         _pointerDown = true;
         _lastMoveX = x;
         _lastMoveY = y;
-        _videoImage.CaptureMouse();
         _controller.SendTouch(ActionDown, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 1.0f, actionButton: 1, buttons: 1);
         e.Handled = true;
     }
@@ -751,6 +788,11 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnVideoMouseMove(object sender, MouseEventArgs e)
     {
         if (!_pointerDown) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            FinishDrag();
+            return;
+        }
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
         if (x == _lastMoveX && y == _lastMoveY) return;
         _lastMoveX = x;
@@ -761,20 +803,37 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnVideoMouseUp(object sender, MouseButtonEventArgs e)
     {
         if (!_pointerDown) return;
-        _pointerDown = false;
-        _lastMoveX = -1;
-        _lastMoveY = -1;
-        if (_videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
         if (TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y))
-            _controller.SendTouch(ActionUp, MousePointerId, x, y, _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);
+        {
+            _lastMoveX = x;
+            _lastMoveY = y;
+        }
+        FinishDrag();
         e.Handled = true;
+    }
+
+    private void FinishDrag()
+    {
+        if (!_pointerDown) return;
+        _pointerDown = false;
+        if (_videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
+        if (_lastMoveX >= 0 && _lastMoveY >= 0 && _controller.State == ScrcpySessionState.Connected)
+            _controller.SendTouch(ActionUp, MousePointerId, _lastMoveX, _lastMoveY,
+                _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);
+        _lastMoveX = _lastMoveY = -1;
     }
 
     private void TrySendAdaptiveViewportResize()
     {
         if ((!_profile.NewDisplayEnabled && !_profile.AdaptiveResolution) || _previewMode || Status != ProtocolHostStatus.Connected)
             return;
-        if (_rootGrid.ActualWidth <= 0 || _rootGrid.ActualHeight <= 0) return;
+        if (!_rootGrid.IsVisible || _rootGrid.ActualWidth < 120 || _rootGrid.ActualHeight < 120 ||
+            Window.GetWindow(this)?.WindowState == WindowState.Minimized) return;
+        if (_pointerDown)
+        {
+            _virtualResizeTimer.Start();
+            return;
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         var pxW = (int)Math.Round(_rootGrid.ActualWidth * dpi.DpiScaleX);
         var pxH = (int)Math.Round(_rootGrid.ActualHeight * dpi.DpiScaleY);

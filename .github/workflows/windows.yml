@@ -68,6 +68,9 @@ jobs:
       - name: Build RdpSync Windows solution (Release)
         run: dotnet build windows/RdpSync.sln -c Release --no-restore
 
+      - name: Generate synthetic H.264 rotation and refresh fixture
+        run: python windows/fixtures/scrcpy/make_video.py
+
       - name: Run unit, DPAPI, security audit & live WebDAV integration tests
         run: dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
 
