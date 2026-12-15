@@ -18,6 +18,39 @@ public sealed class ScrcpyPressureTests
             PendingMs: pending, Traffic: traffic, RecentInput: recent);
 
     [TestMethod]
+    public void LiveRateChangesKeepTouchAndFormatUntilPressurePersists()
+    {
+        var m = Monitor(2);
+        for (var i = 1; i <= 3; i++)
+        {
+            var sample = Tick(i * 500, 40, touching: true, traffic: new(210 + i * 20, 20, 3_000_000, 12));
+            Assert.AreEqual(AdaptiveActionKind.Hold, m.Evaluate(sample).Action);
+            if (i < 3) Assert.AreEqual(3_500_000, m.BitRate);
+        }
+        var cut = m.BitRate;
+        Assert.AreEqual(2_870_000, cut);
+        for (var i = 4; i <= 8; i++) m.Evaluate(Tick(i * 500));
+        Assert.AreEqual(cut, m.BitRate);
+        for (var i = 9; i <= 12; i++) m.Evaluate(Tick(i * 500, 40, traffic: new(0, -10, 2_700_000, 12)));
+        Assert.IsTrue(m.BitRate > cut && m.BitRate <= 3_500_000);
+        Assert.AreEqual(2, m.CurrentTierIndex);
+        for (var i = 13; i <= 20; i++)
+            m.Evaluate(Tick(i * 500, 40, touching: true, traffic: new(420, 0, 1_800_000, 12)));
+        Assert.AreEqual(2, m.CurrentTierIndex);
+        Assert.IsTrue(m.BitRate < cut);
+        Assert.AreEqual(AdaptiveActionKind.Downgrade, m.Evaluate(Tick(10_500)).Action);
+    }
+
+    [TestMethod]
+    public void VideoTuneUsesTheSameWireFormatOnBothClients()
+    {
+        CollectionAssert.AreEqual(new byte[] { 0x70, 0, 15, 66, 64, 0, 0, 0 },
+            ScrcpyControlWriter.EncodeVideoTune(1_000_000));
+        CollectionAssert.AreEqual(new byte[] { 0x70, 0, 15, 66, 64, 3, 192, 24 },
+            ScrcpyControlWriter.EncodeVideoTune(1_000_000, 960, 24));
+    }
+
+    [TestMethod]
     public void FrozenAckCounterTriggersBeforeTheDeadlineButNeverCutsADrag()
     {
         var m = Monitor(1);

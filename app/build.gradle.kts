@@ -19,8 +19,8 @@ android {
         applicationId = "com.rdp.sync"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "1.6.6"
+        versionCode = 37
+        versionName = "1.6.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -149,10 +149,11 @@ dependencies {
 
 val restoreScrcpyServer by tasks.registering(Exec::class) {
     group = "build setup"
-    description = "Download and SHA-256 verify pinned scrcpy-server v5.1 into generated assets"
+    description = "Build and SHA-256 verify RdpSync scrcpy-server v5.1 into generated assets"
     val scriptFile = rootProject.file("scripts/restore-scrcpy-server.py")
     val outputFile = layout.buildDirectory.file("generated/scrcpy-assets/scrcpy/scrcpy-server.jar")
     inputs.file(scriptFile)
+    inputs.dir(rootProject.file("scripts/scrcpy-live"))
     outputs.file(outputFile)
     workingDir = rootProject.projectDir
     val pythonCmd = if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3"

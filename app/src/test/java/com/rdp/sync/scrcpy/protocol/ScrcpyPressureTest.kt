@@ -13,6 +13,37 @@ class ScrcpyPressureTest {
         recent: Boolean = false,
     ) = AdaptiveTelemetrySample(time, rtt, 24, 30, 41, touching, pending, traffic, recent)
 
+    @Test fun liveRateChangesKeepTouchAndFormatUntilPressurePersists() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 2)
+        for (i in 1..3) {
+            val traffic = ScrcpyStreamPressure.Window(210L + i * 20L, 20, 3_000_000, 12)
+            assertEquals(AdaptiveMonitorAction.Hold, m.evaluate(tick(i * 500L, 40, touching = true, traffic = traffic)))
+            if (i < 3) assertEquals(3_500_000, m.bitRate)
+        }
+        val cut = m.bitRate
+        assertEquals(2_870_000, cut)
+        for (i in 4..8) m.evaluate(tick(i * 500L))
+        assertEquals(cut, m.bitRate) // A static page is not evidence of available bandwidth.
+        for (i in 9..12) {
+            m.evaluate(tick(i * 500L, 40, traffic = ScrcpyStreamPressure.Window(0, -10, 2_700_000, 12)))
+        }
+        assertTrue(m.bitRate in (cut + 1)..3_500_000)
+        assertEquals(2, m.currentTierIndex)
+        for (i in 13..20) {
+            m.evaluate(tick(i * 500L, 40, touching = true, traffic = ScrcpyStreamPressure.Window(420, 0, 1_800_000, 12)))
+        }
+        assertEquals(2, m.currentTierIndex)
+        assertTrue(m.bitRate < cut)
+        assertTrue(m.evaluate(tick(10_500)) is AdaptiveMonitorAction.SwitchTier)
+    }
+
+    @Test fun videoTuneUsesTheSameWireFormatOnBothClients() {
+        val rate = byteArrayOf(0x70, 0, 15, 66, 64)
+        assertArrayEquals(rate + byteArrayOf(0, 0, 0), ScrcpyControlWriter.encodeVideoTune(1_000_000))
+        assertArrayEquals(rate + byteArrayOf(3, -64, 24), ScrcpyControlWriter.encodeVideoTune(1_000_000, 960, 24))
+        assertThrows(IllegalArgumentException::class.java) { ScrcpyControlWriter.encodeVideoTune(1_000_000, 0, 24) }
+    }
+
     @Test fun frozenAckCounterTriggersBeforeTheDeadlineButNeverCutsADrag() {
         val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 1)
         for (i in 1..7) {

@@ -172,13 +172,23 @@ class RemotePhonePlaybackTest {
             for (clean in listOf(true, false)) {
                 val pipes = instrumentation.uiAutomation.executeShellCommandRw("sh")
                 ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { input ->
+                    fun reply(): Int {
+                        val poll = android.system.StructPollfd().apply {
+                            fd = input.fd
+                            events = android.system.OsConstants.POLLIN.toShort()
+                        }
+                        check(android.system.Os.poll(arrayOf(poll), 8_000) > 0) {
+                            "Keyboard helper stopped responding (attached=" + attached() + ")"
+                        }
+                        return input.read()
+                    }
                     ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { output ->
                         output.write(command.toByteArray())
-                        assertEquals("Lease start", 'R'.code, input.read())
+                        assertEquals("Lease start", 'R'.code, reply())
                         assertEquals("0", shell("settings get $keyboard"))
                         compose.waitUntil(3_000) { attached() }
                         output.write("verify\n".toByteArray())
-                        assertEquals("InputReader confirmation", 'R'.code, input.read())
+                        assertEquals("InputReader confirmation", 'R'.code, reply())
                         val xy = IntArray(2)
                         compose.runOnUiThread { field.getLocationOnScreen(xy) }
                         shell("input -d 0 tap " + (xy[0] + field.width / 2) + " " + (xy[1] + field.height / 2))
@@ -191,10 +201,10 @@ class RemotePhonePlaybackTest {
                         assertTrue(sample.canTakeOver(true))
                         Log.i("RemotePhoneProof", "InputReader verified and remote soft keyboard hidden, stop=$clean")
                         output.write("keep\n".toByteArray())
-                        assertEquals("Heartbeat", 'R'.code, input.read())
+                        assertEquals("Heartbeat", 'R'.code, reply())
                         if (clean) output.write("stop\n".toByteArray())
                     }
-                    assertEquals("Lease release", 'D'.code, input.read())
+                    assertEquals("Lease release", 'D'.code, reply())
                 }
                 assertEquals(before, shell("settings get $keyboard"))
                 compose.waitUntil(3_000) { !attached() }
@@ -382,7 +392,7 @@ class RemotePhonePlaybackTest {
         fail("Expected $expected, saw $color")
     }
 
-    private fun startServer(display: AtomicInteger): Pair<ParcelFileDescriptor, Thread> {
+    private fun startServer(display: AtomicInteger, tuning: MutableList<String>? = null): Pair<ParcelFileDescriptor, Thread> {
         val command = "env CLASSPATH=/data/local/tmp/rdpsync-ci.jar app_process / com.genymobile.scrcpy.Server 5.1 " +
             "scid=06416400 log_level=info tunnel_forward=true cleanup=false send_dummy_byte=true " +
             "send_device_meta=true send_frame_meta=true video=true video_codec=h264 video_bit_rate=2000000 " +
@@ -393,6 +403,7 @@ class RemotePhonePlaybackTest {
             ParcelFileDescriptor.AutoCloseInputStream(server).bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     Log.i("RemotePhoneProof", line)
+                    if ("RdpSync " in line) tuning?.add(line)
                     Regex("New display:.*id=([0-9]+)").find(line)?.let { display.set(it.groupValues[1].toInt()) }
                 }
             }
@@ -758,7 +769,8 @@ class RemotePhonePlaybackTest {
         val outputs = AtomicInteger()
         val errors = AtomicReference<Throwable?>(null)
         val sessions = CopyOnWriteArrayList<Pair<Int, Int>>()
-        val (server, logs) = startServer(display)
+        val tuning = CopyOnWriteArrayList<String>()
+        val (server, logs) = startServer(display, tuning)
         val decoder = ScrcpyVideoDecoder(ScrcpyCodecIds.H264,
             onFrameRendered = { _, _, _ -> outputs.incrementAndGet() },
             onReferencesLost = { errors.compareAndSet(null, AssertionError("Lost H.264 references")) })
@@ -793,7 +805,7 @@ class RemotePhonePlaybackTest {
                         fun expectColor(expected: Int) = checkColor(view, expected) {
                         errors.get()?.let { throw it }
                     }
-                    fun gesture(up: Boolean, tap: Boolean = false, holdMs: Long = 0) {
+                    fun gesture(up: Boolean, tap: Boolean = false, holdMs: Long = 0, bitrate: Int = 0) {
                             val (w, h) = sessions.last()
                             val y0 = if (holdMs > 0) h / 2 else if (up) h * 3 / 4 else h / 4
                             val y1 = h - y0
@@ -804,6 +816,9 @@ class RemotePhonePlaybackTest {
                             touch(MotionEvent.ACTION_DOWN, y0)
                             if (holdMs > 0) SystemClock.sleep(holdMs)
                         if (!tap) repeat(24) {
+                                if (it == 8 && bitrate > 0) {
+                                    dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(bitrate))
+                                }
                                 touch(MotionEvent.ACTION_MOVE, y0 + (y1 - y0) * (it + 1) / 24)
                                 SystemClock.sleep(12)
                             }
@@ -811,7 +826,22 @@ class RemotePhonePlaybackTest {
                             expectColor(if (tap) Color.RED else if (up) Color.GREEN else Color.BLUE)
                         }
                         expectColor(Color.RED)
-                        repeat(8) { gesture(it % 2 == 0) }
+                        val displayId = display.get()
+                        val firstSession = sessions.size
+                        gesture(true, bitrate = 950_000)
+                        compose.waitUntil(5_000) { tuning.any { "bitrate 950000" in it } }
+                        gesture(false, bitrate = 1_800_000)
+                        compose.waitUntil(5_000) { tuning.any { "bitrate 1800000" in it } }
+                        if (tuning.none { "configure bitrate" in it }) {
+                            assertEquals("Live bitrate must not reset video", firstSession, sessions.size)
+                        }
+                        val beforeTune = sessions.size
+                        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(1_200_000, 960, 24))
+                        compose.waitUntil(10_000) { sessions.size > beforeTune && tuning.any { "video limits 960 24" in it } }
+                        repeat(6) { gesture(it % 2 == 0) }
+                        assertEquals("Tuning must retain the virtual display", displayId, display.get())
+                        Log.i("RemotePhoneProof", "In-gesture tune $tuning, sessions $firstSession -> $beforeTune -> " + sessions.size)
+
                         gesture(true, tap = true)
                         val beforeRefresh = sessions.size
                         dispatcher.enqueueResetVideo()

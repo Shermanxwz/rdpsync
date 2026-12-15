@@ -103,7 +103,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     check("dumpsys input " in dst && "KeyboardType:" in dst)
                                     leaseId = id
                                     imePreference = 0
-                                    send(AdbProtocol.A_WRTE, id, byteArrayOf('R'.code.toByte()))
+                                    send(AdbProtocol.A_WRTE, id, byteArrayOf('H'.code.toByte()))
                                     continue
                                 }
                                 val reply = when {
@@ -202,6 +202,14 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                             Log.i("RemotePhoneProof", "tunnel up #$gestures after $touches packets, $videoReads video reads")
                                             if (pause && videoPaused.count == 0L && gestures == 4) controlDuringPause.countDown()
                                         }
+                                    }
+                                    0x70 -> {
+                                        val rate = batch.int
+                                        val size = batch.short.toInt() and 65535
+                                        val fps = batch.get().toInt() and 255
+                                        check(rate in 100_000..50_000_000)
+                                        check(size == 0 && fps == 0 || size in 256..4096 && fps in 5..120)
+                                        Log.i("RemotePhoneProof", "AUTO live $rate cap=$size fps=$fps")
                                     }
                                     17 -> {
                                         resets++

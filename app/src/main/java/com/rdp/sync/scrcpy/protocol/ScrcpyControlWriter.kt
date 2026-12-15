@@ -175,6 +175,7 @@ class ScrcpyControlWriter(private val output: OutputStream) {
         const val TYPE_CAMERA_ZOOM_OUT: Byte = 20
         const val TYPE_RESIZE_DISPLAY: Byte = 21
         const val TYPE_SCAN_FILE: Byte = 22
+        const val TYPE_VIDEO_TUNE: Byte = 0x70
 
         const val COPY_KEY_NONE = 0
         const val COPY_KEY_COPY = 1
@@ -327,6 +328,14 @@ class ScrcpyControlWriter(private val output: OutputStream) {
 
         fun encodeCameraSetTorch(enabled: Boolean): ByteArray =
             byteArrayOf(TYPE_CAMERA_SET_TORCH, if (enabled) 1.toByte() else 0.toByte())
+
+        /** RdpSync 5.1-r1. Zero size and fps leave the running encoder in place. */
+        fun encodeVideoTune(bitRate: Int, maxSize: Int = 0, maxFps: Int = 0): ByteArray {
+            require(bitRate in 100_000..50_000_000)
+            require(maxSize == 0 && maxFps == 0 || maxSize in 256..4096 && maxFps in 5..120)
+            return ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
+                .put(TYPE_VIDEO_TUNE).putInt(bitRate).putShort(maxSize.toShort()).put(maxFps.toByte()).array()
+        }
 
         fun encodeResizeDisplay(width: Int, height: Int): ByteArray {
             require(width in 1..65535 && height in 1..65535) { "Display resize requires 1..65535 dimensions" }

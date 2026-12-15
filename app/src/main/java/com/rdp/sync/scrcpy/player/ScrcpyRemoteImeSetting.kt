@@ -6,6 +6,7 @@ import java.io.IOException
 
 internal interface RemoteKeyboardLease : Closeable {
     val active: Boolean
+    val hardwareReady: Boolean get() = false
     fun verify()
 }
 
@@ -22,7 +23,8 @@ internal class ScrcpyRemoteImeSetting(
     @Volatile private var pending = Request(false, false, false)
     @Volatile private var retired = false
     private var applied: Request? = null
-    private var lease: RemoteKeyboardLease? = null
+    @Volatile private var lease: RemoteKeyboardLease? = null
+    val hardwareReady: Boolean get() = lease?.hardwareReady == true
 
     fun request(enabled: Boolean, useSoftware: Boolean = false, reveal: Boolean = false) {
         pending = Request(enabled, !useSoftware, !enabled && reveal)
@@ -53,8 +55,7 @@ internal class ScrcpyRemoteImeSetting(
             if (retired || request !== pending) return false
             lease = acquire(request.hardware)
         } else if (request !== applied && request.hardware) {
-            // The encoder was re-opened and has a new control socket. Retain
-            // the original preference but verify the replacement keyboard.
+            // A new request can race an in-flight release. Confirm the keyboard still exists.
             try {
                 current.verify()
             } catch (_: IOException) {

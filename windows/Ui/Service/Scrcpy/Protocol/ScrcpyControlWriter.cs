@@ -8,7 +8,7 @@ using System.Threading;
 namespace _1RM.Service.Scrcpy.Protocol;
 
 /// <summary>
-/// Big-endian control message serializer for <c>scrcpy-server v5.1</c> (all 22 control message types).
+/// Big-endian control message serializer for <c>scrcpy-server v5.1</c> with the RdpSync video tuning extension.
 /// Exposes static <c>Encode*</c> builders and <see cref="WriteRawBatch"/> for single-thread coalescing dispatch.
 /// </summary>
 public sealed class ScrcpyControlWriter
@@ -35,6 +35,7 @@ public sealed class ScrcpyControlWriter
     public const byte TypeCameraZoomOut = 20;
     public const byte TypeResizeDisplay = 21;
     public const byte TypeScanFile = 22;
+    public const byte TypeVideoTune = 0x70;
 
     public const int CopyKeyNone = 0;
     public const int CopyKeyCopy = 1;
@@ -287,6 +288,20 @@ public sealed class ScrcpyControlWriter
     public static byte[] EncodeCameraSetTorch(bool enabled) => new[] { TypeCameraSetTorch, enabled ? (byte)1 : (byte)0 };
     public static byte[] EncodeCameraZoomIn() => new[] { TypeCameraZoomIn };
     public static byte[] EncodeCameraZoomOut() => new[] { TypeCameraZoomOut };
+
+    // RdpSync 5.1-r1. Zero size and fps leave the running encoder in place.
+    public static byte[] EncodeVideoTune(int bitRate, int maxSize = 0, int maxFps = 0)
+    {
+        if (bitRate is < 100_000 or > 50_000_000) throw new ArgumentOutOfRangeException(nameof(bitRate));
+        if ((maxSize != 0 || maxFps != 0) && (maxSize is < 256 or > 4096 || maxFps is < 5 or > 120))
+            throw new ArgumentException("Invalid video limits.");
+        var packet = new byte[8];
+        packet[0] = TypeVideoTune;
+        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(1), bitRate);
+        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(5), (ushort)maxSize);
+        packet[7] = (byte)maxFps;
+        return packet;
+    }
 
     public static byte[] EncodeResizeDisplay(int width, int height)
     {

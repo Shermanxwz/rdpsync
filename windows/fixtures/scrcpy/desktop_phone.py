@@ -15,7 +15,7 @@ import time
 
 WINDOW = "RdpSync - hosted mobile display"
 CYCLES = 3
-SHA = b"7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
+SHA = b"7ecb9c1e47d54c03463de876597e2de55de96a9693cbd4f2dce77ea370c60f1e"
 
 
 def gesture(drag, enter=False):
@@ -203,7 +203,7 @@ def run_peer(listener, report):
                             assert b"dumpsys input " in dest and b"KeyboardType:" in dest
                             assert ime[-1] == 1
                             ime.append(0)
-                            send(b"WRTE", client, b"R")
+                            send(b"WRTE", client, b"H")
                             continue
                         if b"key=show_ime_with_hard_keyboard" in dest:
                             requests.append(ime[-1])
@@ -246,10 +246,18 @@ def run_peer(listener, report):
                             cmd = stat[:4]
                             stat.clear()
                             if cmd == b"STAT":
-                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 734514, 1))
+                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 220528, 1))
                     elif client == control:
                         touch.extend(data)
                         while touch:
+                            if touch[0] == 0x70:
+                                if len(touch) < 8:
+                                    break
+                                rate, cap, fps = struct.unpack_from(">IHB", touch, 1)
+                                assert 100_000 <= rate <= 50_000_000
+                                assert (cap, fps) == (0, 0) or (256 <= cap <= 4096 and 5 <= fps <= 120)
+                                del touch[:8]
+                                continue
                             if touch[0] in (12, 14):
                                 size = 3
                                 if touch[0] == 12:

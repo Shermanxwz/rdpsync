@@ -51,7 +51,7 @@ internal sealed class ScrcpyImeLease : IDisposable
         _output = output;
         try
         {
-            Expect('R');
+            if (_input.ReadByte() is not ('R' or 'H')) throw new IOException("Keyboard not detected by Android.");
             _timer = new Timer(_ =>
             {
                 lock (_gate)

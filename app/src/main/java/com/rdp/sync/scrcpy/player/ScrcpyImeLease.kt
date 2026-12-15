@@ -17,12 +17,17 @@ internal class ScrcpyImeLease(
 ) : RemoteKeyboardLease {
     @Volatile private var closed = false
     override val active get() = !closed
+    override val hardwareReady: Boolean
     private val heartbeat: Job
 
     init {
         stream.readTimeoutMs = 6_000L
         try {
-            if (stream.inputStream.read() != 'R'.code) throw IOException("Keyboard not detected by Android")
+            hardwareReady = when (stream.inputStream.read()) {
+                'H'.code -> true
+                'R'.code -> false // uinput hides the IME, but has no UHID endpoint for key reports.
+                else -> throw IOException("Keyboard not detected by Android")
+            }
             stream.readTimeoutMs = 4_000L
         } catch (e: Exception) {
             stream.close()

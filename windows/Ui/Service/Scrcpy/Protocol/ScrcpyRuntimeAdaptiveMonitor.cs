@@ -22,7 +22,7 @@ public sealed record AdaptiveSample(
 
 public sealed record AdaptiveMonitorDecision(AdaptiveActionKind Action, int TargetTierIndex, string Reason);
 
-/// <summary>Auto display mirrors only. Never replace the encoder during a drag.</summary>
+/// <summary>Only AUTO. Rate changes are live. Format changes wait for a clean input boundary.</summary>
 public sealed class ScrcpyRuntimeAdaptiveMonitor
 {
     public const long EvalIntervalMs = 500L;
@@ -34,6 +34,9 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
     private readonly IReadOnlyList<AdaptiveTier>? _ladder;
     public int CurrentTierIndex { get; private set; }
     public int TierCount { get; }
+    public int BitRate { get; private set; }
+    private int _slow, _overshoot, _clearWindows;
+    private long _lastRateChange, _drainEstimate;
     private int _congested, _healthy, _deferredTier = -1;
     private long? _lastUpgrade;
     private long _retryMs = UpgradeCooldownMs;
@@ -47,11 +50,16 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         TierCount = tierCount;
         _ladder = ladder;
         Reset(initialTierIndex);
+        _lastRateChange = -1000;
     }
 
     public void Reset(int tierIndex, long nowMs = 0)
     {
         CurrentTierIndex = Math.Clamp(tierIndex, 0, TierCount - 1);
+        BitRate = _ladder?[CurrentTierIndex].BitRate ?? 900_000;
+        _slow = _overshoot = _clearWindows = 0;
+        _drainEstimate = 0;
+        _lastRateChange = nowMs;
         _congested = _healthy = 0;
         _deferredTier = -1;
         _lastSwitch = nowMs;
@@ -71,14 +79,52 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             _lastAckRtt = rtt;
         }
         var traffic = sample.Traffic;
-        var growing = traffic.Frames > 0 && traffic.GrowthMs >= 60 && traffic.BacklogMs >= 240;
+        var moving = !sample.IsStaticScreen && sample.VideoFps >= Math.Min(8, Math.Max(1, sample.TargetFps));
+        var active = traffic.Frames >= 3;
+        var growing = traffic.Frames > 0 && traffic.GrowthMs >= 60 && traffic.BacklogMs >= 200;
+        var delayed = active && traffic.BacklogMs >= 220 && traffic.GrowthMs >= -20 &&
+                      (traffic.GrowthMs >= 15 || traffic.BacklogMs >= 360 || sample.PendingMs >= 200);
+        _slow = delayed ? Math.Min(6, _slow + 1) : 0;
+        var queued = growing || _slow >= 3;
         var threshold = Math.Min(
-            Math.Max(MinCongestionRttMs, Math.Min(320, sample.CurrentTierMaxRttMs) * 2),
+            Math.Max(MinCongestionRttMs, Math.Min(320, _ladder?[CurrentTierIndex].MaxControlRttMs ?? sample.CurrentTierMaxRttMs) * 2),
             Math.Max(250, Math.Min(320, _baseline) * 3 + 80));
-        var urgent = sample.PendingMs >= 1500 || growing && traffic.BacklogMs >= 900;
-        var decoderBusy = !sample.IsStaticScreen && traffic.Frames >= 3 && sample.DecodeLatencyMs >= 65;
-        var pressure = urgent || growing || sample.PendingMs >= 500 || rtt >= threshold || decoderBusy;
-        if (pressure)
+        var late = active && rtt > 0 && rtt > Math.Min(320, _baseline) * 2 + 75;
+        var urgent = sample.PendingMs >= 1500 || growing && traffic.BacklogMs >= 900 && _congested > 0;
+        var decoderBusy = !sample.IsStaticScreen && active &&
+            (sample.DecodeLatencyMs >= 65 || traffic.Frames >= 6 && sample.VideoFps == 0);
+        var pressure = urgent || queued || sample.PendingMs >= 500 || rtt >= threshold || decoderBusy;
+        if (growing && traffic.ReceivedBps > 0)
+            _drainEstimate = _drainEstimate == 0 ? traffic.ReceivedBps : (_drainEstimate * 2 + traffic.ReceivedBps) / 3;
+        else if (!delayed) _drainEstimate = 0;
+        var nominal = _ladder?[CurrentTierIndex].BitRate ?? 900_000;
+
+        // Immediate rate-only feedback is safe even during a held pointer or composition.
+        if (pressure || late)
+        {
+            _clearWindows = 0;
+            if (now - _lastRateChange >= 900 && (queued || sample.PendingMs >= 500 || late || rtt >= threshold))
+            {
+                var floor = Math.Max(300_000, nominal / 3);
+                var cut = BitRate * (urgent ? 55 : growing ? 70 : 82) / 100;
+                var limit = _drainEstimate > 0 && growing ? (int)Math.Min(cut, _drainEstimate * 85 / 100) : cut;
+                BitRate = Math.Clamp(limit, Math.Min(floor, nominal), nominal);
+                _lastRateChange = now;
+            }
+        }
+        else if (moving && active && traffic.BacklogMs < 140 && sample.PendingMs < 120 &&
+                 traffic.ReceivedBps >= BitRate / 4 && rtt < threshold)
+        {
+            if (++_clearWindows >= 4 && BitRate < nominal && now - _lastRateChange >= 1000)
+            {
+                BitRate = Math.Min(nominal, BitRate + Math.Max(50_000, BitRate / 8));
+                _lastRateChange = now;
+            }
+        }
+        else _clearWindows = 0;
+        _overshoot = active && BitRate <= nominal / 2 && traffic.BacklogMs >= 220 && traffic.GrowthMs >= -20
+            ? Math.Min(6, _overshoot + 1) : 0;
+        if (pressure || _overshoot >= 3)
         {
             _healthy = 0;
             _congested = Math.Min(DowngradeStreakRequired, _congested + (growing ? 2 : 1));
@@ -86,14 +132,15 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             {
                 var target = Math.Min(TierCount - 1, CurrentTierIndex + (urgent ? 2 : 1));
                 // Only estimate capacity while the sender actually outpaces the receiver.
-                if (growing && traffic.ReceivedBps > 0 && _ladder != null)
-                    while (target < TierCount - 1 && _ladder[target].BitRate > traffic.ReceivedBps * 4 / 5)
+                if (growing && _drainEstimate > 0 && _ladder != null)
+                    while (target < TierCount - 1 && _ladder[target].BitRate > _drainEstimate * 4 / 5)
                         target++;
                 _deferredTier = Math.Max(_deferredTier, target);
                 _deferredUntil = now + 2_000;
             }
         }
-        else _congested = 0;
+        else _congested = active && traffic.BacklogMs >= 180 && traffic.GrowthMs >= -20
+            ? Math.Max(0, _congested - 1) : 0;
         if (_deferredTier >= 0 && now > _deferredUntil) _deferredTier = -1;
         if (_deferredTier >= 0)
         {
@@ -102,15 +149,17 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             _retryMs = _lastUpgrade is long upgraded && now - upgraded < 15_000
                 ? Math.Min(240_000L, _retryMs * 2) : UpgradeCooldownMs;
             _lastUpgrade = null;
+            var previousRate = BitRate;
             Reset(_deferredTier, now);
+            BitRate = Math.Min(BitRate, previousRate);
             return new AdaptiveMonitorDecision(AdaptiveActionKind.Downgrade, CurrentTierIndex, "congestion");
         }
         if (pressure || CurrentTierIndex == 0) return hold;
         var nextRtt = Math.Min(1000L, _ladder?[CurrentTierIndex - 1].MaxControlRttMs ?? 120L);
-        var moving = !sample.IsStaticScreen && sample.VideoFps >= Math.Min(8, Math.Max(1, sample.TargetFps));
-        var delivered = traffic.Frames >= 3 && traffic.ReceivedBps >= (_ladder?[CurrentTierIndex].BitRate ?? 900_000) / 3;
-        var safe = moving && (rtt > 0 || delivered) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
-                   traffic.BacklogMs < 150 && (now - _lastAckAt > 5000 || _lastAckRtt <= nextRtt * 85 / 100);
+        var delivered = active && traffic.ReceivedBps >= nominal / 2;
+        var safe = moving && !late && (rtt > 0 || delivered) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
+                   (!active || BitRate == nominal) && traffic.BacklogMs < 150 &&
+                   (now - _lastAckAt > 5000 || _lastAckRtt <= nextRtt * 85 / 100);
         if (!safe)
         {
             _healthy = 0;

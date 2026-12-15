@@ -63,8 +63,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -114,15 +112,13 @@ data class ScrcpySessionUiState(
  * - Transport (`SSH_TUNNEL` via linked `LocalSshProfiles` or standalone SSH creds, `TCP`, or `USB OTG`)
  * - Single-thread FIFO coalescing batch control dispatcher (`ScrcpyControlDispatcher`)
  * - UHID permission pre-probe & safe degradation without crashing `scrcpy-server`
- * - Two-stage adaptive engine (startup 1-RTT probe + 3s closed-loop runtime tier monitor)
+ * - Two-stage adaptive engine (startup probe + live rate and format control)
  * - RDP-like adaptive client resolution via native `new_display + flex_display` without touching Display 0
  */
 class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val closed = AtomicBoolean(false)
     private val clipboardLock = Any()
-    private val streamRestartMutex = Mutex()
-    private val isHotRestarting = AtomicBoolean(false)
 
     private val _uiState = MutableStateFlow(ScrcpySessionUiState())
     val uiState: StateFlow<ScrcpySessionUiState> = _uiState.asStateFlow()
@@ -380,10 +376,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                 }
 
-                // A tier restart destroys new_display and its apps. Keep that display alive,
-                // using live RESIZE_DISPLAY only for genuine viewport changes.
+                // The same control channel adjusts the encoder without replacing the display.
                 if (!current() || protocolSession !== session) return@launch
-                if (!launchProfile.newDisplayEnabled && !launchProfile.adaptiveResolution && adaptiveDecision != null &&
+                if (adaptiveDecision != null &&
                     adaptiveDecision.ladder.size > 1 && probe != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
@@ -559,7 +554,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             while (isActive && !closed.get()) {
                 delay(ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS)
                 if (_uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) continue
-                if (isHotRestarting.get()) continue
 
                 val nowMs = SystemClock.elapsedRealtime()
                 val frames = windowFramesRendered.getAndSet(0)
@@ -600,15 +594,34 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     )
                 )
 
-                if (action is AdaptiveMonitorAction.SwitchTier) {
-                    val newDecision = ScrcpyAdaptivePolicy.resolveTier(
-                        baseProfile = baseProfile,
-                        probe = probe,
-                        tierIndex = action.newTierIndex,
-                        ladder = ladder,
-                        rttOverrideMs = ctrlRtt.coerceAtLeast(0L),
+                val previous = latestDecision ?: continue
+                val prior = previous.effectiveProfile
+                if (action is AdaptiveMonitorAction.Hold && monitor.bitRate == prior.videoBitRate) continue
+                synchronized(this@ScrcpySessionController) {
+                    val dispatcher = controlDispatcher ?: return@synchronized
+                    if (closed.get() || session !== protocolSession || runtimeMonitor !== monitor) return@synchronized
+                    val now = SystemClock.elapsedRealtime()
+                    if (recorder != null || (action is AdaptiveMonitorAction.SwitchTier &&
+                        (touching.get() != 0 || now - lastUserInteractionMs.get() < 180 || editing(now)))) {
+                        monitor.reset(previous.tierIndex, now)
+                        return@synchronized
+                    }
+                    // Only the viewport planner owns a virtual display's dimensions.
+                    val next = ScrcpyAdaptivePolicy.resolveTier(
+                        baseProfile, probe, monitor.currentTierIndex, ladder,
+                        ctrlRtt.takeIf { it > 0 } ?: previous.rttMs, monitor.bitRate,
+                        prior.maxSize.takeIf { baseProfile.newDisplayEnabled || baseProfile.adaptiveResolution },
                     )
-                    hotRestartStream(baseProfile, newDecision, probe, monitor)
+                    val effective = next.effectiveProfile
+                    val format = effective.maxFps != prior.maxFps || effective.maxSize != prior.maxSize
+                    if (format || effective.videoBitRate != prior.videoBitRate) {
+                        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(
+                            effective.videoBitRate, if (format) effective.maxSize else 0, if (format) effective.maxFps else 0,
+                        ))
+                    }
+                    currentTargetFps = effective.maxFps
+                    latestDecision = next
+                    _uiState.update { it.copy(adaptiveSummary = next.summaryLabel) }
                 }
             }
         }
@@ -635,67 +648,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             (planned.width != previous?.width || planned.height != previous?.height)) {
             lastPlannedResolution = planned
             controlDispatcher?.enqueueResizeDisplay(planned.width, planned.height)
-        }
-    }
-
-    /** Reuse the same SSH/ADB link only for a mirror, never recreate a virtual display. */
-    private suspend fun hotRestartStream(
-        baseProfile: ScrcpyProfile,
-        decision: ScrcpyAdaptiveDecision,
-        probe: ScrcpyDeviceProbe,
-        monitor: ScrcpyRuntimeAdaptiveMonitor,
-    ) {
-        streamRestartMutex.withLock {
-            val launchProfile = decision.effectiveProfile
-            val client = adbClient ?: return@withLock
-            val retired = synchronized(this) {
-                if (closed.get() || client !== adbClient || runtimeMonitor !== monitor ||
-                    launchProfile.newDisplayEnabled || launchProfile.adaptiveResolution) return@withLock
-                val now = SystemClock.elapsedRealtime()
-                if (recorder != null || touching.get() != 0 || editing(now) || now - lastUserInteractionMs.get() < 180) {
-                    monitor.reset(latestDecision?.tierIndex ?: 0, now)
-                    return@withLock
-                }
-                isHotRestarting.set(true)
-                latestDecision = decision
-                cancelInputProbe()
-                synchronized(streamLoopJobs) {
-                    streamLoopJobs.forEach { it.cancel() }
-                    streamLoopJobs.clear()
-                }
-                val resources = listOfNotNull<AutoCloseable>(controlDispatcher, audioPlayer, videoDecoder, protocolSession)
-                controlDispatcher = null
-                audioPlayer = null
-                videoDecoder = null
-                protocolSession = null
-                imeUhidKeyboardRegistered = false
-                keyboardSuppressed = false
-                touching.set(0)
-                currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
-                windowFramesRendered.set(0)
-                windowMaxFrameIntervalMs.set(0L)
-                lastFrameRenderedMs.set(0L)
-                resources
-            }
-            try {
-                retired.forEach { item -> runCatching { item.close() } }
-                if (client !== adbClient || runtimeMonitor !== monitor) return@withLock
-                startProtocolAndPipelines(
-                    client = client,
-                    baseProfile = baseProfile,
-                    launchProfile = launchProfile,
-                    probe = probe,
-                    summaryLabel = decision.summaryLabel,
-                )
-            } catch (ex: Exception) {
-                scope.launch(Dispatchers.Main) {
-                    if (closed.get() || client !== adbClient || runtimeMonitor !== monitor) return@launch
-                    disconnect()
-                    _uiState.update { it.copy(phase = ScrcpyConnectionPhase.ERROR, errorMessage = ex.message) }
-                }
-            } finally {
-                isHotRestarting.set(false)
-            }
         }
     }
 
@@ -862,7 +814,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     fun sendKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0) {
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
-        if (_uiState.value.uhidActive && imeUhidKeyboardRegistered) {
+        if (_uiState.value.uhidActive && imeUhidKeyboardRegistered && keyboardSuppressed &&
+            remoteImeSetting?.hardwareReady == true) {
             val report = ScrcpyUhidHelper.keyReport(keycode, metastate, down = action == KeyEvent.ACTION_DOWN)
             if (report != null) dispatcher.enqueueUhidInput(ScrcpyUhidHelper.KEYBOARD_ID, report)
             else dispatcher.enqueueKeycode(action, keycode, repeat, metastate)
@@ -912,8 +865,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         dispatcher.enqueueScroll(x, y, screenWidth, screenHeight, hScroll, vScroll)
     }
 
-    // A retune replaces the control socket too. Keep it alive through native IME
-    // composition and the following commit. No pre-edit text is kept here.
+    // Keep the screen geometry stable across composition and its following commit.
+    // Pre-edit text stays entirely with the controller IME.
     fun setImeComposing(active: Boolean) {
         if (active || composing) lastEditingMs.set(SystemClock.elapsedRealtime())
         composing = active
