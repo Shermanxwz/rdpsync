@@ -112,7 +112,7 @@ jobs:
           $publishDir = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64"
           $distDir = Join-Path $env:RUNNER_TEMP "dist"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          $zipName = "RdpSync-v1.6.4-win-x64-portable.zip"
+          $zipName = "RdpSync-v1.6.5-win-x64-portable.zip"
           $zipPath = Join-Path $distDir $zipName
           $shaPath = Join-Path $distDir "$zipName.sha256"
           Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force
@@ -180,7 +180,7 @@ jobs:
           Write-Host $reportRaw
 
           $report = $reportRaw | ConvertFrom-Json
-          if ($report.version -ne "1.6.4") { throw "Unexpected desktop version: $($report.version)" }
+          if ($report.version -ne "1.6.5") { throw "Unexpected desktop version: $($report.version)" }
           $phoneEdit = @($report.steps | Where-Object { $_.step -eq 'phone-tab-edit' -and $_.ok -and $_.saveAndCancel })
           if ($phoneEdit.Count -ne 1) { throw "Missing phone tab menu edit, save and cancel check." }
           $phoneIme = @($report.steps | Where-Object { $_.step -eq '25a-remote-phone-playback' -and $_.ok -and $_.keyboardHandoff })
@@ -274,6 +274,6 @@ jobs:
         with:
           name: rdpsync-windows-portable-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            ${{ runner.temp }}/dist/RdpSync-v1.6.4-win-x64-portable.zip
-            ${{ runner.temp }}/dist/RdpSync-v1.6.4-win-x64-portable.zip.sha256
+            ${{ runner.temp }}/dist/RdpSync-v1.6.5-win-x64-portable.zip
+            ${{ runner.temp }}/dist/RdpSync-v1.6.5-win-x64-portable.zip.sha256
           if-no-files-found: error

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.5 - 2026-12-15
+
+- Adapt remote phone mirroring to video backlog and control acknowledgements on Android and Windows. Reduce quality during sustained congestion and restore it gradually when the link recovers.
+- Keep keyboard input on the controlling device by default. Open the Android keyboard only on request and switch to the remote keyboard from either client.
+- Fix editing a saved phone from its Windows session tab. Reconnect to apply saved changes.
+- Retry a stalled first picture on Android using the buffered key frame after a rotation or refresh.
+- Add Opus playback on Windows and expose scaling, volume and connection diagnostics in both clients.
+
 ## 1.6.4 - 2026-12-15
 
 - Keep remote phone controls responsive under video backpressure. Recover missing decoder references in the same session and surface connection errors with a retry action.
