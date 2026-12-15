@@ -25,13 +25,15 @@ Use the built-in scrcpy 5.1 client over an SSH tunnel, TCP or USB. For a tunnel,
 
 Smart Auto is the default for new devices. To set a frame rate or bit rate, expand the quality section on the Android device details page or open advanced options in the Windows editor.
 
-While mirroring the physical display, both clients sample control acknowledgements and video backlog twice per second. Persistent congestion reduces quality and severe stalls can skip tiers. Changes wait for a drag or recording to finish. Stable motion allows a one-step recovery. A failed upgrade increases the interval before the next attempt. A change briefly restarts the encoder while keeping SSH and ADB connected. Manual presets, cameras and independent virtual displays keep their configured quality. Fit-to-window virtual displays resize in place with the viewport.
+With Smart Auto, both clients sample control acknowledgements, frame delivery and queue growth twice a second. The [bundled server](scripts/scrcpy-live/README.md) adjusts the encoder bitrate in place where the device supports it, including during a drag. If congestion persists, Auto can reduce the frame rate and mirror resolution after the gesture or keyboard composition ends. Virtual displays retain their layout, apps and input channel. Fit-to-window still follows actual viewport changes.
+
+Recovery requires sustained motion and headroom. A failed upgrade increases the interval before the next attempt. Recording pauses adaptation. Manual presets and cameras keep their configured quality.
 
 Open Tools on Android or More on Windows to view connection details, switch fit/fill, open quick settings or adjust remote volume. Backlog reports how much frame delivery has fallen behind the video timestamps. RTT comes from control acknowledgements. The Windows tab menu opens the latest saved phone profile for editing. Reconnect to apply changes.
 
 **Use local keyboard on connect** starts each session with the controller in charge of typing. On Android, tap a remote text field to open the local keyboard. If the phone does not report a fresh editor request, tap **Keys**. On Windows, click the field and type with your usual input method. To request the phone's keyboard for the focused field, use **Show remote** on the typing strip or in Tools, or choose the remote keyboard in the Windows session menu. Switch back at any time. This choice lasts for the current connection. Clear the saved checkbox to start with the phone's own keyboard.
 
-During takeover the controller temporarily attaches a virtual hardware keyboard. If UHID is unavailable, it tries Android’s built-in uinput tool and releases the keyboard when the connection ends or stops responding. Some Android builds restrict both mechanisms and may still show the phone keyboard. The Android controller checks input type and request timing after taps without retrieving field contents.
+During takeover the controller temporarily attaches a virtual hardware keyboard and checks that Android recognizes it as an alphabetic keyboard. If UHID is unavailable, it tries Android’s built-in uinput tool and releases the keyboard when the connection ends or stops responding. Some Android builds restrict both mechanisms and may still show the phone keyboard. The Android controller checks input type and request timing after taps without retrieving field contents.
 
 Windows remembers the normal window size after you resize a saved session. Each device has its own size on this computer. Maximizing and entering full screen preserve it. Use the arrow beside the app icon to switch tabs in a narrow window.
 
@@ -128,11 +130,15 @@ bash scripts/test-native.sh
 ```
 
 ### Windows
-Requires .NET 9 SDK on Windows:
+Use Windows with .NET 9, the Windows SDK, PowerShell 7, Git, Python 3.11+, JDK 21 and Android SDK 35 with build-tools 35.0.0. Set ANDROID_HOME to the SDK root. The desktop checkout uses the same [phone server](scripts/scrcpy-live/README.md) as Android.
 
 ```powershell
-dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj
-dotnet build windows/Ui/RdpSync.csproj -c Release
+git submodule update --init --recursive
+./windows/lib/BuildAxMSTSCLib.ps1
+python windows/restore-terminal.py
+python windows/restore-scrcpy.py
+dotnet build windows/RdpSync.sln -c Release
+dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build
 ```
 
 For contribution guidelines and privacy pre-push checks, see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

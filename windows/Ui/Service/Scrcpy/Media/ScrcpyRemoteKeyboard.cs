@@ -6,15 +6,11 @@ using _1RM.Service.Scrcpy.Protocol;
 
 namespace _1RM.Service.Scrcpy.Media;
 
-/// <summary>
-/// One lease per ADB link. The UHID device belongs to a control stream, but the
-/// preference belongs to the link and survives replacement of the video server.
-/// UI callers only enqueue work. Reads and restoration are serialized.
-/// </summary>
+/// <summary>Serialize device leases off the UI thread. Only an InputReader
+/// acknowledgement counts as an attached external keyboard.</summary>
 internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Action notifyFailure,
-    Func<Task<IDisposable>>? acquireLease = null)
+    Func<bool, Task<ScrcpyImeLease>> acquireLease)
 {
-    private const string Key = "secure show_ime_with_hard_keyboard";
     private const int KeyboardId = 1;
     // HID boot keyboard. Keep in sync with Android ScrcpyUhidHelper.
     private static readonly byte[] Descriptor =
@@ -30,29 +26,25 @@ internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Act
     private readonly object _gate = new();
     private Task _work = Task.CompletedTask;
     private Func<byte[], bool>? _send;
-    private volatile bool _local;
-    private volatile bool _retired;
-    private bool _suppressed;
-    private string? _original;
-    private IDisposable? _lease;
-    private volatile bool _software;
-    private volatile bool _reveal;
+    private bool _retired;
+    private int _generation;
+    private ScrcpyImeLease? _lease;
+    private Func<byte[], bool>? _boundStream;
+    public bool Transitioning { get { lock (_gate) return !_work.IsCompleted; } }
 
     public Task Update(bool local, Func<byte[], bool>? stream, bool reveal = false)
     {
         lock (_gate)
         {
             if (_retired) return _work;
-            _software = stream == null;
-            _reveal = !local && reveal;
-            _local = local;
-            if (local && stream != null && _send != stream)
-                stream(ScrcpyControlWriter.EncodeUhidCreate(KeyboardId, 0x18d1, 0x4ee7,
-                    "RdpSync UHID Keyboard", Descriptor));
+            if (local && stream != null && _send != stream &&
+                !stream(ScrcpyControlWriter.EncodeUhidCreate(KeyboardId, 0x18d1, 0x4ee7,
+                    "RdpSync UHID Keyboard", Descriptor)))
+                stream = null;
             if (!local && _send != null && _send == stream)
                 stream(ScrcpyControlWriter.EncodeUhidDestroy(KeyboardId));
             _send = local ? stream : null;
-            return Schedule();
+            return Schedule(local, _send, !local && reveal);
         }
     }
 
@@ -62,69 +54,59 @@ internal sealed class ScrcpyRemoteKeyboard(Func<string, Task<string>> shell, Act
         {
             if (_retired) return _work;
             _retired = true;
-            _send = null; // Closing the control socket releases this server's UHID device.
-            return Schedule();
+            _send = null;
+            return Schedule(false, null, false);
         }
     }
 
-    private Task Schedule()
+    private void Release()
     {
+        var previous = _lease;
+        _lease = null;
+        _boundStream = null;
+        previous?.Dispose();
+    }
+
+    private Task Schedule(bool local, Func<byte[], bool>? stream, bool reveal)
+    {
+        var generation = ++_generation;
         var prior = _work;
+        bool Current() { lock (_gate) return generation == _generation; }
         return _work = Task.Run(async () =>
         {
             await prior.ConfigureAwait(false);
+            if (!Current()) return;
             try
             {
-                if (_retired || !_local || !_software)
+                if (!local)
                 {
-                    var priorLease = _lease;
-                    _lease = null;
-                    priorLease?.Dispose();
-                }
-                if (_retired || !_local || _software)
-                {
-                    if (_original == "1") await Write($"settings put {Key} 1").ConfigureAwait(false);
-                    if (_original == "null") await Write($"settings delete {Key}").ConfigureAwait(false);
-                    _original = null;
-                    _suppressed = false;
-                    if (_retired) return;
-                    if (_local && _software && _lease == null)
+                    Release();
+                    if (reveal && Current())
                     {
-                        if (acquireLease == null) throw new IOException("No keyboard control stream.");
-                        _lease = await acquireLease().ConfigureAwait(false);
-                    }
-                    else if (!_local && _reveal)
-                    {
-                        _reveal = false;
                         var result = await shell(ScrcpyImeLease.Script("show")).ConfigureAwait(false);
                         if (result.Trim() != "OK") throw new IOException("Keyboard request failed.");
                     }
+                    return;
                 }
-                else if (!_suppressed)
+
+                var hardware = stream != null;
+                if (_lease != null && (!_lease.Active || (_boundStream != null) != hardware)) Release();
+                if (_lease != null && hardware && _boundStream != stream)
                 {
-                    var before = (await shell($"settings get {Key}").ConfigureAwait(false)).Trim();
-                    if (_retired || !_local) return;
-                    if (before is "1" or "null")
+                    try { _lease.Verify(); }
+                    catch (IOException)
                     {
-                        // Preserve the undo operation even if the write receipt times out.
-                        _original ??= before;
-                        await Write($"settings put {Key} 0").ConfigureAwait(false);
+                        try { Release(); } catch (IOException) { /* The device already ended this lease. */ }
                     }
-                    else if (before != "0") throw new IOException("Unknown remote keyboard preference.");
-                    _suppressed = true;
                 }
+                if (!Current()) return;
+                _lease ??= await acquireLease(hardware).ConfigureAwait(false);
+                _boundStream = stream;
             }
             catch (Exception)
             {
-                if (!_retired) notifyFailure();
+                if (Current() && !_retired) notifyFailure();
             }
         });
-    }
-
-    private async Task Write(string command)
-    {
-        var reply = (await shell(command).ConfigureAwait(false)).Trim();
-        if (reply.Length != 0 && !reply.StartsWith("Deleted ", StringComparison.Ordinal))
-            throw new IOException("Cannot change remote keyboard preference.");
     }
 }

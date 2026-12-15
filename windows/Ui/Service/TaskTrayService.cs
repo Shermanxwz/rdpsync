@@ -1,18 +1,18 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows.Forms;
 using _1RM.Model;
 using _1RM.Utils;
 using _1RM.View;
-using Dragablz.Dockablz;
 using Stylet;
 using Application = System.Windows.Application;
 
 namespace _1RM.Service
 {
+    internal sealed record RecentSession(string Label, DateTime LastUsed, Action Open);
+
     public class TaskTrayService
     {
 
@@ -69,6 +69,7 @@ namespace _1RM.Service
             if (_taskTrayIcon != null)
             {
                 _taskTrayIcon.Visible = false;
+                _taskTrayIcon.ContextMenuStrip?.Dispose();
                 _taskTrayIcon.Dispose();
                 _taskTrayIcon = null;
             }
@@ -82,102 +83,64 @@ namespace _1RM.Service
                 // rebuild TaskTrayContextMenu while language changed
                 if (_taskTrayIcon == null) return;
 
-                var about = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("About"));
-                about.Click += (sender, args) =>
-                {
-                    //ExternalLinks.OpenUriBySystem("https://github.com/1Remote/1Remote");
-                    IoC.Get<MainWindowViewModel>().ShowMe(true);
-                    IoC.Get<MainWindowViewModel>().CmdGoAboutPage.Execute();
-                };
-                var linkHowToUse = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("about_page_how_to_use"));
-                linkHowToUse.Click += (sender, args) =>
-                {
-                    ExternalLinks.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync#readme");
-                };
-                var linkFeedback = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("about_page_feedback"));
-                linkFeedback.Click += (sender, args) =>
-                {
-                    ExternalLinks.OpenUriBySystem("https://github.com/Shermanxwz/rdpsync/issues");
-                };
-                var exit = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("Exit"));
-                exit.Click += (sender, args) =>
-                {
-                    TaskTrayDispose();
-                    App.Close();
-                };
-                var resetMainWindowLocation = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("Reset main window location"));
-                resetMainWindowLocation.Click += (sender, args) =>
-                {
-                    IoC.Get<MainWindowView>().ResetLocation();
-                };
-
-                _taskTrayIcon.ContextMenuStrip = new System.Windows.Forms.ContextMenuStrip();
-
-                if (IoC.Get<ConfigurationService>().General.ShowRecentlySessionInTray)
-                {
-                    var protocolBaseViewModels = IoC.Get<GlobalData>().VmItemList.OrderByDescending(x => x.LastConnectTime).Take(20).ToArray();
-                    if (protocolBaseViewModels.Any())
-                    {
-                        for (var i = 0; i < 20 && i < protocolBaseViewModels.Length; i++)
-                        {
-                            var protocolBaseViewModel = protocolBaseViewModels[i];
-                            //var text = $"{(i + 1):D2}. {protocolBaseViewModel.Server.DisplayName} - {protocolBaseViewModel.Server.SubTitle}";
-                            var text = $"{protocolBaseViewModel.Server.DisplayName}";
-                            if (text.Length > 30)
-                            {
-                                text = text.Substring(0, 30) + "...";
-                            }
-
-                            var button = new System.Windows.Forms.ToolStripMenuItem(text);
-                            button.Click += (sender, args) =>
-                            {
-                                GlobalEventHelper.OnRequestServerConnect?.Invoke(protocolBaseViewModel.Server, fromView: "Tray");
-                            };
-                            _taskTrayIcon.ContextMenuStrip.Items.Add(button);
-                        }
-                    }
-                }
-
-
-
-
-                if (IoC.Get<ConfigurationService>().General.ShowRecentlySessionInTray == false)
-                {
-                    var item = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("Show recently used here"));
-                    item.Click += (sender, args) =>
-                    {
-                        IoC.Get<ConfigurationService>().General.ShowRecentlySessionInTray = true;
-                        IoC.Get<ConfigurationService>().Save();
-                        ReloadTaskTrayContextMenu();
-                    };
-                    _taskTrayIcon.ContextMenuStrip.Items.Add(item);
-                }
-                else
-                {
-                    if (_taskTrayIcon.ContextMenuStrip.Items.Count > 0)
-                        _taskTrayIcon.ContextMenuStrip.Items.Add("-");
-
-                    var item = new System.Windows.Forms.ToolStripMenuItem(IoC.Translate("Hide recently used"));
-                    item.Click += (sender, args) =>
-                    {
-                        IoC.Get<ConfigurationService>().General.ShowRecentlySessionInTray = false;
-                        IoC.Get<ConfigurationService>().Save();
-                        ReloadTaskTrayContextMenu();
-                    };
-                    _taskTrayIcon.ContextMenuStrip.Items.Add(item);
-                }
-
-                //_taskTrayIcon.ContextMenuStrip.Items.Add(linkHowToUse);
-                _taskTrayIcon.ContextMenuStrip.Items.Add(resetMainWindowLocation);
-                _taskTrayIcon.ContextMenuStrip.Items.Add(linkFeedback);
-                _taskTrayIcon.ContextMenuStrip.Items.Add(about);
-                _taskTrayIcon.ContextMenuStrip.Items.Add(exit);
+                var oldMenu = _taskTrayIcon.ContextMenuStrip;
+                _taskTrayIcon.ContextMenuStrip = BuildMenu(IoC.Get<ConfigurationService>().General.ShowRecentlySessionInTray);
+                oldMenu?.Dispose();
             });
+        }
 
-            // After startup and initializing our application and when closing our window and minimize the application to tray we free memory with the following line:
-            System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+        private static IEnumerable<RecentSession> RecentSessions()
+        {
+            var servers = IoC.Get<GlobalData>().VmItemList
+                .Where(item => item.LastConnectTime > DateTime.MinValue)
+                .Select(item => new RecentSession(item.Server.DisplayName, item.LastConnectTime,
+                    () => GlobalEventHelper.OnRequestServerConnect?.Invoke(item.Server, fromView: "Tray")));
+            return servers.Concat(IoC.Get<MainWindowViewModel>().RecentProfileSessions());
+        }
+
+        internal static void PopulateRecent(ContextMenuStrip menu, IEnumerable<RecentSession> sessions)
+        {
+            // Keep the toggle and Exit. Resolve names again each time so that
+            // deletes, renames, search filters and WebDAV pulls cannot leave stale entries.
+            while (menu.Items.Count > 2)
+            {
+                var oldItem = menu.Items[0];
+                menu.Items.RemoveAt(0);
+                oldItem.Dispose();
+            }
+            var index = 0;
+            foreach (var recent in sessions.OrderByDescending(s => s.LastUsed).Take(20))
+            {
+                var text = recent.Label;
+                if (text.Length > 30) text = text[..(char.IsHighSurrogate(text[29]) ? 29 : 30)] + "…";
+                var entry = new ToolStripMenuItem(text.Replace("&", "&&"));
+                entry.Click += (_, _) => recent.Open();
+                menu.Items.Insert(index++, entry);
+            }
+            if (index > 0) menu.Items.Insert(index, new ToolStripSeparator());
+        }
+
+        internal ContextMenuStrip BuildMenu(bool showRecent)
+        {
+            var menu = new ContextMenuStrip();
+            if (showRecent) menu.Opening += (_, _) => PopulateRecent(menu, RecentSessions());
+
+            var toggle = new ToolStripMenuItem(IoC.Translate("Show recently used here")) { Checked = showRecent };
+            toggle.Click += (_, _) =>
+            {
+                var config = IoC.Get<ConfigurationService>();
+                config.General.ShowRecentlySessionInTray = !showRecent;
+                config.Save();
+                ReloadTaskTrayContextMenu();
+            };
+            menu.Items.Add(toggle);
+            menu.Items.Add(new ToolStripMenuItem(IoC.Translate("Exit"), null, (_, _) =>
+            {
+                TaskTrayDispose();
+                App.Close();
+            }));
+            return menu;
         }
         #endregion
-
     }
 }

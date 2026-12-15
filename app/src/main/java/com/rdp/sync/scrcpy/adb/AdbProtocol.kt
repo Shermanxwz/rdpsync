@@ -199,6 +199,7 @@ class AdbClient(
             client = this,
             localId = localId,
             delayedAckNegotiated = useDelayedAck,
+            openingCredit = receiveCredit.coerceIn(1, AdbProtocol.INITIAL_DELAYED_ACK_BYTES),
             pipelinedWrites = pipelinedWrites,
         )
         streams[localId] = stream
@@ -320,6 +321,7 @@ class AdbStream internal constructor(
     val localId: Int,
     private val delayedAckNegotiated: Boolean = false,
     private val pipelinedWrites: Boolean = false,
+    private val openingCredit: Int = AdbProtocol.INITIAL_DELAYED_ACK_BYTES,
 ) : Closeable {
     @Volatile
     var remoteId: Int = 0
@@ -597,10 +599,26 @@ class AdbStream internal constructor(
         return next
     }
 
+    // Adjust just the video socket. Retain some of the bytes already received
+    // instead of advertising a second OPEN or ever granting unearned credit.
+    private var deferredCredit = 0
+    private var retainedCredit = 0
+
+    internal fun limitVideoCredit(limit: Int) {
+        synchronized(readLock) {
+            deferredCredit = (openingCredit - limit.coerceAtLeast(24 * 1024)).coerceAtLeast(0)
+        }
+    }
+
     private fun acknowledge(bytes: Int, packets: Int) {
         if (localClosed.get() || remoteClosed.get()) return
         if (delayedAckActive) {
-            client.sendOkay(localId, remoteId, AdbProtocol.encodeInt32LE(bytes))
+            val grant = synchronized(readLock) {
+                val available = retainedCredit + bytes
+                retainedCredit = minOf(deferredCredit, available)
+                available - retainedCredit
+            }
+            if (grant > 0 || bytes == 0) client.sendOkay(localId, remoteId, AdbProtocol.encodeInt32LE(grant))
         } else {
             repeat(packets) { client.sendOkay(localId, remoteId) }
         }

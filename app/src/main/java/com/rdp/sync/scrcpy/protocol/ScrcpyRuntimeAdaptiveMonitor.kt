@@ -18,7 +18,7 @@ sealed class AdaptiveMonitorAction {
     data class SwitchTier(val newTierIndex: Int, val reason: String) : AdaptiveMonitorAction()
 }
 
-/** AUTO display mirrors only. A switch replaces the encoder, so defer it across touch gestures. */
+/** Only AUTO. A rate change is live. Format changes wait for a clean input boundary. */
 class ScrcpyRuntimeAdaptiveMonitor(
     private val ladder: List<AdaptiveTier>,
     initialTierIndex: Int = 0,
@@ -34,6 +34,13 @@ class ScrcpyRuntimeAdaptiveMonitor(
 
     var currentTierIndex = initialTierIndex.coerceIn(0, ladder.lastIndex.coerceAtLeast(0))
         private set
+    var bitRate = ladder.getOrNull(currentTierIndex)?.videoBitRate ?: 0
+        private set
+    private var slow = 0
+    private var overshoot = 0
+    private var lastRateChange = initialNowMs - 1_000
+    private var clearWindows = 0
+    private var drainEstimate = 0L
     private var congested = 0
     private var healthy = 0
     private var healthySince = 0L
@@ -58,29 +65,68 @@ class ScrcpyRuntimeAdaptiveMonitor(
         }
         val tier = ladder[currentTierIndex]
         val traffic = sample.traffic
-        // Only count a growing queue. A long interval on an unchanged screen is normal VFR.
-        val growing = traffic.frames > 0 && traffic.growthMs >= 60 && traffic.backlogMs >= 240
+        val moving = sample.renderedFps >= minOf(8, sample.targetFps.coerceAtLeast(1))
+        val active = traffic.frames >= 3
+        val growing = traffic.frames > 0 && traffic.growthMs >= 60 && traffic.backlogMs >= 200
+        val delayed = active && traffic.backlogMs >= 220 && traffic.growthMs >= -20 &&
+            (traffic.growthMs >= 15 || traffic.backlogMs >= 360 || sample.pendingMs >= 200)
+        // Several small increases matter even when no single sample crosses 60 ms.
+        slow = if (delayed) (slow + 1).coerceAtMost(6) else 0
+        val queued = growing || slow >= 3
         val threshold = minOf(
             maxOf(MIN_CONGESTION_RTT_MS, tier.maxControlRttMs.coerceAtMost(320) * 2),
             (baseline.coerceAtMost(320) * 3 + 80).coerceAtLeast(250),
         )
-        val urgent = sample.pendingMs >= 1500 || (growing && traffic.backlogMs >= 900)
-        val pressure = urgent || growing || sample.pendingMs >= 500 || rtt >= threshold
-        if (pressure) {
+        val late = active && rtt > 0 && rtt > baseline.coerceAtMost(320) * 2 + 75
+        val urgent = sample.pendingMs >= 1500 || growing && traffic.backlogMs >= 900 && congested > 0
+        val decoderBusy = traffic.frames >= 6 && sample.renderedFps < traffic.frames &&
+            (sample.maxFrameIntervalMs >= 140 || sample.renderedFps == 0)
+        val pressure = urgent || queued || sample.pendingMs >= 500 || rtt >= threshold || decoderBusy
+        if (growing && traffic.receivedBps > 0) {
+            drainEstimate = if (drainEstimate == 0L) traffic.receivedBps else
+                (drainEstimate * 2 + traffic.receivedBps) / 3
+        } else if (!delayed) drainEstimate = 0
+        val nominal = tier.videoBitRate
+        // Fast loop: trim even mid-gesture, without a new decoder, session or layout.
+        // A single slow sample is not enough to cut resolution.
+        if (pressure || late) {
+            clearWindows = 0
+            if (now - lastRateChange >= 900 && (queued || sample.pendingMs >= 500 || late || rtt >= threshold)) {
+                val floor = maxOf(300_000, nominal / 3)
+                val cut = bitRate * (if (urgent) 55 else if (growing) 70 else 82) / 100
+                val limit = if (drainEstimate > 0 && growing) minOf(cut.toLong(), drainEstimate * 85 / 100).toInt() else cut
+                bitRate = limit.coerceIn(minOf(floor, nominal), nominal)
+                lastRateChange = now
+            }
+        } else if (moving && active && traffic.backlogMs < 140 && sample.pendingMs < 120 &&
+            traffic.receivedBps >= bitRate / 4 && rtt < threshold
+        ) {
+            clearWindows++
+            if (bitRate < nominal && clearWindows >= 4 && now - lastRateChange >= 1000) {
+                bitRate = minOf(nominal, bitRate + maxOf(50_000, bitRate / 8))
+                lastRateChange = now
+            }
+        } else clearWindows = 0
+
+        // If pressure does not drain after a rate cut, reduce pixel cost too.
+        overshoot = if (active && bitRate <= nominal / 2 && traffic.backlogMs >= 220 &&
+            traffic.growthMs >= -20) (overshoot + 1).coerceAtMost(6) else 0
+        if (pressure || overshoot >= 3) {
             healthy = 0
             congested = (congested + if (growing) 2 else 1).coerceAtMost(DOWNGRADE_STREAK)
             if ((urgent || congested >= DOWNGRADE_STREAK) && currentTierIndex < ladder.lastIndex) {
                 var target = currentTierIndex + 1
                 if (urgent) target = minOf(ladder.lastIndex, target + 1)
-                if (growing && traffic.receivedBps > 0) {
+                if (growing && drainEstimate > 0) {
                     // Reserve bandwidth for control and audio. Do not estimate capacity on still screens.
-                    while (target < ladder.lastIndex && ladder[target].videoBitRate > traffic.receivedBps * 4 / 5) target++
+                    while (target < ladder.lastIndex && ladder[target].videoBitRate > drainEstimate * 4 / 5) target++
                 }
                 deferredTier = maxOf(deferredTier, target)
                 deferredUntil = now + 2_000
             }
         } else {
-            congested = 0
+            congested = if (active && traffic.backlogMs >= 180 && traffic.growthMs >= -20)
+                (congested - 1).coerceAtLeast(0) else 0
         }
         if (deferredTier >= 0 && now > deferredUntil) deferredTier = -1
         if (deferredTier >= 0) {
@@ -90,10 +136,10 @@ class ScrcpyRuntimeAdaptiveMonitor(
         if (pressure || currentTierIndex == 0) return hold
 
         val next = ladder[currentTierIndex - 1]
-        val moving = sample.renderedFps >= minOf(8, sample.targetFps.coerceAtLeast(1))
-        val delivered = traffic.frames >= 3 && traffic.receivedBps >= tier.videoBitRate / 3
-        val safe = moving && (rtt > 0 || delivered) && sample.pendingMs < 150 &&
-            traffic.backlogMs < 150 && (now - lastAckAt > 5000 || lastAckRtt <= next.maxControlRttMs.coerceAtMost(1000) * 85 / 100)
+        val delivered = active && traffic.receivedBps >= nominal / 2
+        val safe = moving && !late && (rtt > 0 || delivered) && sample.pendingMs < 150 &&
+            (!active || bitRate == nominal) && traffic.backlogMs < 150 &&
+            (now - lastAckAt > 5000 || lastAckRtt <= next.maxControlRttMs.coerceAtMost(1000) * 85 / 100)
         if (!safe) {
             healthy = 0
             return hold
@@ -117,12 +163,21 @@ class ScrcpyRuntimeAdaptiveMonitor(
             } else UPGRADE_COOLDOWN_MS
             lastUpgrade = null
         }
+        val prior = bitRate
+        val lower = index > currentTierIndex
         reset(index, now)
+        if (lower) bitRate = minOf(bitRate, prior)
         return AdaptiveMonitorAction.SwitchTier(index, reason)
     }
 
     fun reset(tierIndex: Int, nowMs: Long) {
         currentTierIndex = tierIndex.coerceIn(0, ladder.lastIndex.coerceAtLeast(0))
+        bitRate = ladder.getOrNull(currentTierIndex)?.videoBitRate ?: 0
+        slow = 0
+        overshoot = 0
+        clearWindows = 0
+        drainEstimate = 0
+        lastRateChange = nowMs
         congested = 0
         healthy = 0
         deferredTier = -1

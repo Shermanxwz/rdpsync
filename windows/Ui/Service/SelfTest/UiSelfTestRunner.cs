@@ -73,8 +73,37 @@ namespace _1RM.Service.SelfTest
                         Id = Guid.NewGuid().ToString("D"), Name = "Test A",
                         ConnectionMode = ScrcpyConnectionMode.Tcp, AdbHost = "127.0.0.1", AdbPort = 5555
                     };
+                    foreach (var recent in new[] { false, true })
+                    {
+                        using var tray = IoC.Get<TaskTrayService>().BuildMenu(recent);
+                        Ensure(tray.Items.Count == 2 &&
+                            tray.Items[0] is System.Windows.Forms.ToolStripMenuItem toggle &&
+                            toggle.Text == IoC.Translate("Show recently used here") && toggle.Checked == recent &&
+                            tray.Items[1].Text == IoC.Translate("Exit"), "Unexpected tray commands.");
+                    }
+                    using (var tray = IoC.Get<TaskTrayService>().BuildMenu(true))
+                    {
+                        var opened = "";
+                        var stamp = new DateTime(2025, 1, 1);
+                        var sessions = new[]
+                        {
+                            new RecentSession("Desktop", stamp, () => opened = "RDP"),
+                            new RecentSession("SSH · A&B", stamp.AddMinutes(2), () => opened = "SSH"),
+                            new RecentSession("SCRCPY · Phone", stamp.AddMinutes(1), () => opened = "Phone")
+                        };
+                        TaskTrayService.PopulateRecent(tray, sessions);
+                        Ensure(tray.Items.Count == 6 && tray.Items[0].Text == "SSH · A&&B" &&
+                            tray.Items[1].Text == "SCRCPY · Phone" && tray.Items[2].Text == "Desktop" &&
+                            tray.Items[3] is System.Windows.Forms.ToolStripSeparator, "Recent sessions out of order.");
+                        tray.Items[1].PerformClick();
+                        Ensure(opened == "Phone", "Wrong recent shortcut action.");
+                        TaskTrayService.PopulateRecent(tray, Array.Empty<RecentSession>());
+                        Ensure(tray.Items.Count == 2 && tray.Items[1].Text == IoC.Translate("Exit"),
+                            "Deleted items or a dangling separator remained in tray.");
+                    }
+                    report["minimalTray"] = true;
                     await VerifySessionWindowsAsync(profile,
-                        profile with { Id = Guid.NewGuid().ToString("D"), Name = "Test B" }, fullReportDir);
+                        profile with { Id = Guid.NewGuid().ToString("D"), Name = "Test B" }, fullReportDir, report);
                     report["perDeviceWindowSizes"] = true;
                     report["ok"] = true;
                     File.WriteAllText(Path.Combine(fullReportDir, "windows-report.json"), report.ToString(), Encoding.UTF8);
@@ -792,6 +821,7 @@ namespace _1RM.Service.SelfTest
                     AdbPort = phonePort,
                     RemoteAdbHost = "127.0.0.1",
                     RemoteAdbPort = phonePort,
+                    QualityPreset = ScrcpyQualityPreset.Auto,
                     VideoCodec = ScrcpyVideoCodec.H264,
                     NewDisplayEnabled = false,
                     NewDisplaySpec = null,
@@ -916,7 +946,84 @@ namespace _1RM.Service.SelfTest
         [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
         private static extern IntPtr SendSizingMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
 
-        private static async Task VerifySessionWindowsAsync(ScrcpyProfile a, ScrcpyProfile b, string output)
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+
+        private static Point CheckNativeCaption(TabWindowView win)
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+            int Hit(Point p)
+            {
+                var xy = win.PointToScreen(p);
+                var packed = ((int)xy.X & 0xffff) | ((int)xy.Y << 16);
+                return SendSizingMessage(handle, 0x84, IntPtr.Zero, new IntPtr(packed)).ToInt32(); // WM_NCHITTEST
+            }
+            var commands = win.CaptionCommands;
+            var left = commands.TranslatePoint(new Point(), win).X;
+            var right = left + commands.ActualWidth;
+            var x = left > 20 ? left - 17 : right + 17;
+            var gutter = new Point(x, 16);
+            Ensure(Hit(gutter) == 2, $"Missing HTCAPTION at {gutter} ({Hit(gutter)}).");
+            Ensure(Hit(new Point(right - 16, 16)) == 1, "Caption steals window button clicks.");
+            Ensure(Hit(new Point(80, 80)) == 1, "Caption steals remote input.");
+            var headers = (System.Windows.Controls.ItemsControl)win.TabablzControl.Template
+                .FindName("PART_HeaderItemsControl", win.TabablzControl);
+            var item = (FrameworkElement)headers.ItemContainerGenerator.ContainerFromItem(win.GetViewModel().SelectedItem);
+            Ensure(Hit(item.TranslatePoint(new Point(12, 16), win)) == 1, "Tab dragging masked by caption.");
+            // Verify the unused area *inside* the Dragablz viewport, before the plus button.
+            var end = item.TranslatePoint(new Point(item.ActualWidth, 16), headers).X;
+            if (headers.ActualWidth > end + 24)
+            {
+                gutter = headers.TranslatePoint(new Point(end + 12, 16), win);
+                Ensure(Hit(gutter) == 2, "Unused header width cannot move the window.");
+            }
+            return win.PointToScreen(gutter);
+        }
+
+        private static async Task VerifyNativeDragAsync(TabWindowView win, JObject report)
+        {
+            win.Left = 32;
+            win.Top = 32;
+            win.Activate();
+            await WaitUiSettledAsync(160);
+            var target = CheckNativeCaption(win);
+            report["nativeCaption"] = true;
+            // Service desktops do not always expose an interactive cursor. Never send
+            // pointer events to another window or use these outside the hosted UI run.
+            var pos = new System.Drawing.Point((int)target.X, (int)target.Y);
+            var handle = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+            var previous = System.Windows.Forms.Cursor.Position;
+            var before = new Point(win.Left, win.Top);
+            report["pointerDrag"] = "no-interactive-desktop";
+            if (!Environment.UserInteractive || WindowFromPoint(pos) != handle) return;
+            try
+            {
+                System.Windows.Forms.Cursor.Position = pos;
+                await WaitUiSettledAsync(80);
+                if (System.Windows.Forms.Cursor.Position != pos || WindowFromPoint(pos) != handle) return;
+                await Task.Run(() =>
+                {
+                    mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+                    try
+                    {
+                        for (int n = 1; n <= 8; ++n)
+                        {
+                            Thread.Sleep(35);
+                            System.Windows.Forms.Cursor.Position = new System.Drawing.Point(pos.X + n * 7, pos.Y + n * 5);
+                        }
+                    }
+                    finally { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+                });
+                await WaitUiSettledAsync(180);
+                Ensure(win.Left > before.X + 8 && win.Top > before.Y + 8, "Native caption drag did not move the window.");
+                report["pointerDrag"] = "moved";
+            }
+            finally { System.Windows.Forms.Cursor.Position = previous; }
+        }
+
+        private static async Task VerifySessionWindowsAsync(ScrcpyProfile a, ScrcpyProfile b, string output, JObject report)
         {
             var first = a with { Name = "Office · Long device title for a narrow portrait window" };
             var second = b with { Name = "Workstation · 远程会话窗口自适应" };
@@ -990,6 +1097,8 @@ namespace _1RM.Service.SelfTest
             {
                 Check(restored, 388, 572);
                 CheckHeader(restored);
+                await VerifyNativeDragAsync(restored, report);
+                Check(restored, 388, 572);
                 CaptureWindowPng(restored, Path.Combine(output, "25b-narrow-window.png"));
                 var model = restored.GetViewModel();
                 var tabA = model.SelectedItem!;
@@ -1002,6 +1111,7 @@ namespace _1RM.Service.SelfTest
                 await WaitUiSettledAsync(200);
                 Check(restored, 388, 572);
                 CheckHeader(restored);
+                CheckNativeCaption(restored);
                 CaptureWindowPng(restored, Path.Combine(output, "25c-narrow-tabs.png"));
                 var disk = new LocalityService();
                 var work = new Size(1920, 1080);

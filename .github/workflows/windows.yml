@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'scripts/scrcpy-live/**'
+      - 'app/src/main/assets/phone-input/**'
       - '.github/workflows/windows.yml'
       - '.gitmodules'
   pull_request:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'scripts/scrcpy-live/**'
+      - 'app/src/main/assets/phone-input/**'
       - '.github/workflows/windows.yml'
       - '.gitmodules'
   workflow_dispatch:
@@ -46,6 +50,15 @@ jobs:
           name: rdpsync-windows-dependency-callers-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/rdpsync-windows-license-callers.json
           if-no-files-found: error
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
 
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -97,7 +110,7 @@ jobs:
             throw "Missing audio decoder license in portable distribution."
           }
           $srvHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "scrcpy-server.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($srvHash -ne "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739") {
+          if ($srvHash -ne "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259") {
             throw "Published scrcpy-server.jar SHA-256 mismatch: $srvHash"
           }
           $adbHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "adb.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -112,7 +125,7 @@ jobs:
           $publishDir = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64"
           $distDir = Join-Path $env:RUNNER_TEMP "dist"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          $zipName = "RdpSync-v1.6.6-win-x64-portable.zip"
+          $zipName = "RdpSync-v1.6.7-win-x64-portable.zip"
           $zipPath = Join-Path $distDir $zipName
           $shaPath = Join-Path $distDir "$zipName.sha256"
           Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force
@@ -136,6 +149,8 @@ jobs:
             throw 'Window test failed'
           }
           $check = Get-Content (Join-Path $report 'windows-report.json') -Raw | ConvertFrom-Json
+          if (!$check.minimalTray -or !$check.nativeCaption) { throw 'Missing tray or native title bar verification' }
+          Write-Host "Title bar drag result $($check.pointerDrag)"
           if (!$check.perDeviceWindowSizes) { throw 'Missing per-device test' }
 
       - name: Ensure the disposable Windows runner has the WebView2 Runtime
@@ -198,7 +213,7 @@ jobs:
           Write-Host $reportRaw
 
           $report = $reportRaw | ConvertFrom-Json
-          if ($report.version -ne "1.6.6") { throw "Unexpected desktop version: $($report.version)" }
+          if ($report.version -ne "1.6.7") { throw "Unexpected desktop version: $($report.version)" }
           $phoneEdit = @($report.steps | Where-Object { $_.step -eq 'phone-tab-edit' -and $_.ok -and $_.saveAndCancel })
           if ($phoneEdit.Count -ne 1) { throw "Missing phone tab menu edit, save and cancel check." }
           $phoneIme = @($report.steps | Where-Object { $_.step -eq '25a-remote-phone-playback' -and $_.ok -and $_.keyboardHandoff })
@@ -297,6 +312,6 @@ jobs:
         with:
           name: rdpsync-windows-portable-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            ${{ runner.temp }}/dist/RdpSync-v1.6.6-win-x64-portable.zip
-            ${{ runner.temp }}/dist/RdpSync-v1.6.6-win-x64-portable.zip.sha256
+            ${{ runner.temp }}/dist/RdpSync-v1.6.7-win-x64-portable.zip
+            ${{ runner.temp }}/dist/RdpSync-v1.6.7-win-x64-portable.zip.sha256
           if-no-files-found: error

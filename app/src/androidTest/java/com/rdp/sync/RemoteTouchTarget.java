@@ -20,12 +20,24 @@ public final class RemoteTouchTarget extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (getIntent().getBooleanExtra("editor", false)) {
+            android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+            frame.setFocusableInTouchMode(true);
+            android.widget.EditText editor = new android.widget.EditText(this);
+            editor.setSingleLine();
+            editor.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            frame.addView(editor, new android.widget.FrameLayout.LayoutParams(
+                    -1, -1, android.view.Gravity.CENTER));
+            setContentView(frame);
+            frame.requestFocus();
+            return;
+        }
         target = new Target(this);
         setContentView(target);
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getKeyCode() != KeyEvent.KEYCODE_ENTER) return super.dispatchKeyEvent(event);
+        if (target == null || event.getKeyCode() != KeyEvent.KEYCODE_ENTER) return super.dispatchKeyEvent(event);
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             enterDown = true;
         } else if (event.getAction() == KeyEvent.ACTION_UP && enterDown) {

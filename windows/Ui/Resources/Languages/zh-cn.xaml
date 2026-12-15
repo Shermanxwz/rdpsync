@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">字体大小</s:String>
     <s:String x:Key="Themes">主题</s:String>
     <s:String x:Key="Options">设置</s:String>
-    <s:String x:Key="About">关于</s:String>
     <s:String x:Key="Language">语言</s:String>
     <s:String x:Key="Startup">启动</s:String>
     <s:String x:Key="Tags">标签</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">程序名称的名称（如 hello.exe）</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">服务端路径</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">被远程程序在服务器上的路径（如 ' C:\\Apps\\hello.exe'）</s:String>
-    <s:String x:Key="about_page_how_to_use">帮助</s:String>
-    <s:String x:Key="about_page_feedback">提意见/需求</s:String>
     <s:String x:Key="guidance_introduce">1Remote 为您管理远程会话，帮您通过启动器快速打开远程桌面</s:String>
     <s:String x:Key="guidance_feature_launcher_key">快速呼出启动器</s:String>
     <s:String x:Key="guidance_feature_launcher_select">选择项目</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">跟随系统(服务器要求Windows Server 2012 R2及以上)</s:String>
     <s:String x:Key="tag_tooltips">鼠标左键: 筛选出该标签{0}Ctrl + 鼠标左键 : 将该标签添加到筛选列表 {0}Alt + 鼠标左键 : 将该标签添加到排除列表</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">确定要关闭连接么？</s:String>
-    <s:String x:Key="Hi there,">你好呀！</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">希望你觉得这个 APP 还有点用处。如果你想支持我的工作，可以给我买杯咖啡或给我一个好评，如果有任何改进建议欢迎通过 Github 反馈（QQ群也行:168542318）。谢啦！</s:String>
-    <s:String x:Key="Give suggestions">提点意见</s:String>
-    <s:String x:Key="Buy a coffee">买杯咖啡</s:String>
-    <s:String x:Key="Give nice review">给个好评</s:String>
     <s:String x:Key="Do not show this again in current version">当前版本不再显示</s:String>
     <s:String x:Key="User profile">用户配置</s:String>
     <s:String x:Key="Selected runner">指定Runner</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">测试连接</s:String>
     <s:String x:Key="Show XXX button">显示 `{0}` 按钮</s:String>
     <s:String x:Key="Show recently used here">在此显示最近使用的会话</s:String>
-    <s:String x:Key="Hide recently used">隐藏最近使用的会话</s:String>
     <s:String x:Key="Leave blank to inherit the default value">留空以继承默认值</s:String>
     <s:String x:Key="Alternative">备选</s:String>
     <s:String x:Key="with alternative">使用备选凭证</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">凭据</s:String>
     <s:String x:Key="Credentials Vault">凭据库</s:String>
     <s:String x:Key="Select credentials within the same database">只能在同一个数据库中选择凭据</s:String>
-    <s:String x:Key="Reset main window location">重置主窗口位置</s:String>
     <s:String x:Key="New server">新建服务器</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">删除文件夹 `{0}` 并将其内容移动到父文件夹？</s:String>
     <s:String x:Key="ListViewMode">视图</s:String>

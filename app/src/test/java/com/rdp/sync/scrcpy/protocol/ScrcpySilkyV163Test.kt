@@ -161,6 +161,19 @@ class ScrcpySilkyV163Test {
                     val openMsg = transport.outbound.first { it.command == AdbProtocol.A_OPEN }
                     client.openStream("localabstract:media", receiveCredit = 96 * 1024).use {
                         assertEquals(96 * 1024, transport.outbound.last { it.command == AdbProtocol.A_OPEN }.arg1)
+                        val media = it
+                        fun grants() = transport.outbound.filter { msg ->
+                            msg.command == AdbProtocol.A_OKAY && msg.arg0 == media.localId
+                        }.map { msg -> AdbProtocol.decodeInt32LE(msg.data) }
+                        media.limitVideoCredit(24 * 1024)
+                        media.onWrite(ByteArray(48 * 1024))
+                        assertTrue(grants().isEmpty())
+                        media.onWrite(ByteArray(48 * 1024))
+                        assertEquals(listOf(24 * 1024), grants())
+                        media.limitVideoCredit(512 * 1024)
+                        media.onWrite(ByteArray(8))
+                        assertEquals(listOf(24 * 1024, 72 * 1024 + 8), grants())
+                        assertEquals(96 * 1024 + 8, grants().sum())
                     }
                     assertEquals(AdbProtocol.INITIAL_DELAYED_ACK_BYTES, openMsg.arg1)
                     stream.outputStream.write(ByteArray(64) { 0x2A })

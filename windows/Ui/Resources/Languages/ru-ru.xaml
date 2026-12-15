@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">Размер шрифта</s:String>
     <s:String x:Key="Themes">Темы</s:String>
     <s:String x:Key="Options">Параметры</s:String>
-    <s:String x:Key="About">О программе</s:String>
     <s:String x:Key="Language">Язык</s:String>
     <s:String x:Key="Startup">Запуск</s:String>
     <s:String x:Key="Tags">Теги</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">Название приложения (например, привет)</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">Путь к приложению</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">Полный путь exe на сервере (например, C:\Apps\hello.exe)</s:String>
-    <s:String x:Key="about_page_how_to_use">Как использовать</s:String>
-    <s:String x:Key="about_page_feedback">Обратная связь</s:String>
     <s:String x:Key="guidance_introduce">1Remote позволяет открыть удаленный сеанс в любое время и в любом месте.</s:String>
     <s:String x:Key="guidance_feature_launcher_key">вызвать лаунчер через</s:String>
     <s:String x:Key="guidance_feature_launcher_select">выбрать элемент по</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">Как системе (поддерживается Windows Server 2012 R2 и выше)</s:String>
     <s:String x:Key="tag_tooltips">щелчок : установить этот тег в качестве фильтра{0}Ctrl + щелчок : добавить этот тег в список включения {0}Alt + щелчок : добавить этот тег в список исключений</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">Вы уверены, что хотите закрыть соединение?</s:String>
-    <s:String x:Key="Hi there,">Всем привет,</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">Я надеюсь, что вы найдете это приложение полезным. Если вы хотите поддержать мою работу, вы можете купить мне кофе или оставить хороший отзыв. Спасибо!</s:String>
-    <s:String x:Key="Give suggestions">Высказать предложения</s:String>
-    <s:String x:Key="Buy a coffee">Купить кофе</s:String>
-    <s:String x:Key="Give nice review">Напишите хороший отзыв</s:String>
     <s:String x:Key="Do not show this again in current version">Не показывать это снова в текущей версии</s:String>
     <s:String x:Key="User profile">Профиль пользователя</s:String>
     <s:String x:Key="Selected runner">Выбранный триггер</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">Проверить подключение</s:String>
     <s:String x:Key="Show XXX button">Показать кнопку `{0}`</s:String>
     <s:String x:Key="Show recently used here">Показать недавно использованные</s:String>
-    <s:String x:Key="Hide recently used">Скрыть недавно использованные</s:String>
     <s:String x:Key="Leave blank to inherit the default value">Оставьте поле пустым, чтобы наследовать значение по умолчанию.</s:String>
     <s:String x:Key="Alternative">Альтернатива</s:String>
     <s:String x:Key="with alternative">с альтернативой</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">Реквизиты для входа</s:String>
     <s:String x:Key="Credentials Vault">Условия хранилища</s:String>
     <s:String x:Key="Select credentials within the same database">Выберите учетные данные в той же базе данных</s:String>
-    <s:String x:Key="Reset main window location">Сбросить расположение основного окна</s:String>
     <s:String x:Key="New server">Новый сервер</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">Удалить папку `{0}` и переместить ее содержимое в родительскую папку?</s:String>
     <s:String x:Key="ListViewMode">View</s:String>

@@ -1,77 +1,74 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.scrcpy.player
 
+import java.io.Closeable
 import java.io.IOException
 
+internal interface RemoteKeyboardLease : Closeable {
+    val active: Boolean
+    val hardwareReady: Boolean get() = false
+    fun verify()
+}
+
 /**
- * One owner per ADB connection, including video restarts. Request and retire never
- * block the caller. Shell reads, writes and restoration run in order on IO threads.
+ * One device-owned lease per ADB connection. A settings write, or even a
+ * successful UHID_CREATE, cannot prove Android accepted an external keyboard.
+ * UI calls only publish intent. All round trips run on the serialized IO path.
  */
 internal class ScrcpyRemoteImeSetting(
-    private val acquire: (() -> java.io.Closeable)? = null,
-    private val show: (() -> Unit)? = null,
-    private val shell: (String) -> String,
+    private val acquire: (hardware: Boolean) -> RemoteKeyboardLease,
+    private val show: () -> Unit,
 ) {
-    private var softwareLease: java.io.Closeable? = null
-    @Volatile private var softwareOnly = false
-    @Volatile private var showRequested = false
-    @Volatile private var requested = false
+    private class Request(val enabled: Boolean, val hardware: Boolean, val reveal: Boolean)
+    @Volatile private var pending = Request(false, false, false)
     @Volatile private var retired = false
-    private var suppressed = false
-    private var previous: String? = null
+    private var applied: Request? = null
+    @Volatile private var lease: RemoteKeyboardLease? = null
+    val hardwareReady: Boolean get() = lease?.hardwareReady == true
 
     fun request(enabled: Boolean, useSoftware: Boolean = false, reveal: Boolean = false) {
-        softwareOnly = useSoftware
-        showRequested = !enabled && reveal
-        requested = enabled
+        pending = Request(enabled, !useSoftware, !enabled && reveal)
     }
+
     fun retire() { retired = true }
 
-    @Synchronized fun reconcile() {
-        if (retired || !requested || !softwareOnly) {
-            val lease = softwareLease
-            softwareLease = null
-            lease?.close()
-        }
-        if (retired || !requested || softwareOnly) {
-            when (previous) {
-                "1" -> write("settings put $KEY 1")
-                "null" -> write("settings delete $KEY")
-            }
-            previous = null
-            suppressed = false
-            if (retired) return
-            if (requested && softwareOnly && softwareLease == null) {
-                softwareLease = acquire?.invoke() ?: throw IOException("No keyboard control stream")
-            } else if (!requested && showRequested) {
-                showRequested = false
-                show?.invoke()
-            }
-            return
-        }
-        if (suppressed) return
-        val current = shell("settings get $KEY").trim()
-        if (retired || !requested) return
-        when (current) {
-            "0" -> Unit // Already hidden by the user. Nothing to undo.
-            "1", "null" -> {
-                // Keep the original even if the write times out after reaching Android.
-                previous = current
-                write("settings put $KEY 0")
-            }
-            else -> throw IOException("Cannot read remote keyboard setting")
-        }
-        suppressed = true
+    private fun release() {
+        val previous = lease ?: return
+        lease = null
+        applied = null
+        previous.close()
     }
 
-    private fun write(command: String) {
-        val result = shell(command).trim()
-        if (result.isNotEmpty() && !result.startsWith("Deleted ")) {
-            throw IOException("Cannot update remote keyboard setting")
+    @Synchronized fun reconcile(): Boolean {
+        val request = pending
+        if (retired || !request.enabled) {
+            release()
+            if (!retired && request === pending && request.reveal && applied !== request) {
+                show()
+                applied = request
+            }
+            return !retired && request === pending
         }
-    }
-
-    private companion object {
-        const val KEY = "secure show_ime_with_hard_keyboard"
+        val current = lease
+        if (current == null || !current.active || applied?.hardware != request.hardware) {
+            release()
+            if (retired || request !== pending) return false
+            lease = acquire(request.hardware)
+        } else if (request !== applied && request.hardware) {
+            // A new request can race an in-flight release. Confirm the keyboard still exists.
+            try {
+                current.verify()
+            } catch (_: IOException) {
+                runCatching { release() }
+                if (retired || request !== pending) return false
+                lease = acquire(true)
+            }
+        }
+        if (retired || !pending.enabled) {
+            release()
+            return false
+        }
+        applied = request
+        return pending === request && lease?.active == true
     }
 }

@@ -40,7 +40,7 @@ namespace _1RM.View.Host
             // Both title bar placements reserve the same space for the window buttons.
             SetValue(CaptionButtonWidthProperty, button);
             SetValue(CaptionGroupWidthProperty, button * 3 + 5);
-            var available = ActualWidth - (many ? 5 : 4) * button - 5 - 30 - 25 - (many ? 24 : 0) - 12;
+            var available = ActualWidth - (many ? 5 : 4) * button - 5 - 30 - 25 - (many ? 24 : 0) - 36; // Keep a draggable gutter even with overflow.
             // Reserve real space for both button groups even if the tab canvas
             // reports the sum of every item's width while the window is shrinking.
             var viewport = Math.Max(70, Math.Floor(available));
@@ -112,15 +112,6 @@ namespace _1RM.View.Host
                 _wndProcHook = new System.Windows.Interop.HwndSourceHook(AdditionalWndProc);
                 _hwndSource?.AddHook(_wndProcHook);
 
-                // remember window pos when size changed
-                OnDragEnd += () =>
-                {
-                    IoC.Get<LocalityService>().TabWindowTop = this.Top;
-                    IoC.Get<LocalityService>().TabWindowLeft = this.Left;
-                    RunForIntegrate();
-                };
-
-
                 StateChanged += delegate
                 {
                     if (this.WindowState == WindowState.Minimized)
@@ -185,6 +176,23 @@ namespace _1RM.View.Host
 
         private IntPtr AdditionalWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            const int WM_EXITSIZEMOVE = 0x0232;
+            const int WM_NCLBUTTONDBLCLK = 0x00A3;
+            const int HTCAPTION = 2;
+            if (msg == WM_EXITSIZEMOVE && WindowState == WindowState.Normal)
+            {
+                var settings = IoC.Get<LocalityService>();
+                settings.TabWindowTop = Top;
+                settings.TabWindowLeft = Left;
+                RunForIntegrate();
+            }
+            if (msg == WM_NCLBUTTONDBLCLK && wParam.ToInt32() == HTCAPTION &&
+                Vm.SelectedItem?.Content.CanResizeNow() == false)
+            {
+                handled = true;
+                return IntPtr.Zero;
+            }
+
             const int WM_GETICON = 0x007F;
             const int ICON_BIG = 1;
             const int ICON_SMALL = 0;
@@ -277,24 +285,8 @@ namespace _1RM.View.Host
 
 
 
-        /// <summary>
-        /// double click title bar to Maximized
-        /// </summary>
-        public override void WinTitleBar_OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.ClickCount == 2)
-            {
-                if (Vm.SelectedItem?.Content.CanResizeNow() == false)
-                    return;
-            }
-            base.WinTitleBar_OnPreviewMouseDown(sender, e);
-        }
-
-
-
         private void TabablzControl_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            var t = sender.GetType();
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // focus to be on the integrated exe after clicking on the WPF window.
             RunForIntegrate();

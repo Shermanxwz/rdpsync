@@ -213,9 +213,15 @@ object ScrcpyAdaptivePolicy {
         tierIndex: Int,
         ladder: List<AdaptiveTier> = selectLadder(probe),
         rttOverrideMs: Long? = null,
+        liveBitRate: Int? = null,
+        fixedSize: Int? = null,
     ): ScrcpyAdaptiveDecision {
         val safeIdx = tierIndex.coerceIn(0, (ladder.size - 1).coerceAtLeast(0))
-        val tier = ladder[safeIdx]
+        val nominal = ladder[safeIdx]
+        val tier = nominal.copy(
+            videoBitRate = liveBitRate ?: nominal.videoBitRate,
+            maxSize = fixedSize ?: nominal.maxSize,
+        )
         val displayRtt = rttOverrideMs ?: probe.rttMs
 
         val effective = if (probe.isSoftwareOnly) {

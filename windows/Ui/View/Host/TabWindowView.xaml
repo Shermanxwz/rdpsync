@@ -14,7 +14,9 @@
                        ResizeMode="{Binding WindowResizeMode}"
                        Title="{Binding Title}" Height="600" Width="800">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" ResizeBorderThickness="5" UseAeroCaptionButtons="False" />
+        <!-- A native caption includes the blank tab viewport. The 5 DIP resize border
+             plus this caption exactly cover the 30 DIP header. -->
+        <WindowChrome CaptionHeight="25" ResizeBorderThickness="5" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
     <Window.InputBindings>
         <KeyBinding Gesture="Ctrl+1" Command="{Binding CmdShowTabByIndex}" CommandParameter="1"></KeyBinding>
@@ -75,6 +77,7 @@
 
             <!--Tab header item Template-->
             <Style x:Key="DragableTabHeaderItemStyle" TargetType="{x:Type dragablz:DragablzItem}">
+                <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
                 <Setter Property="MaxWidth" Value="{Binding TabWidthLimit, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" />
                 <Setter Property="ClipToBounds" Value="True" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}"></Setter>
@@ -294,7 +297,7 @@
                                 <Grid Width="{Binding CaptionButtonWidth, RelativeSource={RelativeSource AncestorType=host:TabWindowView}}" Visibility="{Binding BtnCloseAllVisibility}"></Grid>
                             </StackPanel>
 
-                            <Button Width="24" Height="28" Padding="0" Background="Transparent"
+                            <Button WindowChrome.IsHitTestVisibleInChrome="True" Width="24" Height="28" Padding="0" Background="Transparent"
                                     Style="{StaticResource ButtonBarPrimaryStyle}" Command="{Binding CmdOpenTabList}"
                                     CommandParameter="{Binding RelativeSource={RelativeSource Self}}"
                                     ToolTip="切换会话" AutomationProperties.Name="切换会话"
@@ -324,12 +327,7 @@
                                     <ColumnDefinition Width="*"></ColumnDefinition>
                                 </Grid.ColumnDefinitions>
 
-                                <Grid Grid.Column="1" 
-                                      MouseDown="WinTitleBar_OnPreviewMouseDown" 
-                                      PreviewMouseMove="WinTitleBar_OnPreviewMouseMove" 
-                                      Background="{DynamicResource PrimaryMidBrush}"></Grid>
-
-                                <Button Grid.Column="0" Width="25" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Center"
+                                <Button WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="0" Width="25" Height="{x:Static host:TabWindowView.TITLE_BAR_HEIGHT}" VerticalAlignment="Center"
                                         Visibility="{Binding SettingsPage.LauncherSettingViewModel.LauncherEnabled, Converter={StaticResource ConverterBool2Visible}}"
                                         Style="{StaticResource ButtonBarPrimaryStyle}"
                                         attachProperty:Interaction.Opacity="0.5"
@@ -456,7 +454,7 @@
 
 
         <!-- Function buttons -->
-        <StackPanel x:Name="CaptionCommands" VerticalAlignment="Top">
+        <StackPanel x:Name="CaptionCommands" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Top">
             <StackPanel.Style>
                 <Style TargetType="StackPanel">
                     <Setter Property="Orientation" Value="Horizontal" />

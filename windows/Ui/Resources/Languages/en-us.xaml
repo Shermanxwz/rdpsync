@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">Font size</s:String>
     <s:String x:Key="Themes">Themes</s:String>
     <s:String x:Key="Options">Options</s:String>
-    <s:String x:Key="About">About</s:String>
     <s:String x:Key="Language">Language</s:String>
     <s:String x:Key="Startup">Startup</s:String>
     <s:String x:Key="Tags">Tags</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">Name of the app (e.g. hello)</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">App Path</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">Full exe path on the server (e.g. C:\Apps\hello.exe)</s:String>
-    <s:String x:Key="about_page_how_to_use">How to use</s:String>
-    <s:String x:Key="about_page_feedback">Feedback</s:String>
     <s:String x:Key="guidance_introduce">1Remote allows you to open a remote session at any time and anywhere.</s:String>
     <s:String x:Key="guidance_feature_launcher_key">call the launcher by</s:String>
     <s:String x:Key="guidance_feature_launcher_select">select item by</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">Follow system(Supported server: Windows Server 2012 R2 and above)</s:String>
     <s:String x:Key="tag_tooltips">click : set this tag as filter{0}Ctrl + click : add this tag to the include list {0}Alt + click : add this tag to the exclude list</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">Are you sure you want to close the connection?</s:String>
-    <s:String x:Key="Hi there,">Hi there,</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!</s:String>
-    <s:String x:Key="Give suggestions">Give suggestions</s:String>
-    <s:String x:Key="Buy a coffee">Buy a coffee</s:String>
-    <s:String x:Key="Give nice review">Give nice review</s:String>
     <s:String x:Key="Do not show this again in current version">Do not show this again in current version</s:String>
     <s:String x:Key="User profile">User profile</s:String>
     <s:String x:Key="Selected runner">Selected runner</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">Test connection</s:String>
     <s:String x:Key="Show XXX button">Show `{0}` button</s:String>
     <s:String x:Key="Show recently used here">Show recently used here</s:String>
-    <s:String x:Key="Hide recently used">Hide recently used</s:String>
     <s:String x:Key="Leave blank to inherit the default value">Leave blank to inherit the default value</s:String>
     <s:String x:Key="Alternative">Alternative</s:String>
     <s:String x:Key="with alternative">with alternative</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">Credentials</s:String>
     <s:String x:Key="Credentials Vault">Credentials Vault</s:String>
     <s:String x:Key="Select credentials within the same database">Select credentials within the same database</s:String>
-    <s:String x:Key="Reset main window location">Reset main window location</s:String>
     <s:String x:Key="New server">New server</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">Delete folder `{0}` and move its contents to parent folder?</s:String>
     <s:String x:Key="ListViewMode">View</s:String>

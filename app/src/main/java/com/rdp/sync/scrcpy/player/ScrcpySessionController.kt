@@ -50,6 +50,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyPlaybackHealth
 import com.rdp.sync.scrcpy.protocol.ScrcpyProtocolSession
 import com.rdp.sync.scrcpy.protocol.ScrcpyResolutionPlanner
 import com.rdp.sync.scrcpy.protocol.ScrcpyRuntimeAdaptiveMonitor
+import com.rdp.sync.scrcpy.protocol.ScrcpyStreamPressure
 import com.rdp.sync.scrcpy.protocol.ScrcpyServerOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +64,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -114,15 +113,13 @@ data class ScrcpySessionUiState(
  * - Transport (`SSH_TUNNEL` via linked `LocalSshProfiles` or standalone SSH creds, `TCP`, or `USB OTG`)
  * - Single-thread FIFO coalescing batch control dispatcher (`ScrcpyControlDispatcher`)
  * - UHID permission pre-probe & safe degradation without crashing `scrcpy-server`
- * - Two-stage adaptive engine (startup 1-RTT probe + 3s closed-loop runtime tier monitor)
+ * - Two-stage adaptive engine (startup probe + live rate and format control)
  * - RDP-like adaptive client resolution via native `new_display + flex_display` without touching Display 0
  */
 class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val closed = AtomicBoolean(false)
     private val clipboardLock = Any()
-    private val streamRestartMutex = Mutex()
-    private val isHotRestarting = AtomicBoolean(false)
 
     private val _uiState = MutableStateFlow(ScrcpySessionUiState())
     val uiState: StateFlow<ScrcpySessionUiState> = _uiState.asStateFlow()
@@ -169,7 +166,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val _keyboardAction = kotlinx.coroutines.flow.MutableStateFlow<KeyboardAction?>(null)
     internal val keyboardAction = _keyboardAction.asStateFlow()
     private var tapNumber = 0L
-    private var previousEditor: ScrcpyEditorFocus.Sample? = null
+    @Volatile private var previousEditor: ScrcpyEditorFocus.Sample? = null
     private var lastShowId: String? = null
     private var lastEditorTap: Pair<Long, Float>? = null
     private var localEditorOpen = false
@@ -277,8 +274,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     adbClient = client
                     fun script(name: String) = appContext.assets.open("phone-input/$name.sh").bufferedReader().use { it.readText() }
                     remoteImeSetting = ScrcpyRemoteImeSetting(
-                        acquire = {
-                            val link = client.openStream("shell:" + script("lease"), timeoutMs = 4_000L)
+                        acquire = { hardware ->
+                            val mode = if (hardware) 1 else 0
+                            val link = client.openStream("shell:rdpsync_hardware=$mode\n" + script("lease"), timeoutMs = 4_000L)
                             ScrcpyImeLease(link, scope) {
                                 if (client === adbClient) keyboardSuppressed = false
                             }
@@ -287,7 +285,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             val result = client.execShell(script("show"), timeoutMs = 2_500L)
                             check(result.trim() == "OK")
                         },
-                    ) { command -> client.execShell(command, timeoutMs = 2_500L) }
+                    )
                 }
                 client.connect(
                     onAwaitingDeviceAuth = {
@@ -379,10 +377,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                 }
 
-                // A tier restart destroys new_display and its apps. Keep that display alive,
-                // using live RESIZE_DISPLAY only for genuine viewport changes.
+                // The same control channel adjusts the encoder without replacing the display.
                 if (!current() || protocolSession !== session) return@launch
-                if (!launchProfile.newDisplayEnabled && !launchProfile.adaptiveResolution && adaptiveDecision != null &&
+                if (adaptiveDecision != null &&
                     adaptiveDecision.ladder.size > 1 && probe != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
@@ -558,7 +555,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             while (isActive && !closed.get()) {
                 delay(ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS)
                 if (_uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) continue
-                if (isHotRestarting.get()) continue
 
                 val nowMs = SystemClock.elapsedRealtime()
                 val frames = windowFramesRendered.getAndSet(0)
@@ -599,15 +595,37 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     )
                 )
 
-                if (action is AdaptiveMonitorAction.SwitchTier) {
-                    val newDecision = ScrcpyAdaptivePolicy.resolveTier(
-                        baseProfile = baseProfile,
-                        probe = probe,
-                        tierIndex = action.newTierIndex,
-                        ladder = ladder,
-                        rttOverrideMs = ctrlRtt.coerceAtLeast(0L),
+                val previous = latestDecision ?: continue
+                val prior = previous.effectiveProfile
+                if (action is AdaptiveMonitorAction.Hold && monitor.bitRate == prior.videoBitRate) continue
+                synchronized(this@ScrcpySessionController) {
+                    val dispatcher = controlDispatcher ?: return@synchronized
+                    if (closed.get() || session !== protocolSession || runtimeMonitor !== monitor) return@synchronized
+                    val now = SystemClock.elapsedRealtime()
+                    if (recorder != null || (action is AdaptiveMonitorAction.SwitchTier &&
+                        (touching.get() != 0 || now - lastUserInteractionMs.get() < 180 || editing(now)))) {
+                        monitor.reset(previous.tierIndex, now)
+                        return@synchronized
+                    }
+                    // Only the viewport planner owns a virtual display's dimensions.
+                    val next = ScrcpyAdaptivePolicy.resolveTier(
+                        baseProfile, probe, monitor.currentTierIndex, ladder,
+                        ctrlRtt.takeIf { it > 0 } ?: previous.rttMs, monitor.bitRate,
+                        prior.maxSize.takeIf { baseProfile.newDisplayEnabled || baseProfile.adaptiveResolution },
                     )
-                    hotRestartStream(baseProfile, newDecision, probe, monitor)
+                    val effective = next.effectiveProfile
+                    val format = effective.maxFps != prior.maxFps || effective.maxSize != prior.maxSize
+                    if (format || effective.videoBitRate != prior.videoBitRate) {
+                        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeVideoTune(
+                            effective.videoBitRate, if (format) effective.maxSize else 0, if (format) effective.maxFps else 0,
+                        ))
+                    }
+                    session.videoStream.limitVideoCredit(
+                        ScrcpyStreamPressure.videoCredit(effective.videoBitRate, probe.rttMs),
+                    )
+                    currentTargetFps = effective.maxFps
+                    latestDecision = next
+                    _uiState.update { it.copy(adaptiveSummary = next.summaryLabel) }
                 }
             }
         }
@@ -634,66 +652,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
             (planned.width != previous?.width || planned.height != previous?.height)) {
             lastPlannedResolution = planned
             controlDispatcher?.enqueueResizeDisplay(planned.width, planned.height)
-        }
-    }
-
-    /** Reuse the same SSH/ADB link only for a mirror, never recreate a virtual display. */
-    private suspend fun hotRestartStream(
-        baseProfile: ScrcpyProfile,
-        decision: ScrcpyAdaptiveDecision,
-        probe: ScrcpyDeviceProbe,
-        monitor: ScrcpyRuntimeAdaptiveMonitor,
-    ) {
-        streamRestartMutex.withLock {
-            val launchProfile = decision.effectiveProfile
-            val client = adbClient ?: return@withLock
-            val retired = synchronized(this) {
-                if (closed.get() || client !== adbClient || runtimeMonitor !== monitor ||
-                    launchProfile.newDisplayEnabled || launchProfile.adaptiveResolution) return@withLock
-                val now = SystemClock.elapsedRealtime()
-                if (recorder != null || touching.get() != 0 || editing(now) || now - lastUserInteractionMs.get() < 180) {
-                    monitor.reset(latestDecision?.tierIndex ?: 0, now)
-                    return@withLock
-                }
-                isHotRestarting.set(true)
-                latestDecision = decision
-                cancelInputProbe()
-                synchronized(streamLoopJobs) {
-                    streamLoopJobs.forEach { it.cancel() }
-                    streamLoopJobs.clear()
-                }
-                val resources = listOfNotNull<AutoCloseable>(controlDispatcher, audioPlayer, videoDecoder, protocolSession)
-                controlDispatcher = null
-                audioPlayer = null
-                videoDecoder = null
-                protocolSession = null
-                imeUhidKeyboardRegistered = false
-                touching.set(0)
-                currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
-                windowFramesRendered.set(0)
-                windowMaxFrameIntervalMs.set(0L)
-                lastFrameRenderedMs.set(0L)
-                resources
-            }
-            try {
-                retired.forEach { item -> runCatching { item.close() } }
-                if (client !== adbClient || runtimeMonitor !== monitor) return@withLock
-                startProtocolAndPipelines(
-                    client = client,
-                    baseProfile = baseProfile,
-                    launchProfile = launchProfile,
-                    probe = probe,
-                    summaryLabel = decision.summaryLabel,
-                )
-            } catch (ex: Exception) {
-                scope.launch(Dispatchers.Main) {
-                    if (closed.get() || client !== adbClient || runtimeMonitor !== monitor) return@launch
-                    disconnect()
-                    _uiState.update { it.copy(phase = ScrcpyConnectionPhase.ERROR, errorMessage = ex.message) }
-                }
-            } finally {
-                isHotRestarting.set(false)
-            }
         }
     }
 
@@ -860,7 +818,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     fun sendKeycode(action: Int, keycode: Int, repeat: Int = 0, metastate: Int = 0) {
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
-        if (_uiState.value.uhidActive && imeUhidKeyboardRegistered) {
+        if (_uiState.value.uhidActive && imeUhidKeyboardRegistered && keyboardSuppressed &&
+            remoteImeSetting?.hardwareReady == true) {
             val report = ScrcpyUhidHelper.keyReport(keycode, metastate, down = action == KeyEvent.ACTION_DOWN)
             if (report != null) dispatcher.enqueueUhidInput(ScrcpyUhidHelper.KEYBOARD_ID, report)
             else dispatcher.enqueueKeycode(action, keycode, repeat, metastate)
@@ -910,14 +869,15 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         dispatcher.enqueueScroll(x, y, screenWidth, screenHeight, hScroll, vScroll)
     }
 
-    // A retune replaces the control socket too. Keep it alive through native IME
-    // composition and the following commit. No pre-edit text is kept here.
+    // Keep the screen geometry stable across composition and its following commit.
+    // Pre-edit text stays entirely with the controller IME.
     fun setImeComposing(active: Boolean) {
         if (active || composing) lastEditingMs.set(SystemClock.elapsedRealtime())
         composing = active
     }
 
-    private fun editing(now: Long) = composing || now - lastEditingMs.get() < 1_200L
+    private fun editing(now: Long) = composing || keyboardSyncJob?.isActive == true ||
+        tapProbeJob?.isActive == true || now - lastEditingMs.get() < 1_200L
 
     fun sendTextOrUnicode(text: String) {
         if (text.isEmpty()) return
@@ -948,6 +908,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Synchronized fun setLocalImeTakeover(enabled: Boolean) {
         if (closed.get() || _uiState.value.isCameraMode || enabled == localImeRequested) return
         localImeRequested = enabled
+        previousEditor = null
         if (!enabled) clearRemoteInputFocus()
         _uiState.update { it.copy(localImeTakeover = enabled) }
         updateRemoteKeyboardLocked(controlDispatcher ?: return, latestProbe?.uhidAvailable == true, reveal = !enabled)
@@ -979,10 +940,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         return true
     }
 
-    fun remoteKeyboardSuppressed() = keyboardSuppressed
+    // A virtual screen can explicitly report Android's HIDE policy even
+    // where the phone cannot register any physical keyboard device.
+    fun remoteKeyboardSuppressed() = keyboardSuppressed || localImeRequested && previousEditor?.displayPolicyHidden == true
 
     suspend fun awaitLocalKeyboard(): Boolean {
-        keyboardSyncJob?.join()
+        if (!remoteKeyboardSuppressed()) keyboardSyncJob?.join()
         return synchronized(this) {
             !closed.get() && localEditorOpen && localImeRequested &&
                 _uiState.value.phase == ScrcpyConnectionPhase.CONNECTED
@@ -996,27 +959,58 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val client = adbClient ?: return
         cancelInputProbe()
         val id = tapNumber
+        val virtual = activeProfile?.let { it.newDisplayEnabled || it.adaptiveResolution } == true
+        val query = if (virtual) ScrcpyEditorFocus.VIRTUAL_QUERY else ScrcpyEditorFocus.QUERY
         val started = SystemClock.elapsedRealtime()
         tapProbeJob = scope.launch {
-            // One bounded query after UP, never poll navigation or block the control queue.
-            delay(145L)
-            val out = runCatching {
-                client.execShell(ScrcpyEditorFocus.QUERY, timeoutMs = 1_300L)
-            }.getOrNull() ?: return@launch
-            val age = SystemClock.elapsedRealtime() - started
-            val sample = ScrcpyEditorFocus.sample(out, (age + 120L).coerceAtMost(900L))
-            synchronized(this@ScrcpySessionController) {
-                if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
-                    age > 1_400L || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
-                val open = sample.shouldOpen(previousEditor, lastShowId, keyboardSuppressed && !imeUhidKeyboardRegistered)
-                previousEditor = sample
-                lastShowId = sample.requestId ?: lastShowId
-                if (open) {
-                    lastEditorTap = started to anchor
-                    _keyboardAction.value = KeyboardAction(id, sample.inputType, anchor)
-                } else if (localEditorOpen && (sample.hidden || sample.inputType == null && sample.sequence != null)) {
-                    _keyboardAction.value = KeyboardAction(id, null, anchor)
+            // Only a completed tap can start a probe. Start it in parallel with
+            // keyboard registration. A slow reply cannot reopen an old editor.
+            delay(105L)
+            var settlingRequest: String? = null
+            for (attempt in 0..4) {
+                val out = runCatching {
+                    client.execShell(query, timeoutMs = 1_300L)
+                }.getOrNull() ?: return@launch
+                val age = SystemClock.elapsedRealtime() - started
+                // Only wait longer if this tap has already produced an explicit
+                // request that is waiting for the remote window to close.
+                val deadline = if (settlingRequest == null) 1_700L else 2_500L
+                val sample = ScrcpyEditorFocus.sample(out, (age + 85L).coerceAtMost(deadline), virtual)
+                if (sample.inputType != null && !sample.displayPolicyHidden) keyboardSyncJob?.join()
+                val retry = synchronized(this@ScrcpySessionController) {
+                    if (!isActive || id != tapNumber || client !== adbClient || !localImeRequested ||
+                        SystemClock.elapsedRealtime() - started > deadline ||
+                        _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return@launch
+                    val suppressed = keyboardSuppressed || sample.displayPolicyHidden
+                    val intent = sample.shouldOpen(previousEditor, lastShowId, suppressed) &&
+                        (settlingRequest == null || sample.requestId == settlingRequest)
+                    val open = intent && sample.canTakeOver(suppressed)
+                    if (intent && !open && keyboardSuppressed && sample.recentShow) {
+                        settlingRequest = sample.requestId
+                    }
+                    val settling = intent && !open && settlingRequest != null && age < 2_100L
+                    val transition = attempt == 0 && !open && age < 850L && sample.inputType != null &&
+                        !sample.focusOnNavigation && (intent || sample.recentFocus && !sample.recentShow)
+                    if (attempt < 4 && (settling || transition)) {
+                        true // InputReader or the IME may still be finishing the transition.
+                    } else {
+                        val previous = previousEditor
+                        previousEditor = sample
+                        lastShowId = sample.requestId ?: lastShowId
+                        if (open) {
+                            lastEditorTap = started to anchor
+                            _keyboardAction.value = KeyboardAction(id, sample.inputType, anchor)
+                        } else if (localEditorOpen && (sample.hidden || sample.inputViewVisible == true ||
+                                sample.inputType == null && sample.sequence != null ||
+                                previous?.windowId != null && sample.windowId != null && previous.windowId != sample.windowId)
+                        ) {
+                            _keyboardAction.value = KeyboardAction(id, null, anchor)
+                        }
+                        false
+                    }
                 }
+                if (!retry) break
+                delay(if (attempt == 0) 160L else 340L)
             }
         }
     }
@@ -1024,6 +1018,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     @Synchronized internal fun acceptKeyboardAction(action: KeyboardAction): Boolean {
         if (!_keyboardAction.compareAndSet(action, null) || action.tap != tapNumber ||
             !localImeRequested || closed.get() || _uiState.value.phase != ScrcpyConnectionPhase.CONNECTED) return false
+        if (action.type != null && !remoteKeyboardSuppressed()) return false
         localEditorOpen = action.type != null
         _uiState.update { it.copy(remoteInputAnchor = action.anchor.takeIf { localEditorOpen }) }
         return true
@@ -1036,6 +1031,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         uhidAllowed: Boolean,
         reveal: Boolean = false,
     ) {
+        dispatcher.enqueueBarrier(ScrcpyControlWriter.encodeKeyboardPolicy(localImeRequested))
         if (localImeRequested && uhidAllowed && !imeUhidKeyboardRegistered) {
             dispatcher.enqueueUhidCreate(
                 ScrcpyUhidHelper.KEYBOARD_ID,
@@ -1052,6 +1048,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         val setting = remoteImeSetting ?: return
         val session = protocolSession
         val requested = localImeRequested
+        keyboardSuppressed = false
         setting.request(requested, useSoftware = !uhidAllowed, reveal = reveal)
         keyboardSyncJob = scope.launch {
             val applied = syncKeyboardSetting(setting)
@@ -1069,7 +1066,6 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private fun syncKeyboardSetting(setting: ScrcpyRemoteImeSetting): Boolean {
         return try {
             setting.reconcile()
-            true
         } catch (_: Exception) {
             // The ADB client may already be closed. Do not abort teardown or playback.
             android.util.Log.w("Scrcpy", "Remote keyboard preference unavailable")

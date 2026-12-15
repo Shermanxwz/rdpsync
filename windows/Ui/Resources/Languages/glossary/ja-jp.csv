@@ -52,7 +52,6 @@ Font;フォント
 Font size;フォントサイズ
 Themes;テーマ
 Options;オプション
-About;1Remoteについて
 Language;言語
 Startup;起動
 Tags;タグ
@@ -199,8 +198,6 @@ server_editor_remote_app_name;アプリ名
 server_editor_remote_app_name_tag;アプリの名前 (例: hello)
 server_editor_remote_app_fullname;アプリのパス
 server_editor_remote_app_fullname_tag;リモートコンピューター上のフルパス (例: C:\Apps\hello.exe)
-about_page_how_to_use;使い方
-about_page_feedback;フィードバック
 guidance_introduce;1Remoteで、いつでもどこでもリモートセッションを開くことができます。
 guidance_feature_launcher_key;ランチャーを呼び出すホットキー
 guidance_feature_launcher_select;選択
@@ -240,11 +237,6 @@ Follow system;システムに従う (対応サーバー: Windows Server 2012 R2 
 tag_tooltips;"クリック : このタグを持つアイテムのみを表示{0}Ctrl + クリック : このタグを持つことをリスト条件に加える{0}Alt + クリック : このタグを持たないことをリスト条件に加える
 "
 Are you sure you want to close the connection?;本当に接続を閉じてよろしいですか？
-Hi there,;こんにちは！
-I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!;このアプリがお役に立つことを願っています。もし私の仕事を応援してくださるなら、コーヒーをおごっていただくか、素敵なレビューをしてください。ありがとう！
-Give suggestions;提案をする
-Buy a coffee;コーヒーをおごる
-Give nice review;レビューを書く
 Do not show this again in current version;現バージョンではもうこれを表示しない
 User profile;ユーザープロファイル
 Selected runner;ランナー選択
@@ -260,7 +252,6 @@ Please select a Data Source;追加先データベースを選択してくださ�
 Test connection;テスト接続
 Show XXX button;{0}ボタンを表示する
 Show recently used here;最近使用したものをここに表示する
-Hide recently used;最近使用したものを表示しない
 Leave blank to inherit the default value;空欄にしておくとデフォルト値を継承します
 Alternative;代替
 with alternative;(代替の接続情報を使用)
@@ -330,7 +321,6 @@ Minimize to system tray;システムトレイに最小化
 Credentials;パスワード認証
 Credentials Vault;保管庫
 Select credentials within the same database;同じデータベース内の資格情報を選択します
-Reset main window location;メインウィンドウの位置をリセット
 New server;新しいサーバー
 Delete folder XXXX and move its contents to parent folder;フォルダー `{0}` を削除し、その内容を親フォルダーに移動しますか？
 ListViewMode;表示

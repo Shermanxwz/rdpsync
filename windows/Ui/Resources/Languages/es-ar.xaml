@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">Tamaño de fuente</s:String>
     <s:String x:Key="Themes">Temas</s:String>
     <s:String x:Key="Options">Opciones</s:String>
-    <s:String x:Key="About">Acerca de</s:String>
     <s:String x:Key="Language">Idioma</s:String>
     <s:String x:Key="Startup">Inicio</s:String>
     <s:String x:Key="Tags">Etiquetas</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">Nombre de la aplicación (ej. hola)</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">Ruta de la Aplicación</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">Ruta completa del ejecutable en el servidor (ej. C:\Apps\hola.exe)</s:String>
-    <s:String x:Key="about_page_how_to_use">Cómo usar</s:String>
-    <s:String x:Key="about_page_feedback">Comentarios</s:String>
     <s:String x:Key="guidance_introduce">1Remote te permite abrir una sesión remota donde y cuando quieras.</s:String>
     <s:String x:Key="guidance_feature_launcher_key">invocar lanzador con</s:String>
     <s:String x:Key="guidance_feature_launcher_select">seleccionar elemento con</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">Seguir sistema (Versiones Soportadas: Windows Server 2012 R2 o superior)</s:String>
     <s:String x:Key="tag_tooltips">clic : filtrar por esta etiqueta{0}Ctrl + clic : agregar a lista de inclusión{0}Alt + clic : agregar a lista de exclusión</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">¿Seguro que querés cerrar la conexión?</s:String>
-    <s:String x:Key="Hi there,">Hola,</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">Espero que esta app te sea útil. Si querés apoyar mi trabajo, podés invitarme un café o dejar una buena reseña. Gracias!</s:String>
-    <s:String x:Key="Give suggestions">Dar sugerencias</s:String>
-    <s:String x:Key="Buy a coffee">Comprar un café</s:String>
-    <s:String x:Key="Give nice review">Dar buena reseña</s:String>
     <s:String x:Key="Do not show this again in current version">No mostrar de nuevo en esta versión</s:String>
     <s:String x:Key="User profile">Perfil de usuario</s:String>
     <s:String x:Key="Selected runner">Ejecutor seleccionado</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">Probar conexión</s:String>
     <s:String x:Key="Show XXX button">Mostrar botón `{0}`</s:String>
     <s:String x:Key="Show recently used here">Mostrar recientes aquí</s:String>
-    <s:String x:Key="Hide recently used">Ocultar recientes</s:String>
     <s:String x:Key="Leave blank to inherit the default value">Dejar en blanco para heredar el valor por defecto</s:String>
     <s:String x:Key="Alternative">Alternativa</s:String>
     <s:String x:Key="with alternative">con alternativa</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">Credenciales</s:String>
     <s:String x:Key="Credentials Vault">Bóveda de credenciales</s:String>
     <s:String x:Key="Select credentials within the same database">Seleccionar credenciales dentro de la misma base de datos</s:String>
-    <s:String x:Key="Reset main window location">Restablecer ubicación de la ventana principal</s:String>
     <s:String x:Key="New server">Nuevo servidor</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">¿Eliminar la carpeta `{0}` y mover su contenido a la carpeta superior?</s:String>
     <s:String x:Key="ListViewMode">Vista</s:String>

@@ -7,7 +7,7 @@ using _1RM.Service.Scrcpy.Adb;
 
 namespace _1RM.Service.Scrcpy.Media;
 
-/// <summary>Own a bounded Android shell lease on devices without UHID.</summary>
+/// <summary>The Android shell confirms InputReader registration and owns recovery on EOF.</summary>
 internal sealed class ScrcpyImeLease : IDisposable
 {
     private readonly object _gate = new();
@@ -15,7 +15,8 @@ internal sealed class ScrcpyImeLease : IDisposable
     private readonly Stream _input;
     private readonly Stream _output;
     private readonly Timer _timer;
-    private bool _closed;
+    private volatile bool _closed;
+    internal bool Active => !_closed;
 
     internal static string Script(string name)
     {
@@ -25,20 +26,21 @@ internal sealed class ScrcpyImeLease : IDisposable
         return reader.ReadToEnd().Replace("\r\n", "\n");
     }
 
-    internal static async Task<IDisposable> OpenAsync(AdbClient? adb, AdbHostBridgeClient? usb,
-        string? serial, Action lost)
+    internal static async Task<ScrcpyImeLease> OpenAsync(AdbClient? adb, AdbHostBridgeClient? usb,
+        string? serial, bool hardware, Action lost)
     {
-        var service = "shell:" + Script("lease");
+        var service = $"shell:rdpsync_hardware={(hardware ? 1 : 0)}\n" + Script("lease");
         if (adb != null)
         {
             var stream = adb.OpenStream(service, 4000);
-            stream.ReadTimeoutMs = 4000;
+            stream.ReadTimeoutMs = 6000;
             return new ScrcpyImeLease(stream, stream.InputStream, stream.OutputStream, lost);
         }
         if (usb == null || string.IsNullOrWhiteSpace(serial)) throw new IOException("Keyboard link closed.");
         using var timeout = new CancellationTokenSource(4000);
         var socket = await usb.OpenServerServiceAsync(serial, service, timeout.Token).ConfigureAwait(false);
-        socket.ReceiveTimeout = socket.SendTimeout = 4000;
+        socket.ReceiveTimeout = 6000;
+        socket.SendTimeout = 4000;
         return new ScrcpyImeLease(socket, socket.GetStream(), socket.GetStream(), lost);
     }
 
@@ -49,7 +51,7 @@ internal sealed class ScrcpyImeLease : IDisposable
         _output = output;
         try
         {
-            Expect('R');
+            if (_input.ReadByte() is not ('R' or 'H')) throw new IOException("Keyboard not detected by Android.");
             _timer = new Timer(_ =>
             {
                 lock (_gate)
@@ -81,6 +83,16 @@ internal sealed class ScrcpyImeLease : IDisposable
     private void Expect(char value)
     {
         if (_input.ReadByte() != value) throw new IOException("Soft keyboard control unavailable.");
+    }
+
+    internal void Verify()
+    {
+        lock (_gate)
+        {
+            if (_closed) throw new IOException("Keyboard link closed.");
+            _output.Write("verify\n"u8);
+            Expect('R');
+        }
     }
 
     public void Dispose()

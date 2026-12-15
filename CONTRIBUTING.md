@@ -16,7 +16,7 @@ RdpSync supports Android and Windows. Its main features are remote desktops, SSH
 Recommended baseline:
 
 - JDK 21
-- Android SDK 35
+- Android SDK 35 and build-tools 35.0.0 (also required for the [bundled phone server](scripts/scrcpy-live/README.md) in the Windows build)
 - Android NDK installed locally
 - CMake/Ninja from Android SDK tooling
 - Gradle wrapper from this repository
@@ -56,7 +56,7 @@ For Gradle-only checks after native libraries are present:
 
 ## Windows and cross-client tests
 
-Follow [the build instructions](README.md#build-the-windows-candidate) from a checkout with the pinned Dragablz submodule. Regenerate SDK interop references and verified xterm assets when setting up a clean checkout. Generated assemblies and dependency archives stay outside source control. Windows desktop tests run on a disposable hosted runner.
+Follow [the build instructions](README.md#windows) from a checkout with the pinned Dragablz submodule. Regenerate SDK interop references and verified xterm assets when setting up a clean checkout. Generated assemblies and dependency archives stay outside source control. Windows desktop tests run on a disposable hosted runner.
 
 The [Android CI workflow](.github/workflows/android.yml) builds the .NET protocol probe for the Kotlin cross-client test. The XML report must contain the executed loopback test. Do not substitute a real SSH server or personal WebDAV collection. Run `python3 scripts/test-public-source.py` for the privacy check fixtures. To inspect a candidate range locally, fetch the complete Git history and set `PRIVACY_BASE` to the full SHA of the target branch before running `python3 scripts/check-public-source.py`.
 

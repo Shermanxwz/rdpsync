@@ -52,7 +52,6 @@ Font;字型
 Font size;字型大小
 Themes;主題
 Options;設定
-About;關於
 Language;語言
 Startup;啟動
 Tags;標籤
@@ -198,8 +197,6 @@ server_editor_remote_app_name;程式名稱
 server_editor_remote_app_name_tag;應用程式的檔案名稱 (例如 hello.exe)
 server_editor_remote_app_fullname;遠端應用程式路徑
 server_editor_remote_app_fullname_tag;遠端伺服器上的應用程式路徑 (例如 'C:\\Apps\\hello.exe')
-about_page_how_to_use;說明
-about_page_feedback;意見或需求反映
 guidance_introduce;1Remote 可協助您管理遠端連線，並在任何時候建立工作階段。
 guidance_feature_launcher_key;快速呼叫啟動器
 guidance_feature_launcher_select;選擇項目
@@ -238,11 +235,6 @@ write permissions alert;"我們沒有對 `{0}` 的存取權限！
 Follow system;與系統相同 (Windows Server 2012 R2 及以上的伺服器)
 tag_tooltips;滑鼠左鍵：過濾出該標籤{0}Ctrl + 滑鼠左鍵：將該標籤加入至過濾清單 {0}Alt + 滑鼠左鍵：將該標籤加入到排除清單
 Are you sure you want to close the connection?;確定要關閉連線嗎？
-Hi there,;您好！
-I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!;希望這個應用程式有幫助到您，如果想要支持我的專案，可以幫我買杯咖啡或給我一些評等，若有任何建議也歡迎您透過 GitHub 反映，謝謝您！
-Give suggestions;給予建議
-Buy a coffee;買杯咖啡
-Give nice review;給個好評
 Do not show this again in current version;不要在此版本再次顯示
 User profile;使用者設定
 Selected runner;選擇的執行器
@@ -258,7 +250,6 @@ Please select a Data Source;請選擇數據源
 Test connection;測試連接
 Show XXX button;顯示 `{0}` 按鈕
 Show recently used here;在此顯示最近的工作階段
-Hide recently used;隱藏最近的工作階段
 Leave blank to inherit the default value;留空以繼承默認值
 Alternative;選擇
 with alternative;有替代方案
@@ -328,7 +319,6 @@ Minimize to system tray;最小化系統托盤
 Credentials;證書
 Credentials Vault;憑證保險庫
 Select credentials within the same database;在同一數據庫中選擇憑據
-Reset main window location;重置主窗口位置
 New server;新建伺服器
 Delete folder XXXX and move its contents to parent folder;刪除文件夾 `{0}` 並將其內容移動到父文件夾？
 ListViewMode;視圖

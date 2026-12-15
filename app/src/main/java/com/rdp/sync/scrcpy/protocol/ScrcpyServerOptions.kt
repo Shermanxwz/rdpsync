@@ -11,9 +11,9 @@ import java.security.SecureRandom
 
 object ScrcpyServerOptions {
     const val SERVER_VERSION = "5.1"
-    const val SERVER_SHA256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
-    const val SERVER_SIZE = 734514L
-    const val REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar"
+    const val SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
+    const val SERVER_SIZE = 223744L
+    const val REMOTE_SERVER_PATH = "/data/local/tmp/rdpsync-server-5.1-r1.jar"
     const val ASSET_PATH = "scrcpy/scrcpy-server.jar"
 
     fun generateScid(random: SecureRandom = SecureRandom()): String {
@@ -115,7 +115,7 @@ object ScrcpyServerOptions {
     }
 
     /**
-     * Verifies whether `/data/local/tmp/scrcpy-server.jar` already exists with matching size and SHA-256;
+     * Verifies whether `/data/local/tmp/rdpsync-server-5.1-r1.jar` already exists with matching size and SHA-256;
      * pushes it with mode `0644` otherwise.
      */
     fun ensureServerDeployed(
@@ -136,6 +136,11 @@ object ScrcpyServerOptions {
             }
         }
         val bytes = loadServerBytes()
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        check(bytes.size.toLong() == expectedSize && hash.equals(expectedSha256, ignoreCase = true)) {
+            "Unexpected RdpSync server asset"
+        }
         syncClient.push(
             remotePath = remotePath,
             mode = 0b110_100_100, // 0644

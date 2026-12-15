@@ -53,7 +53,6 @@
     <s:String x:Key="Font size">Tamaño da fonte</s:String>
     <s:String x:Key="Themes">Temas</s:String>
     <s:String x:Key="Options">Opcións</s:String>
-    <s:String x:Key="About">Sobre</s:String>
     <s:String x:Key="Language">Lingua</s:String>
     <s:String x:Key="Startup">Comezo</s:String>
     <s:String x:Key="Tags">Etiquetas</s:String>
@@ -199,8 +198,6 @@
     <s:String x:Key="server_editor_remote_app_name_tag">Nome da aplicaciónes (ex. Olá)</s:String>
     <s:String x:Key="server_editor_remote_app_fullname">Ruta da aplicación</s:String>
     <s:String x:Key="server_editor_remote_app_fullname_tag">Ruta completa do exe no servidor (ex. C:\Apps\ola.exe)</s:String>
-    <s:String x:Key="about_page_how_to_use">Como se usa</s:String>
-    <s:String x:Key="about_page_feedback">Opinións</s:String>
     <s:String x:Key="guidance_introduce">1Remote permíteche abrir unha sesión remota en calquera momento en calquer lugar</s:String>
     <s:String x:Key="guidance_feature_launcher_key">chamar ao lanzador por</s:String>
     <s:String x:Key="guidance_feature_launcher_select">escoller obxecto por</s:String>
@@ -235,11 +232,6 @@
     <s:String x:Key="Follow system">Seguir sistema (servidor soportado: Windows Server 2012 R2 e superior)</s:String>
     <s:String x:Key="tag_tooltips">Clic esquerdo : pon esta etiqueta coma filtro{0}Ctrl + Clic esquerdo : engadir esta etiqueta a lista incluída {0}Alt + Clic esquerdo :  engadir esta etiqueta a lista de excluídos</s:String>
     <s:String x:Key="Are you sure you want to close the connection?">Estás seguro de que queres pechar a conexión?</s:String>
-    <s:String x:Key="Hi there,">Olá,</s:String>
-    <s:String x:Key="I hope that you find this app useful. If you would like to support my work, you can buy me a coffee or give a nice review. Thanks!">Espero que atopes útil esta aplicación. Se queres apoiar o meu traballo, podes invitarme a un café ou deixarme unha boa reseña. Grazas!</s:String>
-    <s:String x:Key="Give suggestions">Dar suxerencias</s:String>
-    <s:String x:Key="Buy a coffee">Invitar a un café</s:String>
-    <s:String x:Key="Give nice review">Deixar unha boa reseña</s:String>
     <s:String x:Key="Do not show this again in current version">Non mostrar isto de novo na versión actual</s:String>
     <s:String x:Key="User profile">Perfil de usuario</s:String>
     <s:String x:Key="Selected runner">Executable elexido</s:String>
@@ -255,7 +247,6 @@
     <s:String x:Key="Test connection">Proba a conexión</s:String>
     <s:String x:Key="Show XXX button">Mostrar botón '{0}'</s:String>
     <s:String x:Key="Show recently used here">Mostrar aquí os usados recentemente</s:String>
-    <s:String x:Key="Hide recently used">Agochar os usados recentemente</s:String>
     <s:String x:Key="Leave blank to inherit the default value">Deixa en branco para herdar o valor predeterminado</s:String>
     <s:String x:Key="Alternative">Alternativa</s:String>
     <s:String x:Key="with alternative">con alternativa</s:String>
@@ -325,7 +316,6 @@
     <s:String x:Key="Credentials">Credenciais</s:String>
     <s:String x:Key="Credentials Vault">Vault de credenciais</s:String>
     <s:String x:Key="Select credentials within the same database">Seleccione credenciais dentro da mesma base de datos</s:String>
-    <s:String x:Key="Reset main window location">Restablecer la ubicación de la ventana principal</s:String>
     <s:String x:Key="New server">Nuevo servidor</s:String>
     <s:String x:Key="Delete folder XXXX and move its contents to parent folder">Queres eliminar o cartafol `{0}` e mover o seu contido ao cartafol principal?</s:String>
     <s:String x:Key="ListViewMode">View</s:String>

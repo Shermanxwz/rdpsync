@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import runpy
 from pathlib import Path
 import sys
 import tempfile
@@ -19,9 +20,8 @@ TARGET = ROOT / "Ui" / "obj" / "scrcpy"
 SCRCPY_VERSION = "5.1"
 USER_AGENT = "RdpSync-Build/1.6.0 (+https://github.com/Shermanxwz/rdpsync)"
 
-SERVER_URL = "https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1"
-SERVER_SHA256 = "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
-SERVER_SIZE = 734514
+SERVER_SHA256 = "273bd238e0be489e0ab37226caffde22f345d883f4a19f2a7959fce27084a259"
+SERVER_SIZE = 223744
 
 LICENSE_URL = "https://raw.githubusercontent.com/Genymobile/scrcpy/v5.1/LICENSE"
 LICENSE_SHA256 = "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"
@@ -122,7 +122,9 @@ def restore(target_dir: Path = TARGET) -> Path:
     target_dir.mkdir(parents=True, exist_ok=True)
 
     if not verify_file(target_dir / "scrcpy-server.jar", SERVER_SIZE, SERVER_SHA256):
-        server_bytes = download(SERVER_URL, SERVER_SIZE, SERVER_SHA256, "scrcpy-server-v5.1")
+        server_bytes = runpy.run_path(str(ROOT.parent / "scripts/scrcpy-live/build.py"))["build"]()
+        if len(server_bytes) != SERVER_SIZE or sha256_bytes(server_bytes) != SERVER_SHA256:
+            raise ValueError("Unexpected live server build. Check the pinned Java and Android toolchains.")
         atomic_write(target_dir / "scrcpy-server.jar", server_bytes)
 
     if not verify_file(target_dir / "LICENSE", LICENSE_SIZE, LICENSE_SHA256):
