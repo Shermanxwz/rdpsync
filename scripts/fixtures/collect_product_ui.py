@@ -180,7 +180,8 @@ def verify_xml(out, layout):
                           'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
     assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found
     assert sorted(phone_checks) == ['keyboardKeepsVideoSizeAndPansOnlyCoveredTarget',
-                                    'realH264DragTapRefreshAndRotate'], phone_checks
+                                    'realH264DragTapRefreshAndRotate',
+                                    'sshDetailToLiveSessionSurvivesVideoPause'], phone_checks
     (out / 'verified-remote-phone.json').write_text(json.dumps({'methods': phone_checks, 'layout': layout}, indent=2))
     assert device_ssh == ['verifiedTerminalAndSftpWithDeviceKeystore'], device_ssh
     (out / 'verified-ssh-on-emulator.json').write_text(json.dumps({'methods': device_ssh, 'layout': layout}, indent=2))

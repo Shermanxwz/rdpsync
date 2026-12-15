@@ -154,6 +154,7 @@ fun ScrcpyEditScreen(
     modifier: Modifier = Modifier,
 ) {
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var suggestedName by remember(initial) { mutableStateOf<String?>(null) }
     var mode by remember(initial) { mutableStateOf(initial?.connectionMode ?: ScrcpyConnectionMode.SSH_TUNNEL) }
     var linkedSshId by remember(initial) { mutableStateOf(initial?.linkedSshProfileId) }
     var sshHost by remember(initial) { mutableStateOf(initial?.sshHost.orEmpty()) }
@@ -171,10 +172,7 @@ fun ScrcpyEditScreen(
     val invalidMessage = stringResource(R.string.scrcpy_profile_invalid)
     val context = LocalContext.current
     var qualityPreset by remember(initial) { mutableStateOf(initial?.qualityPreset ?: ScrcpyQualityPreset.AUTO) }
-    var videoCodec by remember(initial) { mutableStateOf(initial?.videoCodec ?: ScrcpyVideoCodec.H264) }
-    var maxSize by remember(initial) { mutableStateOf((initial?.maxSize ?: 1920).toString()) }
-    var maxFps by remember(initial) { mutableStateOf((initial?.maxFps ?: 60).toString()) }
-    var bitrateMbps by remember(initial) { mutableStateOf(((initial?.videoBitRate ?: 8_000_000) / 1_000_000).toString()) }
+    var video by remember(initial) { mutableStateOf(VideoFields(initial)) }
     var displayId by remember(initial) { mutableStateOf((initial?.displayId ?: 0).toString()) }
     var newDisplaySpec by remember(initial) { mutableStateOf(initial?.newDisplaySpec.orEmpty()) }
     var display by remember(initial) {
@@ -186,7 +184,13 @@ fun ScrcpyEditScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val linkedHost = sshHosts.firstOrNull { it.id == linkedSshId }
 
-    val canSave = name.isNotBlank() && when (mode) {
+    val validQuality = qualityPreset != ScrcpyQualityPreset.CUSTOM || video.valid
+    val validDisplay = when (display) {
+        PhoneDisplay.VIRTUAL -> ScrcpyProfileCodec.validDisplaySpec(newDisplaySpec.trim())
+        PhoneDisplay.MIRROR -> (displayId.toIntOrNull() ?: -1) in 0..64
+        PhoneDisplay.FIT -> true
+    }
+    val canSave = name.isNotBlank() && validQuality && validDisplay && when (mode) {
         ScrcpyConnectionMode.SSH_TUNNEL -> {
             val hasSsh = linkedHost != null || (standalone && sshHost.isNotBlank() && sshUsername.isNotBlank() &&
                 (sshPort.toIntOrNull() ?: 0) in 1..65535)
@@ -200,7 +204,7 @@ fun ScrcpyEditScreen(
         val base = initial ?: ScrcpyProfile(id = UUID.randomUUID().toString(), name = name.trim())
         val ssh = mode == ScrcpyConnectionMode.SSH_TUNNEL
         val manual = ssh && standalone
-        val updated = base.copy(
+        val updated = video.applyTo(base, qualityPreset).copy(
             name = name.trim(),
             connectionMode = mode,
             adbHost = adbHost.trim().ifBlank { "127.0.0.1" },
@@ -210,14 +214,9 @@ fun ScrcpyEditScreen(
             sshHost = if (ssh) (linkedHost?.host ?: sshHost).trim().ifBlank { null } else null,
             sshPort = if (ssh) linkedHost?.port ?: sshPort.toIntOrNull() ?: 22 else 22,
             sshUsername = if (ssh) (linkedHost?.username ?: sshUsername).trim().ifBlank { null } else null,
-            videoCodec = videoCodec,
-            maxSize = maxSize.toIntOrNull() ?: 1920,
-            maxFps = maxFps.toIntOrNull() ?: 60,
-            videoBitRate = if (initial != null && bitrateMbps == (initial.videoBitRate / 1_000_000).toString())
-                initial.videoBitRate else (bitrateMbps.toIntOrNull() ?: 8) * 1_000_000,
-            qualityPreset = qualityPreset,
-            displayId = displayId.toIntOrNull() ?: 0,
-            newDisplaySpec = newDisplaySpec.trim().ifBlank { null },
+            displayId = if (display == PhoneDisplay.MIRROR) displayId.toInt() else base.displayId,
+            newDisplaySpec = if (display == PhoneDisplay.VIRTUAL) newDisplaySpec.trim().ifBlank { null }
+                else base.newDisplaySpec,
             newDisplayEnabled = display == PhoneDisplay.VIRTUAL,
             adaptiveResolution = display == PhoneDisplay.FIT,
         )
@@ -281,7 +280,7 @@ fun ScrcpyEditScreen(
                 item(key = "name") {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it.take(128) },
+                        onValueChange = { name = it.take(128); suggestedName = null },
                         label = { Text(stringResource(R.string.scrcpy_field_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -344,6 +343,8 @@ fun ScrcpyEditScreen(
                                                 text = { Text(stringResource(R.string.scrcpy_field_standalone_ssh)) },
                                                 onClick = {
                                                     standalone = true
+                                                    if (name == suggestedName) name = ""
+                                                    suggestedName = null
                                                     linkedSshId = null
                                                     sshDropdownOpen = false
                                                 },
@@ -353,11 +354,12 @@ fun ScrcpyEditScreen(
                                                     text = { Text("${host.name} (${host.host}:${host.port})") },
                                                     onClick = {
                                                         standalone = false
-                                                        if (name.isBlank()) name = host.name.take(128)
+                                                        if (name.isBlank() || name == suggestedName) {
+                                                            name = host.name.take(128)
+                                                            suggestedName = name
+                                                        }
+                                                        // Keep manual fields bound to the manually entered account.
                                                         linkedSshId = host.id
-                                                        sshHost = host.host
-                                                        sshPort = host.port.toString()
-                                                        sshUsername = host.username
                                                         sshDropdownOpen = false
                                                     },
                                                 )
@@ -497,24 +499,20 @@ fun ScrcpyEditScreen(
                             ) {
                                 DisplayOptions(display) { display = it }
                                 if (display == PhoneDisplay.VIRTUAL) {
-                                    OutlinedTextField(
-                                        value = newDisplaySpec,
-                                        onValueChange = { newDisplaySpec = it.take(16) },
-                                        label = { Text(stringResource(R.string.scrcpy_display_spec_short)) },
-                                        supportingText = { Text(stringResource(R.string.scrcpy_display_spec_format)) },
-                                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    )
+                                    DisplaySizeField(newDisplaySpec) { newDisplaySpec = it }
                                 } else if (display == PhoneDisplay.MIRROR) {
                                     OutlinedTextField(
                                         value = displayId, onValueChange = { displayId = it.filter(Char::isDigit).take(2) },
                                         label = { Text(stringResource(R.string.scrcpy_field_display_id)) },
+                                        isError = !validDisplay,
+                                        supportingText = if (validDisplay) null else ({ Text("0 – 64") }),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                     )
                                 }
                             }
                             OptionDivider()
-                            val codecName = when (videoCodec) {
+                            val codecName = when (video.codec) {
                                 ScrcpyVideoCodec.H264 -> "H.264"
                                 ScrcpyVideoCodec.H265 -> "H.265"
                                 ScrcpyVideoCodec.AV1 -> "AV1"
@@ -526,60 +524,9 @@ fun ScrcpyEditScreen(
                                 Icons.Default.Tune, expanded == "quality",
                                 { expanded = if (expanded == "quality") null else "quality" },
                             ) {
-                                ScrcpyChoices(qualityOptions, qualityPreset) { preset ->
-                                    qualityPreset = preset
-                                    when (preset) {
-                                        ScrcpyQualityPreset.CUSTOM -> Unit
-                                        else -> {
-                                            maxFps = "60"
-                                            maxSize = when (preset) {
-                                                ScrcpyQualityPreset.FAST_720P -> "1280"
-                                                ScrcpyQualityPreset.ORIGINAL -> "0"
-                                                else -> "1920"
-                                            }
-                                            bitrateMbps = when (preset) {
-                                                ScrcpyQualityPreset.FAST_720P -> "4"
-                                                ScrcpyQualityPreset.ORIGINAL -> "16"
-                                                else -> "8"
-                                            }
-                                        }
-                                    }
-                                }
+                                ScrcpyChoices(qualityOptions, qualityPreset) { qualityPreset = it }
                                 if (qualityPreset != ScrcpyQualityPreset.AUTO) {
-                                    Text(stringResource(R.string.scrcpy_field_codec),
-                                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp))
-                                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                                        val codecs = listOf(ScrcpyVideoCodec.H264 to "H.264", ScrcpyVideoCodec.H265 to "H.265",
-                                            ScrcpyVideoCodec.AV1 to "AV1")
-                                        codecs.forEachIndexed { idx, (codec, label) ->
-                                            SegmentedButton(
-                                                selected = videoCodec == codec,
-                                                icon = {},
-                                                onClick = { videoCodec = codec },
-                                                shape = SegmentedButtonDefaults.itemShape(idx, codecs.size),
-                                            ) { Text(label, maxLines = 1, softWrap = false) }
-                                        }
-                                    }
-                                }
-                                if (qualityPreset == ScrcpyQualityPreset.CUSTOM) {
-                                    OutlinedTextField(
-                                        value = maxSize, onValueChange = { maxSize = it.filter(Char::isDigit).take(4) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_max_size)) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    )
-                                    OutlinedTextField(
-                                        value = maxFps, onValueChange = { maxFps = it.filter(Char::isDigit).take(3) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_max_fps)) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    )
-                                    OutlinedTextField(
-                                        value = bitrateMbps, onValueChange = { bitrateMbps = it.filter(Char::isDigit).take(3) },
-                                        label = { Text(stringResource(R.string.scrcpy_field_bitrate_mbps)) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    )
+                                    VideoQualityFields(video, qualityPreset == ScrcpyQualityPreset.CUSTOM) { video = it }
                                 }
                             }
                         }

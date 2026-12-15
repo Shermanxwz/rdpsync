@@ -29,6 +29,7 @@ public partial class ScrcpyEditWindow : Window
     private readonly bool _isNew;
     private readonly IReadOnlyList<SshProfileWire> _sshProfiles;
     private bool _suppressPresetEvent;
+    private string? _suggestedName;
     private string? _selectedPrivateKeyPath;
 
     public ScrcpyProfile? SavedProfile { get; private set; }
@@ -196,9 +197,10 @@ public partial class ScrcpyEditWindow : Window
     private void OnLinkedSshChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateLinkedSshVisibility();
-        if (IsLoaded && string.IsNullOrWhiteSpace(TxtName.Text) &&
-            CmbLinkedSsh.SelectedItem is SshChoice { Profile: { } ssh })
-            TxtName.Text = ssh.Name;
+        if (!IsLoaded || (!string.IsNullOrWhiteSpace(TxtName.Text) && TxtName.Text != _suggestedName))
+            return;
+        _suggestedName = (CmbLinkedSsh.SelectedItem as SshChoice)?.Profile?.Name;
+        TxtName.Text = _suggestedName ?? string.Empty;
     }
 
     private void UpdateLinkedSshVisibility()
@@ -318,8 +320,9 @@ public partial class ScrcpyEditWindow : Window
 
         TxtVideoModeBadge.Text = qualityLabel;
         var audio = ChkAudioEnabled?.IsChecked == true ? "声音开启" : "静音";
+        var fps = TxtMaxFps.Text == "0" ? "不限帧率" : $"{TxtMaxFps.Text} FPS";
         var summary = qualityTag == "auto" ? "自动匹配帧率与码率" :
-            $"{codecLabel} · {TxtMaxFps.Text} FPS · {TxtBitRateMbps.Text} Mbps";
+            $"{codecLabel} · {fps} · {TxtBitRateMbps.Text} Mbps";
         TxtVideoSummary.Text = $"{summary}  ·  {audio}";
     }
 

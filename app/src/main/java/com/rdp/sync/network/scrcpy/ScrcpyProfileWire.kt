@@ -182,6 +182,8 @@ object ScrcpyProfileCodec {
     private val displaySpecRegex = Regex("[0-9]{2,4}x[0-9]{2,4}(?:/[0-9]{2,4})?")
     private val cameraSizeRegex = Regex("[0-9]{2,5}x[0-9]{2,5}")
 
+    fun validDisplaySpec(spec: String): Boolean = spec.isEmpty() || displaySpecRegex.matches(spec)
+
     fun validate(profile: ScrcpyProfile) {
         require(uuidRegex.matches(profile.id)) { "Invalid profile id" }
         require(profile.name.isNotBlank() && profile.name.length <= 128 && profile.name.none { it.isISOControl() }) {
@@ -208,7 +210,7 @@ object ScrcpyProfileCodec {
         require(profile.maxFps in 0..240) { "Invalid maxFps" }
         require(profile.displayId in 0..64) { "Invalid displayId" }
         profile.newDisplaySpec?.let {
-            require(it.isEmpty() || displaySpecRegex.matches(it)) { "Invalid newDisplaySpec" }
+            require(validDisplaySpec(it)) { "Invalid newDisplaySpec" }
         }
         profile.cameraId?.let {
             require(it.isNotBlank() && it.length <= 64 && it.none { c -> c.isISOControl() }) { "Invalid cameraId" }

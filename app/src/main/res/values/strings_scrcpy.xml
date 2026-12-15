@@ -61,7 +61,7 @@
     <string name="scrcpy_advanced_custom_summary">%1$s · %2$dfps · %3$dMbps</string>
     <string name="scrcpy_field_codec">Video codec</string>
     <string name="scrcpy_field_max_size">Max size (0=raw)</string>
-    <string name="scrcpy_field_max_fps">Max FPS</string>
+    <string name="scrcpy_field_max_fps">Max FPS (0 = uncapped)</string>
     <string name="scrcpy_field_bitrate_mbps">Bitrate (Mbps)</string>
     <string name="scrcpy_field_display_id">Display ID</string>
     <string name="scrcpy_field_new_display_spec">Virtual display spec (e.g. 1080x1920/320)</string>
@@ -83,7 +83,8 @@
     <string name="scrcpy_quality_720p">Fast 720p</string>
     <string name="scrcpy_quality_1080p">HD 1080p</string>
     <string name="scrcpy_quality_original">Original</string>
-    <string name="scrcpy_quality_custom_summary">Custom · %1$dfps · %2$dMbps</string>
+    <string name="scrcpy_unlimited_fps">Uncapped</string>
+    <string name="scrcpy_quality_custom_summary">Custom · %1$s · %2$s Mbps</string>
     <string name="scrcpy_label_audio">Audio</string>
     <string name="scrcpy_audio_output">Device audio</string>
     <string name="scrcpy_audio_dup">Dual output</string>
@@ -174,7 +175,7 @@
     <string name="scrcpy_display_fit">Fit to this window</string>
     <string name="scrcpy_display_virtual">Custom virtual display</string>
     <string name="scrcpy_display_mirror_hint">Use the current phone screen and its apps.</string>
-    <string name="scrcpy_display_virtual_hint">Use a separate screen. Set a size in the device editor or leave it blank to use the default.</string>
+    <string name="scrcpy_display_virtual_hint">Run apps on a separate screen. Leave the size blank to use the default.</string>
     <string name="scrcpy_quality_manual">Custom</string>
     <string name="scrcpy_display_mode">Display</string>
     <string name="scrcpy_input_section">Input and device</string>

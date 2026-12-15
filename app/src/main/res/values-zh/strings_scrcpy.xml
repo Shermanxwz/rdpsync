@@ -61,7 +61,7 @@
     <string name="scrcpy_advanced_custom_summary">%1$s · %2$dfps · %3$dMbps</string>
     <string name="scrcpy_field_codec">视频编码</string>
     <string name="scrcpy_field_max_size">最大边长（0=原画）</string>
-    <string name="scrcpy_field_max_fps">最大帧率</string>
+    <string name="scrcpy_field_max_fps">最大帧率（0 为不限）</string>
     <string name="scrcpy_field_bitrate_mbps">码率（Mbps）</string>
     <string name="scrcpy_field_display_id">显示器 ID</string>
     <string name="scrcpy_field_new_display_spec">虚拟桌面规格（如 1080x1920/320）</string>
@@ -83,7 +83,8 @@
     <string name="scrcpy_quality_720p">极速 720p</string>
     <string name="scrcpy_quality_1080p">均衡 1080p</string>
     <string name="scrcpy_quality_original">原画无缩放</string>
-    <string name="scrcpy_quality_custom_summary">自定义 · %1$dfps · %2$dMbps</string>
+    <string name="scrcpy_unlimited_fps">不限帧率</string>
+    <string name="scrcpy_quality_custom_summary">自定义 · %1$s · %2$s Mbps</string>
     <string name="scrcpy_label_audio">音频</string>
     <string name="scrcpy_audio_output">远端系统声</string>
     <string name="scrcpy_audio_dup">双端同时发声</string>
@@ -174,7 +175,7 @@
     <string name="scrcpy_display_fit">适配本机窗口</string>
     <string name="scrcpy_display_virtual">自定义虚拟屏</string>
     <string name="scrcpy_display_mirror_hint">显示远端手机当前的屏幕和应用。</string>
-    <string name="scrcpy_display_virtual_hint">独立运行应用。可在编辑页指定尺寸，留空使用默认尺寸。</string>
+    <string name="scrcpy_display_virtual_hint">在独立屏幕运行应用。尺寸留空时使用默认值。</string>
     <string name="scrcpy_quality_manual">自定义</string>
     <string name="scrcpy_display_mode">显示方式</string>
     <string name="scrcpy_input_section">输入与设备</string>

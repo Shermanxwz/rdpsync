@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +57,7 @@ import com.rdp.sync.network.scrcpy.ScrcpyCameraFacing
 import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyInputMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
+import com.rdp.sync.network.scrcpy.ScrcpyProfileCodec
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +134,27 @@ fun ScrcpyDetailScreen(
 ) {
     var open by remember(profile.id) { mutableStateOf<String?>(null) }
     fun toggle(key: String) { open = key.takeUnless { open == it } }
+    var editQuality by remember(profile.id) { mutableStateOf(false) }
+    var editSize by remember(profile.id) { mutableStateOf(false) }
+    if (editQuality) {
+        var fields by remember(profile.id) { mutableStateOf(VideoFields(profile)) }
+        VideoSettingsDialog(R.string.scrcpy_quality_manual, fields.valid, { editQuality = false }, {
+            onUpdateProfile(fields.applyTo(profile, ScrcpyQualityPreset.CUSTOM))
+            editQuality = false
+            open = null
+        }) {
+            VideoQualityFields(fields, custom = true) { fields = it }
+        }
+    }
+    if (editSize) {
+        var spec by remember(profile.id) { mutableStateOf(profile.newDisplaySpec.orEmpty()) }
+        VideoSettingsDialog(R.string.scrcpy_display_virtual, ScrcpyProfileCodec.validDisplaySpec(spec.trim()),
+            { editSize = false }, {
+                onUpdateProfile(profile.copy(newDisplaySpec = spec.trim().ifBlank { null }))
+                editSize = false
+                open = null
+            }) { DisplaySizeField(spec) { spec = it } }
+    }
     val camera = profile.videoSource == ScrcpyVideoSource.CAMERA
     val display = displayMode(profile.adaptiveResolution, profile.newDisplayEnabled)
     val audio = when {
@@ -223,6 +246,8 @@ fun ScrcpyDetailScreen(
                         Column {
                             val source = if (camera) stringResource(R.string.scrcpy_source_camera) + " · " +
                                 stringResource(facing.first { it.first == profile.cameraFacing }.second)
+                            else if (display == PhoneDisplay.VIRTUAL && !profile.newDisplaySpec.isNullOrBlank())
+                                stringResource(display.label) + " · " + profile.newDisplaySpec
                             else stringResource(display.label)
                             ScrcpyOptionRow(stringResource(R.string.scrcpy_phone_source), source,
                                 Icons.Default.AspectRatio, open == "source", { toggle("source") }) {
@@ -240,18 +265,24 @@ fun ScrcpyDetailScreen(
                                         onUpdateProfile(profile.copy(adaptiveResolution = it == PhoneDisplay.FIT,
                                             newDisplayEnabled = it == PhoneDisplay.VIRTUAL))
                                     }
+                                    if (display == PhoneDisplay.VIRTUAL) {
+                                        TextButton(onClick = { editSize = true }) {
+                                            Text(stringResource(R.string.scrcpy_display_spec_short))
+                                        }
+                                    }
                                 }
                             }
                             OptionDivider()
                             val quality = if (profile.qualityPreset == ScrcpyQualityPreset.CUSTOM)
-                                stringResource(R.string.scrcpy_quality_custom_summary, profile.maxFps,
-                                    (profile.videoBitRate / 1_000_000).coerceAtLeast(1))
+                                stringResource(R.string.scrcpy_quality_custom_summary,
+                                    if (profile.maxFps == 0) stringResource(R.string.scrcpy_unlimited_fps)
+                                    else profile.maxFps.toString() + " fps", formatMbps(profile.videoBitRate))
                             else stringResource(qualityOptions.first { it.first == profile.qualityPreset }.second)
                             ScrcpyOptionRow(stringResource(R.string.scrcpy_label_quality), quality, Icons.Default.Tune,
                                 open == "quality", { toggle("quality") }) {
                                 ScrcpyChoices(qualityOptions, profile.qualityPreset) {
-                                    if (it == ScrcpyQualityPreset.CUSTOM) onEdit() else {
-                                        onUpdateProfile(profile.copy(qualityPreset = it))
+                                    if (it == ScrcpyQualityPreset.CUSTOM) editQuality = true else {
+                                        onUpdateProfile(VideoFields(profile).applyTo(profile, it))
                                         open = null
                                     }
                                 }
