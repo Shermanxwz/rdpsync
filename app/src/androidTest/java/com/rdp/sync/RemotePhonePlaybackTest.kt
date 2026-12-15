@@ -50,6 +50,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyPacket
 import com.rdp.sync.scrcpy.protocol.ScrcpyPacketReader
 import com.rdp.sync.ui.MainActivity
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
+import com.rdp.sync.ui.scrcpy.ScrcpyEditRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyDetailScreen
 import com.rdp.sync.ui.scrcpy.ScrcpyDirectImeView
 import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
@@ -82,6 +83,34 @@ class RemotePhonePlaybackTest {
     private fun requireFixture() {
         check(InstrumentationRegistry.getArguments().getString("disposableRemotePhone") == "true")
         check(shell("getprop ro.kernel.qemu") == "1")
+    }
+
+    @Test fun missingDeviceKeepsDetailsEditorAndSessionNavigable() {
+        requireFixture()
+        val context = instrumentation.targetContext
+        val missing = java.util.UUID.randomUUID().toString()
+        val page = mutableStateOf(0)
+        val back = { page.value += 1 }
+        val unexpected: () -> Unit = { error("Missing device must not start a session or save a new device") }
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                RdpSyncTheme {
+                    when (page.value) {
+                        0 -> ScrcpyDetailRoute(missing, onBack = back, onEdit = unexpected, onConnect = unexpected)
+                        1 -> ScrcpyEditRoute(missing, onBack = back, onSaved = unexpected, onDeleted = unexpected)
+                        2 -> ScrcpySessionRoute(missing, onExit = back)
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        val message = context.getString(R.string.scrcpy_profile_missing)
+        repeat(3) { index ->
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(message).fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText(context.getString(R.string.back)).performClick()
+            compose.runOnIdle { assertEquals(index + 1, page.value) }
+        }
+        assertEquals(null, LocalScrcpyProfiles(context).getById(missing))
     }
 
     @Test fun customQualityStaysOnDetailsAndKeepsExactRates() {
@@ -257,6 +286,9 @@ class RemotePhonePlaybackTest {
     }
 
     private fun sendGesture(view: SurfaceView, from: Float, to: Float) {
+        // dispatchTouchEvent and PixelCopy use real time. Keep the Compose test
+        // clock running too, so state changes can be applied between gestures.
+        compose.mainClock.advanceTimeByFrame()
         val activity = compose.activity
         val position = IntArray(2)
         var down = 0
@@ -337,7 +369,21 @@ class RemotePhonePlaybackTest {
             }
         }
         expect(Color.RED)
-        SystemClock.sleep(300)
+        // A Surface can already contain the correct pixels behind the connection
+        // card. Wait for Compose to commit the real video aspect and retire that
+        // card before touching the exact center of the device.
+        val cancel = context.getString(R.string.scrcpy_cancel)
+        compose.waitUntil(10_000) {
+            peer.assertHealthy()
+            val uncovered = compose.onAllNodesWithText(cancel).fetchSemanticsNodes().isEmpty()
+            var sized = false
+            instrumentation.runOnMainSync {
+                sized = view.isShown && view.height > 0 && kotlin.math.abs(view.width * 2 - view.height) <= 2
+            }
+            uncovered && sized
+        }
+        compose.waitForIdle()
+        Log.i("RemotePhoneProof", "Connection overlay gone, viewport=" + view.width + "x" + view.height)
         sendGesture(view, .75f, .25f)
         expect(Color.GREEN)
         sendGesture(view, .25f, .75f)

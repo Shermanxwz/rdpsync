@@ -80,6 +80,7 @@ import com.rdp.sync.scrcpy.player.ScrcpySessionController
 import com.rdp.sync.scrcpy.player.ScrcpyTelemetry
 import com.rdp.sync.scrcpy.protocol.ScrcpyAppInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -96,16 +97,17 @@ fun ScrcpySessionRoute(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember(context) { LocalScrcpyProfiles(context) }
-    val controller = remember(context) { ScrcpySessionController(context.applicationContext) }
+    val loaded = rememberPhoneRecord(profileId, onExit) { store.getById(profileId) } ?: return
+    val controller = remember(context, profileId) { ScrcpySessionController(context.applicationContext) }
     val state by controller.uiState.collectAsState()
 
-    var profile by remember { mutableStateOf<ScrcpyProfile?>(null) }
+    var profile by remember(loaded) { mutableStateOf(loaded) }
     var hudExpanded by remember { mutableStateOf(false) }
     var localKeyboardOpen by remember { mutableStateOf(false) }
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
     var showStats by remember { mutableStateOf(false) }
-    var scaleMode by remember { mutableStateOf(ScrcpyDisplayScaleMode.FIT) }
+    var scaleMode by remember(loaded) { mutableStateOf(loaded.displayScaleMode) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var surfaceViewRef by remember { mutableStateOf<SurfaceView?>(null) }
 
@@ -122,16 +124,30 @@ fun ScrcpySessionRoute(
         controller.clearRemoteInputFocus()
     }
 
+    var pendingSave by remember(profileId) { mutableStateOf<Job?>(null) }
+    fun changeProfile(change: (ScrcpyProfile) -> ScrcpyProfile) {
+        profile = change(profile)
+        val previous = pendingSave
+        pendingSave = scope.launch {
+            previous?.join()
+            try {
+                // A sync may have changed the credentials or removed this entry mid-session.
+                val saved = withContext(Dispatchers.IO) { store.updateProfile(profileId, change) }
+                if (saved == null) Toast.makeText(context, R.string.scrcpy_profile_missing, Toast.LENGTH_SHORT).show()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.scrcpy_profile_save_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun updateLocalImeTakeover(enabled: Boolean) {
         controller.setLocalImeTakeover(enabled)
         if (!enabled) {
             closeLocalKeyboard()
         }
-        profile?.let { p ->
-            val updated = p.copy(localImeTakeover = enabled)
-            profile = updated
-            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-        }
+        changeProfile { it.copy(localImeTakeover = enabled) }
     }
 
     // File manager sheet state
@@ -220,18 +236,11 @@ fun ScrcpySessionRoute(
         }
     }
 
-    LaunchedEffect(profileId) {
-        val loaded = withContext(Dispatchers.IO) { store.getById(profileId) }
-        if (loaded == null) {
-            onExit()
-            return@LaunchedEffect
-        }
-        profile = loaded
-        scaleMode = loaded.displayScaleMode
+    LaunchedEffect(controller) {
         controller.connect(loaded)
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(controller) {
         onDispose {
             directImeViewRef?.hideSoftKeyboard()
             controller.close()
@@ -371,10 +380,10 @@ fun ScrcpySessionRoute(
         // Connection / Error overlay
         if (state.phase != ScrcpyConnectionPhase.CONNECTED || !state.hasVideo) {
             ScrcpyConnectionOverlay(
-                deviceName = profile?.name.orEmpty(),
+                deviceName = profile.name,
                 phase = state.phase,
                 errorMessage = state.errorMessage,
-                onRetry = { profile?.let { controller.connect(it) } },
+                onRetry = { controller.connect(profile) },
                 onBack = {
                     controller.disconnect()
                     onExit()
@@ -387,7 +396,7 @@ fun ScrcpySessionRoute(
             ScrcpyMagneticHud(
                 expanded = hudExpanded,
                 onExpandedChange = { hudExpanded = it },
-                deviceName = state.deviceName.ifBlank { profile?.name.orEmpty() },
+                deviceName = state.deviceName.ifBlank { profile.name },
                 isCameraMode = state.isCameraMode,
                 isRecording = state.isRecording,
                 recordingSeconds = state.recordingSeconds,
@@ -458,11 +467,7 @@ fun ScrcpySessionRoute(
                             ScrcpyDisplayScaleMode.FIT
                         }
                         scaleMode = next
-                        profile?.let { p ->
-                            val updated = p.copy(displayScaleMode = next)
-                            profile = updated
-                            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-                        }
+                        changeProfile { it.copy(displayScaleMode = next) }
                     },
                     onToggleStats = { showStats = !showStats },
                     onDisconnect = {
@@ -474,12 +479,8 @@ fun ScrcpySessionRoute(
                     onZoomIn = { controller.cameraZoomIn() },
                     onZoomOut = { controller.cameraZoomOut() },
                     onSwitchToScreen = {
-                        profile?.let { p ->
-                            val updated = p.copy(videoSource = ScrcpyVideoSource.DISPLAY)
-                            profile = updated
-                            scope.launch(Dispatchers.IO) { store.saveProfile(updated) }
-                            controller.connect(updated)
-                        }
+                        changeProfile { it.copy(videoSource = ScrcpyVideoSource.DISPLAY) }
+                        controller.connect(profile)
                     },
                 ),
                 modifier = Modifier.fillMaxSize(),

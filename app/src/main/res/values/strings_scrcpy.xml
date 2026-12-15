@@ -186,6 +186,9 @@
     <string name="scrcpy_display_spec_short">Virtual display size</string>
     <string name="scrcpy_display_spec_format">Width × height / DPI, e.g. 1080x1920/320</string>
     <string name="scrcpy_profile_invalid">Check the addresses, ports and display size.</string>
+    <string name="scrcpy_profile_missing">This phone is no longer in the device list.</string>
+    <string name="scrcpy_profile_unavailable">Could not load this phone.</string>
+    <string name="scrcpy_profile_reload">Try again</string>
     <string name="scrcpy_profile_save_failed">Could not save changes. Try again.</string>
     <string name="scrcpy_camera_external">External</string>
     <string name="scrcpy_session_refresh_video">Refresh video</string>

@@ -38,6 +38,19 @@ def gesture(drag, enter=False):
     time.sleep(.04)
     assert user.GetForegroundWindow() == hwnd
     if enter:
+        # Start a right click on the phone and release in the WPF side margin.
+        # Both Android back events must survive loss of the normal hit target.
+        user.mouse_event(8, 0, 0, 0, 0)
+        try:
+            time.sleep(.04)
+            assert user.GetForegroundWindow() == hwnd
+            assert user.SetCursorPos(origin.x + 20, y)
+            time.sleep(.04)
+        finally:
+            user.mouse_event(16, 0, 0, 0, 0)
+        assert user.SetCursorPos(x, y)
+        time.sleep(.04)
+        assert user.GetForegroundWindow() == hwnd
         # Enqueue a physical Enter down/up while the remote display is held.
         user.keybd_event(0x0d, 0x1c, 0, 0)
         try:
@@ -137,7 +150,7 @@ def run_peer(listener, report):
         streams = {}
         video = control = None
         touch = bytearray()
-        drags, taps, path, keys = [], [], [], []
+        drags, taps, path, keys, back = [], [], [], [], []
         stat = bytearray()
 
         def send(code, client=0, buf=b""):
@@ -214,6 +227,12 @@ def run_peer(listener, report):
                     elif client == control:
                         touch.extend(data)
                         while touch:
+                            if touch[0] == 4:
+                                if len(touch) < 2:
+                                    break
+                                back.append(touch[1])
+                                del touch[:2]
+                                continue
                             if touch[0] == 0:
                                 if len(touch) < 14:
                                     break
@@ -243,6 +262,7 @@ def run_peer(listener, report):
                                     if len(drags) % 4 == 2:
                                         cycle = len(drags) // 4
                                         assert held[cycle].is_set()
+                                        assert back == [0, 1] * (cycle + 1), "Lost Back release outside image"
                                         assert keys == [0, 1] * (cycle + 1), "Lost Enter down/up while video was held"
                                         released[cycle].set()
                                 else:
@@ -258,10 +278,11 @@ def run_peer(listener, report):
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
-                      control_during_pause=sum(x.is_set() for x in released), enter_actions=keys)
+                      control_during_pause=sum(x.is_set() for x in released), enter_actions=keys, back_actions=back)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
         assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
+        assert keys == back == [0, 1] * CYCLES
         assert len(drags) == len(taps) == 4 * CYCLES
         assert [d[:2] for d in drags] == taps == [[480, 968], [480, 968], [816, 544], [480, 968]] * CYCLES
 

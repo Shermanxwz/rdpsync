@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -21,12 +22,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,6 +44,52 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** An entry may disappear between the last list refresh and a route being opened. */
+@Composable
+internal fun <T : Any> rememberPhoneRecord(
+    profileId: String?,
+    onBack: () -> Unit,
+    read: () -> T?,
+): T? {
+    var attempt by remember(profileId) { mutableIntStateOf(0) }
+    var record by remember(profileId, attempt) { mutableStateOf<T?>(null) }
+    var error by remember(profileId, attempt) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(profileId, attempt) {
+        try {
+            record = withContext(Dispatchers.IO) { read() }
+            if (record == null) error = R.string.scrcpy_profile_missing
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            error = R.string.scrcpy_profile_unavailable
+        }
+    }
+    if (record == null) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val message = error
+                if (message == null) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                } else {
+                    Text(stringResource(message), style = MaterialTheme.typography.bodyLarge)
+                    if (message == R.string.scrcpy_profile_unavailable) {
+                        Button(onClick = { attempt++ }) { Text(stringResource(R.string.scrcpy_profile_reload)) }
+                    }
+                }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+            }
+        }
+    }
+    return record
+}
 
 @Composable
 internal fun ScrcpyActionDock(label: String, onClick: () -> Unit, enabled: Boolean = true, icon: ImageVector? = null) {

@@ -28,6 +28,24 @@ import org.junit.runner.RunWith
 class SshProfilesUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private fun saveEditor() {
+        // A real IME is enabled on the same runner. The dialog moves as it
+        // opens, even after Compose itself is idle. Click once it has settled.
+        var previous: androidx.compose.ui.geometry.Rect? = null
+        var since = 0L
+        compose.waitUntil(8_000) {
+            val bounds = compose.onAllNodes(hasTestTag("ssh_save_host") and isEnabled())
+                .fetchSemanticsNodes().singleOrNull()?.boundsInWindow
+            val now = android.os.SystemClock.uptimeMillis()
+            if (previous != bounds) {
+                previous = bounds
+                since = now
+            }
+            bounds != null && !bounds.isEmpty && now - since >= 300
+        }
+        compose.onNodeWithTag("ssh_save_host").performClick()
+    }
+
     @Test fun localMetadataPersistsWhenReopeningItsRoute() {
         val name = "SSH UI fixture " + UUID.randomUUID().toString().take(8)
         fun label(id: Int) = compose.activity.getString(id)
@@ -43,7 +61,7 @@ class SshProfilesUiTest {
         compose.onNodeWithTag("ssh_host_name").performTextInput(name)
         compose.onNodeWithTag("ssh_host_address").performTextInput("fixture.invalid")
         compose.onNodeWithTag("ssh_host_username").performTextInput("fixture")
-        compose.onNodeWithTag("ssh_save_host").performClick()
+        saveEditor()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("ssh_status").fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("ssh_profiles_list").performScrollToNode(hasText(name))
         compose.onNodeWithText(name).assertExists()
@@ -90,7 +108,7 @@ class SshProfilesUiTest {
         compose.onNodeWithTag("ssh_host_username").performTextInput("fixture")
         val password = UUID.randomUUID().toString()
         compose.onNodeWithTag("ssh_host_password").performScrollTo().performTextInput(password)
-        compose.onNodeWithTag("ssh_save_host").performClick()
+        saveEditor()
         compose.waitUntil(10_000) { names() == listOf(name, other) }
         val id = UUID.fromString(store.list().single { it.name == other }.id)
         val credentials = LocalSshCredentialStore(compose.activity.applicationContext)
@@ -104,7 +122,7 @@ class SshProfilesUiTest {
         menuForOther()
         compose.onNodeWithText(label(R.string.ssh_hosts_edit)).performClick()
         compose.onNodeWithTag("ssh_host_group").performScrollTo().performTextInput("Lab")
-        compose.onNodeWithTag("ssh_save_host").performClick()
+        saveEditor()
         compose.waitUntil(10_000) { store.list().singleOrNull { it.name == other }?.group == "Lab" }
         compose.onNodeWithTag("ssh_profiles_list").performScrollToNode(hasText("Lab"))
         checkStoredPassword()

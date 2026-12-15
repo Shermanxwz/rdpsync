@@ -103,6 +103,8 @@ public sealed class ScrcpyTabHost : HostBase
     private int _lastViewportPxW;
     private int _lastViewportPxH;
     private bool _pointerDown;
+    private bool _backDown;
+    private readonly HashSet<int> _heldKeys = new();
     private int _lastMoveX = -1;
     private int _lastMoveY = -1;
     private bool _screenPowerOn = true;
@@ -415,13 +417,21 @@ public sealed class ScrcpyTabHost : HostBase
         // Input events
         _videoImage.MouseLeftButtonDown += OnVideoMouseDown;
         _videoImage.MouseMove += OnVideoMouseMove;
-        _videoImage.LostMouseCapture += (_, _) => FinishDrag();
+        _videoImage.LostMouseCapture += (_, _) =>
+        {
+            FinishDrag();
+            FinishBack();
+        };
+        IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            if (!IsKeyboardFocusWithin) ReleaseInput();
+        };
         _rootGrid.IsVisibleChanged += (_, _) =>
         {
             if (!_rootGrid.IsVisible)
             {
                 _virtualResizeTimer.Stop();
-                FinishDrag();
+                ReleaseInput();
             }
             else if (!_disposed && !_previewMode) _virtualResizeTimer.Start();
         };
@@ -498,6 +508,7 @@ public sealed class ScrcpyTabHost : HostBase
 
         Dispatcher.Invoke(() =>
         {
+            ReleaseInput();
             Status = ProtocolHostStatus.Connecting;
             _statusOverlay.Visibility = Visibility.Visible;
             _retryButton.Visibility = Visibility.Collapsed;
@@ -609,7 +620,7 @@ public sealed class ScrcpyTabHost : HostBase
                     break;
                 case ScrcpySessionState.Error:
                     Interlocked.Exchange(ref _pendingFrame, null);
-                    FinishDrag();
+                    ReleaseInput();
                     Status = ProtocolHostStatus.Disconnected;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _statusTitle.Text = "会话已中断";
@@ -618,7 +629,7 @@ public sealed class ScrcpyTabHost : HostBase
                     break;
                 case ScrcpySessionState.Disconnected:
                     Interlocked.Exchange(ref _pendingFrame, null);
-                    FinishDrag();
+                    ReleaseInput();
                     Status = ProtocolHostStatus.Disconnected;
                     break;
             }
@@ -818,8 +829,12 @@ public sealed class ScrcpyTabHost : HostBase
         return true;
     }
 
+    private bool CanControl => !_disposed && _controller.State == ScrcpySessionState.Connected &&
+                               _statusOverlay.Visibility != Visibility.Visible;
+
     private void OnVideoMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (!CanControl || _pointerDown) return;
         FocusOnMe();
         if (!TryMapToVideoCoords(e.GetPosition(_videoImage), out var x, out var y)) return;
         if (!_videoImage.CaptureMouse()) return;
@@ -861,7 +876,7 @@ public sealed class ScrcpyTabHost : HostBase
     {
         if (!_pointerDown) return;
         _pointerDown = false;
-        if (_videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
+        if (!_backDown && _videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
         if (_lastMoveX >= 0 && _lastMoveY >= 0 && _controller.State == ScrcpySessionState.Connected)
             _controller.SendTouch(ActionUp, MousePointerId, _lastMoveX, _lastMoveY,
                 _videoWidth, _videoHeight, pressure: 0f, actionButton: 1, buttons: 0);
@@ -891,15 +906,38 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnVideoRightButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (!CanControl || _backDown) return;
         FocusOnMe();
+        if (!_videoImage.CaptureMouse()) return;
+        _backDown = true;
         _controller.BackOrScreenOn(ActionDown);
         e.Handled = true;
     }
 
     private void OnVideoRightButtonUp(object sender, MouseButtonEventArgs e)
     {
-        _controller.BackOrScreenOn(ActionUp);
+        if (!_backDown) return;
+        FinishBack();
         e.Handled = true;
+    }
+
+    private void FinishBack()
+    {
+        if (!_backDown) return;
+        _backDown = false;
+        if (!_pointerDown && _videoImage.IsMouseCaptured) _videoImage.ReleaseMouseCapture();
+        if (_controller.State == ScrcpySessionState.Connected) _controller.BackOrScreenOn(ActionUp);
+    }
+
+    private void ReleaseInput()
+    {
+        FinishDrag();
+        FinishBack();
+        if (_controller.State == ScrcpySessionState.Connected)
+        {
+            foreach (var key in _heldKeys) _controller.SendKeycode(ActionUp, key);
+        }
+        _heldKeys.Clear();
     }
 
     private void OnVideoMiddleButtonDown(object sender, MouseButtonEventArgs e)
@@ -946,6 +984,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (!CanControl) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
 
         // Ctrl+V bidirectional clipboard paste
@@ -969,7 +1008,9 @@ public sealed class ScrcpyTabHost : HostBase
 
         if (TryMapSpecialKey(key, out var androidKey))
         {
-            _controller.SendKeycode(ActionDown, androidKey, e.IsRepeat ? 1 : 0, GetAndroidMetaState());
+            var first = _heldKeys.Add(androidKey);
+            if (first || e.IsRepeat)
+                _controller.SendKeycode(ActionDown, androidKey, first ? 0 : 1, GetAndroidMetaState());
             e.Handled = true;
         }
     }
@@ -977,7 +1018,7 @@ public sealed class ScrcpyTabHost : HostBase
     private void OnHostPreviewKeyUp(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (TryMapSpecialKey(key, out var androidKey))
+        if (TryMapSpecialKey(key, out var androidKey) && _heldKeys.Remove(androidKey))
         {
             _controller.SendKeycode(ActionUp, androidKey, 0, GetAndroidMetaState());
             e.Handled = true;
@@ -986,7 +1027,7 @@ public sealed class ScrcpyTabHost : HostBase
 
     private void OnHostTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.Text)) return;
+        if (!CanControl || string.IsNullOrEmpty(e.Text)) return;
         if (e.Text.Length == 1 && char.IsControl(e.Text[0])) return;
         try
         {

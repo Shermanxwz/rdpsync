@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
+import com.rdp.sync.scrcpy.player.ScrcpyConnectionPhase
 import com.rdp.sync.scrcpy.player.ScrcpySessionController
 import kotlin.math.hypot
 
@@ -56,6 +57,9 @@ internal class ScrcpyVideoSurface(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val state = controller.uiState.value
+        // Ignore taps through the connection card before the first image is ready.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            (state.phase != ScrcpyConnectionPhase.CONNECTED || !state.hasVideo)) return false
         val w = state.videoWidth.takeIf { it > 0 } ?: width.coerceAtLeast(1)
         val h = state.videoHeight.takeIf { it > 0 } ?: height.coerceAtLeast(1)
         val sx = w.toFloat() / width.coerceAtLeast(1)

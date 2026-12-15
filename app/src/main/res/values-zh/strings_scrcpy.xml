@@ -186,6 +186,9 @@
     <string name="scrcpy_display_spec_short">虚拟屏尺寸</string>
     <string name="scrcpy_display_spec_format">宽×高 / DPI，例如 1080x1920/320</string>
     <string name="scrcpy_profile_invalid">请检查主机地址、端口和屏幕尺寸。</string>
+    <string name="scrcpy_profile_missing">这台远程手机已从设备列表中移除。</string>
+    <string name="scrcpy_profile_unavailable">暂时无法读取远程手机配置。</string>
+    <string name="scrcpy_profile_reload">重新加载</string>
     <string name="scrcpy_profile_save_failed">保存失败，请重试。</string>
     <string name="scrcpy_camera_external">外接摄像头</string>
     <string name="scrcpy_session_refresh_video">刷新画面</string>

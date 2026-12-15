@@ -45,7 +45,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,19 +88,10 @@ fun ScrcpyEditRoute(
     val credStore = remember(context) { LocalScrcpyCredentialStore(context) }
     val sshStore = remember(context) { LocalSshProfiles(context) }
 
-    var existing by remember { mutableStateOf<ScrcpyProfile?>(null) }
-    var sshHosts by remember { mutableStateOf<List<SshProfileWire>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(profileId) {
-        withContext(Dispatchers.IO) {
-            existing = profileId?.let { store.getById(it) }
-            sshHosts = sshStore.list()
-        }
-        loaded = true
-    }
-
-    if (!loaded) return
+    val (existing, sshHosts) = rememberPhoneRecord(profileId, onBack) {
+        val profile = profileId?.let { store.getById(it) }
+        if (profileId != null && profile == null) null else profile to sshStore.list()
+    } ?: return
     var saving by remember { mutableStateOf(false) }
 
     ScrcpyEditScreen(
@@ -135,7 +125,7 @@ fun ScrcpyEditRoute(
         onDelete = if (existing != null) {
             {
                 scope.launch {
-                    withContext(Dispatchers.IO) { store.removeProfile(existing!!.id, credStore) }
+                    withContext(Dispatchers.IO) { store.removeProfile(existing.id, credStore) }
                     onDeleted()
                 }
             }
@@ -276,8 +266,8 @@ fun ScrcpyEditScreen(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "name") {
                     OutlinedTextField(
@@ -313,8 +303,8 @@ fun ScrcpyEditScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 val linkedName = when {
                                     standalone -> stringResource(R.string.scrcpy_field_standalone_ssh)
@@ -410,8 +400,8 @@ fun ScrcpyEditScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 HostAndPort(R.string.scrcpy_field_adb_host, adbHost, adbPort,
                                     { adbHost = it }, { adbPort = it })

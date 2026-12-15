@@ -38,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,13 +74,8 @@ fun ScrcpyDetailRoute(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember(context) { LocalScrcpyProfiles(context) }
-    var profile by remember { mutableStateOf<ScrcpyProfile?>(null) }
-
-    LaunchedEffect(profileId) {
-        profile = withContext(Dispatchers.IO) { store.getById(profileId) }
-    }
-
-    val current = profile ?: return
+    val loaded = rememberPhoneRecord(profileId, onBack) { store.getById(profileId) } ?: return
+    var profile by remember(loaded) { mutableStateOf(loaded) }
     var pending by remember(profileId) { mutableStateOf<Job?>(null) }
     var leaving by remember(profileId) { mutableStateOf(false) }
     var writeFailed by remember(profileId) { mutableStateOf(false) }
@@ -96,7 +90,7 @@ fun ScrcpyDetailRoute(
     }
     BackHandler { finish(onBack, allowUnsaved = true) }
     ScrcpyDetailScreen(
-        profile = current,
+        profile = profile,
         onBack = { finish(onBack, allowUnsaved = true) },
         onEdit = { finish(onEdit) },
         onConnect = { finish(onConnect) },
@@ -109,8 +103,11 @@ fun ScrcpyDetailRoute(
             pending = scope.launch {
                 previous?.join()
                 writeFailed = try {
-                    withContext(Dispatchers.IO) { store.saveProfile(updated) }
-                    false
+                    val saved = withContext(Dispatchers.IO) { store.updateProfile(profileId) { updated } }
+                    if (saved == null) {
+                        android.widget.Toast.makeText(context, R.string.scrcpy_profile_missing, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    saved == null
                 } catch (ex: java.util.concurrent.CancellationException) {
                     throw ex
                 } catch (_: Exception) {
