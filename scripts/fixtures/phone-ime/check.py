@@ -39,7 +39,8 @@ def expect(check, label, timeout=6):
             print("PASS", label, flush=True)
             return
         time.sleep(0.09)
-    print(adb("logcat", "-d", "-v", "brief", "-s", "AndroidRuntime:E", "*:S")[-1000:])
+    print([line for line in shell("dumpsys", "window", "windows").splitlines()
+           if "mCurrentFocus" in line or "mFocusedApp" in line][:4])
     print("Last events", re.findall(r"reason=(?:Unknown=\d+|[A-Z_]+)", shell("dumpsys", "input_method"))[-15:])
     raise AssertionError(f"{label}: {signals()[-20:]}")
 
@@ -56,16 +57,37 @@ def connect(port):
     raise AssertionError("No control handshake")
 
 
-def consume(video):
-    # Drain the in-memory test stream. Never save frames to disk.
+def packet(video, n):
+    # A timed socket can return short reads at any packet boundary.
+    data = bytearray()
+    while len(data) < n:
+        block = video.recv(min(65536, n - len(data)))
+        if not block:
+            raise EOFError("Video stream ended")
+        data.extend(block)
+    return data
+
+
+def consume(video, frame, stopped):
+    # Discard each payload in memory. A session header or codec configuration
+    # alone doesn't prove a live video stream.
     try:
-        while video.recv(65536):
-            pass
-    except OSError:
-        return
+        while True:
+            meta, size = struct.unpack(">QI", packet(video, 12))
+            if meta & (1 << 63):
+                continue  # new session (flags, width, height), no payload
+            if not 0 < size <= 16 * 1024 * 1024:
+                raise ValueError("Invalid video packet size")
+            packet(video, size)
+            if not meta & (1 << 62):
+                frame.set()
+    except (OSError, EOFError, ValueError):
+        stopped.set()
 
 
 def prepare_editor():
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
     print(shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor"))
     expect(lambda s: visible(s) == "visible=false", "editor ready", timeout=15)
     width, height = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]
@@ -74,13 +96,18 @@ def prepare_editor():
     # has bound its first input connection. Warm it before starting capture.
     until = time.monotonic() + 35
     while time.monotonic() < until and visible(signals()) != "visible=true":
+        focus = [line for line in shell("dumpsys", "window", "windows").splitlines() if "mCurrentFocus=" in line]
+        if focus and "org.rdpsync.fixture" not in focus[0]:
+            print("Restoring editor after emulator startup", focus[0])
+            shell("wm", "dismiss-keyguard")
+            shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor")
         shell("input", "tap", x, y)
         time.sleep(1.0)
     expect(lambda s: visible(s) == "visible=true", "initial keyboard visible")
     return x, y
 
 
-def exercise(link, size, point):
+def exercise(link, size, point, frame):
     x, y = point
     assert visible(signals()) == "visible=true", "Keyboard disappeared before takeover"
     # Configuration changes during emulator startup can recreate the activity
@@ -124,16 +151,20 @@ def exercise(link, size, point):
     time.sleep(0.9)
     assert visible(signals()) == "visible=true" and signals().count("destroyed") == destroyed, signals()
     print("PASS remote keyboard stayed visible and editor never closed")
+    frame.clear()
     link.sendall(b"\x71")
     expect(lambda s: visible(s) == "visible=false", "second takeover")
+    assert frame.wait(8), "No video frame after the final keyboard switch"
+    assert signals().count("destroyed") == destroyed, signals()
     print("IME transitions", signals()[-25:])
 
 
 print("Android API", shell("getprop", "ro.build.version.sdk"), flush=True)
 # Keep the disposable software-rendered display at a phone aspect ratio.
-# The test exercises both touch and video without taxing a cold 1080p compositor.
-shell("wm", "size", "480x854")
+# Use macroblock-aligned dimensions for the emulator's software AVC encoder.
+shell("wm", "size", "480x800")
 shell("wm", "density", "200")
+print(shell("df", "-h", "/data"))
 adb("install", "-t", "editor.apk")
 shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 adb("push", "server.jar", "/data/local/tmp/mirror-ci.jar")
@@ -144,25 +175,26 @@ with Path("server.log").open("w") as log:
                              "app_process", "/", "com.genymobile.scrcpy.Server", "5.1",
                              "scid=05486156", "log_level=debug", "tunnel_forward=true",
                              "control=true", "video=true", "audio=false", "power_on=false",
-                             "max_size=720", "max_fps=10", "video_bit_rate=1000000",
+                             "max_size=800", "max_fps=10", "video_bit_rate=1000000",
                              "clipboard_autosync=false", "send_device_meta=false", "cleanup=false"],
                             stdout=log, stderr=subprocess.STDOUT)
     try:
         with connect(port) as video, socket.create_connection(("127.0.0.1", int(port)), 4) as stream:
-            video.settimeout(20)
-            # v5.1 sends a codec ID and then a separate 12-byte session
-            # packet. A timed socket can return short reads at any boundary.
-            header = b""
-            while len(header) < 16:
-                block = video.recv(16 - len(header))
-                assert block, "Video ended before the session header"
-                header += block
-            codec, flags, width, height = struct.unpack(">4sIII", header)
+            video.settimeout(60)
+            codec, flags, width, height = struct.unpack(">4sIII", packet(video, 16))
             assert codec == b"h264" and flags & 0x80000000 and width > 0 and height > 0
             size = width, height
             print("Encoded display", size, flush=True)
-            threading.Thread(target=consume, args=(video,), daemon=True).start()
-            exercise(stream, size, point)
+            frame, stopped = threading.Event(), threading.Event()
+            threading.Thread(target=consume, args=(video, frame, stopped), daemon=True).start()
+            assert frame.wait(12), "No encoded video frame before keyboard takeover"
+            exercise(stream, size, point, frame)
+            assert not stopped.is_set() and proc.poll() is None, "Video ended during keyboard takeover"
+            print("PASS encoded frames before and after keyboard handoff")
+    except Exception:
+        print(adb("logcat", "-d", "-v", "brief", "-s", "AndroidRuntime:E", "MediaCodec:W",
+                  "CCodec:W", "CCodecBufferChannel:W", "Codec2Client:W", "*:S")[-3000:])
+        raise
     finally:
         adb("forward", "--remove", "tcp:" + port)
         try:
