@@ -6,6 +6,7 @@ import re
 import socket
 import struct
 import subprocess
+import threading
 import time
 from contextlib import closing
 from pathlib import Path
@@ -55,7 +56,16 @@ def connect(port):
     raise AssertionError("No control handshake")
 
 
-def exercise(link):
+def consume(video):
+    # Drain the in-memory test stream. Never save frames to disk.
+    try:
+        while video.recv(65536):
+            pass
+    except OSError:
+        return
+
+
+def exercise(link, size):
     print(shell("am", "start", "-W", "-n", "org.rdpsync.fixture/.Editor"))
     expect(lambda s: visible(s) == "visible=false", "editor ready")
     width, height = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]
@@ -71,15 +81,28 @@ def exercise(link):
     print("Input events", reasons[-6:])
     time.sleep(3.4)  # let the server observer go idle
     assert visible(signals()) == "visible=false", signals()
-    # Wake the control path with a Shift press and release.
-    for action in [0, 1]:
-        link.sendall(struct.pack(">BBIII", 0, action, 59, 0, 0))
     taps = signals().count("tap")
-    shell("input", "tap", x, y)
+    # Use the actual touch wire format on the real encoded display. A Shift
+    # event would itself generate visibility events on several IMEs.
+    with subprocess.Popen(["java", "-jar", "focus.jar"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as controller:
+        assert controller.stdout.readline().strip() == "ready"
+        w, h = size
+        for action in [0, 1]:
+            link.sendall(struct.pack(">BBqiiHHHII", 2, action, 0, w // 2, h // 3,
+                                     w, h, 0 if action else 65535, 0, 0))
+            if not action:
+                time.sleep(0.06)
+        try:
+            output = controller.communicate("tap\n", timeout=20)[0]
+        except subprocess.TimeoutExpired:
+            controller.kill()
+            raise
+        print(output, flush=True)
+        assert controller.returncode == 0
     expect(lambda s: s.count("tap") > taps, "tapped the original editor again")
     time.sleep(0.75)
     expect(lambda s: visible(s) == "visible=false", "controller input re-armed dismissal")
-    subprocess.run(["java", "-jar", "focus.jar"], check=True, timeout=15)
     for action in [0, 1]:
         link.sendall(struct.pack(">BBIII", 0, action, 29, 0, 0))
     expect(lambda s: "edited" in s, "same editor accepted a controller key")
@@ -104,12 +127,19 @@ with Path("server.log").open("w") as log:
     proc = subprocess.Popen(["adb", "-e", "shell", "CLASSPATH=/data/local/tmp/mirror-ci.jar",
                              "app_process", "/", "com.genymobile.scrcpy.Server", "5.1",
                              "scid=05486156", "log_level=debug", "tunnel_forward=true",
-                             "control=true", "video=false", "audio=false", "power_on=false",
+                             "control=true", "video=true", "audio=false", "power_on=false",
+                             "max_size=720", "max_fps=10", "video_bit_rate=1000000",
                              "clipboard_autosync=false", "send_device_meta=false", "cleanup=false"],
                             stdout=log, stderr=subprocess.STDOUT)
     try:
-        with connect(port) as stream:
-            exercise(stream)
+        with connect(port) as video, socket.create_connection(("127.0.0.1", int(port)), 4) as stream:
+            video.settimeout(20)
+            header = video.recv(12, socket.MSG_WAITALL)
+            assert header[:4] == b"h264"
+            size = struct.unpack(">II", header[4:])
+            print("Encoded display", size, flush=True)
+            threading.Thread(target=consume, args=(video,), daemon=True).start()
+            exercise(stream, size)
     finally:
         adb("forward", "--remove", "tcp:" + port)
         try:

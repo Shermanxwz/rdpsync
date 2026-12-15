@@ -2,19 +2,34 @@
 package com.rdp.sync.scrcpy.player
 
 /** Use the shipping metadata query and parser on the fixture's actual phone. */
-fun main() {
-    check(System.getenv("RUNNER_ENVIRONMENT") == "github-hosted")
+private fun query(): String {
     val process = ProcessBuilder("adb", "-e", "shell", ScrcpyEditorFocus.QUERY).start()
     val metadata = process.inputStream.bufferedReader().use { it.readText() }
     check(process.waitFor() == 0)
-    val editor = ScrcpyEditorFocus.sample(metadata, 2_500)
-    println("Editor signals $editor")
-    val shouldOpen = editor.shouldOpen(null, null, true)
-    if (!shouldOpen || !editor.canTakeOver(true)) {
-        // The fixture is synthetic. Limit diagnostics to the filtered metadata.
-        println(metadata.lines().take(12) + metadata.lines().takeLast(36))
-        error("Did not transfer the editor to the controller")
+    return metadata
+}
+
+fun main() {
+    check(System.getenv("RUNNER_ENVIRONMENT") == "github-hosted")
+    // Do not count the cold JVM or logcat startup as part of the tap.
+    val before = ScrcpyEditorFocus.sample(query(), 0)
+    println("ready")
+    check(readLine() == "tap")
+    var metadata = ""
+    val started = System.nanoTime()
+    for (delay in listOf(105L, 160L, 340L, 340L, 340L)) {
+        Thread.sleep(delay)
+        metadata = query()
+        val age = (System.nanoTime() - started) / 1_000_000L
+        val editor = ScrcpyEditorFocus.sample(metadata, (age + 85L).coerceAtMost(2_500L))
+        println("Editor signals $age ms $editor")
+        if (editor.shouldOpen(before, before.requestId, true) && editor.canTakeOver(true)) {
+            check(!editor.shouldOpen(editor, editor.requestId, true))
+            println("PASS controller recognized the tap exactly once")
+            return
+        }
     }
-    check(!editor.shouldOpen(editor, editor.requestId, true))
-    println("PASS controller recognized the tap exactly once")
+    // The fixture is synthetic. Limit diagnostics to the filtered metadata.
+    println(metadata.lines().take(12) + metadata.lines().takeLast(36))
+    error("Did not transfer the editor to the controller")
 }

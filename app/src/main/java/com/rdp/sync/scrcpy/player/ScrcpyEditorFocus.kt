@@ -14,7 +14,7 @@ internal object ScrcpyEditorFocus {
     private const val FLAGS = "mDecorViewVisible=(true|false)|mIsInputViewShown=(true|false)|" +
         "mInputShown=(true|false)|mShowRequested=(true|false)|mShowExplicitlyRequested=(true|false)|"
     private const val EVENTS = "mCurSeq=[0-9]+|m(Cur)?FocusedWindow([(][)])?=android.os.BinderProxy@[0-9a-fA-F]+|" +
-        "StartInput #[0-9]+|SoftInputShowHide(History)? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
+        "StartInput #[0-9]+|SoftInputShowHide(History)?(\\[[0-9]+\\])? #[0-9]+|time=[0-9-]+ [0-9:.]+|" +
         "reason=(Unknown=[0-9]+|[A-Z_]+)|inputType=0x[0-9a-fA-F]+"
     const val QUERY = PREFIX +
         "sed -E '/mImeTrackerService#History:/,\$ { /m(IsInputViewShown|DecorViewVisible)=/!d; }' | " +
@@ -38,6 +38,8 @@ internal object ScrcpyEditorFocus {
     private val connected = Regex("(?m)^mServedInputConnection=(?:[a-zA-Z0-9.]+[.])?(RemoteInputConnectionImpl|ControlledInputConnectionWrapper|InputConnectionWrapper)$")
     private val seq = Regex("mCurSeq=([0-9]+)")
     private val date = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    // Android 16 includes the user number in the history label.
+    private val historyLabel = Regex("""SoftInputShowHide(?:History)?(?:\[[0-9]+\])? #""")
     private val request = Regex("SoftInputShowHideHistory #([0-9]+)")
     private val show = Regex("""(?m)^reason=(SHOW_SOFT_INPUT|SHOW_SOFT_INPUT_BY_INSETS_API|SHOW_INSETS_API|SHOW_SOFT_INPUT_FROM_IME)$""")
 
@@ -130,7 +132,7 @@ internal object ScrcpyEditorFocus {
     }
 
     fun sample(metadata: String, ageLimitMs: Long, virtualDisplay: Boolean = false): Sample {
-        val raw = metadata.replace("\r", "").replace("SoftInputShowHide #", "SoftInputShowHideHistory #")
+        val raw = historyLabel.replace(metadata.replace("\r", ""), "SoftInputShowHideHistory #")
         val status = raw.substringBefore(TRACKER)
         val header = status.substringBefore("StartInput #").substringBefore("SoftInputShowHideHistory #")
         val start = status.substringBefore("SoftInputShowHideHistory #").substringAfterLast("StartInput #", "")
@@ -165,9 +167,20 @@ internal object ScrcpyEditorFocus {
                 }
                 index--
             }
-            // Insets and animation completion also follow an ordinary manual
-            // hide. Never use either as evidence of takeover on its own.
-            if (!recognized) index = history.lastIndex
+            // A second show can land *after* our hide, before the first
+            // animation finishes. Only join its trailing inset event when a
+            // controller dismissal immediately preceded that group of shows.
+            if (!recognized && index != history.lastIndex) {
+                var first = index
+                while (first > 0 && show.containsMatchIn(entry(first - 1))) first--
+                val prior = entry(first - 1)
+                val previousTime = instant(prior, "time=")
+                val priorHide = prior.lineSequence().any { it in mirrorHide || it == "reason=HIDE_SOFT_INPUT" }
+                if (!priorHide || previousTime == null || view != false ||
+                    Duration.between(previousTime, endTime).toMillis() !in 0L..650L) {
+                    index = history.lastIndex
+                }
+            }
         }
         val event = entry(index)
         val time = instant(event, "time=")
