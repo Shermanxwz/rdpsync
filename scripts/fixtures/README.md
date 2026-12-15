@@ -409,11 +409,22 @@ no timeout is relabelled as device acceptance or supported mounting.
 
 ### Finite product UI matrix
 
-`product-ui-emulator.yml` uses two standard hosted API35 emulators, no server:
-actual 320dp phone (five methods) and >=600dp expanded window (one method).
-The exact capture plan contains 78 after-only PNGs across English/Chinese,
-light/dark and large-text variants. It includes Shared Space, consent and status
-states; all semantic checks remain even when repetitive screenshots are omitted.
-The collector requires exact method counts, source/package/actual dimensions,
-unique planned PNG names and SHA-256 hashes. These synthetic UI renders do not
-claim network, provider consent, physical foldable hardware or drive negotiation.
+The `product-ui-emulator.yml` workflow runs a 320 dp phone and an expanded
+window of at least 600 dp on GitHub-hosted API 35 emulators. The capture plan
+covers 98 PNGs in English and Chinese, light and dark themes, and large text.
+The collector checks the exact method list, source, package, dimensions,
+unique planned filenames and hashes. The screenshots use synthetic profiles.
+
+Remote phone interaction runs separately on the same disposable emulators.
+The direct test launches a framework touch target on a real scrcpy virtual
+display and checks H.264 output via PixelCopy after touch, refresh and
+rotation. The tunneled test opens a saved profile through the app, then
+uses a loopback SSH server and the production ADB client. The test peer
+answers deployment and shell requests with fixed data and forwards video
+and control to scrcpy. The peer can hold video and delay ADB receipts.
+The local IME test checks the viewport, surface height and target position.
+
+Windows CI uses a packaged WPF window, an isolated SSH forward and a
+synthetic H.264 stream. The runner sends mouse and keyboard events to the
+foreground test window and checks the resulting Android control messages,
+display sizes and distinct images in the bound bitmap.

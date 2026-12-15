@@ -193,4 +193,5 @@
     <string name="scrcpy_phone_source">画面来源</string>
     <string name="scrcpy_ime_hide">收起键盘</string>
     <string name="scrcpy_waiting_ack">等待回执 %1$d ms</string>
+    <string name="scrcpy_clipboard_too_large">内容超出 256 KB 剪贴板上限，请分段粘贴。</string>
 </resources>

@@ -77,7 +77,7 @@ public sealed class ScrcpyControlWriter
     /// </summary>
     public bool InjectTextOrUnicode(string text, long? sequence = null)
     {
-        if (IsPurePrintableAscii(text))
+        if (CanInjectText(text))
         {
             InjectText(text);
             return false;
@@ -311,6 +311,12 @@ public sealed class ScrcpyControlWriter
     }
 
     private void Send(byte[] bytes) => WriteRawBatch(bytes, 0, bytes.Length);
+
+    public static bool CanInjectText(string text) =>
+        text.Length <= MaxInjectTextBytes && IsPurePrintableAscii(text);
+
+    public static bool FitsClipboard(string text) =>
+        text.Length <= MaxClipboardBytes && Encoding.UTF8.GetByteCount(text) <= MaxClipboardBytes;
 
     public static bool IsPurePrintableAscii(string text)
     {

@@ -9,12 +9,15 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -41,6 +44,9 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
     @Volatile var videoReads = 0
         private set
 
+    private val receipts = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "hosted-receipt").apply { isDaemon = true }
+    }
     private val server = launch("hosted-adb") {
         listener.accept().use { client ->
             socket = client
@@ -60,6 +66,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
             var videoId = 0
             var controlId = 0
             var syncId = 0
+            var lastDueMs = 0L
             val request = ByteArrayOutputStream()
             while (!stopped) {
                 val header = AdbProtocol.parseHeader(ByteArray(24).also { input.readFully(it) })
@@ -126,8 +133,21 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                     else -> error("Unexpected remote phone message $type")
                                 }
                             }
-                            // Emulate the remote ADB OKAY delay without holding the video socket.
-                            if (ackDelayMs > 0) Thread.sleep(ackDelayMs)
+                            // Delay OKAYs, not the reader. Pipelined packets must be
+                            // delivered in parallel with the preceding acknowledgement.
+                            val delay = ackDelayMs
+                            if (delay > 0) {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                lastDueMs = maxOf(now + delay, lastDueMs)
+                                receipts.schedule(Runnable {
+                                    try {
+                                        if (!stopped) send(AdbProtocol.A_OKAY, id)
+                                    } catch (error: IOException) {
+                                        if (!stopped) fault.compareAndSet(null, error)
+                                    }
+                                }, lastDueMs - now, TimeUnit.MILLISECONDS)
+                                continue
+                            }
                         } else if (id == syncId) {
                             request.write(bytes)
                         }
@@ -166,6 +186,7 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
 
     override fun close() {
         stopped = true
+        receipts.shutdownNow()
         videoResume.countDown()
         listener.close()
         socket?.close()

@@ -36,7 +36,6 @@ original_density=$(sed -n 's/^Override density: //p' "$OUT/original-wm-density.t
 [[ -z "$original_density" || "$original_density" =~ ^[0-9]+$ ]]
 collected=false
 phone_forward=""
-phone_reverse=""
 RDPSYNC_PHONE_FORWARD_PORT=""
 restore_configuration() {
   adb_owned shell wm size "${original_size:-reset}" &&
@@ -64,7 +63,6 @@ cleanup() {
     adb_owned forward --remove "tcp:$RDPSYNC_PHONE_FORWARD_PORT"
   fi
   if [[ -n "$phone_forward" ]]; then
-    if [[ -n "$phone_reverse" ]]; then adb_owned reverse --remove "tcp:$phone_reverse"; fi
     adb_owned forward --remove "tcp:$phone_forward"
     adb_owned shell rm -f /data/local/tmp/rdpsync-ci.jar
   fi
@@ -92,8 +90,6 @@ FILTER=""
 adb_owned push app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar /data/local/tmp/rdpsync-ci.jar
 phone_forward=$(adb_owned forward tcp:0 localabstract:scrcpy_06416400 | tr -d '\r')
 [[ "$phone_forward" =~ ^[0-9]+$ ]]
-phone_reverse=$(adb_owned reverse --no-rebind tcp:0 "tcp:$phone_forward" | tr -d '\r')
-[[ "$phone_reverse" =~ ^[0-9]+$ ]]
 RDPSYNC_PHONE_FORWARD_PORT=$(adb_owned forward tcp:0 tcp:27185 | tr -d '\r')
 [[ "$RDPSYNC_PHONE_FORWARD_PORT" =~ ^[0-9]+$ ]]
 export RDPSYNC_PHONE_FORWARD_PORT
@@ -103,7 +99,7 @@ FILTER+=",com.rdp.sync.SshProfilesUiTest#localMetadataPersistsWhenReopeningItsRo
 FILTER+=",com.rdp.sync.SshDeviceLoopbackTest#verifiedTerminalAndSftpWithDeviceKeystore"
 java --class-path "$RUNNER_TEMP/rdpsync-ssh-jars/*" windows/fixtures/ssh/WindowsSshFixture.java --emulator \
   ./gradlew --no-daemon -PnativeAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.disposableSsh=true -Pandroid.testInstrumentationRunnerArguments.disposableRemotePhone=true \
-  -Pandroid.testInstrumentationRunnerArguments.phoneServerPort="$phone_reverse" \
+  -Pandroid.testInstrumentationRunnerArguments.phoneServerPort="$phone_forward" \
   -Pandroid.testInstrumentationRunnerArguments.phoneForwardPort="$RDPSYNC_PHONE_FORWARD_PORT" \
   -Pandroid.testInstrumentationRunnerArguments.class="$FILTER" \
   -Pandroid.testInstrumentationRunnerArguments.sourceCommit="$(cat "$OUT/source-commit.txt")" \

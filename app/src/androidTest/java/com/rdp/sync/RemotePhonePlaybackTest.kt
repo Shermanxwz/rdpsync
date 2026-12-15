@@ -184,7 +184,7 @@ class RemotePhonePlaybackTest {
     private fun connectSocket() = Socket().apply {
         soTimeout = 10_000
         tcpNoDelay = true
-        connect(InetSocketAddress("127.0.0.1", fixturePort("phoneServerPort")), 2_000)
+        connect(InetSocketAddress(FIXTURE_HOST_LOOPBACK, fixturePort("phoneServerPort")), 2_000)
     }
 
     private fun waitForVideo(): Socket {
@@ -368,17 +368,28 @@ class RemotePhonePlaybackTest {
         // changes the expected pixel, so an old decoded frame cannot pass.
         val start = SystemClock.elapsedRealtime()
         val rounds = 30
+        val delays = ArrayList<Long>()
+        fun verifyResponse(color: Int) {
+            val releasedAt = SystemClock.elapsedRealtime()
+            expect(color)
+            delays.add(SystemClock.elapsedRealtime() - releasedAt)
+        }
         repeat(rounds) { index ->
             peer.ackDelayMs = if (index % 3 == 1) 105L else 80L
             sendGesture(view, .75f, .25f)
-            expect(Color.GREEN)
+            verifyResponse(Color.GREEN)
             sendGesture(view, .25f, .75f)
-            expect(Color.BLUE)
+            verifyResponse(Color.BLUE)
             sendGesture(view, .5f, .5f)
-            expect(Color.RED)
+            verifyResponse(Color.RED)
             peer.assertHealthy()
             assertEquals(13 + (index + 1) * 3, peer.gestures)
         }
+        delays.sort()
+        val p95 = delays[(delays.size * 95 + 99) / 100 - 1]
+        Log.i("RemotePhoneProof", "SSH release to expected PixelCopy (ms): " +
+            "count=" + delays.size + " median=" + delays[delays.size / 2] + " p95=$p95 max=" + delays.last())
+        assertTrue("Frequent slow UI responses, p95=$p95 ms", p95 < 2_000L)
         Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
             "recovered without reconnect. Touch packets=" + peer.touches +
             ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
@@ -387,7 +398,7 @@ class RemotePhonePlaybackTest {
     @Test fun sshDetailToLiveSessionSurvivesVideoPause() {
         requireFixture()
         val context = instrumentation.targetContext
-        val endpoint = SshEndpoint.of("127.0.0.1", fixturePort("phoneSshPort"))
+        val endpoint = SshEndpoint.of(FIXTURE_HOST_LOOPBACK, fixturePort("phoneSshPort"))
         val pins = LocalSshHostPins(context)
         val profiles = LocalScrcpyProfiles(context)
         val credentials = LocalScrcpyCredentialStore(context)
@@ -401,7 +412,7 @@ class RemotePhonePlaybackTest {
         )
         val (pin, login) = Socket().use { socket ->
             socket.soTimeout = 5_000
-            socket.connect(InetSocketAddress("127.0.0.1", fixturePort("loginTestPort")), 5_000)
+            socket.connect(InetSocketAddress(FIXTURE_HOST_LOOPBACK, fixturePort("loginTestPort")), 5_000)
             DataInputStream(socket.getInputStream()).use { it.readUTF() to it.readUTF().toByteArray() }
         }
         try {

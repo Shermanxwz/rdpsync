@@ -856,6 +856,7 @@ namespace _1RM.Service.SelfTest
                 Content = host
             };
             var rendered = new HashSet<int>();
+            var segments = new List<HashSet<int>>();
             var sizes = new List<int>();
             long first = 0;
             string? failure = null;
@@ -870,7 +871,7 @@ namespace _1RM.Service.SelfTest
                 await WaitUiSettledAsync(150);
                 var grid = (System.Windows.Controls.Grid)host.Content;
                 var image = grid.Children.OfType<System.Windows.Controls.Image>().Single();
-                var until = Environment.TickCount64 + 24_000;
+                var until = Environment.TickCount64 + 45_000;
                 host.Conn();
                 while (Environment.TickCount64 < until)
                 {
@@ -878,7 +879,11 @@ namespace _1RM.Service.SelfTest
                     if (Volatile.Read(ref failure) is { } error) throw new IOException(error);
                     if (image.Source is not WriteableBitmap bmp) continue;
                     if (first == 0) first = Environment.TickCount64;
-                    if (sizes.Count == 0 || sizes[^1] != bmp.PixelWidth) sizes.Add(bmp.PixelWidth);
+                    if (sizes.Count == 0 || sizes[^1] != bmp.PixelWidth)
+                    {
+                        sizes.Add(bmp.PixelWidth);
+                        segments.Add(new HashSet<int>());
+                    }
                     // Read from the bitmap actually bound to the WPF image, after UI presentation.
                     var rect = new Int32Rect(0, 0, bmp.PixelWidth, 120);
                     var pixels = new byte[rect.Width * rect.Height * 4];
@@ -887,15 +892,20 @@ namespace _1RM.Service.SelfTest
                     for (int i = 0; i < pixels.Length; i += 101)
                         hash = unchecked(hash * 31 + pixels[i]);
                     rendered.Add(hash);
-                    if (Environment.TickCount64 - first > 8_600) break;
+                    segments[^1].Add(hash);
+                    if (Environment.TickCount64 - first > 25_500) break;
                 }
                 CaptureWindowPng(window, Path.Combine(output, "25a-scrcpy-playback-dark.png"));
-                Ensure(sizes.SequenceEqual(new[] { 480, 816, 480 }), "Missing display change: " + string.Join(",", sizes));
+                Ensure(sizes.SequenceEqual(new[] { 480, 816, 480, 816, 480, 816, 480 }), "Missing display change: " + string.Join(",", sizes));
+                Ensure(segments.All(x => x.Count >= 6), "Missing WPF motion after a display change.");
+                var measuredAckMs = host.Controller.ControlRttMs;
+                Ensure(measuredAckMs >= 70 && measuredAckMs < 2000, $"Missing or late input receipt ({measuredAckMs} ms).");
                 Ensure(rendered.Count >= 32, $"Insufficient WPF motion ({rendered.Count} distinct images).");
                 return new JObject
                 {
                     ["step"] = "25a-remote-phone-playback", ["ok"] = true,
                     ["transport"] = "SSH", ["widths"] = new JArray(sizes), ["distinctImages"] = rendered.Count,
+                    ["controlRttMs"] = measuredAckMs, ["imagesPerOrientation"] = new JArray(segments.Select(x => x.Count)),
                 };
             }
             finally

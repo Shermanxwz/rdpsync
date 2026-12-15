@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import queue
 from pathlib import Path
 import socket
 import struct
@@ -13,6 +14,7 @@ import threading
 import time
 
 WINDOW = "RdpSync - hosted mobile display"
+CYCLES = 3
 SHA = b"7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
 
 
@@ -78,7 +80,7 @@ def stream_video(send, client, done, ready, held, released):
     groups = list(segments(data))
     assert len(groups) == 4
     send(b"WRTE", client, b"CI Phone".ljust(64, b"\0") + b"h264")
-    for index, frames in enumerate(groups):
+    for index, frames in enumerate(groups * CYCLES):
         batch = bytearray()
         count = 0
         start = time.monotonic()
@@ -92,11 +94,11 @@ def stream_video(send, client, done, ready, held, released):
                 batch.clear()
                 if count == 3:
                     ready[index].set()
-                if index == 1 and count == 12:
+                if index % 4 == 1 and count == 12:
                     # Keep the same SSH transport open. Release this burst only once the
                     # WPF client has sent the entire drag, including a translated UP.
-                    held.set()
-                    assert released.wait(4), "Control blocked by missing video"
+                    held[index // 4].set()
+                    assert released[index // 4].wait(4), "Control blocked by missing video"
                 time.sleep(max(0, start + count / 30 - time.monotonic()))
         assert count == 60 and not batch
     done.set()
@@ -105,10 +107,10 @@ def stream_video(send, client, done, ready, held, released):
 def drive_mouse(ready, held):
     for index, event in enumerate(ready):
         assert event.wait(8), "Missing H.264 session"
-        if index == 1:
-            assert held.wait(3)
+        if index % 4 == 1:
+            assert held[index // 4].wait(3)
         time.sleep(.78 if index == 0 else .48)
-        gesture(True, enter=index == 1)
+        gesture(True, enter=index % 4 == 1)
         gesture(False)
 
 
@@ -126,9 +128,10 @@ def run_peer(listener, report):
         peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         write = threading.Lock()
         done = threading.Event()
-        ready = [threading.Event() for _ in range(4)]
-        held = threading.Event()
-        released = threading.Event()
+        receipts = queue.Queue()
+        ready = [threading.Event() for _ in range(4 * CYCLES)]
+        held = [threading.Event() for _ in range(CYCLES)]
+        released = [threading.Event() for _ in range(CYCLES)]
         failures = []
         workers = []
         streams = {}
@@ -156,6 +159,16 @@ def run_peer(listener, report):
             t.start()
             workers.append(t)
 
+        def delayed_receipts():
+            while True:
+                request = receipts.get()
+                if request is None:
+                    return
+                due, client = request
+                time.sleep(max(0, due - time.monotonic()))
+                send(b"OKAY", client)
+
+        worker(delayed_receipts)
         try:
             while True:
                 code, client, _, size, _, _ = struct.unpack("<4s5I", read_exact(inp, 24))
@@ -187,7 +200,10 @@ def run_peer(listener, report):
                     else:
                         assert dest == b"sync:"
                 elif code == b"WRTE":
-                    send(b"OKAY", client)
+                    if client == control:
+                        receipts.put((time.monotonic() + .085, client))
+                    else:
+                        send(b"OKAY", client)
                     if streams[client] == b"sync:":
                         stat.extend(data)
                         if len(stat) >= 8 and len(stat) >= 8 + struct.unpack_from("<I", stat, 4)[0]:
@@ -203,7 +219,8 @@ def run_peer(listener, report):
                                     break
                                 _, action, keycode, repeat, meta = struct.unpack_from(">BBiii", touch)
                                 del touch[:14]
-                                assert held.is_set() and not released.is_set()
+                                cycle = len(keys) // 2
+                                assert held[cycle].is_set() and not released[cycle].is_set()
                                 assert (keycode, repeat, meta) == (66, 0, 0)
                                 keys.append(action)
                                 continue
@@ -223,9 +240,11 @@ def run_peer(listener, report):
                                 if len(path) > 2:
                                     assert path[0] - y / h > .25
                                     drags.append([w, h, len(path) + 1])
-                                    if len(drags) == 2 and held.is_set():
-                                        assert keys == [0, 1], "Lost Enter down/up while video was held"
-                                        released.set()
+                                    if len(drags) % 4 == 2:
+                                        cycle = len(drags) // 4
+                                        assert held[cycle].is_set()
+                                        assert keys == [0, 1] * (cycle + 1), "Lost Enter down/up while video was held"
+                                        released[cycle].set()
                                 else:
                                     taps.append([w, h])
                                 path.clear()
@@ -235,15 +254,16 @@ def run_peer(listener, report):
                     break
         except (EOFError, ConnectionResetError):
             pass
+        receipts.put(None)
         for t in workers:
             t.join(2)
         result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures,
-                      control_during_pause=released.is_set(), enter_actions=keys)
+                      control_during_pause=sum(x.is_set() for x in released), enter_actions=keys)
         print("WPF control capture", result, flush=True)
         report.write_text(json.dumps(result))
-        assert done.is_set() and released.is_set() and not failures and not path and not touch
-        assert len(drags) == 4 and len(taps) == 4
-        assert [d[:2] for d in drags] == taps == [[480, 968], [480, 968], [816, 544], [480, 968]]
+        assert done.is_set() and all(x.is_set() for x in released) and not failures and not path and not touch
+        assert len(drags) == len(taps) == 4 * CYCLES
+        assert [d[:2] for d in drags] == taps == [[480, 968], [480, 968], [816, 544], [480, 968]] * CYCLES
 
 
 def main():

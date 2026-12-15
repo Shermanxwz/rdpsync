@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.4 - 2026-12-15
+
+- Keep remote phone controls responsive under video backpressure. Recover missing decoder references in the same session and surface connection errors with a retry action.
+- Keep virtual displays open during automatic quality selection. Update the input geometry with decoded images and postpone window resizing during a drag.
+- Keep Android video dimensions stable when the local keyboard opens. Only pan for a covered input position.
+- Simplify remote phone setup, surface display choices and preserve exact custom video settings on Android and Windows.
+- Route long text through the clipboard protocol and report oversize pastes without interrupting playback.
+
+For the earlier remote phone releases see [1.6.0](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.0), [1.6.1](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.1), [1.6.2](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.2) and [1.6.3](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.3).
+
 ## 1.5.7 (Android) - 2026-12-14
 
 - Removed the static `1280 × 720` resolution pill and hardcoded `TLS · NLA` badge from Android home RDP cards so cards stay clean and uncluttered.

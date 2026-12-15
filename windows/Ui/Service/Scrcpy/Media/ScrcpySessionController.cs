@@ -46,7 +46,8 @@ public sealed class ScrcpySessionController : IDisposable
     private AdbHostBridgeClient? _usbBridge;
     private string? _usbSerial;
     private ScrcpyProtocolSession? _protocol;
-    private ScrcpyControlDispatcher? _controlDispatcher;
+    private volatile ScrcpyControlDispatcher? _controlDispatcher;
+    private int _touching;
     private MediaFoundationVideoDecoder? _videoDecoder;
     private ScrcpyAudioPlayer? _audioPlayer;
     private ScrcpyMp4Recorder? _recorder;
@@ -79,7 +80,6 @@ public sealed class ScrcpySessionController : IDisposable
     public bool UhidDegraded { get; private set; }
     public ScrcpyDeviceProbe? DeviceProbe => _deviceProbe;
     public ScrcpyAdaptiveDecision? AdaptiveDecision { get; private set; }
-    public long ControlRttMs => _controlDispatcher?.ControlRttMs ?? 0;
     public bool IsRecording => _recorder?.IsRecording ?? false;
     public bool IsMuted
     {
@@ -298,9 +298,10 @@ public sealed class ScrcpySessionController : IDisposable
             decoder.Initialize(session.VideoCodecId, awaitSession: true);
         }
 
+        _audioPlayer?.Dispose();
+        _audioPlayer = null;
         if (enableAudioPlayer && _protocol.HasAudio)
         {
-            _audioPlayer?.Dispose();
             _audioPlayer = new ScrcpyAudioPlayer();
             _audioPlayer.Start(_protocol.AudioCodecId);
         }
@@ -314,7 +315,7 @@ public sealed class ScrcpySessionController : IDisposable
         {
             _sessionCts = new CancellationTokenSource();
             // Recreating a virtual display drops its tasks. Only resize it in place.
-            if (!profile.NewDisplayEnabled && _baseProfile is { QualityPreset: ScrcpyQualityPreset.Auto, VideoSource: ScrcpyVideoSource.Display }
+            if (!profile.NewDisplayEnabled && !profile.AdaptiveResolution && _baseProfile is { QualityPreset: ScrcpyQualityPreset.Auto, VideoSource: ScrcpyVideoSource.Display }
                 && AdaptiveDecision is { IsAdaptiveApplied: true, TierCount: > 1 } ad)
             {
                 _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount);
@@ -472,7 +473,7 @@ public sealed class ScrcpySessionController : IDisposable
                 var decodeLatencyMs = _videoDecoder?.Telemetry.LastDecodeLatencyMs ?? 0.0;
 
                 var lastInteraction = Interlocked.Read(ref _lastUserInteractionTicks);
-                var interactiveActive = lastInteraction > 0
+                var interactiveActive = Volatile.Read(ref _touching) != 0 || lastInteraction > 0
                     && ((Stopwatch.GetTimestamp() - lastInteraction) * 1000.0 / Stopwatch.Frequency) < InteractiveActiveWindowMs;
                 var ladder = ScrcpyAdaptivePolicy.GetLadder(probe);
                 var currentTierMaxRtt = ladder[Math.Clamp(monitor.CurrentTierIndex, 0, ladder.Count - 1)].MaxControlRttMs;
@@ -505,80 +506,70 @@ public sealed class ScrcpySessionController : IDisposable
         if (Interlocked.CompareExchange(ref _hotRestartInProgress, 1, 0) != 0)
             return;
 
+        // Only a mirror can be retuned by replacing the server. Capture the
+        // current link under the gate, then do all blocking work off that gate.
         try
         {
             var effectiveProfile = nextAdaptive.EffectiveProfile;
-            if (effectiveProfile.AdaptiveResolution &&
-                effectiveProfile.VideoSource == ScrcpyVideoSource.Display &&
-                _clientViewportWidthPx > 0 &&
-                _clientViewportHeightPx > 0 &&
-                _deviceProbe is not null)
+            ScrcpyProtocolSession previous;
+            ScrcpyControlDispatcher? controls;
+            AdbClient? adb;
+            AdbHostBridgeClient? bridge;
+            string? serial;
+            lock (_gate)
             {
-                var tierMax = ScrcpyServerOptions.EffectiveMaxSize(effectiveProfile);
-                var plan = ScrcpyResolutionPlanner.Plan(
-                    _clientViewportWidthPx,
-                    _clientViewportHeightPx,
-                    _deviceProbe,
-                    tierMax,
-                    _deviceProbe.DisplayMetrics,
-                    useVirtualDisplay: true);
-                if (plan is not null)
-                {
-                    _lastAppliedResW = plan.Width;
-                    _lastAppliedResH = plan.Height;
-                    effectiveProfile = effectiveProfile with
-                    {
-                        NewDisplayEnabled = true,
-                        NewDisplaySpec = plan.Spec,
-                    };
-                }
+                if (_sessionCts?.Token != ct || ct.IsCancellationRequested || _protocol is null ||
+                    IsRecording || effectiveProfile.NewDisplayEnabled || effectiveProfile.AdaptiveResolution) return;
+                adb = _adbClient;
+                bridge = _usbBridge;
+                serial = _usbSerial;
+                _streamCts?.Cancel();
+                previous = _protocol;
+                _protocol = null;
+                controls = _controlDispatcher;
+                _controlDispatcher = null;
             }
-            else if (effectiveProfile.NewDisplayEnabled && _lastAppliedResW > 0 && _lastAppliedResH > 0)
+            controls?.Dispose();
+            previous.Dispose();
+            ct.ThrowIfCancellationRequested();
+            var launch = BuildLaunchProfile(effectiveProfile, _enableAudioPlayer);
+            ScrcpyProtocolSession next;
+            if (adb is not null)
             {
-                var dpi = _deviceProbe?.DisplayMetrics?.EffectiveDpi ?? 320;
-                effectiveProfile = effectiveProfile with
-                {
-                    NewDisplayEnabled = true,
-                    NewDisplaySpec = $"{_lastAppliedResW}x{_lastAppliedResH}/{dpi}",
-                };
-            }
-
-            var launchProfile = BuildLaunchProfile(effectiveProfile, _enableAudioPlayer);
-
-            // Stop only the active scrcpy-server stream; keep SSH/ADB transport alive (zero reconnect overlay)
-            _streamCts?.Cancel();
-            _controlDispatcher?.Dispose();
-            _controlDispatcher = null;
-            try { _protocol?.Dispose(); } catch { }
-            _protocol = null;
-
-            if (_adbClient is not null)
-            {
-                _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true), ct)
+                next = await Task.Run(() => ScrcpyProtocolSession.Start(adb, launch, controlEnabled: true), ct)
                     .ConfigureAwait(false);
             }
-            else if (_usbBridge is not null && !string.IsNullOrWhiteSpace(_usbSerial))
+            else if (bridge is not null && !string.IsNullOrWhiteSpace(serial))
             {
-                _protocol = await Task.Run(
-                    () => ScrcpyProtocolSession.StartUsb(_usbBridge, _usbSerial, launchProfile, controlEnabled: true, ct: ct),
-                    ct).ConfigureAwait(false);
+                next = await Task.Run(() => ScrcpyProtocolSession.StartUsb(bridge, serial, launch, controlEnabled: true, ct: ct), ct)
+                    .ConfigureAwait(false);
             }
-            else
+            else throw new IOException("ADB 连接已关闭。");
+
+            lock (_gate)
             {
-                return;
+                if (_sessionCts?.Token == ct && !ct.IsCancellationRequested)
+                {
+                    _protocol = next;
+                    AdaptiveDecision = nextAdaptive;
+                    _activeEffectiveProfile = effectiveProfile;
+                    StartMediaAndLoops(effectiveProfile, _enableVideoDecoder, _enableAudioPlayer, isHotRestart: true);
+                    var arrow = action == AdaptiveActionKind.Downgrade ? "↓ 降档保流畅" : "↑ 升档提画质";
+                    NoticeRaised?.Invoke($"{arrow} · {nextAdaptive.NoticeText}");
+                    return;
+                }
             }
-
-            AdaptiveDecision = nextAdaptive;
-            _activeEffectiveProfile = effectiveProfile;
-            StartMediaAndLoops(effectiveProfile, _enableVideoDecoder, _enableAudioPlayer, isHotRestart: true);
-
-            var arrow = action == AdaptiveActionKind.Downgrade ? "↓ 降档保流畅" : "↑ 升档提画质";
-            NoticeRaised?.Invoke($"{arrow} · {nextAdaptive.NoticeText}");
+            // A user close or reconnect superseded this start while it was awaiting ADB.
+            next.Dispose();
         }
-        catch (OperationCanceledException) { }
-        catch
+        catch (Exception ex)
         {
-            // If hot-restart fails, leave error handling to session state
+            lock (_gate)
+            {
+                if (_sessionCts?.Token != ct || ct.IsCancellationRequested) return;
+                Disconnect();
+                SetState(ScrcpySessionState.Error, $"画质切换失败，点击重新连接。{ex.Message}");
+            }
         }
         finally
         {
@@ -668,31 +659,21 @@ public sealed class ScrcpySessionController : IDisposable
 
     // --- Non-blocking single-thread FIFO coalescing control methods ---
 
-    private void DispatchControl(byte[] payload)
-    {
-        var dispatcher = _controlDispatcher;
-        if (dispatcher is not null)
-        {
-            dispatcher.EnqueueControl(payload);
-            return;
-        }
-        _protocol?.ControlWriter?.WriteRawBatch(payload, 0, payload.Length);
-    }
+    // A missing dispatcher means the session has been retired or is still
+    // starting. Never synchronously write to the tunnel on the WPF thread.
+    private void DispatchControl(byte[] payload) => _controlDispatcher?.EnqueueControl(payload);
 
     public void SendTouch(int action, long pointerId, int x, int y, int width, int height, float pressure = 1f, int actionButton = 0, int buttons = 0)
     {
-        MarkUserInteraction();
-        var payload = ScrcpyControlWriter.EncodeInjectTouchEvent(action, pointerId, x, y, width, height, pressure, actionButton, buttons);
         var dispatcher = _controlDispatcher;
-        if (dispatcher is not null)
-        {
-            if (action == ActionMove)
-                dispatcher.EnqueueTouchMove(pointerId, payload);
-            else
-                dispatcher.EnqueueControl(payload);
-            return;
-        }
-        _protocol?.ControlWriter?.WriteRawBatch(payload, 0, payload.Length);
+        if (dispatcher is null) return;
+        MarkUserInteraction();
+        if (action != ActionMove) Volatile.Write(ref _touching, action == 0 ? 1 : 0);
+        var payload = ScrcpyControlWriter.EncodeInjectTouchEvent(action, pointerId, x, y, width, height, pressure, actionButton, buttons);
+        if (action == ActionMove)
+            dispatcher.EnqueueTouchMove(pointerId, payload);
+        else
+            dispatcher.EnqueueControl(payload);
     }
 
     public void SendScroll(int x, int y, int width, int height, float hScroll, float vScroll, int buttons = 0)
@@ -709,18 +690,27 @@ public sealed class ScrcpySessionController : IDisposable
 
     public bool SendTextOrUnicode(string text)
     {
-        if (ScrcpyControlWriter.IsPurePrintableAscii(text))
+        MarkUserInteraction();
+        if (ScrcpyControlWriter.CanInjectText(text))
         {
             DispatchControl(ScrcpyControlWriter.EncodeInjectText(text));
             return false;
         }
         var seq = _protocol?.ControlWriter?.NextClipboardSequence() ?? DateTime.UtcNow.Ticks;
-        DispatchControl(ScrcpyControlWriter.EncodeSetClipboard(seq, text, paste: true));
+        SetClipboard(seq, text, paste: true);
         return true;
     }
 
-    public void SetClipboard(long sequence, string text, bool paste = false) =>
+    public void SetClipboard(long sequence, string text, bool paste = false)
+    {
+        if (!ScrcpyControlWriter.FitsClipboard(text))
+        {
+            if (paste) NoticeRaised?.Invoke("内容超出 256 KB 剪贴板上限，请分段粘贴。");
+            return;
+        }
+        if (paste) MarkUserInteraction();
         DispatchControl(ScrcpyControlWriter.EncodeSetClipboard(sequence, text, paste));
+    }
 
     public void ResizeDisplay(int width, int height) =>
         DispatchControl(ScrcpyControlWriter.EncodeResizeDisplay(width, height));
@@ -892,6 +882,8 @@ public sealed class ScrcpySessionController : IDisposable
             keyPair = _keyPair;
             _keyPair = null;
             _adaptiveMonitor = null;
+            Volatile.Write(ref _touching, 0);
+            Interlocked.Exchange(ref _lastUserInteractionTicks, 0L);
             _lastAppliedResW = 0;
             _lastAppliedResH = 0;
         }

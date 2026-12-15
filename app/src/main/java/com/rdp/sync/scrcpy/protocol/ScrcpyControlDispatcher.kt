@@ -171,8 +171,7 @@ class ScrcpyControlDispatcher(
 
     fun enqueueTextOrUnicode(text: String, sequence: Long = System.nanoTime()): Boolean {
         if (text.isEmpty()) return false
-        val asciiOnly = text.all { it.code in 0x20..0x7E }
-        return if (asciiOnly) {
+        return if (ScrcpyControlWriter.canInjectText(text)) {
             enqueueText(text)
             false
         } else {

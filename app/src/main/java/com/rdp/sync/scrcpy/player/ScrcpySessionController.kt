@@ -41,6 +41,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyAppInfo
 import com.rdp.sync.scrcpy.protocol.ScrcpyCameraInfo
 import com.rdp.sync.scrcpy.protocol.ScrcpyCodecIds
 import com.rdp.sync.scrcpy.protocol.ScrcpyControlDispatcher
+import com.rdp.sync.scrcpy.protocol.ScrcpyControlWriter
 import com.rdp.sync.scrcpy.protocol.ScrcpyDeviceMessage
 import com.rdp.sync.scrcpy.protocol.ScrcpyDeviceProbe
 import com.rdp.sync.scrcpy.protocol.ScrcpyInfoParsers
@@ -173,13 +174,13 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         val profile = activeProfile ?: return@OnPrimaryClipChangedListener
         if (!profile.clipboardAutosync) return@OnPrimaryClipChangedListener
-        val text = clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()
-            ?.takeIf { it.isNotEmpty() } ?: return@OnPrimaryClipChangedListener
+        val text = localText() ?: return@OnPrimaryClipChangedListener
+        if (!ScrcpyControlWriter.fitsClipboard(text)) return@OnPrimaryClipChangedListener
         synchronized(clipboardLock) {
             if (text == lastRemoteClipboard) return@OnPrimaryClipChangedListener
         }
         controlDispatcher?.enqueueSetClipboard(
-            sequence = System.currentTimeMillis(),
+            sequence = System.nanoTime(),
             text = text,
             paste = false,
         )
@@ -357,15 +358,18 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 // A tier restart destroys new_display and its apps. Keep that display alive,
                 // using live RESIZE_DISPLAY only for genuine viewport changes.
                 if (!current() || protocolSession !== session) return@launch
-                if (!launchProfile.newDisplayEnabled && adaptiveDecision != null &&
+                if (!launchProfile.newDisplayEnabled && !launchProfile.adaptiveResolution && adaptiveDecision != null &&
                     adaptiveDecision.ladder.size > 1 && probe != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
                         initialTierIndex = adaptiveDecision.tierIndex,
                         initialNowMs = SystemClock.elapsedRealtime(),
                     )
-                    runtimeMonitor = monitor
-                    startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor)
+                    synchronized(this@ScrcpySessionController) {
+                        if (!current() || protocolSession !== session) return@launch
+                        runtimeMonitor = monitor
+                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor)
+                    }
                 }
 
             } catch (ex: Exception) {
@@ -542,7 +546,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 val frames = windowFramesRendered.getAndSet(0)
                 val maxInterval = windowMaxFrameIntervalMs.getAndSet(0L)
                 val renderedFps = (frames * 1000L / ScrcpyRuntimeAdaptiveMonitor.EVAL_INTERVAL_MS).toInt()
-                val isInteractive = (nowMs - lastUserInteractionMs.get()) <= INTERACTIVE_ACTIVE_WINDOW_MS
+                val isInteractive = touching.get() != 0 ||
+                    (nowMs - lastUserInteractionMs.get()) <= INTERACTIVE_ACTIVE_WINDOW_MS
                 val stream = protocolSession?.controlStream ?: continue
                 if (stream !== lastStream) {
                     lastStream = stream
@@ -571,32 +576,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         ladder = ladder,
                         rttOverrideMs = ctrlRtt.takeIf { it > 0L },
                     )
-                    latestDecision = newDecision
-                    var nextLaunch = newDecision.effectiveProfile
-
-                    // Keep native new_display + flex_display aligned with the new tier's maxSize (zero wm overrides)
-                    if (baseProfile.adaptiveResolution &&
-                        clientViewportWidthPx > 0 &&
-                        clientViewportHeightPx > 0
-                    ) {
-                        val planned = ScrcpyResolutionPlanner.plan(
-                            clientWidthPx = clientViewportWidthPx,
-                            clientHeightPx = clientViewportHeightPx,
-                            isSoftwareOnly = probe.isSoftwareOnly,
-                            cpuCores = probe.cpuCount,
-                            tierMaxSize = ScrcpyServerOptions.effectiveMaxSize(nextLaunch),
-                            physMetrics = probe.displayMetrics,
-                        )
-                        if (planned != null) {
-                            lastPlannedResolution = planned
-                            nextLaunch = nextLaunch.copy(
-                                newDisplayEnabled = true,
-                                newDisplaySpec = planned.toNewDisplaySpec(),
-                            )
-                        }
-                    }
-
-                    hotRestartStream(baseProfile, nextLaunch, probe, newDecision.summaryLabel)
+                    hotRestartStream(baseProfile, newDecision, probe, monitor)
                 }
             }
         }
@@ -626,54 +606,54 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
-    /**
-     * Seamlessly restarts `ScrcpyProtocolSession` (~350ms) reusing the existing SSH tunnel and `AdbClient`,
-     * without showing a full-screen reconnect overlay or dropping the active Surface.
-     */
+    /** Reuse the same SSH/ADB link only for a mirror, never recreate a virtual display. */
     private suspend fun hotRestartStream(
         baseProfile: ScrcpyProfile,
-        launchProfile: ScrcpyProfile,
-        probe: ScrcpyDeviceProbe?,
-        summaryLabel: String?,
+        decision: ScrcpyAdaptiveDecision,
+        probe: ScrcpyDeviceProbe,
+        monitor: ScrcpyRuntimeAdaptiveMonitor,
     ) {
         streamRestartMutex.withLock {
+            val launchProfile = decision.effectiveProfile
             val client = adbClient ?: return@withLock
-            if (closed.get()) return@withLock
-            isHotRestarting.set(true)
-            try {
-                // Cancel old stream reader jobs and close old protocol/dispatcher/audio without touching ADB/SSH
+            val retired = synchronized(this) {
+                if (closed.get() || client !== adbClient || runtimeMonitor !== monitor || recorder != null ||
+                    launchProfile.newDisplayEnabled || launchProfile.adaptiveResolution) return@withLock
+                isHotRestarting.set(true)
+                latestDecision = decision
+                cancelInputProbe()
                 synchronized(streamLoopJobs) {
                     streamLoopJobs.forEach { it.cancel() }
                     streamLoopJobs.clear()
                 }
-                runCatching { controlDispatcher?.close() }
+                val resources = listOfNotNull<AutoCloseable>(controlDispatcher, audioPlayer, videoDecoder, protocolSession)
                 controlDispatcher = null
-                runCatching { audioPlayer?.close() }
                 audioPlayer = null
-                runCatching { videoDecoder?.close() }
                 videoDecoder = null
-                runCatching { protocolSession?.close() }
                 protocolSession = null
                 imeUhidKeyboardRegistered = false
-
+                touching.set(0)
                 currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
                 windowFramesRendered.set(0)
                 windowMaxFrameIntervalMs.set(0L)
                 lastFrameRenderedMs.set(0L)
-
+                resources
+            }
+            try {
+                retired.forEach { item -> runCatching { item.close() } }
+                if (client !== adbClient || runtimeMonitor !== monitor) return@withLock
                 startProtocolAndPipelines(
                     client = client,
                     baseProfile = baseProfile,
                     launchProfile = launchProfile,
                     probe = probe,
-                    summaryLabel = summaryLabel,
+                    summaryLabel = decision.summaryLabel,
                 )
             } catch (ex: Exception) {
-                if (!closed.get()) {
-                    _uiState.value = _uiState.value.copy(
-                        phase = ScrcpyConnectionPhase.DISCONNECTED,
-                        errorMessage = ex.message,
-                    )
+                scope.launch(Dispatchers.Main) {
+                    if (closed.get() || client !== adbClient || runtimeMonitor !== monitor) return@launch
+                    disconnect()
+                    _uiState.update { it.copy(phase = ScrcpyConnectionPhase.ERROR, errorMessage = ex.message) }
                 }
             } finally {
                 isHotRestarting.set(false)
@@ -778,6 +758,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         if (msg is ScrcpyDeviceMessage.Clipboard) {
                             synchronized(clipboardLock) { lastRemoteClipboard = msg.text }
                             withContext(Dispatchers.Main) {
+                                if (!isActive || protocolSession !== session) return@withContext
                                 runCatching {
                                     clipboardManager?.setPrimaryClip(ClipData.newPlainText("RdpSync", msg.text))
                                 }
@@ -887,14 +868,25 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         if (text.isEmpty()) return
         val dispatcher = controlDispatcher ?: return
         lastUserInteractionMs.set(SystemClock.elapsedRealtime())
+        if (!ScrcpyControlWriter.fitsClipboard(text)) {
+            scope.launch(Dispatchers.Main) {
+                android.widget.Toast.makeText(appContext, com.rdp.sync.R.string.scrcpy_clipboard_too_large,
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         dispatcher.enqueueTextOrUnicode(text)
     }
 
+    // Only read actual text. Coercing a content URI on the input thread may
+    // synchronously open an entire file from a clipboard provider.
+    private fun localText(): String? = runCatching {
+        clipboardManager?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.text?.toString()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     fun pasteLocalClipboardToRemote() {
-        val text = runCatching {
-            clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
-        sendTextOrUnicode(text)
+        localText()?.let(::sendTextOrUnicode)
     }
 
     @Synchronized fun setLocalImeTakeover(enabled: Boolean) {
@@ -1186,6 +1178,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         connectionJob = null
         activeProfile = null
         lastTapProbeAtMs = 0L
+        lastRemoteClipboard = null
         tapProbeJob?.cancel()
         tapProbeJob = null
         adaptiveMonitorJob?.cancel()

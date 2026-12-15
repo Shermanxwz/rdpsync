@@ -13,6 +13,26 @@ namespace RdpSync.Tests;
 public sealed class ScrcpyProtocolV51Tests
 {
     [TestMethod]
+    public void LargerTextUsesOnePasteAndClipboardAccountsForUtf8Bytes()
+    {
+        using var memory = new MemoryStream();
+        var writer = new ScrcpyControlWriter(memory);
+        var shortText = new string('a', ScrcpyControlWriter.MaxInjectTextBytes);
+        Assert.IsFalse(writer.InjectTextOrUnicode(shortText));
+        Assert.AreEqual(ScrcpyControlWriter.TypeInjectText, memory.ToArray()[0]);
+        memory.SetLength(0);
+        var longText = shortText + "Z";
+        Assert.IsTrue(writer.InjectTextOrUnicode(longText));
+        var paste = memory.ToArray();
+        Assert.AreEqual(ScrcpyControlWriter.TypeSetClipboard, paste[0]);
+        Assert.AreEqual((byte)1, paste[9]);
+        Assert.AreEqual(longText, Encoding.UTF8.GetString(paste, 14, paste.Length - 14));
+        var boundary = "中😊" + new string('a', ScrcpyControlWriter.MaxClipboardBytes - 7);
+        Assert.IsTrue(ScrcpyControlWriter.FitsClipboard(boundary));
+        Assert.IsFalse(ScrcpyControlWriter.FitsClipboard(boundary + "a"));
+    }
+
+    [TestMethod]
     public void ServerOptions_CameraModeKeepsControlTrue()
     {
         var profile = new ScrcpyProfile

@@ -76,6 +76,28 @@ class ScrcpyProtocolV51Test {
     }
 
     @Test
+    fun longerTextUsesOnePasteAndClipboardAccountsForUtf8Bytes() {
+        val out = ByteArrayOutputStream()
+        val writer = ScrcpyControlWriter(out)
+        val short = "a".repeat(ScrcpyControlWriter.MAX_INJECT_TEXT_BYTES)
+        assertFalse(writer.injectTextOrUnicode(short))
+        assertEquals(ScrcpyControlWriter.TYPE_INJECT_TEXT, out.toByteArray()[0])
+        out.reset()
+        val long = short + "Z"
+        ScrcpyControlDispatcher(writer).use { dispatch ->
+            assertTrue(dispatch.enqueueTextOrUnicode(long))
+            assertTrue(dispatch.flush())
+        }
+        val paste = out.toByteArray()
+        assertEquals(ScrcpyControlWriter.TYPE_SET_CLIPBOARD, paste[0])
+        assertEquals(1, paste[9].toInt())
+        assertEquals(long, paste.decodeToString(14))
+        val boundary = "中😊" + "a".repeat(ScrcpyControlWriter.MAX_CLIPBOARD_BYTES - 7)
+        assertTrue(ScrcpyControlWriter.fitsClipboard(boundary))
+        assertFalse(ScrcpyControlWriter.fitsClipboard(boundary + "a"))
+    }
+
+    @Test
     fun controlWriterEncodesAll22TypesAndRoutesUnicodeToClipboard() {
         val out = ByteArrayOutputStream()
         val writer = ScrcpyControlWriter(out)

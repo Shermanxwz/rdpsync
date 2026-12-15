@@ -2,15 +2,30 @@
 
 # RdpSync（Android & Windows 跨端远程桌面与 SSH 工作台）
 
-**RdpSync** 是一款开源、跨平台的原生远程运维工作台，将 **原生 RDP 远程桌面**、**现代 SSH 终端**、**全功能 SFTP 文件管理** 与 **私有 HTTPS WebDAV 跨端同步** 融为一体，覆盖 **Android** 与 **Windows** 双端——零云端绑定、零遥测、零广告。
+**RdpSync** 是一款开源、跨平台的原生远程运维工作台，将 **原生 RDP 远程桌面**、**远程手机**、**现代 SSH 终端**、**全功能 SFTP 文件管理** 与 **私有 HTTPS WebDAV 跨端同步** 融为一体，覆盖 **Android** 与 **Windows** 双端——零云端绑定、零遥测、零广告。
 
-- **最新版本下载**：前往 [GitHub Releases](https://github.com/Shermanxwz/rdpsync/releases) 获取正式签名 Android APK（`v1.5.7`）与 Windows 便携桌面包（`v1.5.6`）。
+从 [最新发行版](https://github.com/Shermanxwz/rdpsync/releases/latest) 下载签名 Android APK 或 Windows x64 便携包。
+
 - **双端统一品牌视觉**：Windows 桌面端与 Android 自适应/单色图标 1:1 统一采用翡翠青绿 + 曜石黑屏 + 薄荷绿 `>_` 极简图标（`assets/rdpsync_icon.svg`）。
 - **双端开源许可**：Android 客户端采用 [MIT](LICENSE) 许可，Windows 客户端采用 [GPL-3.0](windows/LICENSE) 许可；第三方原生组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
 ## 核心功能
+
+### 远程手机
+
+通过 SSH 隧道、TCP 或 USB 连接 Android 设备。两端都使用内置的 scrcpy 5.1。选择 SSH 隧道时，可直接关联已保存的主机。ADB 地址和端口从该 SSH 主机的角度填写。
+
+| 你想做什么 | 显示方式 |
+| --- | --- |
+| 继续操作手机上已经打开的应用 | 镜像原屏 |
+| 在独立屏幕打开应用，并随本机窗口调整尺寸 | 适配本机窗口 |
+| 给独立屏幕指定分辨率和密度 | 自定义虚拟屏 |
+
+新建设备默认使用智能自适应。需要固定帧率或码率时，在 Android 设备详情中展开「清晰度」，或在 Windows 编辑窗口打开「高级选项」。
+
+Android 主控端弹出键盘时保持画面尺寸。点选的远端输入位置确实被遮挡时，画面才会临时上移。需要手动刷新时，在 Android 的「工具」或 Windows 的更多菜单中选择「刷新画面」。此操作保留当前连接和独立屏幕。
 
 ### Android 客户端（`com.rdp.sync`）
 - **原生 FreeRDP 3.32.2 内核**：基于锁定源码构建的 FreeRDP 3.32.2 + OpenSSL 3.5.9 LTS，支持硬件加速 MediaCodec H.264 / AVC444 解码（持久化偏好）与 RDPEI 原生直触输入。
@@ -44,6 +59,8 @@
 | `rdpsync_devices.json` | 兼容旧版 RDP 数据（含**明文密码**） | 显式开启并弹出上传风险提示 |
 | `rdpsync_ssh_profiles.json` | SSH 主机元数据、分组、标签与排序 | SSH 默认手动同步 |
 | `rdpsync_ssh_devices.json` | SSH 配置 + **明文登录密码** | 显式勾选「含密码」（双端需 v1.5.1+） |
+| `rdpsync_scrcpy_profiles.json` | 远程手机连接与显示设置 | 默认不含密码 |
+| `rdpsync_scrcpy_devices.json` | 远程手机配置与可用的 SSH 明文密码 | 选择含密码同步时使用 |
 
 > **安全提示**：SSH 私钥、私钥口令以及已信任的 RDP/SSH 指纹**始终仅保存在本机**，绝不上传 WebDAV。HTTPS 保障传输安全，但对你的 WebDAV 服务器或其备份有读权限的人仍可读取其中的文件。
 

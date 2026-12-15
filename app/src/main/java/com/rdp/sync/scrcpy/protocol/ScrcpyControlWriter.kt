@@ -29,11 +29,11 @@ class ScrcpyControlWriter(private val output: OutputStream) {
     }
 
     /**
-     * Routes pure printable ASCII to `INJECT_TEXT` and any Unicode/Chinese/Emoji string
+     * Routes short printable ASCII to `INJECT_TEXT` and any Unicode/Chinese/Emoji string
      * to `SET_CLIPBOARD(paste = true)` so IME/non-ASCII input always succeeds on Android.
      */
     fun injectTextOrUnicode(text: String, sequence: Long = clipboardSeq.getAndIncrement()): Boolean {
-        if (isPurePrintableAscii(text)) {
+        if (canInjectText(text)) {
             injectText(text)
             return false
         }
@@ -346,6 +346,13 @@ class ScrcpyControlWriter(private val output: OutputStream) {
                 .put(bytes)
                 .array()
         }
+
+        internal fun canInjectText(text: String): Boolean =
+            text.length <= MAX_INJECT_TEXT_BYTES && isPurePrintableAscii(text)
+
+        internal fun fitsClipboard(text: String): Boolean =
+            text.length <= MAX_CLIPBOARD_BYTES &&
+                (text.length <= MAX_CLIPBOARD_BYTES / 3 || text.toByteArray(Charsets.UTF_8).size <= MAX_CLIPBOARD_BYTES)
 
         internal fun isPurePrintableAscii(text: String): Boolean =
             text.isNotEmpty() && text.all { it.code in 0x20..0x7E }

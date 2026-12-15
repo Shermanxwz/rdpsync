@@ -161,24 +161,23 @@ public class WindowsSshFixture {
         }
     }
 
-    // Let adbd bind each listener atomically. A fixed 49xxx port can already
-    // be an ephemeral socket on a freshly booted emulator.
+    // The known-host test needs a different endpoint from the pre-pinned phone.
+    // Keep just this listener on the emulator and verify the mapping before Gradle.
     private record Reverse(int port) implements AutoCloseable {
         static Reverse open(int local) throws Exception {
             int port = Integer.parseInt(adb("--no-rebind", "tcp:0", "tcp:" + local));
             require(port > 0 && port <= 65535, "assigned loopback port");
+            require(adb("--list").contains("tcp:" + port + " tcp:" + local), "reverse listener registration");
             return new Reverse(port);
         }
         @Override public void close() throws Exception { adb("--remove", "tcp:" + port); }
     }
 
-    // Only disposable port numbers reach Gradle. The pin and login travel over
-    // a separate loopback channel and are never put into XML or logcat.
+    // Android Emulator's host loopback alias reaches the two ephemeral listeners
+    // directly. Never put the generated login or pin in Gradle arguments or XML.
     private static void runEmulator(int port, String pin, String secret, String[] args) throws Exception {
         try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
-             var ssh = Reverse.open(port);
-             var phone = Reverse.open(port);
-             var login = Reverse.open(control.getLocalPort())) {
+             var ssh = Reverse.open(port)) {
             var sent = CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < 2; ++i) {
                     try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
@@ -191,8 +190,8 @@ public class WindowsSshFixture {
             var gradle = new ArrayList<>(Arrays.asList(args).subList(1, args.length));
             String option = "-Pandroid.testInstrumentationRunnerArguments.";
             gradle.add(option + "sshTestPort=" + ssh.port());
-            gradle.add(option + "phoneSshPort=" + phone.port());
-            gradle.add(option + "loginTestPort=" + login.port());
+            gradle.add(option + "phoneSshPort=" + port);
+            gradle.add(option + "loginTestPort=" + control.getLocalPort());
             var tests = new ProcessBuilder(gradle).inheritIO().start();
             try {
                 require(tests.waitFor(900, TimeUnit.SECONDS) && tests.exitValue() == 0, "emulator instrumentation");
