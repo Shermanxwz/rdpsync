@@ -108,8 +108,8 @@
     <!-- Session & HUD -->
     <string name="scrcpy_phase_connecting">Connecting transport…</string>
     <string name="scrcpy_phase_auth">Allow USB/ADB debugging on the target phone…</string>
-    <string name="scrcpy_phase_deploying">Preparing scrcpy-server v5.1…</string>
-    <string name="scrcpy_phase_starting">Starting video &amp; control streams…</string>
+    <string name="scrcpy_phase_deploying">Preparing remote device…</string>
+    <string name="scrcpy_phase_starting">Waiting for video…</string>
     <string name="scrcpy_phase_disconnected">Session disconnected</string>
     <string name="scrcpy_retry">Reconnect</string>
     <string name="scrcpy_hud_back">Back</string>
@@ -133,9 +133,9 @@
     <string name="scrcpy_hud_scale_fill">Fill</string>
     <string name="scrcpy_hud_stats">Stats</string>
     <string name="scrcpy_hud_disconnect">Disconnect</string>
-    <string name="scrcpy_hud_local_ime_on">Local IME · On</string>
-    <string name="scrcpy_hud_local_ime_off">Remote IME</string>
-    <string name="scrcpy_ime_direct_active">Direct local IME</string>
+    <string name="scrcpy_hud_local_ime_on">Local keyboard</string>
+    <string name="scrcpy_hud_local_ime_off">Remote keyboard</string>
+    <string name="scrcpy_ime_direct_active">Local keyboard</string>
     <string name="scrcpy_ime_paste">Paste</string>
     <string name="scrcpy_ime_enter">Enter</string>
     <string name="scrcpy_ime_switch_remote">Remote</string>
@@ -190,4 +190,5 @@
     <string name="scrcpy_session_refresh_video">Refresh video</string>
     <string name="scrcpy_advanced_title">Advanced</string>
     <string name="scrcpy_phone_source">Screen or camera</string>
+    <string name="scrcpy_ime_hide">Hide keyboard</string>
 </resources>

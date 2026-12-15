@@ -242,6 +242,7 @@ public sealed class AdbClient : IDisposable
     public string ExecShell(string command, int? timeoutMs = null)
     {
         using var stream = OpenStream($"shell:{command}", timeoutMs);
+        stream.ReadTimeoutMs = timeoutMs ?? _connectTimeoutMs;
         using var ms = new MemoryStream();
         var buf = new byte[16 * 1024];
         while (true)
@@ -629,8 +630,12 @@ public sealed class AdbStream : IDisposable
         else Acknowledge(data.Length, 1);
     }
 
+    // Bounded metadata/shell reads only. Live video and control can remain silent.
+    internal int ReadTimeoutMs { get; set; }
+
     private byte[]? ReadChunk()
     {
+        long start = ReadTimeoutMs > 0 ? Environment.TickCount64 : 0;
         int bytes = 0, packets = 0;
         byte[] data;
         lock (_readLock)
@@ -638,7 +643,13 @@ public sealed class AdbStream : IDisposable
             while (_readQueue.Count == 0)
             {
                 if (Volatile.Read(ref _remoteClosed) != 0 || Volatile.Read(ref _localClosed) != 0) return null;
-                Monitor.Wait(_readLock);
+                if (ReadTimeoutMs > 0)
+                {
+                    long remaining = ReadTimeoutMs - (Environment.TickCount64 - start);
+                    if (remaining <= 0) throw new TimeoutException("ADB stream read timed out.");
+                    Monitor.Wait(_readLock, (int)remaining);
+                }
+                else Monitor.Wait(_readLock);
             }
             data = _readQueue.Dequeue();
             _bufferedBytes -= data.Length;

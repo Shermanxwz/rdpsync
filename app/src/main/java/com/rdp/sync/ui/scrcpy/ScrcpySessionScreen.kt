@@ -11,6 +11,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -100,7 +105,6 @@ fun ScrcpySessionRoute(
     var profile by remember { mutableStateOf<ScrcpyProfile?>(null) }
     var hudExpanded by remember { mutableStateOf(false) }
     var localKeyboardOpen by remember { mutableStateOf(false) }
-    var lastTapFraction by remember(profileId) { mutableStateOf<Float?>(null) }
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
     var showStats by remember { mutableStateOf(false) }
@@ -116,7 +120,6 @@ fun ScrcpySessionRoute(
 
     fun closeLocalKeyboard() {
         localKeyboardOpen = false
-        lastTapFraction = null
         imeComposingText = ""
         directImeViewRef?.hideSoftKeyboard()
         controller.clearRemoteInputFocus()
@@ -275,7 +278,7 @@ fun ScrcpySessionRoute(
             return@BackHandler
         }
         val now = System.currentTimeMillis()
-        if (now - lastBackPressMs < 2_000L) {
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED || !state.hasVideo || now - lastBackPressMs < 2_000L) {
             controller.disconnect()
             onExit()
         } else {
@@ -286,7 +289,7 @@ fun ScrcpySessionRoute(
 
     ScrcpySessionFrame(
         typing = localKeyboardOpen,
-        focusFraction = lastTapFraction,
+        focusFraction = state.remoteInputAnchor,
         onViewport = controller::onClientViewportChanged,
         modifier = Modifier.background(CanvasBackdrop),
         dock = {
@@ -418,8 +421,7 @@ fun ScrcpySessionRoute(
                                     !tapMoved &&
                                     event.eventTime - tapDownTime <= 380L
                                 ) {
-                                    lastTapFraction = (event.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    controller.onRemoteScreenTapped()
+                                    controller.onRemoteScreenTapped((event.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f))
                                 }
                             }
                             MotionEvent.ACTION_MOVE -> {
@@ -492,8 +494,9 @@ fun ScrcpySessionRoute(
         }
 
         // Connection / Error overlay
-        if (state.phase != ScrcpyConnectionPhase.CONNECTED) {
+        if (state.phase != ScrcpyConnectionPhase.CONNECTED || !state.hasVideo) {
             ScrcpyConnectionOverlay(
+                deviceName = profile?.name.orEmpty(),
                 phase = state.phase,
                 errorMessage = state.errorMessage,
                 onRetry = { profile?.let { controller.connect(it) } },
@@ -525,6 +528,10 @@ fun ScrcpySessionRoute(
                     onRecentsKey = { controller.sendTapKey(KeyEvent.KEYCODE_APP_SWITCH) },
                     onPowerKey = { controller.sendTapKey(KeyEvent.KEYCODE_POWER) },
                     onNotifications = { controller.expandNotifications() },
+                    onRefreshVideo = {
+                        hudExpanded = false
+                        controller.refreshVideo()
+                    },
                     onToggleIme = { openLocalKeyboard() },
                     onToggleLocalImeTakeover = { updateLocalImeTakeover(!state.localImeTakeover) },
                     onOpenFiles = {
@@ -693,6 +700,7 @@ private fun ScrcpyTelemetryBadge(
 
 @Composable
 private fun ScrcpyConnectionOverlay(
+    deviceName: String,
     phase: ScrcpyConnectionPhase,
     errorMessage: String?,
     onRetry: () -> Unit,
@@ -709,11 +717,12 @@ private fun ScrcpyConnectionOverlay(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
             modifier = Modifier
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .widthIn(max = 380.dp)
                 .fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -721,21 +730,27 @@ private fun ScrcpyConnectionOverlay(
                 if (!isTerminal) {
                     CircularProgressIndicator(modifier = Modifier.size(32.dp))
                 }
+                Text(
+                    text = deviceName.ifBlank { stringResource(R.string.scrcpy_hosts_title) },
+                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 val message = when (phase) {
                     ScrcpyConnectionPhase.CONNECTING_TRANSPORT -> stringResource(R.string.scrcpy_phase_connecting)
                     ScrcpyConnectionPhase.AWAITING_DEVICE_AUTH -> stringResource(R.string.scrcpy_phase_auth)
                     ScrcpyConnectionPhase.DEPLOYING_SERVER -> stringResource(R.string.scrcpy_phase_deploying)
-                    ScrcpyConnectionPhase.STARTING_STREAM -> stringResource(R.string.scrcpy_phase_starting)
+                    ScrcpyConnectionPhase.CONNECTED, ScrcpyConnectionPhase.STARTING_STREAM -> stringResource(R.string.scrcpy_phase_starting)
                     ScrcpyConnectionPhase.DISCONNECTED -> stringResource(R.string.scrcpy_phase_disconnected)
                     ScrcpyConnectionPhase.ERROR -> errorMessage ?: stringResource(R.string.scrcpy_phase_disconnected)
-                    else -> ""
+                    else -> stringResource(R.string.scrcpy_phase_connecting)
                 }
-                Text(text = message, style = MaterialTheme.typography.bodyMedium)
-                if (isTerminal) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = onBack, shape = CircleShape) {
-                            Text(stringResource(R.string.scrcpy_cancel))
-                        }
+                Text(text = message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                    color = if (isTerminal) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onBack, shape = CircleShape) {
+                        Text(stringResource(R.string.scrcpy_cancel))
+                    }
+                    if (isTerminal) {
                         Button(onClick = onRetry, shape = CircleShape) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))

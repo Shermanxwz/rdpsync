@@ -134,6 +134,7 @@ public sealed class ScrcpySessionController : IDisposable
         try
         {
             _transport = await openTransport(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             _keyPair = _keyStore.GetOrCreate();
             _adbClient = new AdbClient(_transport, _keyPair);
             await Task.Run(() => _adbClient.Connect(onAwaitingDeviceAuth: () =>
@@ -154,11 +155,14 @@ public sealed class ScrcpySessionController : IDisposable
             _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true), ct)
                 .ConfigureAwait(false);
 
+            ct.ThrowIfCancellationRequested();
             StartMediaAndLoops(effectiveProfile, enableVideoDecoder, enableAudioPlayer, isHotRestart: false);
+            ct.ThrowIfCancellationRequested();
         }
         catch (Exception ex)
         {
             Disconnect();
+            ct.ThrowIfCancellationRequested();
             SetState(ScrcpySessionState.Error, ex.Message);
             throw;
         }
@@ -223,11 +227,14 @@ public sealed class ScrcpySessionController : IDisposable
                 () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, launchProfile, controlEnabled: true, ct: ct),
                 ct).ConfigureAwait(false);
 
+            ct.ThrowIfCancellationRequested();
             StartMediaAndLoops(effectiveProfile, enableVideoDecoder, enableAudioPlayer, isHotRestart: false);
+            ct.ThrowIfCancellationRequested();
         }
         catch (Exception ex)
         {
             Disconnect();
+            ct.ThrowIfCancellationRequested();
             SetState(ScrcpySessionState.Error, ex.Message);
             throw;
         }
@@ -242,6 +249,7 @@ public sealed class ScrcpySessionController : IDisposable
     {
         if (_protocol is not { } session) return;
         var health = new ScrcpyPlaybackHealth();
+        health.SessionChanged();
 
         if (!isHotRestart)
         {

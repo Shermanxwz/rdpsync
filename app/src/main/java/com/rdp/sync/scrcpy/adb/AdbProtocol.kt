@@ -219,7 +219,8 @@ class AdbClient(
     fun openShell(command: String): AdbStream = openStream("shell:$command")
 
     fun execShell(command: String, timeoutMs: Long = connectTimeoutMs): String {
-        openShell(command).use { stream ->
+        openStream("shell:$command", timeoutMs = timeoutMs).use { stream ->
+            stream.readTimeoutMs = timeoutMs
             val out = ByteArrayOutputStream()
             val buf = ByteArray(16 * 1024)
             while (true) {
@@ -556,14 +557,25 @@ class AdbStream internal constructor(
         if (overflow) close() else acknowledge(data.size, 1)
     }
 
+    // Only the short command / metadata stream has a deadline. VFR video can be idle indefinitely.
+    internal var readTimeoutMs = 0L
+
     private fun readChunk(): ByteArray? {
+        val budget = TimeUnit.MILLISECONDS.toNanos(readTimeoutMs)
+        val started = if (budget > 0L) System.nanoTime() else 0L
         var bytes = 0
         var packets = 0
         val next = synchronized(readLock) {
             while (readQueue.isEmpty()) {
                 if (remoteClosed.get() || localClosed.get()) return null
                 try {
-                    readLock.wait()
+                    if (budget > 0L) {
+                        val remaining = budget - (System.nanoTime() - started)
+                        if (remaining <= 0L) throw java.net.SocketTimeoutException("ADB stream read timed out")
+                        TimeUnit.NANOSECONDS.timedWait(readLock, remaining)
+                    } else {
+                        readLock.wait()
+                    }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return null

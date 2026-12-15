@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: MIT
+"""Exercise the packaged WPF video and mouse paths on a disposable Windows runner."""
+import ctypes
+from ctypes import wintypes
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+WINDOW = "RdpSync - hosted mobile display"
+SHA = b"7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739"
+
+
+def gesture(drag):
+    # Confine OS input to the named foreground window on the disposable runner.
+    user = ctypes.windll.user32
+    user.FindWindowW.restype = wintypes.HWND
+    user.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = user.FindWindowW(None, WINDOW)
+    if not hwnd:
+        raise RuntimeError("Missing fixture window")
+    handle = wintypes.HWND(hwnd)
+    user.SetForegroundWindow(handle)
+    bounds = wintypes.RECT()
+    assert user.GetClientRect(handle, ctypes.byref(bounds))
+    origin = wintypes.POINT(0, 0)
+    assert user.ClientToScreen(handle, ctypes.byref(origin))
+    x = origin.x + bounds.right // 2
+    y = origin.y + bounds.bottom * (7 if drag else 5) // 10
+    assert user.SetCursorPos(x, y)
+    time.sleep(.04)
+    assert user.GetForegroundWindow() == hwnd
+    user.mouse_event(2, 0, 0, 0, 0)
+    try:
+        time.sleep(.035)
+        if drag:
+            for index in range(1, 21):
+                assert user.GetForegroundWindow() == hwnd
+                assert user.SetCursorPos(x, y - round(bounds.bottom * index / 50))
+                time.sleep(.014)
+    finally:
+        user.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(.08)
+
+
+def segments(data):
+    # Each burst represents three pictures delivered in the same TCP read.
+    offset = 0
+    group = None
+    while offset < len(data):
+        flags, size = struct.unpack_from(">QI", data, offset)
+        if flags >> 63:
+            group = []
+            yield group
+            size = 0
+        end = offset + 12 + size
+        group.append((data[offset:end], flags >> 62 == 0))
+        offset = end
+    assert offset == len(data)
+
+
+def stream_video(send, client, done):
+    # Materialize each Session before scheduling the next one.
+    data = (Path(os.environ["RUNNER_TEMP"]) / "rdpsync-remote-video.bin").read_bytes()
+    groups = list(segments(data))
+    assert len(groups) == 4
+    send(b"WRTE", client, b"CI Phone".ljust(64, b"\0") + b"h264")
+    for index, frames in enumerate(groups):
+        batch = bytearray()
+        count = 0
+        start = time.monotonic()
+        for data, picture in frames:
+            batch += data
+            if not picture:
+                continue
+            count += 1
+            if count % 3 == 0:
+                send(b"WRTE", client, batch)
+                batch.clear()
+                time.sleep(max(0, start + count / 30 - time.monotonic()))
+        assert count == 60 and not batch
+    done.set()
+
+
+def drive_mouse(done):
+    # Begin only after the first decoded pictures have reached the WPF compositor.
+    for index in range(4):
+        if done.wait(.78 if index == 0 else 1.35):
+            break
+        gesture(True)
+        gesture(False)
+
+
+def read_exact(f, size):
+    data = f.read(size)
+    if len(data) != size:
+        raise EOFError()
+    return data
+
+
+def run_peer(listener, report):
+    peer, _ = listener.accept()
+    with peer, peer.makefile("rb") as inp:
+        peer.settimeout(25)
+        peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        write = threading.Lock()
+        done = threading.Event()
+        failures = []
+        workers = []
+        streams = {}
+        video = control = None
+        touch = bytearray()
+        drags, taps, path = [], [], []
+        stat = bytearray()
+
+        def send(code, client=0, buf=b""):
+            n = int.from_bytes(code, "little")
+            a, b = (client + 100, client)
+            if code == b"CNXN":
+                a, b = (0x01000001, 1 << 20)
+            header = struct.pack("<6I", n, a, b, len(buf), sum(buf), n ^ 0xffffffff)
+            with write:
+                peer.sendall(header + buf)
+
+        def worker(func, *args):
+            def main():
+                try:
+                    func(*args)
+                except Exception as exc:
+                    failures.append(repr(exc))
+            t = threading.Thread(target=main, daemon=True)
+            t.start()
+            workers.append(t)
+
+        try:
+            while True:
+                code, client, _, size, _, _ = struct.unpack("<4s5I", read_exact(inp, 24))
+                assert size <= 4 * 1024 * 1024
+                data = read_exact(inp, size)
+                if code == b"CNXN":
+                    send(b"CNXN", buf=b"device::features=shell_v2\0")
+                elif code == b"OPEN":
+                    dest = data.rstrip(b"\0")
+                    streams[client] = dest
+                    send(b"OKAY", client)
+                    if dest.startswith(b"shell:"):
+                        if b"app_process" in dest:
+                            continue
+                        response = SHA + b"\n" if b"sha256sum" in dest else (
+                            b"fixture\n__SEP__\n0\n__SEP__\n8\n__SEP__\nc2.test.avc.encoder\n"
+                            b"__SEP__\n0\n__SEP__\nPhysical size: 480x968\n__WM__\nPhysical density: 240\n")
+                        send(b"WRTE", client, response)
+                        send(b"CLSE", client)
+                    elif dest.startswith(b"localabstract:scrcpy_"):
+                        if video is None:
+                            video = client
+                            send(b"WRTE", client, b"\0")
+                        else:
+                            assert control is None
+                            control = client
+                            worker(stream_video, send, video, done)
+                            worker(drive_mouse, done)
+                    else:
+                        assert dest == b"sync:"
+                elif code == b"WRTE":
+                    send(b"OKAY", client)
+                    if streams[client] == b"sync:":
+                        stat.extend(data)
+                        if len(stat) >= 8 and len(stat) >= 8 + struct.unpack_from("<I", stat, 4)[0]:
+                            cmd = stat[:4]
+                            stat.clear()
+                            if cmd == b"STAT":
+                                send(b"WRTE", client, struct.pack("<4sIII", b"STAT", 0o100644, 734514, 1))
+                    elif client == control:
+                        touch.extend(data)
+                        while len(touch) >= 32:
+                            kind, action, _, x, y, w, h, pressure, _, _ = struct.unpack_from(">BBqiiHHHii", touch)
+                            del touch[:32]
+                            assert kind == 2 and (w, h) in ((480, 968), (816, 544))
+                            assert abs(x / w - .5) < .04 and 0 <= y < h, (x, y, w, h)
+                            if action == 0:
+                                assert not path and pressure > 0
+                            elif action == 2:
+                                assert path
+                            else:
+                                assert action == 1 and path and not pressure
+                                if len(path) > 2:
+                                    assert path[0] - y / h > .25
+                                    drags.append([w, h, len(path) + 1])
+                                else:
+                                    taps.append([w, h])
+                                path.clear()
+                                continue
+                            path.append(y / h)
+                elif code == b"CLSE" and client == control:
+                    break
+        except (EOFError, ConnectionResetError):
+            pass
+        for t in workers:
+            t.join(2)
+        result = dict(drags=drags, taps=taps, complete=done.is_set(), errors=failures)
+        print("WPF control capture", result, flush=True)
+        report.write_text(json.dumps(result))
+        assert done.is_set() and not failures and not path and not touch
+        assert len(drags) == 4 and len(taps) == 4
+        assert [d[:2] for d in drags] == taps == [[480, 968], [480, 968], [816, 544], [480, 968]]
+
+
+def main():
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Windows"
+    ctypes.windll.user32.SetProcessDPIAware()
+    app, folder, report = sys.argv[1:]
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(220)
+        env = dict(os.environ, RDPSYNC_TEST_PHONE_PORT=str(listener.getsockname()[1]))
+        command = ["pwsh", "-NoProfile", "-File", "windows/fixtures/rdp/Run-DesktopFixture.ps1",
+                   "-App", app, "-DataDir", folder, "-ReportDir", report]
+        failures = []
+
+        def serve():
+            try:
+                run_peer(listener, Path(report) / "phone-input.json")
+            except Exception as exc:
+                failures.append(exc)
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        rc = subprocess.run(command, env=env, timeout=300).returncode
+        t.join(4)
+        if failures:
+            raise failures[0]
+        assert rc == 0 and not t.is_alive(), (rc, t.is_alive())
+
+
+if __name__ == "__main__":
+    main()

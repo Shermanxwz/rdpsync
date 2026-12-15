@@ -7,6 +7,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScrcpyPlaybackTest {
+    @Test fun firstFrameAndRotationNeedOutputEvenIfOnlyAHeaderArrives() {
+        val h = ScrcpyPlaybackHealth()
+        h.sessionChanged()
+        assertEquals(Action.HOLD, h.evaluate(0, false))
+        assertEquals(Action.HOLD, h.evaluate(100_000, true))
+        h.sessionChanged()
+        assertEquals(Action.RESET_VIDEO, h.evaluate(104_000, true))
+        h.sessionChanged()
+        assertEquals(Action.RESET_VIDEO, h.evaluate(109_000, true))
+        h.sessionChanged()
+        assertEquals(Action.RETRY_CONNECTION, h.evaluate(114_000, true))
+        repeat(8) { h.presented() }
+        assertEquals(Action.HOLD, h.evaluate(999_000, true))
+        h.sessionChanged()
+        assertEquals(Action.HOLD, h.evaluate(999_100, true))
+        h.presented()
+        assertEquals(Action.HOLD, h.evaluate(1_999_000, true))
+    }
+
     @Test fun idleScreensAndRenderProgressDoNotTriggerRecovery() {
         val health = ScrcpyPlaybackHealth()
         health.received(1)

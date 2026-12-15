@@ -14,6 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -149,16 +152,20 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
         }
     }
 
-    fun showSoftKeyboard() {
-        requestFocus()
-        post {
-            requestFocus()
+    private val showIme = Runnable {
+        if (isAttachedToWindow && hasFocus()) {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
         }
     }
 
+    fun showSoftKeyboard() {
+        removeCallbacks(showIme)
+        if (requestFocus()) post(showIme)
+    }
+
     fun hideSoftKeyboard() {
+        removeCallbacks(showIme)
         composingText = ""
         onComposingTextChanged("")
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -168,7 +175,7 @@ class ScrcpyDirectImeView(context: Context) : View(context) {
 }
 
 /**
- * Whisper-thin 38dp companion strip anchored flush above the local soft keyboard while typing.
+ * Fixed-height companion strip anchored flush above the local soft keyboard while typing.
  * Displays live composing preview + quick Paste, Enter, Switch-to-Remote-IME, and Hide pills.
  */
 @Composable
@@ -187,50 +194,57 @@ fun ScrcpyDirectImeStrip(
         shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
+        BoxWithConstraints {
+            val labels = maxWidth.value >= 520 * LocalDensity.current.fontScale
+            Row(
                 modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF7DDBC9)),
-            )
-            Text(
-                text = composingPreview.ifBlank { stringResource(R.string.scrcpy_ime_direct_active) },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (composingPreview.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
-                color = if (composingPreview.isNotBlank()) Color(0xFFEAF3F5) else Color(0xFF9AB4BA),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            ImeStripChip(
-                icon = Icons.Default.ContentPaste,
-                label = stringResource(R.string.scrcpy_ime_paste),
-                onClick = onPasteClipboard,
-            )
-            ImeStripChip(
-                icon = Icons.AutoMirrored.Filled.KeyboardReturn,
-                label = stringResource(R.string.scrcpy_ime_enter),
-                onClick = onSendEnter,
-            )
-            if (localImeTakeover) {
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF7DDBC9)),
+                )
+                Text(
+                    text = composingPreview.ifBlank { stringResource(R.string.scrcpy_ime_direct_active) },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (composingPreview.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                    color = if (composingPreview.isNotBlank()) Color(0xFFEAF3F5) else Color(0xFF9AB4BA),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 ImeStripChip(
-                    icon = Icons.Default.PhoneAndroid,
-                    label = stringResource(R.string.scrcpy_ime_switch_remote),
-                    onClick = onSwitchToRemoteIme,
+                    icon = Icons.Default.ContentPaste,
+                    label = stringResource(R.string.scrcpy_ime_paste),
+                    showLabel = labels,
+                    onClick = onPasteClipboard,
+                )
+                ImeStripChip(
+                    icon = Icons.AutoMirrored.Filled.KeyboardReturn,
+                    label = stringResource(R.string.scrcpy_ime_enter),
+                    showLabel = labels,
+                    onClick = onSendEnter,
+                )
+                if (localImeTakeover) {
+                    ImeStripChip(
+                        icon = Icons.Default.PhoneAndroid,
+                        label = stringResource(R.string.scrcpy_ime_switch_remote),
+                        showLabel = labels,
+                        onClick = onSwitchToRemoteIme,
+                    )
+                }
+                ImeStripChip(
+                    icon = Icons.Default.KeyboardHide,
+                    label = stringResource(R.string.scrcpy_ime_hide),
+                    showLabel = false,
+                    onClick = onHideKeyboard,
                 )
             }
-            ImeStripChip(
-                icon = Icons.Default.KeyboardHide,
-                label = null,
-                onClick = onHideKeyboard,
-            )
         }
     }
 }
@@ -238,7 +252,8 @@ fun ScrcpyDirectImeStrip(
 @Composable
 private fun ImeStripChip(
     icon: ImageVector,
-    label: String?,
+    label: String,
+    showLabel: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -246,20 +261,21 @@ private fun ImeStripChip(
         color = Color(0x227DDBC9),
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = if (label != null) 8.dp else 7.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = Color(0xFF7DDBC9),
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(19.dp),
             )
-            if (label != null) {
+            if (showLabel) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,

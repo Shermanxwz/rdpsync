@@ -50,6 +50,10 @@ class AdbProtocolTest {
                     assertTrue(prompted)
                     assertEquals(256 * 1024, client.peerMaxData)
 
+                    // A hung focus query must not hold the ADB reader or other channels.
+                    org.junit.Assert.assertThrows(java.net.SocketTimeoutException::class.java) {
+                        client.execShell("stall-for-timeout-test", timeoutMs = 350L)
+                    }
                     // Shell command
                     assertEquals("hello-adb\n", client.execShell("echo hello-adb"))
 
@@ -199,6 +203,7 @@ internal class MockAdbServer(
         when {
             dest.startsWith("shell:") -> {
                 val cmd = dest.removePrefix("shell:")
+                if (cmd == "stall-for-timeout-test") return
                 val out = when {
                     cmd.startsWith("echo ") -> cmd.removePrefix("echo ") + "\n"
                     cmd.startsWith("pm install ") -> "Success\n"

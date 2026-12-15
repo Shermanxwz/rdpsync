@@ -109,7 +109,7 @@ jobs:
           $publishDir = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64"
           $distDir = Join-Path $env:RUNNER_TEMP "dist"
           New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-          $zipName = "RdpSync-v1.6.3-win-x64-portable.zip"
+          $zipName = "RdpSync-v1.6.4-win-x64-portable.zip"
           $zipPath = Join-Path $distDir $zipName
           $shaPath = Join-Path $distDir "$zipName.sha256"
           Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force
@@ -165,7 +165,8 @@ jobs:
 
           $exePath = Join-Path $env:RUNNER_TEMP "publish\RdpSync-win-x64\RdpSync.exe"
           Write-Host "Launching live GUI acceptance on $exePath ..."
-          ./windows/fixtures/rdp/Run-DesktopFixture.ps1 -App $exePath -DataDir $dataDir -ReportDir $reportDir
+          python windows/fixtures/scrcpy/desktop_phone.py $exePath $dataDir $reportDir
+          if ($LASTEXITCODE -ne 0) { throw "Desktop and phone input checks failed." }
 
           $reportPath = Join-Path $reportDir "ui-acceptance-report.json"
           if (-not (Test-Path $reportPath)) {
@@ -176,6 +177,7 @@ jobs:
           Write-Host $reportRaw
 
           $report = $reportRaw | ConvertFrom-Json
+          if ($report.version -ne "1.6.4") { throw "Unexpected desktop version: $($report.version)" }
           $ssh = @($report.steps | Where-Object { $_.step -eq '06-offline-terminal' -and $_.ok -eq $true })
           $editor = @($report.steps | Where-Object { $_.step -eq '07-ssh-profile-editor' -and $_.ok -eq $true })
           $peer = @($report.steps | Where-Object { $_.step -eq '08-windows-ssh-loopback' -and $_.ok -eq $true })
@@ -211,6 +213,7 @@ jobs:
             "24-scrcpy-edit-modal-dark.png",
             "24a-scrcpy-add-modal-dark.png",
             "25-scrcpy-session-live-dark.png",
+            "25a-scrcpy-playback-dark.png",
             "26-scrcpy-file-explorer-dark.png",
             "27-scrcpy-fullscreen-orb-dark.png"
           )) {
@@ -228,6 +231,7 @@ jobs:
           name: rdpsync-windows-gui-evidence-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             ${{ runner.temp }}/rdpsync-e2e-report/ui-acceptance-report.json
+            ${{ runner.temp }}/rdpsync-e2e-report/phone-input.json
             ${{ runner.temp }}/rdpsync-e2e-report/00-empty-state-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/01-webdav-dialog-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/02-home-cards-dark.png
@@ -254,6 +258,7 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/24-scrcpy-edit-modal-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/24a-scrcpy-add-modal-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/25-scrcpy-session-live-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/25a-scrcpy-playback-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/26-scrcpy-file-explorer-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/27-scrcpy-fullscreen-orb-dark.png
           if-no-files-found: warn
@@ -262,6 +267,6 @@ jobs:
         with:
           name: rdpsync-windows-portable-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            ${{ runner.temp }}/dist/RdpSync-v1.6.3-win-x64-portable.zip
-            ${{ runner.temp }}/dist/RdpSync-v1.6.3-win-x64-portable.zip.sha256
+            ${{ runner.temp }}/dist/RdpSync-v1.6.4-win-x64-portable.zip
+            ${{ runner.temp }}/dist/RdpSync-v1.6.4-win-x64-portable.zip.sha256
           if-no-files-found: error

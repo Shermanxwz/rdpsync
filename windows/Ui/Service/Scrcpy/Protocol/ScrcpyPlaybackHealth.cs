@@ -8,15 +8,22 @@ public sealed class ScrcpyPlaybackHealth
     private readonly object _gate = new();
     private long _pendingSince = -1, _lastReset = -1;
     private int _outstanding, _attempts, _consecutiveOutputs;
-    private bool _damaged, _waitingAfterReset;
+    private bool _damaged, _waitingAfterReset, _needsFirstOutput;
+    private long _firstWatchMs = -1;
+
+    private void ClearBacklog()
+    {
+        _pendingSince = -1;
+        _outstanding = 0;
+        _damaged = false;
+    }
 
     public void SessionChanged()
     {
         lock (_gate)
         {
-            _pendingSince = -1;
-            _outstanding = 0;
-            _damaged = _waitingAfterReset = false;
+            ClearBacklog();
+            _needsFirstOutput = true;
         }
     }
 
@@ -33,7 +40,9 @@ public sealed class ScrcpyPlaybackHealth
     {
         lock (_gate)
         {
-            SessionChanged();
+            ClearBacklog();
+            _needsFirstOutput = _waitingAfterReset = false;
+            _firstWatchMs = -1;
             if (++_consecutiveOutputs >= 8) _attempts = 0;
         }
     }
@@ -53,19 +62,24 @@ public sealed class ScrcpyPlaybackHealth
         {
             if (!enabled)
             {
-                SessionChanged();
+                ClearBacklog();
+                _waitingAfterReset = false;
+                _firstWatchMs = -1;
                 return Action.Hold;
             }
             // Static screens send no frames. Silence is not evidence of a stall.
+            if (_needsFirstOutput && _firstWatchMs < 0) _firstWatchMs = nowMs;
+            var firstTimedOut = _needsFirstOutput && nowMs - _firstWatchMs >= 4_000;
             var stalled = _outstanding >= 4 && nowMs - _pendingSince >= 1_400;
             var resetTimedOut = _waitingAfterReset && nowMs - _lastReset >= 5_000;
-            if (!stalled && !_damaged && !resetTimedOut) return Action.Hold;
+            if (!stalled && !_damaged && !resetTimedOut && !firstTimedOut) return Action.Hold;
             if (_lastReset >= 0 && nowMs - _lastReset < 5_000) return Action.Hold;
             if (_attempts >= 2) return Action.RetryConnection;
             _lastReset = nowMs;
             _consecutiveOutputs = 0;
             _attempts++;
             SessionChanged();
+            _firstWatchMs = nowMs;
             _waitingAfterReset = true;
             return Action.ResetVideo;
         }

@@ -112,6 +112,7 @@ public sealed class ScrcpyTabHost : HostBase
     private DateTime _recordingStartedUtc;
     private string _lastRemoteClipboard = string.Empty;
     private long _clipboardSeq = 1;
+    private readonly SemaphoreSlim _connectGate = new(1, 1);
     private CancellationTokenSource? _connectCts;
     private bool _disposed;
 
@@ -155,7 +156,10 @@ public sealed class ScrcpyTabHost : HostBase
         // 2. Status Overlay (only visible while connecting / awaiting auth / error)
         _statusTitle = new TextBlock
         {
-            Text = $"正在连接 {profile.Name}",
+            Text = profile.Name,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 440,
             FontSize = 17,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F1F5F9")),
@@ -163,7 +167,7 @@ public sealed class ScrcpyTabHost : HostBase
         };
         _statusDetail = new TextBlock
         {
-            Text = profile.EndpointSummary(),
+            Text = "正在建立连接…",
             FontSize = 12.5,
             Margin = new Thickness(0, 6, 0, 0),
             Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8")),
@@ -269,7 +273,7 @@ public sealed class ScrcpyTabHost : HostBase
         toolStack.Children.Add(_btnMute);
         _btnRecord = MakeToolBtn("\uE7C8", "开始 / 停止录屏", ToggleRecording);
         toolStack.Children.Add(_btnRecord);
-        toolStack.Children.Add(MakeToolBtn("\uE838", "远程文件", OpenFileExplorer));
+        toolStack.Children.Add(MakeToolBtn("\uE8B7", "远程文件", OpenFileExplorer));
 
         var tools = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Left };
         void AddCommand(string label, Action invoke)
@@ -469,14 +473,31 @@ public sealed class ScrcpyTabHost : HostBase
         _connectCts?.Dispose();
         _connectCts = new CancellationTokenSource();
         var ct = _connectCts.Token;
+        await _connectGate.WaitAsync();
+        try
+        {
+            if (!ct.IsCancellationRequested && !_disposed)
+                await OpenSessionAsync(ct);
+        }
+        finally
+        {
+            _connectGate.Release();
+        }
+    }
+
+    private async Task OpenSessionAsync(CancellationToken ct)
+    {
 
         Dispatcher.Invoke(() =>
         {
             Status = ProtocolHostStatus.Connecting;
             _statusOverlay.Visibility = Visibility.Visible;
             _retryButton.Visibility = Visibility.Collapsed;
-            _statusTitle.Text = $"正在连接 {_profile.Name}…";
-            _statusDetail.Text = _profile.EndpointSummary();
+            _statusTitle.Text = _profile.Name;
+            _statusDetail.Text = "正在建立连接…";
+            Interlocked.Exchange(ref _pendingFrame, null);
+            _videoImage.Source = _bitmap = null;
+            _videoWidth = _videoHeight = 0;
             var dpi = VisualTreeHelper.GetDpi(this);
             int pxW, pxH;
             if (_rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
@@ -501,6 +522,8 @@ public sealed class ScrcpyTabHost : HostBase
 
         try
         {
+            using var abort = ct.Register(_controller.Disconnect);
+            ct.ThrowIfCancellationRequested();
             if (_profile.ConnectionMode == ScrcpyConnectionMode.Usb)
             {
                 await _controller.ConnectUsbAsync(_profile, ct: ct).ConfigureAwait(false);
@@ -526,6 +549,7 @@ public sealed class ScrcpyTabHost : HostBase
         {
             Dispatcher.BeginInvoke(() =>
             {
+                if (ct.IsCancellationRequested || _disposed) return;
                 Status = ProtocolHostStatus.Disconnected;
                 _statusOverlay.Visibility = Visibility.Visible;
                 _statusTitle.Text = "连接失败";
@@ -539,6 +563,7 @@ public sealed class ScrcpyTabHost : HostBase
     {
         Dispatcher.BeginInvoke(() =>
         {
+            if (_disposed || _controller.State != state) return;
             switch (state)
             {
                 case ScrcpySessionState.Connecting:
@@ -546,18 +571,21 @@ public sealed class ScrcpyTabHost : HostBase
                     Status = ProtocolHostStatus.Connecting;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _retryButton.Visibility = Visibility.Collapsed;
-                    _statusTitle.Text = detail ?? "正在连接…";
+                    _statusTitle.Text = _profile.Name;
+                    _statusDetail.Text = state == ScrcpySessionState.Connecting ? "正在建立连接…" : "正在准备远端服务…";
                     break;
                 case ScrcpySessionState.AwaitingDeviceAuth:
                     Status = ProtocolHostStatus.Connecting;
                     _statusOverlay.Visibility = Visibility.Visible;
                     _retryButton.Visibility = Visibility.Collapsed;
-                    _statusTitle.Text = "等待手机端 USB 调试授权";
+                    _statusTitle.Text = _profile.Name;
                     _statusDetail.Text = detail ?? "请在 Android 屏幕上点击允许调试。";
                     break;
                 case ScrcpySessionState.Connected:
                     Status = ProtocolHostStatus.Connected;
-                    _statusOverlay.Visibility = Visibility.Collapsed;
+                    _statusTitle.Text = _profile.Name;
+                    _statusDetail.Text = "正在接收画面…";
+                    _statusOverlay.Visibility = _bitmap == null ? Visibility.Visible : Visibility.Collapsed;
                     FocusOnMe();
                     if ((_profile.NewDisplayEnabled || _profile.AdaptiveResolution) && !_previewMode && _rootGrid.ActualWidth > 0 && _rootGrid.ActualHeight > 0)
                     {

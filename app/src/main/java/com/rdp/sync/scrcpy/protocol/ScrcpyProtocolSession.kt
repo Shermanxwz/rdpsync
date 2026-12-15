@@ -297,6 +297,7 @@ class ScrcpyProtocolSession private constructor(
                 val socketName = "scrcpy_$scid"
                 // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
                 videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs)
+                videoStream.readTimeoutMs = maxOf(8_000L, connectTimeoutMs)
                 val dummy = videoStream.inputStream.read()
                 if (dummy != 0) throw IOException("Expected scrcpy dummy byte 0x00, got $dummy")
 
@@ -323,7 +324,9 @@ class ScrcpyProtocolSession private constructor(
                 var audioCodecId = ScrcpyCodecIds.DISABLED
                 var audioDegraded = forceAudioDegraded
                 if (audioStream != null) {
+                    audioStream.readTimeoutMs = maxOf(8_000L, connectTimeoutMs)
                     audioCodecId = readIntBE(audioStream.inputStream)
+                    audioStream.readTimeoutMs = 0L
                     if (audioCodecId == ScrcpyCodecIds.DISABLED) {
                         audioDegraded = true
                         runCatching { audioStream.close() }
@@ -335,6 +338,7 @@ class ScrcpyProtocolSession private constructor(
                     }
                 }
 
+                videoStream.readTimeoutMs = 0L
                 return ScrcpyProtocolSession(
                     scid = scid,
                     deviceName = deviceName,
@@ -366,7 +370,7 @@ class ScrcpyProtocolSession private constructor(
             var lastError: Exception? = null
             while (true) {
                 try {
-                    return adbClient.openLocalAbstract(socketName, pipelinedWrites = pipelinedWrites)
+                    return adbClient.openStream("localabstract:$socketName", timeoutMs, pipelinedWrites)
                 } catch (ex: Exception) {
                     lastError = ex
                     if (System.nanoTime() >= deadline) {

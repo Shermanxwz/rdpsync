@@ -328,7 +328,8 @@ public sealed class ScrcpyProtocolSession : IDisposable
             var socketName = $"scrcpy_{effectiveScid}";
 
             // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
-            videoStream = ConnectWithBackoff(() => adbClient.OpenLocalAbstract(socketName), socketName, connectTimeoutMs);
+            videoStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs), socketName, connectTimeoutMs);
+            videoStream.ReadTimeoutMs = Math.Max(8_000, connectTimeoutMs);
             var dummy = videoStream.InputStream.ReadByte();
             if (dummy != 0)
                 throw new IOException($"Expected scrcpy dummy byte 0x00, got {dummy}.");
@@ -336,14 +337,14 @@ public sealed class ScrcpyProtocolSession : IDisposable
             // 2. Connect Audio socket (if enabled) before reading device/codec metadata
             if (profile.AudioEnabled)
             {
-                audioStream = ConnectWithBackoff(() => adbClient.OpenLocalAbstract(socketName), socketName, connectTimeoutMs);
+                audioStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs), socketName, connectTimeoutMs);
             }
 
             // 3. Connect Control socket (if enabled) with pipelinedWrites enabled for WAN responsiveness
             if (controlEnabled)
             {
                 controlStream = ConnectWithBackoff(
-                    () => adbClient.OpenLocalAbstract(socketName, pipelinedWrites: true),
+                    () => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs, pipelinedWrites: true),
                     socketName,
                     connectTimeoutMs);
             }
@@ -361,7 +362,9 @@ public sealed class ScrcpyProtocolSession : IDisposable
             var audioDegraded = forceAudioDegraded;
             if (audioStream is not null)
             {
+                audioStream.ReadTimeoutMs = Math.Max(8_000, connectTimeoutMs);
                 audioCodecId = ReadInt32BE(audioStream.InputStream);
+                audioStream.ReadTimeoutMs = 0;
                 if (audioCodecId == ScrcpyCodecIds.Disabled)
                 {
                     audioDegraded = true;
@@ -376,6 +379,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 }
             }
 
+            videoStream.ReadTimeoutMs = 0;
             return new ScrcpyProtocolSession(
                 effectiveScid,
                 deviceName,
@@ -485,6 +489,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
 
             videoTcp = ConnectWithBackoff(() => bridge.OpenServerServiceAsync(serial, service, ct).GetAwaiter().GetResult(), socketName, connectTimeoutMs);
             var videoStream = videoTcp.GetStream();
+            videoStream.ReadTimeout = Math.Max(8_000, connectTimeoutMs);
             var dummy = videoStream.ReadByte();
             if (dummy != 0)
                 throw new IOException($"Expected scrcpy dummy byte 0x00, got {dummy}.");
@@ -514,7 +519,9 @@ public sealed class ScrcpyProtocolSession : IDisposable
             var audioDegraded = forceAudioDegraded;
             if (audioStream is not null)
             {
+                audioStream.ReadTimeout = Math.Max(8_000, connectTimeoutMs);
                 audioCodecId = ReadInt32BE(audioStream);
+                audioStream.ReadTimeout = -1;
                 if (audioCodecId == ScrcpyCodecIds.Disabled)
                 {
                     audioDegraded = true;
@@ -530,6 +537,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 }
             }
 
+            videoStream.ReadTimeout = -1;
             return new ScrcpyProtocolSession(
                 effectiveScid,
                 deviceName,

@@ -14,6 +14,27 @@ namespace RdpSync.Tests;
 public sealed class ScrcpyPlaybackTests
 {
     [TestMethod]
+    public void InitialAndRotatedVideoMustRenderButAStillImageCanRemainIdle()
+    {
+        var h = new ScrcpyPlaybackHealth();
+        h.SessionChanged();
+        Assert.AreEqual(Outcome.Hold, h.Evaluate(0, false));
+        Assert.AreEqual(Outcome.Hold, h.Evaluate(100_000, true));
+        h.SessionChanged();
+        Assert.AreEqual(Outcome.ResetVideo, h.Evaluate(104_000, true));
+        h.SessionChanged();
+        Assert.AreEqual(Outcome.ResetVideo, h.Evaluate(109_000, true));
+        h.SessionChanged();
+        Assert.AreEqual(Outcome.RetryConnection, h.Evaluate(114_000, true));
+        for (var i = 0; i < 8; ++i) h.Presented();
+        Assert.AreEqual(Outcome.Hold, h.Evaluate(999_000, true));
+        h.SessionChanged();
+        Assert.AreEqual(Outcome.Hold, h.Evaluate(999_100, true));
+        h.Presented();
+        Assert.AreEqual(Outcome.Hold, h.Evaluate(1_999_000, true));
+    }
+
+    [TestMethod]
     public void IdleScreensNeverResetAndRecoveryIsBounded()
     {
         var health = new ScrcpyPlaybackHealth();
