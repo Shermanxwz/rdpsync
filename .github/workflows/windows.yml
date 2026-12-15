@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'scripts/scrcpy-live/**'
+      - 'app/src/main/assets/phone-input/**'
       - '.github/workflows/windows.yml'
       - '.gitmodules'
   pull_request:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'scripts/scrcpy-live/**'
+      - 'app/src/main/assets/phone-input/**'
       - '.github/workflows/windows.yml'
       - '.gitmodules'
   workflow_dispatch:
@@ -46,6 +50,16 @@ jobs:
           name: rdpsync-windows-dependency-callers-${{ github.event.pull_request.head.sha }}
           path: ${{ runner.temp }}/rdpsync-windows-license-callers.json
           if-no-files-found: error
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify source server build
+        shell: pwsh
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python scripts/scrcpy-live/build.py "$env:RUNNER_TEMP\rdpsync-live.jar"
 
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

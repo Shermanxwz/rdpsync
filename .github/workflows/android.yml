@@ -42,6 +42,13 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Install Android packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
+      - name: Verify source server build
+        run: python3 scripts/scrcpy-live/build.py "$RUNNER_TEMP/rdpsync-live.jar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: server-source-proof
+          path: ${{ runner.temp }}/rdpsync-live.jar
+          if-no-files-found: error
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Cache pinned native dependency sources and build intermediates
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
