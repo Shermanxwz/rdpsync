@@ -259,20 +259,25 @@ fun ScrcpySessionRoute(
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     val density = LocalDensity.current
-    LaunchedEffect(localKeyboardOpen, state.phase) {
+    LaunchedEffect(controller, localKeyboardOpen, state.phase) {
         if (!localKeyboardOpen) return@LaunchedEffect
-        if (state.phase == ScrcpyConnectionPhase.CONNECTED && controller.awaitLocalKeyboard()) {
-            if (!keyboardHintShown && !controller.remoteKeyboardSuppressed()) {
-                keyboardHintShown = true
-                Toast.makeText(context, R.string.scrcpy_ime_fallback, Toast.LENGTH_SHORT).show()
+        // Reclaiming a remote keyboard can suspend until an ADB worker completes.
+        // Keep focus, insets and dismissal bound to the View's main thread across that wait.
+        withContext(Dispatchers.Main.immediate) {
+            if (state.phase == ScrcpyConnectionPhase.CONNECTED && controller.awaitLocalKeyboard()) {
+                if (!localKeyboardOpen) return@withContext
+                if (!keyboardHintShown && !controller.remoteKeyboardSuppressed()) {
+                    keyboardHintShown = true
+                    Toast.makeText(context, R.string.scrcpy_ime_fallback, Toast.LENGTH_SHORT).show()
+                }
+                directImeViewRef?.showSoftKeyboard()
+                val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
+                if (kotlinx.coroutines.withTimeoutOrNull(3_000L) { shown.first { it } } == true) {
+                    shown.first { !it }
+                }
             }
-            directImeViewRef?.showSoftKeyboard()
-            val shown = snapshotFlow { ime.getBottom(density) > nav.getBottom(density) }
-            if (kotlinx.coroutines.withTimeoutOrNull(3_000L) { shown.first { it } } == true) {
-                shown.first { !it }
-            }
+            if (localKeyboardOpen) closeLocalKeyboard()
         }
-        closeLocalKeyboard()
     }
 
     // Back gesture guard: first press warns, second press within 2s disconnects cleanly
