@@ -29,6 +29,9 @@
     <string name="scrcpy_sync_configure_dav">请先在设置中配置 WebDAV。</string>
     <string name="scrcpy_sync_done">已同步 %1$d 台远程手机。</string>
     <string name="scrcpy_sync_done_passwords">已同步 %1$d 台远程手机（含 %2$d 项密码）。</string>
+    <string name="scrcpy_sync_damaged">远程手机同步文件损坏。请在本机列表完整的设备上选择上传以恢复。</string>
+    <string name="scrcpy_sync_unverified">未能确认上传结果。本机数据已保留，请稍后重新同步。</string>
+    <string name="scrcpy_sync_conflict">云端远程手机配置已变更，请重新同步。</string>
     <string name="scrcpy_sync_failed">同步失败：%1$s</string>
 
     <!-- Wireless Pairing Dialog -->

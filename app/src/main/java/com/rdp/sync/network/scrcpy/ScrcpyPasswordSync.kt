@@ -100,7 +100,7 @@ fun syncScrcpyPasswords(
     batch: ScrcpyPasswordBatch,
     persist: (ByteArray) -> Unit,
 ): ScrcpyManualSyncResult {
-    val snapshot = dav.loadDevices()
+    val snapshot = dav.loadDevices(replaceDamaged = mode == ScrcpySyncMode.UPLOAD && current.profiles.isNotEmpty())
     if (snapshot.missing && mode == ScrcpySyncMode.DOWNLOAD) throw ScrcpyPasswordFileMissing()
     val remote = ScrcpyDeviceDocument(snapshot.profiles, snapshot.passwords)
     val local = if (mode == ScrcpySyncMode.DOWNLOAD) emptyMap() else batch.readPasswords(current.profiles)
@@ -112,10 +112,12 @@ fun syncScrcpyPasswords(
         }
     }
     val push = mode != ScrcpySyncMode.DOWNLOAD &&
-        (combined.encode() != remote.encode() || (snapshot.missing && combined.profiles.isNotEmpty()))
+        (snapshot.version?.needsRepair == true || combined.encode() != remote.encode() || (snapshot.missing && combined.profiles.isNotEmpty()))
     if (push) {
         try {
             dav.saveDevices(combined, snapshot)
+        } catch (conflict: ScrcpyDavConflict) {
+            throw conflict
         } catch (_: ScrcpyDavFailure) {
             throw ScrcpyManualSyncWriteUncertain()
         }

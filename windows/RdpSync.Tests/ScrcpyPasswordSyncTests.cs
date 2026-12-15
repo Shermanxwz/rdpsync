@@ -144,8 +144,56 @@ public sealed class ScrcpyPasswordSyncTests
         }
     }
 
+    [TestMethod]
+    public async Task RecoverOnlyDuplicatedTailThenVerifyPaddedUtf8Readback()
+    {
+        var doc = new ScrcpyDeviceDocument(new[] { MakeSshProfile(Id1, "测试手机") },
+            new Dictionary<string, string> { [Id1] = "fixture-5" });
+        var text = doc.Encode();
+        var handler = new InMemoryDavHandler(text + text[^4..], "\"v1\"");
+        using var http = new HttpClient(handler);
+        var dav = new ScrcpyProfileDav("https://dav.example.com/", "u", "p", http);
+        var snap = await dav.DownloadDevicesAsync();
+        Assert.IsTrue(snap.NeedsRepair);
+        Assert.AreEqual("fixture-5", snap.Passwords[Id1]);
+        await dav.UploadDevicesAsync(snap, doc);
+        Assert.AreEqual(text + "    ", handler.UploadedBody);
+        Assert.AreEqual(2, handler.Reads);
+        Assert.IsFalse((await dav.DownloadDevicesAsync()).NeedsRepair);
+    }
+
+    [TestMethod]
+    public async Task RejectUnexpectedTailAndRefuseFalseSuccessWhenStorageIgnoresPut()
+    {
+        var doc = new ScrcpyDeviceDocument(new[] { MakeSshProfile(Id1, "Phone") });
+        var handler = new InMemoryDavHandler(doc.Encode() + "unexpected", "\"v1\"") { IgnorePut = true };
+        using var http = new HttpClient(handler);
+        var dav = new ScrcpyProfileDav("https://dav.example.com/", "u", "p", http);
+        await Assert.ThrowsExceptionAsync<FormatException>(() => dav.DownloadDevicesAsync());
+        var snap = await dav.DownloadDevicesAsync(replaceDamaged: true);
+        Assert.IsTrue(snap.NeedsRepair);
+        await Assert.ThrowsExceptionAsync<_1RM.Service.Sync.WebDavSyncException>(() => dav.UploadDevicesAsync(snap, doc));
+        Assert.AreEqual(5, handler.Reads);
+    }
+
+    [TestMethod]
+    public async Task MissingTagRequiresFreshMatchingBodyBeforePut()
+    {
+        var doc = new ScrcpyDeviceDocument(new[] { MakeSshProfile(Id1, "Phone") });
+        var handler = new InMemoryDavHandler(doc.Encode(), null);
+        using var http = new HttpClient(handler);
+        var dav = new ScrcpyProfileDav("https://dav.example.com/", "u", "p", http);
+        var snap = await dav.DownloadDevicesAsync();
+        handler.ChangeRemote(doc.Encode() + " ");
+        await Assert.ThrowsExceptionAsync<_1RM.Service.Sync.WebDavSyncException>(() => dav.UploadDevicesAsync(snap, doc));
+        Assert.IsNull(handler.UploadedBody);
+    }
+
     private sealed class InMemoryDavHandler : HttpMessageHandler
     {
+        public int Reads { get; private set; }
+        public bool IgnorePut { get; init; }
+        public void ChangeRemote(string body) => _body = body;
         private string? _body;
         private readonly string? _etag;
         public string? LastIfMatch { get; private set; }
@@ -161,6 +209,7 @@ public sealed class ScrcpyPasswordSyncTests
         {
             if (request.Method == HttpMethod.Get)
             {
+                Reads++;
                 if (_body is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
                 var resp = new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -173,7 +222,7 @@ public sealed class ScrcpyPasswordSyncTests
             {
                 LastIfMatch = request.Headers.TryGetValues("If-Match", out var vals) ? string.Join(",", vals) : null;
                 UploadedBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
-                _body = UploadedBody;
+                if (!IgnorePut) _body = UploadedBody;
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
             return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);

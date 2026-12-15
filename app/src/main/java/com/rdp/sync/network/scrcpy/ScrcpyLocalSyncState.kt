@@ -115,7 +115,7 @@ fun prepareScrcpyManualSync(
         ScrcpySyncMode.UPLOAD -> current.profiles.sortedWith(order)
         ScrcpySyncMode.DOWNLOAD -> (remote + current.profiles).distinctBy { it.id }.sortedWith(order)
     }
-    val push = mode != ScrcpySyncMode.DOWNLOAD && merged != remote
+    val push = mode != ScrcpySyncMode.DOWNLOAD && (snapshot.version?.needsRepair == true || merged != remote)
     val updated = current.withProfiles(merged)
     val common = if (push) merged else remote
     val next = if (!snapshot.missing || push) {
