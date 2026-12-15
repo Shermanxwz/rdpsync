@@ -362,7 +362,7 @@ fun ScrcpySessionRoute(
         AndroidView(
             modifier = surfaceModifier.then(panModifier),
             factory = { ctx ->
-                ScrcpyVideoSurface(ctx, controller).also { surfaceViewRef = it }
+                createScrcpyVideoSurface(ctx, controller).also { surfaceViewRef = it }
             },
         )
 

@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.PixelCopy
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -27,12 +28,15 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rdp.sync.network.scrcpy.LocalScrcpyCredentialStore
@@ -439,6 +443,80 @@ class RemotePhonePlaybackTest {
         Log.i("RemotePhoneProof", "SSH detail to live display: 71 drags, 32 taps, input during paused video, " +
             "recovered without reconnect. Touch packets=" + peer.touches +
             ", delayed ACK soak (ms)=" + (SystemClock.elapsedRealtime() - start))
+        liveKeyboard(view, peer)
+    }
+
+    // Drive the production dock during live video too. A layout-only test
+    // would miss Surface destruction, a new server session, or a lost key-up.
+    private fun liveKeyboard(view: SurfaceView, peer: HostedPhonePeer) {
+        val ctx = instrumentation.targetContext
+        val previousSetting = shell("settings get secure show_ime_with_hard_keyboard")
+        val width = view.width
+        val height = view.height
+        val before = IntArray(2)
+        val changed = AtomicInteger()
+        val destroyed = AtomicInteger()
+        val resetsBefore = peer.resets
+        val listener = View.OnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            if (r - l != width || b - t != height) changed.incrementAndGet()
+        }
+        val callback = object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+                if (w != width || h != height) changed.incrementAndGet()
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) { destroyed.incrementAndGet() }
+        }
+        fun waitForIme(show: Boolean) {
+            var since = 0L
+            compose.waitUntil(10_000) {
+                peer.assertHealthy()
+                var matches = false
+                instrumentation.runOnMainSync {
+                    matches = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == show
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (!matches) since = 0L else if (since == 0L) since = now
+                matches && now - since > 400
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                val at = IntArray(2)
+                view.getLocationInWindow(at)
+                assertTrue("Toolbar IME moved the video", before.contentEquals(at))
+                assertTrue(view.isShown && view.holder.surface.isValid)
+                assertEquals(width, view.width)
+                assertEquals(height, view.height)
+            }
+        }
+        try {
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            instrumentation.runOnMainSync {
+                view.getLocationInWindow(before)
+                view.addOnLayoutChangeListener(listener)
+                view.holder.addCallback(callback)
+            }
+            repeat(3) { index ->
+                compose.onNodeWithContentDescription(ctx.getString(R.string.scrcpy_hud_keyboard)).performClick()
+                waitForIme(true)
+                compose.onNodeWithContentDescription(ctx.getString(R.string.scrcpy_ime_enter)).performClick()
+                checkColor(view, if (index % 2 == 0) Color.MAGENTA else Color.CYAN, peer::assertHealthy)
+                assertEquals((index + 1) * 2, peer.keyEvents)
+                compose.onNodeWithContentDescription(ctx.getString(R.string.scrcpy_ime_hide)).performClick()
+                waitForIme(false)
+            }
+            assertEquals(0, changed.get())
+            assertEquals(0, destroyed.get())
+            assertEquals(resetsBefore, peer.resets)
+            Log.i("RemotePhoneProof", "Live SSH IME: 3 opens, Enter round trips and closes, no resize, loss or reset")
+        } finally {
+            instrumentation.runOnMainSync {
+                view.holder.removeCallback(callback)
+                view.removeOnLayoutChangeListener(listener)
+            }
+            if (previousSetting == "null") shell("settings delete secure show_ime_with_hard_keyboard")
+            else if (previousSetting in listOf("0", "1")) shell("settings put secure show_ime_with_hard_keyboard $previousSetting")
+        }
     }
 
     @Test fun sshDetailToLiveSessionSurvivesVideoPause() {

@@ -8,14 +8,33 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
 /** Framework-only touch target in a separate test-APK process on a disposable virtual display. */
 public final class RemoteTouchTarget extends Activity {
+    private Target target;
+    private boolean enterDown;
+    private int enters;
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        setContentView(new Target(this));
+        target = new Target(this);
+        setContentView(target);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_ENTER) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            enterDown = true;
+        } else if (event.getAction() == KeyEvent.ACTION_UP && enterDown) {
+            enterDown = false;
+            target.color = ++enters % 2 == 1 ? Color.MAGENTA : Color.CYAN;
+            target.invalidate();
+            Log.i("RemotePhoneProof", "target enter #" + enters);
+        }
+        return true;
     }
 
     private static final class Target extends View {

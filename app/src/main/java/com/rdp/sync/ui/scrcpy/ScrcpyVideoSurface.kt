@@ -12,10 +12,10 @@ import com.rdp.sync.scrcpy.player.ScrcpySessionController
 import kotlin.math.hypot
 
 /** Keep touch ownership and coordinates on the same native view as the decoded image. */
-internal class ScrcpyVideoSurface(
+internal fun createScrcpyVideoSurface(
     context: Context,
-    private val controller: ScrcpySessionController,
-) : SurfaceView(context), SurfaceHolder.Callback {
+    controller: ScrcpySessionController,
+): SurfaceView = object : SurfaceView(context), SurfaceHolder.Callback {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val last = HashMap<Long, Long>()
     private var startX = 0f

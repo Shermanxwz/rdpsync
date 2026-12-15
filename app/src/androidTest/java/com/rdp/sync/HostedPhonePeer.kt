@@ -36,6 +36,10 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
     val controlDuringPause = CountDownLatch(1)
     @Volatile var pause = false
     @Volatile var ackDelayMs = 0L
+    @Volatile var keyEvents = 0
+        private set
+    @Volatile var resets = 0
+        private set
     @Volatile var touches = 0
         private set
 
@@ -115,10 +119,16 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                     AdbProtocol.A_WRTE -> {
                         if (id == controlId) {
                             control.getOutputStream().write(bytes)
-                            // The fixture only sends touch packets and refresh requests.
+                            // Check real gesture, Enter and refresh packets in wire order.
                             val batch = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
                             while (batch.hasRemaining()) {
                                 when (val type = batch.get().toInt()) {
+                                    0 -> {
+                                        check(batch.get().toInt() == keyEvents % 2)
+                                        check(batch.int == android.view.KeyEvent.KEYCODE_ENTER)
+                                        check(batch.int == 0 && batch.int == 0)
+                                        keyEvents++
+                                    }
                                     2 -> {
                                         val action = batch.get().toInt()
                                         batch.position(batch.position() + 30)
@@ -129,7 +139,10 @@ internal class HostedPhonePeer(private val video: Socket, private val control: S
                                             if (pause && videoPaused.count == 0L && gestures == 4) controlDuringPause.countDown()
                                         }
                                     }
-                                    17 -> Log.i("RemotePhoneProof", "video reset")
+                                    17 -> {
+                                        resets++
+                                        Log.i("RemotePhoneProof", "video reset")
+                                    }
                                     else -> error("Unexpected remote phone message $type")
                                 }
                             }

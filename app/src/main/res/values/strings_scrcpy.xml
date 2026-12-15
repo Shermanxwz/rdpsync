@@ -45,26 +45,20 @@
 
     <!-- Edit Screen -->
     <string name="scrcpy_field_name">Name</string>
-    <string name="scrcpy_field_mode">Connection mode</string>
     <string name="scrcpy_field_linked_ssh">Linked SSH host</string>
     <string name="scrcpy_field_standalone_ssh">Enter manually</string>
     <string name="scrcpy_field_ssh_host">SSH host</string>
-    <string name="scrcpy_field_ssh_port">SSH port</string>
     <string name="scrcpy_field_ssh_user">SSH username</string>
     <string name="scrcpy_field_ssh_password">SSH password</string>
     <string name="scrcpy_field_ssh_password_hint">Leave blank to keep existing password</string>
     <string name="scrcpy_field_adb_host">ADB address</string>
     <string name="scrcpy_field_adb_port">Port</string>
     <string name="scrcpy_field_usb_serial">USB serial (optional)</string>
-    <string name="scrcpy_advanced_section">Advanced video &amp; display</string>
-    <string name="scrcpy_advanced_auto_summary">Smart Auto · adapts encoder, FPS &amp; bitrate</string>
-    <string name="scrcpy_advanced_custom_summary">%1$s · %2$dfps · %3$dMbps</string>
     <string name="scrcpy_field_codec">Video codec</string>
     <string name="scrcpy_field_max_size">Max size (0=raw)</string>
     <string name="scrcpy_field_max_fps">Max FPS (0 = uncapped)</string>
     <string name="scrcpy_field_bitrate_mbps">Bitrate (Mbps)</string>
     <string name="scrcpy_field_display_id">Display ID</string>
-    <string name="scrcpy_field_new_display_spec">Virtual display spec (e.g. 1080x1920/320)</string>
     <string name="scrcpy_save">Save</string>
     <string name="scrcpy_delete">Delete</string>
     <string name="scrcpy_cancel">Cancel</string>
@@ -75,7 +69,6 @@
     <string name="scrcpy_connect_phone">Connect</string>
     <string name="scrcpy_connect_camera">Open camera</string>
     <string name="scrcpy_card_av_control">Display, Audio &amp; Control</string>
-    <string name="scrcpy_label_video_source">Video source</string>
     <string name="scrcpy_source_display">Screen</string>
     <string name="scrcpy_source_camera">Camera</string>
     <string name="scrcpy_label_quality">Quality</string>
@@ -94,15 +87,10 @@
     <string name="scrcpy_toggle_clipboard">Two-way clipboard</string>
     <string name="scrcpy_toggle_stay_awake">Keep screen awake</string>
     <string name="scrcpy_toggle_turn_screen_off">Blank physical screen on connect</string>
-    <string name="scrcpy_toggle_virtual_display">Independent virtual display</string>
-    <string name="scrcpy_toggle_adaptive_resolution">Adaptive client resolution</string>
     <string name="scrcpy_toggle_adaptive_resolution_desc">Creates a native virtual display matching your window ratio without altering the physical screen</string>
     <string name="scrcpy_toggle_uhid">UHID hardware keyboard &amp; mouse</string>
     <string name="scrcpy_toggle_show_touches">Show touch indicator</string>
     <string name="scrcpy_toggle_power_off_close">Lock screen on disconnect</string>
-    <string name="scrcpy_tools_section">Remote files &amp; tools</string>
-    <string name="scrcpy_tools_desc">Open the session to browse files, push media, install APKs, or launch remote apps.</string>
-    <string name="scrcpy_camera_facing_label">Camera facing</string>
     <string name="scrcpy_camera_back">Rear</string>
     <string name="scrcpy_camera_front">Front</string>
 
@@ -144,12 +132,9 @@
     <string name="scrcpy_hud_zoom_in">Zoom +</string>
     <string name="scrcpy_hud_zoom_out">Zoom -</string>
     <string name="scrcpy_hud_to_screen">Screen</string>
-    <string name="scrcpy_ime_placeholder">Type Chinese, Emoji, or text to send…</string>
-    <string name="scrcpy_ime_send">Send</string>
     <string name="scrcpy_back_press_again">Press back again to disconnect</string>
     <string name="scrcpy_screenshot_saved">Screenshot saved to Pictures/RdpSync/%1$s</string>
     <string name="scrcpy_recording_saved">Recording saved to Movies/RdpSync/%1$s</string>
-    <string name="scrcpy_audio_degraded_notice">Audio unavailable on target; running video-only.</string>
 
     <!-- File Manager & App Launcher -->
     <string name="scrcpy_files_title">Remote Files</string>
@@ -182,7 +167,6 @@
     <string name="scrcpy_keyboard_local">Local keyboard</string>
     <string name="scrcpy_keyboard_remote">Device keyboard</string>
     <string name="scrcpy_linked_ssh_select">Select host</string>
-    <string name="scrcpy_ssh_missing">Choose a host or enter SSH details.</string>
     <string name="scrcpy_display_spec_short">Virtual display size</string>
     <string name="scrcpy_display_spec_format">Width × height / DPI, e.g. 1080x1920/320</string>
     <string name="scrcpy_profile_invalid">Check the addresses, ports and display size.</string>
