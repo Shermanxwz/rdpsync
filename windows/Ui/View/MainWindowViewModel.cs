@@ -43,8 +43,7 @@ namespace _1RM.View
         CardView,
         ListView,
         TreeView,
-        About,
-        SettingsGeneral,
+        SettingsGeneral = 4, // Keep saved navigation values stable.
         SettingsData,
         SettingsCredentialVault,
         SettingsLauncher,
@@ -1803,18 +1802,6 @@ namespace _1RM.View
             }
         }
 
-        private RelayCommand? _cmdGoAboutPage;
-        public RelayCommand CmdGoAboutPage
-        {
-            get
-            {
-                return _cmdGoAboutPage ??= new RelayCommand((o) =>
-                {
-                    MaskLayerController.ShowWindowWithMask(AboutViewModel, this);
-                });
-            }
-        }
-
         private RelayCommand? _cmdToggleCardView;
         public RelayCommand CmdToggleCardView => _cmdToggleCardView ??= new RelayCommand(_ =>
         {
@@ -1875,9 +1862,6 @@ namespace _1RM.View
                     case EnumMainWindowPage.TreeView:
                         CurrentView = EnumServerViewStatus.Tree;
                         ShowList(false);
-                        break;
-                    case EnumMainWindowPage.About:
-                        CmdGoAboutPage?.Execute();
                         break;
                     case EnumMainWindowPage.SettingsGeneral:
                     case EnumMainWindowPage.SettingsData:

@@ -136,6 +136,8 @@ jobs:
             throw 'Window test failed'
           }
           $check = Get-Content (Join-Path $report 'windows-report.json') -Raw | ConvertFrom-Json
+          if (!$check.minimalTray -or !$check.nativeCaption) { throw 'Missing tray or native title bar verification' }
+          Write-Host "Title bar drag result $($check.pointerDrag)"
           if (!$check.perDeviceWindowSizes) { throw 'Missing per-device test' }
 
       - name: Ensure the disposable Windows runner has the WebView2 Runtime
