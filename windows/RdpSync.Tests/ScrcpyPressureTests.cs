@@ -320,6 +320,25 @@ public sealed class ScrcpyPressureTests
     }
 
     [TestMethod]
+    public void ConstrainedTrafficCanReopenWithoutImaginaryThroughput()
+    {
+        var b = new ScrcpyVideoBudget(6_000_000, 120, true, false, 0);
+        var idle = new ScrcpyStreamPressure.Window(0, 0, 100_000, 8);
+        b.Observe(0, 6_000_000, 650, 500, idle with { BacklogMs = 600 });
+        for (int i = 0; i < 6; i++) b.Observe(500L * (i + 1), 6_000_000, 120, 0, idle);
+        Assert.AreEqual(24 * 1024, b.Current);
+        for (int i = 0; i < 24; i++)
+        {
+            var bps = System.Math.Min(6_000_000L, b.Current * 8000L / 150L);
+            b.Observe(3500L + i * 500L, 6_000_000, 120, 0, idle with { ReceivedBps = bps });
+            if (i < 2) Assert.AreEqual(24 * 1024, b.Current);
+        }
+        Assert.AreEqual(b.Opening, b.Current);
+        Assert.IsTrue(b.Proven is >= 3_000_000 and <= 5_242_880);
+        Assert.AreEqual(96 * 1024, new ScrcpyVideoBudget(6_000_000, 120, true, false, 3_000_000).Opening);
+    }
+
+    [TestMethod]
     public void WeakOpusHintIsLocalScopedAndExpiresWithoutOverwritingManualAudio()
     {
         var p = new ScrcpyProfile { Name = "Phone", ConnectionMode = ScrcpyConnectionMode.SshTunnel, AudioEnabled = true };
@@ -328,7 +347,8 @@ public sealed class ScrcpyPressureTests
         hints.Remember(p, device, 4, 0, weak: true);
         Assert.AreEqual(64_000, hints.Resolve(p, device, 10).EffectiveProfile.AudioBitRate);
         Assert.AreEqual(96_000, hints.Resolve(p with { AudioBitRate = 96_000 }, device, 20).EffectiveProfile.AudioBitRate);
-        Assert.AreEqual(128_000, hints.Resolve(p, device with { RttMs = 12 }, 30).EffectiveProfile.AudioBitRate);
+        var fast = device with { RttMs = 12 };
+        Assert.AreEqual(ScrcpyAdaptivePolicy.Resolve(p, fast), hints.Resolve(p, fast, 30));
         Assert.AreEqual(128_000, hints.Resolve(p, device, 300_000).EffectiveProfile.AudioBitRate);
         Assert.AreEqual(128_000, p.AudioBitRate);
     }

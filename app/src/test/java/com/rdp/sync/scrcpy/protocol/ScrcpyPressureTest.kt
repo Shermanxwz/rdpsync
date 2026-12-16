@@ -272,6 +272,23 @@ class ScrcpyPressureTest {
         assertTrue(ScrcpyVideoBudget(1_800_000, 120, true, true, b.proven).opening <= 48 * 1024)
     }
 
+    @Test fun constrainedTrafficCanReopenWithoutImaginaryThroughput() {
+        val budget = ScrcpyVideoBudget(6_000_000, 120, true, false, 0)
+        val idle = ScrcpyStreamPressure.Window(0, 0, 100_000, 8)
+        budget.observe(0, 6_000_000, 650, 500, idle.copy(backlogMs = 600))
+        repeat(6) { budget.observe(500L * (it + 1), 6_000_000, 120, 0, idle) }
+        assertEquals(24 * 1024, budget.current)
+        repeat(24) {
+            // Only one credit window per 150ms can actually get through.
+            val bps = minOf(6_000_000L, budget.current * 8000L / 150L)
+            budget.observe(3500L + it * 500L, 6_000_000, 120, 0, idle.copy(receivedBps = bps))
+            if (it < 2) assertEquals(24 * 1024, budget.current)
+        }
+        assertEquals(budget.opening, budget.current)
+        assertTrue(budget.proven in 3_000_000..5_242_880)
+        assertEquals(96 * 1024, ScrcpyVideoBudget(6_000_000, 120, true, false, 3_000_000).opening)
+    }
+
     @Test fun weakOpusHintIsLocalScopedAndExpiresWithoutOverwritingManualAudio() {
         val p = ScrcpyProfile(name = "Phone", connectionMode = ScrcpyConnectionMode.SSH_TUNNEL, audioEnabled = true)
         val device = ScrcpyDeviceProbe("phone", false, 8, emptyList(), 65)
@@ -279,7 +296,8 @@ class ScrcpyPressureTest {
         hints.remember(p, device, 4, 0, weak = true)
         assertEquals(64_000, hints.resolve(p, device, 10).effectiveProfile.audioBitRate)
         assertEquals(96_000, hints.resolve(p.copy(audioBitRate = 96_000), device, 20).effectiveProfile.audioBitRate)
-        assertEquals(128_000, hints.resolve(p, device.copy(rttMs = 12), 30).effectiveProfile.audioBitRate)
+        assertEquals(ScrcpyAdaptivePolicy.resolve(p, device.copy(rttMs = 12)),
+            hints.resolve(p, device.copy(rttMs = 12), 30))
         assertEquals(128_000, hints.resolve(p, device, 300_000).effectiveProfile.audioBitRate)
         assertEquals(128_000, p.audioBitRate)
     }

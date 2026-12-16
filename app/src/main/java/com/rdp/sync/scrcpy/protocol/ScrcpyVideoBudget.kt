@@ -11,7 +11,7 @@ class ScrcpyVideoBudget(
     val opening: Int = when {
         !tunnel -> ScrcpyStreamPressure.openingVideoCredit(initial, true, false)
         recentPressure -> minOf(initial * 2, 48 * 1024)
-        provenRate >= 3_000_000 -> maxOf(initial * 2L, provenRate.toLong() * rtt / 5000)
+        provenRate >= 3_000_000 -> maxOf(minOf(initial * 2L, 96L * 1024), provenRate.toLong() * rtt / 5000)
             .coerceAtMost(192L * 1024).toInt()
         else -> ScrcpyStreamPressure.openingVideoCredit(initial, true, true)
     }
@@ -50,7 +50,10 @@ class ScrcpyVideoBudget(
             if (ackMs in 1L..200L) rtt = (rtt * 7 + ackMs + 4) / 8
             val received = minOf(rate.toLong(), window.receivedBps)
             observed = if (observed == 0L) received else (3 * observed + received) / 4
-            clean = if (received >= rate / 3) minOf(12, clean + 1) else 0
+            // After contraction the credit limit itself can keep a good path
+            // below rate/3. Probe gradually when that smaller window is busy.
+            val windowBps = current * 8000L / maxOf(40L, rtt)
+            clean = if (received >= minOf(rate / 3L, windowBps * 2 / 3)) minOf(12, clean + 1) else 0
             if (clean >= 12 && observed >= 1_500_000) {
                 proven = observed.toInt()
                 weak = false

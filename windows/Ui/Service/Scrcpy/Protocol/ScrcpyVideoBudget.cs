@@ -20,7 +20,7 @@ public sealed class ScrcpyVideoBudget
         var initial = ScrcpyStreamPressure.VideoCredit(rate, _rtt);
         Opening = !tunnel ? ScrcpyStreamPressure.OpeningVideoCredit(initial, true, false)
             : recentPressure ? Math.Min(initial * 2, 48 * 1024)
-            : provenRate >= 3_000_000 ? (int)Math.Min(192 * 1024L, Math.Max(initial * 2L, provenRate * _rtt / 5000))
+            : provenRate >= 3_000_000 ? (int)Math.Min(192 * 1024L, Math.Max(Math.Min(initial * 2L, 96 * 1024L), provenRate * _rtt / 5000))
             : ScrcpyStreamPressure.OpeningVideoCredit(initial, true, true);
         Current = Math.Min(initial, Opening);
     }
@@ -52,7 +52,9 @@ public sealed class ScrcpyVideoBudget
             if (ackMs is >= 1 and <= 200) _rtt = (_rtt * 7 + ackMs + 4) / 8;
             var received = Math.Min(rate, window.ReceivedBps);
             _observed = _observed == 0 ? received : (3 * _observed + received) / 4;
-            _clean = received >= rate / 3 ? Math.Min(12, _clean + 1) : 0;
+            // A contracted window can itself keep a good link below rate/3.
+            var windowBps = Current * 8000L / Math.Max(40L, _rtt);
+            _clean = received >= Math.Min(rate / 3L, windowBps * 2 / 3) ? Math.Min(12, _clean + 1) : 0;
             if (_clean >= 12 && _observed >= 1_500_000)
             {
                 Proven = (int)_observed;

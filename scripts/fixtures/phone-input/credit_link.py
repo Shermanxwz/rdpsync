@@ -97,8 +97,17 @@ async def trial(kind, kib):
 
 
 async def main(kind):
+    results = {}
     for kib in (48, 64, 96, 128, 192, 256):
-        print(json.dumps(await trial(kind, kib)), flush=True)
+        results[kib] = await trial(kind, kib)
+        print(json.dumps(results[kib]), flush=True)
+    # Compare the same runner/network namespace, leaving room for scheduler jitter.
+    if kind == "weak":
+        assert results[48]["first_control_ms"] < results[256]["first_control_ms"] * .6, results
+        assert results[48]["steady_mbps"] >= results[256]["steady_mbps"] * .8, results
+    else:
+        assert kind == "fast"
+        assert results[192]["steady_mbps"] > results[96]["steady_mbps"] * 1.35, results
 
 
 if __name__ == "__main__":

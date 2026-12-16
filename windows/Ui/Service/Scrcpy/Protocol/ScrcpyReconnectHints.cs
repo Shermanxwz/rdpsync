@@ -38,6 +38,8 @@ internal sealed class ScrcpyReconnectHints
                 _hints.Remove(key);
                 return fresh;
             }
+            // Ignore stale congestion after a substantial path improvement.
+            if (probe.RttMs > 0 && probe.RttMs < hint.Rtt * 2 / 3) return fresh;
             var selected = hint.Tier > fresh.TierIndex ? ScrcpyAdaptivePolicy.ResolveTier(profile, probe, hint.Tier) : fresh;
             var comparable = hint.Rtt > 0 && probe.RttMs >= hint.Rtt * 2 / 3 && probe.RttMs <= hint.Rtt * 3 / 2;
             var audio = selected.EffectiveProfile;

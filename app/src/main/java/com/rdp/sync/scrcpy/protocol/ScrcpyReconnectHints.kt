@@ -33,7 +33,8 @@ internal class ScrcpyReconnectHints {
             hints.remove(key)
             return fresh
         }
-        // A new, slower connection always wins over an old estimate.
+        // Ignore stale congestion after a substantial path improvement.
+        if (probe.rttMs > 0 && probe.rttMs < hint.rtt * 2 / 3) return fresh
         val selected = if (hint.index > fresh.tierIndex) ScrcpyAdaptivePolicy.resolveTier(profile, probe, hint.index) else fresh
         val comparable = hint.rtt > 0 && probe.rttMs in (hint.rtt * 2 / 3)..(hint.rtt * 3 / 2)
         val autoAudio = selected.effectiveProfile
