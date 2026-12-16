@@ -279,13 +279,21 @@ class RdpFixtureInstrumentedTest {
             tapObservedAppPopupItem("切换铺满屏幕（全屏）")
             assertTrue("Fullscreen preference must persist after in-session toggle",
                 preferences.getBoolean("rdp_fullscreen_enabled", false))
+            assertFullscreenDefault("initial_fullscreen")
+            // On a fresh AVD, Android 15 shows the first-use "Viewing full screen" coachmark shortly
+            // after bars hide. Wait briefly for it to appear (unless already confirmed) and acknowledge it.
+            val waitCoachmarkUntil = SystemClock.elapsedRealtime() + 2_000
             measurements.put("system_immersive_coachmark", acknowledgeSystemImmersiveCoachmark(compose.activity,
-                { compose.mainClock.advanceTimeBy(32) }, { screenshot("00-system-immersive-coachmark") },
+                { compose.mainClock.advanceTimeBy(32); instrumentation.waitForIdleSync() },
+                { screenshot("00-system-immersive-coachmark") },
                 { measurements.put("system_immersive_coachmark", it) },
+                readyWhenSystemOverlayAbsent = {
+                    val confirmed = shellOutput("settings get secure immersive_mode_confirmations").trim() == "confirmed"
+                    (confirmed || SystemClock.elapsedRealtime() >= waitCoachmarkUntil) && desktopHasWindowFocus()
+                },
                 allowAcknowledgement = !systemCoachmarkAcknowledged).also {
                     systemCoachmarkAcknowledged = systemCoachmarkAcknowledged || it.getBoolean("acknowledged")
                 })
-            assertFullscreenDefault("initial_fullscreen")
             assertClassicFixtureCodec()
             measurements.put("renderer_scope", "Explicit classic xrdp server build; normal production client auto-GFX unchanged; separate GNOME Progressive gate required")
             assertColor(40, 40, Color.RED)
