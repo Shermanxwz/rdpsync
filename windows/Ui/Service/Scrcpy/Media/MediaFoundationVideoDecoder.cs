@@ -113,7 +113,12 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     /// <summary>
     /// Probes whether Windows has an installed HEVC/H.265 Media Foundation decoder MFT.
     /// </summary>
-    public static bool IsHevcDecoderAvailable()
+    public static bool IsHevcDecoderAvailable() => HasHevcDecoder(false);
+
+    // A hardware MFT alone does not prove the synchronous playback path is fast.
+    // Require hardware capability AND actual output timings from that exact path.
+    internal static bool HasHardwareHevcDecoder() => HasHevcDecoder(true);
+    private static bool HasHevcDecoder(bool hardwareOnly)
     {
         if (!OperatingSystem.IsWindows()) return false;
         var started = MFStartup(MfVersion, MfStartupNosocket) == 0;
@@ -126,7 +131,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             };
             var hr = MFTEnumEx(
                 MftCategoryVideoDecoder,
-                MftEnumFlagSyncMft | MftEnumFlagAsyncMft | MftEnumFlagHardware | MftEnumFlagLocalMft | MftEnumFlagSortAndFilter,
+                hardwareOnly ? MftEnumFlagHardware | MftEnumFlagSortAndFilter :
+                    MftEnumFlagSyncMft | MftEnumFlagAsyncMft | MftEnumFlagHardware | MftEnumFlagLocalMft | MftEnumFlagSortAndFilter,
                 ref inputType,
                 IntPtr.Zero,
                 out var activatesPtr,
@@ -330,7 +336,6 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 var unk = Marshal.ReadIntPtr(activatesPtr, i * IntPtr.Size);
                 if (unk == IntPtr.Zero) continue;
                 var activate = (IMFActivate)Marshal.GetObjectForIUnknown(unk);
-                Marshal.Release(unk);
                 try
                 {
                     var iidTransform = typeof(IMFTransform).GUID;
@@ -347,6 +352,13 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         }
         finally
         {
+            // MFTEnumEx returns one owned reference per element, including untried
+            // activations after a successful early return.
+            for (var i = 0; i < count; i++)
+            {
+                var unk = Marshal.ReadIntPtr(activatesPtr, i * IntPtr.Size);
+                if (unk != IntPtr.Zero) Marshal.Release(unk);
+            }
             Marshal.FreeCoTaskMem(activatesPtr);
         }
     }

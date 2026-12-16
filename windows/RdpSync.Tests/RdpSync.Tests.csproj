@@ -16,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../app/src/androidTest/assets/codec-vectors.txt" Link="codec-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Ui\Ui.csproj" />
   </ItemGroup>
 
