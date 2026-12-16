@@ -2,12 +2,29 @@
 
 # RdpSync for Android and Windows
 
-**RdpSync** is a cross-platform, open-source remote workspace combining native **RDP remote desktops**, **remote Android control**, **modern SSH terminals**, **SFTP file management**, and **private HTTPS WebDAV cross-device sync** across **Android** and **Windows** — with zero vendor cloud lock-in and zero telemetry.
+Connect to **RDP desktops**, open **SSH terminals**, transfer files over **SFTP** or control another **Android device** from your phone or PC. Profiles live on the device. To share your list between clients, connect them to your own HTTPS WebDAV folder.
 
-Download the signed Android APK or the Windows x64 portable package from the [latest release](https://github.com/Shermanxwz/rdpsync/releases/latest).
+| Platform | Download v1.6.10 | Verify |
+| --- | --- | --- |
+| Android 8.0 or later · ARM64 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
+| Windows x64 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip.sha256) |
 
-- **Unified Brand Identity**: Shared emerald-teal + obsidian display + luminous mint `>_` icon (`assets/rdpsync_icon.svg`) across Windows desktop and Android adaptive/monochrome launchers.
-- **Dual-License Structure**: Android client is licensed under [MIT](LICENSE); Windows client is licensed under [GPL-3.0](windows/LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**[What changed in v1.6.10](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.10)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
+
+- **Android**　RDP and remote phone sessions keep taskbars and corner controls clear of display cutouts, rounded corners and system gestures by default. Choose full screen in device details or the session menu to use the entire display. The app remembers your choice.
+- **Windows**　This release fixes hangs, deadlocks and crashes when opening, switching or closing sessions. Each saved device keeps its own window size and maximized state.
+
+## First connection
+
+| Goal | Start here |
+| --- | --- |
+| Open a remote desktop | Add an RDP device with its address, port and username. Review clipboard, drive, audio and peripheral sharing before connecting. |
+| Use a terminal or transfer files | Add an SSH host, verify its host key fingerprint, then open a terminal or SFTP from that host. |
+| Control an Android device | Add a remote phone via an SSH tunnel, direct ADB or USB. Devices that support wireless debugging can also be paired first. |
+
+**Before you sync**　Profile sync omits login passwords by default. Choosing to include them writes **plaintext passwords** to the corresponding WebDAV file. Anyone with access to that file or a backup can read them. See [Privacy](PRIVACY.md).
+
+The Android client uses the [MIT license](LICENSE). The Windows client derives from 1Remote and uses [GPL-3.0](windows/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ---
 
@@ -45,31 +62,18 @@ Remote phone sync verifies each WebDAV upload by reading it back. When overwriti
 
 On Android, opening the local keyboard keeps the video at its current size. The image shifts up temporarily if the keyboard covers the tapped remote input position. To refresh a stuck image manually, choose **Refresh video** in Android Tools or the Windows overflow menu. This keeps the connection and virtual display open.
 
-### Android Client (`com.rdp.sync`)
-- **Native FreeRDP 3.32.2 Engine**: Built from pinned upstream FreeRDP 3.32.2 + OpenSSL 3.5.9 LTS with hardware-accelerated MediaCodec H.264 / AVC444 decoding (persisted per user preference) and RDPEI native direct-touch input.
-- **Unified Remote Sharing & Experience Card**: Clean Material You `DeviceDetailScreen` with a single persistent configuration card directly below the Connect button (automatically synced with in-session display/network settings):
-  - **Phone Storage Redirection (`RDPDR`)**: Mount phone storage inside the remote Windows/Linux desktop.
-  - **Bidirectional Clipboard Sync (`CLIPRDR`)**: Enabled by default with loopback protection and a 512 KB safety cap.
-  - **3-Mode Remote Audio (`RDPSND`)**: Play on phone, keep on remote PC, or mute.
-  - **On-Demand Microphone (`AUDIN`) & Camera (`RDPECAM`)**: Backed by AAudio/OpenSLES and Android NDK Camera2 HAL + MediaCodec H.264; runtime permissions are requested only when explicitly enabled.
-  - **Per-Device `/admin` Console Session**: Toggle `FreeRDP_ConsoleSession` per device in `DeviceEditScreen`.
-- **Desktop-Class Mobile Input & Reliability**:
-  - Full external Bluetooth/USB mouse (`TOOL_TYPE_MOUSE` hover, left/right/middle click, scroll wheel) and physical hardware keyboard scancode passthrough.
-  - Equal-height symmetric floating HUD (`1 full-width + 2×2`), `FLAG_KEEP_SCREEN_ON` during active sessions, and frosted 1-tap reconnect banners on weak-network disconnects.
-- **Termius-Grade SSH Terminal & Full SFTP Manager**:
-  - Midnight-navy terminal UI (`#0E1320`) with top session tab pills, crisp ANSI palette, 2-row Termius-style accessory bar (sticky `Ctrl`/`Alt`, `{}` symbol strip, arrows, `Tab`/`Esc`/`Del`, SFTP shortcut), 1,200-line scrollback buffer, persisted pinch-to-zoom (`10sp..20sp`), 20s SSH KeepAlive, bracketed paste, smart word/path/URL selection, and 1-tap reconnect preserving scrollback.
-  - Full **read/write SFTP manager** supporting SAF downloads, in-app text editing and save-back, `chmod` permissions, local file uploads, new folders, rename, and recursive directory delete.
-- **Clean Home Screen**: Uncluttered RDP and SSH device cards with custom drag-and-drop ordering, grouping, search, and only genuinely relevant status badges (`Admin` or missing/locked credential warning).
+### Session controls on Android and Windows
 
-### Windows Client (Portable Desktop)
-- **Multi-Protocol Tabbed Workspace**: Manage RDP, RemoteApp, SSH, Telnet, Serial (COM auto-scan & baud/8N1 framing), and LocalApp sessions from a balanced 3-column home card grid (`320×174`) with unified dark/light theming.
-- **True Borderless Fullscreen + Magnetic Floating Orb**: Full borderless fullscreen for RDP, SSH, Telnet, and Serial (legacy RDP blue connection bar disabled) paired with a transparent draggable magnetic `FullscreenFloatingOrbWindow` (auto-dims when idle, hides/restores cleanly on `Alt+Tab`, and opens a 4-item frosted dark menu: `Exit Fullscreen`, `Reconnect`, `Send Ctrl+Alt+Del`, `Disconnect & Close`).
-- **Modern Built-In Terminal**: Locally packaged `xterm.js` hosted in WebView2 with SSH.NET (no PuTTY required), full copy/paste (`Ctrl+Shift+C`/`Ctrl+Insert`, `Ctrl+Shift+V`/`Shift+Insert` bracketed paste), dark context menu, compact micro-toolbar (`SFTP` / `Copy` / `Paste` / `Clear` / `A-` / `A+` / `Fullscreen`), persisted `Ctrl+Wheel` zoom, 5,000-line scrollback, and untrusted remote `OSC 52`/`OSC 8` blocked.
-- **Complete Protocol & Sharing Configuration**: Expandable rounded New/Edit Device modal covering RDP/RemoteApp clipboard (default ON), local drives, PnP USB, 3-mode audio, microphone, printer, camera, smartcard, ports, fullscreen/multi-monitor, domain, SSH private key picker, and automatically remembered defaults for new devices.
+| Feature | Android | Windows |
+| --- | --- | --- |
+| Remote desktop | FreeRDP supports direct touch, a trackpad and external input devices. Adaptive display and hardware decoding are separate settings. A session can fall back to software decoding. | The system RDP control supports RemoteApp, multiple monitors, domain settings and device redirection. |
+| Sharing and audio | Configure clipboard and storage sharing or choose where to play sound. Microphone and camera redirection depend on permission and server support. | Expand sharing options in the editor for clipboard, drives, printers, smart cards, audio and peripherals. Clipboard redirection starts enabled. |
+| Terminal and files | The SSH terminal includes shortcut keys, text selection, paste, zoom and scrollback. Use SFTP for uploads, downloads and file management. | The SSH terminal loads a local copy of `xterm.js` in WebView2. Copy with `Ctrl+Shift+C` and paste with `Ctrl+Shift+V`. Built-in SFTP supports file transfers and management. |
+| Session controls | Use the floating menu for display and input options. Open the local keyboard from the remote phone toolbar. | Use the tab switcher in narrow windows and the draggable floating menu to exit full screen. |
 
 ### Cross-Device Private WebDAV Sync
-- Works 100% offline/locally by default; optionally sync RDP & SSH device catalogs and card ordering between Android and Windows over any private **HTTPS WebDAV** collection — no public database listener or third-party cloud required.
-- Supports **Upload**, **Download**, and **Two-Way Merge** with ETag conflict detection and pre-upload verification on servers with weak/missing ETags.
+
+RDP, SSH and remote phones use separate files. You can upload, download or merge changes. If the server lacks strong ETags, reading the file again before upload cannot prevent every conflict. Use one writer at a time.
 
 | File in WebDAV Collection | Contents | Sync Mode |
 | --- | --- | --- |
@@ -94,7 +98,7 @@ On Android, opening the local keyboard keeps the video at its current size. The 
 | **SSH & SFTP** | JSch 2.28.9 + custom ANSI/VT terminal emulator & SFTP manager | SSH.NET + locally bundled `xterm.js` in WebView2 |
 | **Local Persistence** | Room (SQLite) + Android Keystore AES-GCM credential cipher | Local SQLite (Dapper) + Windows DPAPI credential protection |
 | **Cross-Device Sync** | OkHttp HTTPS WebDAV client (`rdpsync_*` JSON wire protocol) | .NET HttpClient HTTPS WebDAV coordinator (`rdpsync_*` JSON wire protocol) |
-| **CI & Automated Verification** | GitHub Actions: Native JNI build + regression tests, Unit/Lint/Signed APK, Product UI acceptance, xrdp/GNOME/API29 emulator E2E | GitHub Actions: .NET 9 build, xUnit tests, automated GUI screenshot acceptance, public source privacy gate |
+| **CI & Automated Verification** | GitHub Actions: Native JNI build + regression tests, Unit/Lint/Signed APK, Product UI acceptance, xrdp/GNOME/API29 emulator E2E | GitHub Actions: .NET 9 build, MSTest tests, automated GUI screenshot acceptance, public source privacy gate |
 
 ---
 
@@ -104,13 +108,14 @@ On Android, opening the local keyboard keeps the video at its current size. The 
 2. Open **WebDAV Settings** on both Android and Windows, enter the same collection URL and account, test the connection, and save.
 3. **RDP Sync**: Upload profiles from your primary device, then Download or Merge on the second device (local passwords survive profile-only imports).
 4. **SSH Sync**: Open the cloud sync menu in the SSH list, choose **Two-Way Merge / Upload / Download** (optionally check **Include SSH passwords** on both sides if desired), and sync.
-5. On first connection to any RDP or SSH host, verify the displayed **SHA-256 fingerprint** before trusting; any future certificate or host-key change triggers an explicit old/new fingerprint warning.
+5. **Remote phones**　Open sync from the phone list, choose the same mode on both clients and confirm the destination.
+6. Check the server identity on first use and when it changes. Android pins RDP certificate fingerprints locally. Windows uses the system RDP control’s certificate policy. SSH host key trust is local to each client.
 
 ---
 
 ## Security & Privacy
 
-- **Zero Telemetry & Zero Cloud Lock-In**: No analytics, advertising, crash-reporting SDKs, or project-operated servers.
+- **Network access**　Sessions and sync use servers you choose. The Windows version checker queries GitHub for the latest release.
 - **Strict Identity Verification**:
   - Android RDP enforces mandatory TLS + Trust-On-First-Use (TOFU) leaf-certificate SHA-256 pinning (legacy non-TLS RDP is disabled).
   - SSH host keys are verified locally by SHA-256 fingerprint on both platforms.

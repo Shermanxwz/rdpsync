@@ -1,13 +1,30 @@
 [English](README.md) | **简体中文**
 
-# RdpSync（Android & Windows 跨端远程桌面与 SSH 工作台）
+# RdpSync · Android 与 Windows 远程连接工具
 
-**RdpSync** 是一款开源、跨平台的原生远程运维工作台，将 **原生 RDP 远程桌面**、**远程手机**、**现代 SSH 终端**、**全功能 SFTP 文件管理** 与 **私有 HTTPS WebDAV 跨端同步** 融为一体，覆盖 **Android** 与 **Windows** 双端——零云端绑定、零遥测、零广告。
+在手机或电脑上连接 **RDP 远程桌面**、打开 **SSH 终端**、通过 **SFTP** 管理文件，或控制另一台 **Android 设备**。连接资料保存在本机。需要在两端共用设备列表时，可接入自己的 HTTPS WebDAV 目录。
 
-从 [最新发行版](https://github.com/Shermanxwz/rdpsync/releases/latest) 下载签名 Android APK 或 Windows x64 便携包。
+| 平台 | 下载 v1.6.10 | 校验 |
+| --- | --- | --- |
+| Android 8.0 及以上 · ARM64 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
+| Windows x64 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip.sha256) |
 
-- **双端统一品牌视觉**：Windows 桌面端与 Android 自适应/单色图标 1:1 统一采用翡翠青绿 + 曜石黑屏 + 薄荷绿 `>_` 极简图标（`assets/rdpsync_icon.svg`）。
-- **双端开源许可**：Android 客户端采用 [MIT](LICENSE) 许可，Windows 客户端采用 [GPL-3.0](windows/LICENSE) 许可；第三方原生组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+**[v1.6.10 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.10)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
+
+- **Android**　远程桌面和远程手机默认使用「正常显示」，避开挖孔、圆角和手势区，方便点击任务栏。要利用整块屏幕，可在设备详情或会话菜单选择「铺满屏幕」。应用会记住选择。
+- **Windows**　修复打开、切换和关闭会话时的卡顿、死锁及部分崩溃。每台已保存设备仍独立记住普通窗口大小和最大化状态。
+
+## 第一次连接
+
+| 目标 | 操作 |
+| --- | --- |
+| 登录远程桌面 | 添加 RDP 设备，填写地址、端口和用户名。按需确认剪贴板、磁盘、音频和外设共享选项。 |
+| 打开终端或传输文件 | 添加 SSH 主机，核对主机密钥指纹，再从该主机打开终端或 SFTP。 |
+| 操作安卓手机 | 添加远程手机，选择 SSH 隧道、ADB 直连或 USB。支持无线调试的设备也可以先配对。 |
+
+**同步前请留意**　默认同步连接配置时不包含登录密码。选择「含密码」后，对应的 WebDAV 文件会包含**明文密码**。能读取该文件或其备份的人也能读取密码。详见[隐私说明](PRIVACY.md)。
+
+Android 客户端采用 [MIT](LICENSE)，Windows 客户端基于 1Remote，采用 [GPL-3.0](windows/LICENSE)。参阅[第三方组件说明](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -45,31 +62,18 @@ Windows 会在本机按设备记住可调整大小的已保存会话上次是否
 
 Android 主控端弹出键盘时保持画面尺寸。点选的远端输入位置确实被遮挡时，画面才会临时上移。需要手动刷新时，在 Android 的「工具」或 Windows 的更多菜单中选择「刷新画面」。此操作保留当前连接和独立屏幕。
 
-### Android 客户端（`com.rdp.sync`）
-- **原生 FreeRDP 3.32.2 内核**：基于锁定源码构建的 FreeRDP 3.32.2 + OpenSSL 3.5.9 LTS，支持硬件加速 MediaCodec H.264 / AVC444 解码（持久化偏好）与 RDPEI 原生直触输入。
-- **统一“远程共享与体验”卡片**：重构后的 Material You `DeviceDetailScreen` 移除冗余信息卡片，在连接按钮下方提供统一配置卡片（自动持久化并与会话内显示/网络设置实时同步）：
-  - **手机存储共享（`RDPDR`）**：将手机存储挂载进远端 Windows / Linux 桌面。
-  - **双向剪贴板同步（`CLIPRDR`）**：默认开启，内置回环防抖与 512 KB 安全上限保护。
-  - **远端音频三态模式（`RDPSND`）**：在手机播放 / 保留在远端电脑 / 静音。
-  - **按需麦克风（`AUDIN`）与摄像头（`RDPECAM`）重定向**：底层打通 AAudio/OpenSLES 与 Android NDK Camera2 HAL + MediaCodec H.264，仅在用户主动开启时申请运行时权限。
-  - **单设备 `/admin` 控制台会话**：在 `DeviceEditScreen` 按设备独立开关 `FreeRDP_ConsoleSession`。
-- **桌面级外设输入与弱网体验**：
-  - 完整支持蓝牙/USB 外接实体鼠标（`TOOL_TYPE_MOUSE` 悬停、左/右/中键、滚轮）与实体键盘硬件扫描码直通。
-  - 等高对称悬浮 HUD（`1 整行 + 2×2`）、活跃会话自动保持屏幕常亮（`FLAG_KEEP_SCREEN_ON`），弱网断线时弹出毛玻璃暗色横幅支持一键重连。
-- **Termius 级 SSH 终端与全功能 SFTP 管理器**：
-  - 午夜深蓝暗色终端（`#0E1320`），配备顶部会话标签胶囊、清晰 ANSI 配色、双排 Termius 风格快捷栏（粘滞 `Ctrl`/`Alt`、`{}` 符号条、方向键、`Tab`/`Esc`/`Del`、SFTP 快捷入口）、1,200 行滚动缓冲、双指缩放字号（`10sp..20sp` 持久化）、20 秒 SSH KeepAlive 心跳、Bracketed Paste、智能词/路径/URL 选区，以及保留滚动缓冲的一键重连。
-  - 全功能**读写 SFTP 文件管理器**：支持 SAF 下载、应用内文本编辑与回写、`chmod` 权限修改、本地文件上传、新建文件夹、重命名与递归删除目录。
-- **极简清爽首页**：无冗余分辨率/协议静态胶囊，支持自定义拖拽排序、分组、搜索，仅在真正需要时展示状态徽章（`Admin` 或凭据缺失/锁定提醒）。
+### Android 和 Windows 的会话操作
 
-### Windows 客户端（便携桌面端）
-- **多协议多标签工作台**：采用均衡三列首页卡片（`320×174`）统一管理 RDP、RemoteApp、SSH、Telnet、串口（COM 自动扫描与波特率/8N1 帧格式）与 LocalApp，支持浅色/深色主题统一适配。
-- **真无边框全屏 + 磁吸悬浮球**：RDP、SSH、Telnet 与串口均支持真无边框全屏（关闭传统 RDP 蓝色连接栏），配备透明可拖拽磁吸悬浮球 `FullscreenFloatingOrbWindow`（静置自动变淡、`Alt+Tab` 随焦点自动显隐，展开 4 项毛玻璃暗色菜单：`退出全屏`、`重新连接`、`发送 Ctrl+Alt+Del`、`断开并关闭`）。
-- **现代内置终端**：基于 SSH.NET 与 WebView2 内嵌本地 `xterm.js`（无需 PuTTY），完整支持复制粘贴（`Ctrl+Shift+C`/`Ctrl+Insert`、`Ctrl+Shift+V`/`Shift+Insert` Bracketed Paste）、暗色右键菜单、紧凑微工具栏（`SFTP` / `复制` / `粘贴` / `清屏` / `A-` / `A+` / `全屏`）、持久化 `Ctrl+滚轮` 缩放、5,000 行滚动缓冲，同时拦截不可信远端 `OSC 52`/`OSC 8`。
-- **完整协议与共享配置**：圆角新建/编辑设备弹窗内置可展开的「连接、显示与共享」面板，覆盖 RDP/RemoteApp 剪贴板（默认开启）、本地磁盘、PnP USB、三态音频、麦克风、打印机、摄像头、智能卡、端口、全屏/多屏、域、SSH 私钥选择，并自动记忆用户默认偏好。
+| 功能 | Android | Windows |
+| --- | --- | --- |
+| 远程桌面 | 使用 FreeRDP，支持直接触控、触控板和外接键鼠。自适应显示和硬件解码可分别设置，硬解不兼容时可为当前会话改用软件解码。 | 使用 Windows 自带的 RDP 控件，支持 RemoteApp、多显示器、域和设备重定向设置。 |
+| 共享与声音 | 可设置剪贴板、存储和三种声音模式。按需开启麦克风或摄像头，实际可用性取决于授权和服务端支持。 | 在设备编辑器展开共享选项，选择剪贴板、磁盘、打印机、智能卡、音频和外设。初始设置默认开启剪贴板。 |
+| 终端和文件 | SSH 终端支持常用组合键、选区复制、粘贴、缩放和历史回看。SFTP 支持上传、下载与文件管理。 | SSH 终端在 WebView2 中加载本地 `xterm.js`。使用 `Ctrl+Shift+C` 和 `Ctrl+Shift+V` 复制粘贴。内置 SFTP 可传输和管理文件。 |
+| 会话控制 | 悬浮菜单可切换显示与输入选项，远程手机底栏可打开本机键盘。 | 会话标签支持窄窗口切换，全屏时可拖动悬浮球并从菜单退出全屏。 |
 
 ### 私有 HTTPS WebDAV 跨端同步
-- 双端默认 100% 本地离线运行；如需跨设备同步 RDP / SSH 设备列表与卡片顺序，只需在双端配置同一个私有 **HTTPS WebDAV** 目录，无需暴露任何公网数据库端口或依赖第三方云服务。
-- 支持 **上传覆盖**、**下载更新** 与 **双向合并**，具备强 ETag 冲突检测与弱/无 ETag 服务器上传前全量复检保护。
+
+RDP、SSH 和远程手机各有独立的配置文件。支持上传、下载和双向合并。如果服务端没有提供强 ETag，写入前重新读取仍无法避免所有并发冲突，请尽量一次只在一端写入。
 
 | WebDAV 目录文件 | 内容 | 使用方式 |
 | --- | --- | --- |
@@ -94,7 +98,7 @@ Android 主控端弹出键盘时保持画面尺寸。点选的远端输入位置
 | **SSH 与 SFTP** | JSch 2.28.9 + 自研 ANSI/VT 终端模拟器与读写 SFTP 管理器 | SSH.NET + WebView2 内嵌本地 `xterm.js` |
 | **本机持久化与加密** | Room（SQLite）+ Android Keystore AES-GCM 凭据加密 | 本地 SQLite（Dapper）+ Windows DPAPI 当前用户凭据保护 |
 | **跨端同步** | OkHttp HTTPS WebDAV 客户端（`rdpsync_*` JSON 线协议） | .NET HttpClient HTTPS WebDAV 协调器（`rdpsync_*` JSON 线协议） |
-| **云端 CI 与自动化验收** | GitHub Actions：原生 JNI 编译与回归测试、单测/Lint/正式签名 APK、Product UI 验收、xrdp/GNOME/API29 模拟器全链路 E2E | GitHub Actions：.NET 9 构建、xUnit 单测、自动 GUI 截图验收、公开源码隐私门禁 |
+| **云端 CI 与自动化验收** | GitHub Actions：原生 JNI 编译与回归测试、单测/Lint/正式签名 APK、Product UI 验收、xrdp/GNOME/API29 模拟器全链路 E2E | GitHub Actions：.NET 9 构建、MSTest 单测、自动 GUI 截图验收、公开源码隐私门禁 |
 
 ---
 
@@ -104,13 +108,14 @@ Android 主控端弹出键盘时保持画面尺寸。点选的远端输入位置
 2. 在 Android 与 Windows 的 **WebDAV 设置**中填入相同的目录地址和账号，测试连接通过后保存。
 3. **RDP 同步**：在主力设备上传配置，在另一台设备选择下载或合并（仅同步元数据时会自动保留本机已存密码）。
 4. **SSH 同步**：打开 SSH 列表的云端同步菜单，选择 **双向合并 / 上传覆盖 / 下载更新**（按需在双端一致勾选 **含密码**）即可同步。
-5. 首次连接任意 RDP 或 SSH 主机时，请核对展示的 **SHA-256 指纹**再信任；后续若证书或主机密钥发生变更，客户端会拦截并展示新旧指纹对比告警。
+5. **远程手机**　从远程手机列表打开同步。两端选择相同的同步模式，首次使用前复核目标目录。
+6. 首次连接及身份变化时请核对服务器信息。Android RDP 在本机记录证书指纹，Windows RDP 使用系统控件的证书策略，SSH 在两端分别保存主机密钥信任记录。
 
 ---
 
 ## 安全与隐私设计
 
-- **零遥测、零云端绑定**：不包含任何统计、广告、崩溃上报 SDK 或项目方托管服务器。
+- **网络访问**　连接和同步使用你选择的服务器。Windows 版本检查会向 GitHub 查询最新版本。
 - **严格身份校验**：Android RDP 强制 TLS 与首次信任（TOFU）叶证书 SHA-256 指纹钉扎（禁用旧版非 TLS RDP）；双端 SSH 主机密钥均在本地按 SHA-256 指纹核验。
 - **设备级凭据保护**：Android 使用 Keystore AES-GCM（禁用系统备份）；Windows 使用当前账户 DPAPI 加密。
 - 完整安全与隐私文档见 [SECURITY.md](SECURITY.md)、[PRIVACY.md](PRIVACY.md)、[docs/SSH_SYNC_PROTOCOL.md](docs/SSH_SYNC_PROTOCOL.md) 与 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
