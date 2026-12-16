@@ -158,14 +158,12 @@ internal static class SshSessionWindows
             orb = null;
             window.WindowStyle = prevStyle;
             window.ResizeMode = prevResize;
+            // Restore normal bounds before maximizing, or Restore would expose the full screen size.
+            window.Left = prevBounds.Left;
+            window.Top = prevBounds.Top;
+            window.Width = prevBounds.Width;
+            window.Height = prevBounds.Height;
             window.WindowState = prevState;
-            if (prevState == WindowState.Normal)
-            {
-                window.Left = prevBounds.Left;
-                window.Top = prevBounds.Top;
-                window.Width = prevBounds.Width;
-                window.Height = prevBounds.Height;
-            }
         }
 
         void EnterStandaloneFullscreen()
@@ -175,7 +173,8 @@ internal static class SshSessionWindows
             prevStyle = window.WindowStyle;
             prevResize = window.ResizeMode;
             prevState = window.WindowState;
-            prevBounds = new Rect(window.Left, window.Top, window.Width, window.Height);
+            prevBounds = prevState == WindowState.Maximized && !window.RestoreBounds.IsEmpty
+                ? window.RestoreBounds : new Rect(window.Left, window.Top, window.Width, window.Height);
 
             var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
             var screen = handle != IntPtr.Zero

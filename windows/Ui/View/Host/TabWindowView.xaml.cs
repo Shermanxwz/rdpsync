@@ -219,8 +219,38 @@ namespace _1RM.View.Host
         internal void RestoreIfMinimized()
         {
             if (WindowState != WindowState.Minimized) return;
-            WindowState = IoC.Get<LocalityService>().SessionMaximized(_activeSizeKey)
+            WindowState = WindowStyle == WindowStyle.None || IoC.Get<LocalityService>().SessionMaximized(_activeSizeKey)
                 ? WindowState.Maximized : WindowState.Normal;
+        }
+
+        private WindowState _beforeF11;
+        private string? _beforeF11Key;
+
+        internal void ToggleCaptionFullscreen()
+        {
+            // F11 temporarily removes chrome. It is not a change in the device's saved placement.
+            _applyingPlacement = true;
+            try
+            {
+                if (WindowStyle != WindowStyle.None)
+                {
+                    _beforeF11 = WindowState;
+                    _beforeF11Key = _activeSizeKey;
+                    WindowStyle = WindowStyle.None;
+                    WindowState = WindowState.Maximized;
+                    return;
+                }
+                WindowStyle = WindowStyle.SingleBorderWindow;
+                if (_beforeF11Key == _activeSizeKey || _activeSizeKey == null)
+                    WindowState = _beforeF11;
+                else
+                {
+                    // The selected tab changed while its ordinary window bounds were hidden.
+                    _activeSizeKey = null;
+                    RestoreDeviceSize(Vm.SelectedItem?.Content.ProtocolServer);
+                }
+            }
+            finally { _applyingPlacement = false; }
         }
 
         internal void RestoreDeviceSize(ProtocolBase? device, bool initial = false)

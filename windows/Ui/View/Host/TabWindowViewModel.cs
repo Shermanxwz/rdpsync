@@ -314,6 +314,11 @@ namespace _1RM.View.Host
             {
                 return _cmdGoMaximize ??= new RelayCommand((o) =>
                 {
+                    if (View.WindowStyle == WindowStyle.None)
+                    {
+                        View.ToggleCaptionFullscreen();
+                        return;
+                    }
                     if (View.WindowState != WindowState.Maximized)
                     {
                         View.WindowState = WindowState.Maximized;
@@ -333,24 +338,10 @@ namespace _1RM.View.Host
         {
             get
             {
-                return _cmdGoMaximizeF11 ??= new RelayCommand((o) =>
-                {
-                    if (View.WindowState != WindowState.Maximized)
-                    {
-                        View.WindowStyle = WindowStyle.None;
-                        View.WindowState = WindowState.Maximized;
-                    }
-                    else
-                    {
-                        View.WindowStyle = WindowStyle.SingleBorderWindow;
-                        View.WindowState = WindowState.Normal;
-                    }
-                });
+                return _cmdGoMaximizeF11 ??= new RelayCommand(_ => View.ToggleCaptionFullscreen());
             }
         }
 
-
-        private readonly object _canCmdClose = new object();
         private RelayCommand? _cmdCloseAll;
         public RelayCommand CmdCloseAll
         {

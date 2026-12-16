@@ -1088,6 +1088,14 @@ namespace _1RM.Service.SelfTest
             var firstKey = SessionWindowSizes.Key(firstHost.ProtocolServer);
             Ensure(one.WindowState == WindowState.Maximized && new LocalityService().SessionMaximized(firstKey),
                 "Title bar maximize did not persist to disk.");
+            one.GetViewModel().CmdGoMaximizeF11.Execute(null);
+            await WaitUiSettledAsync(120);
+            Ensure(one.WindowStyle == WindowStyle.None && one.WindowState == WindowState.Maximized,
+                "F11 from maximized must enter borderless mode.");
+            one.GetViewModel().CmdGoMaximizeF11.Execute(null);
+            await WaitUiSettledAsync(120);
+            Ensure(one.WindowStyle == WindowStyle.SingleBorderWindow && one.WindowState == WindowState.Maximized &&
+                new LocalityService().SessionMaximized(firstKey), "F11 changed the saved maximized state.");
             one.WindowState = WindowState.Minimized;
             await WaitUiSettledAsync(100);
             Ensure(new LocalityService().SessionMaximized(firstKey), "Minimizing lost the saved maximized state.");
@@ -1116,6 +1124,12 @@ namespace _1RM.Service.SelfTest
                 restored.GetViewModel().CmdGoMaximize.Execute(null);
                 await WaitUiSettledAsync(200);
                 Ensure(!new LocalityService().SessionMaximized(firstKey), "Restore did not clear the saved state.");
+                probeModel.CmdGoMaximizeF11.Execute(null);
+                await WaitUiSettledAsync(120);
+                Ensure(!new LocalityService().SessionMaximized(firstKey), "F11 persisted a temporary maximization.");
+                probeModel.CmdGoMaximizeF11.Execute(null);
+                await WaitUiSettledAsync(120);
+                Ensure(restored.WindowState == WindowState.Normal, "F11 failed to restore a normal window.");
                 report["perDeviceMaximize"] = true;
                 Check(restored, 388, 572);
                 CheckHeader(restored);
