@@ -1,0 +1,44 @@
+name: Adaptive TCP window measurements
+on:
+  push:
+    paths:
+      - '.github/workflows/adaptive-link.yml'
+      - 'scripts/fixtures/phone-input/credit_link.py'
+      - '**/ScrcpyVideoBudget.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  shaped-tcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Measure control echo and goodput at 120 ms RTT
+        shell: bash
+        run: |
+          set -euo pipefail
+          for link in weak fast; do
+            rate=1500kbit
+            if [ "$link" = fast ]; then rate=20mbit; fi
+            # Each test runs in its own loopback-only network namespace. No host qdisc is modified.
+            sudo unshare --net bash -eu -c '
+              ip link set lo up
+              tc qdisc add dev lo root handle 1: prio
+              tc qdisc add dev lo parent 1:1 handle 10: netem delay 60ms rate "$1" limit 4096
+              tc qdisc add dev lo parent 1:2 handle 20: netem delay 60ms limit 4096
+              tc filter add dev lo parent 1: protocol ip prio 1 u32 match ip sport 17777 0xffff flowid 1:1
+              tc filter add dev lo parent 1: protocol ip prio 2 u32 match ip dst 127.0.0.1/32 flowid 1:2
+              exec runuser -u "$SUDO_USER" -- python3 scripts/fixtures/phone-input/credit_link.py "$2"
+            ' -- "$rate" "$link" | tee -a credit-link.jsonl
+          done
+          cat credit-link.jsonl >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: adaptive-link-${{ github.sha }}
+          path: credit-link.jsonl
+          if-no-files-found: error
+          retention-days: 7
