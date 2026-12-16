@@ -56,6 +56,7 @@ class ResizeCoordinator {
             failedTarget = requested
             requested = null
             failure = "服务器未确认新分辨率；保留当前画面，可手动重连应用设置"
+            return // Do not send a later candidate before updateAdaptive can freeze this viewport.
         }
         if (candidate != desired) {
             candidate = desired

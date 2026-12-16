@@ -342,6 +342,7 @@ namespace _1RM.View.Host
             }
         }
 
+        private readonly object _canCmdClose = new object();
         private RelayCommand? _cmdCloseAll;
         public RelayCommand CmdCloseAll
         {
