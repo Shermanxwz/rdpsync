@@ -79,7 +79,7 @@
     </PropertyGroup>
 
     <PropertyGroup>
-        <AssemblyVersion>1.6.8.0</AssemblyVersion>
+        <AssemblyVersion>1.6.9.0</AssemblyVersion>
         <FileVersion>$(AssemblyVersion)</FileVersion>
         <Version>$(AssemblyVersion)</Version>
         <Authors>RdpSync Contributors (based on 1Remote)</Authors>
