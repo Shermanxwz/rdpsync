@@ -19,6 +19,24 @@ class ResizeCoordinatorTest {
         c.update(2000, rotated, rotated, 2, send)
         assertNull(c.requested)
     }
+    @Test fun adaptiveFailureDoesNotRetryEveryQualityChangeAndRotationUnlocksIt() {
+        val c = ResizeCoordinator()
+        var sent = 0
+        val reject: (DesktopSize) -> Int = { sent++; -4 }
+        c.updateAdaptive(0, old, rotated, old, 2, reject)
+        c.updateAdaptive(1000, old, rotated, old, 2, reject)
+        assertEquals(1, sent)
+        assertEquals(rotated, c.failedTarget)
+        repeat(5) { c.updateAdaptive(2000L + it * 1000L, old, DesktopSize(800, 450), old, 2, reject) }
+        assertEquals(1, sent)
+        c.updateAdaptive(9000, rotated, rotated, old, 2, reject)
+        c.updateAdaptive(10_000, rotated, rotated, old, 2) { sent++; 0 }
+        assertEquals(2, sent)
+        c.updateAdaptive(11_000, rotated, rotated, rotated, 2, reject)
+        assertNull(c.failure)
+        assertNull(c.requested)
+    }
+
     @Test fun unsupportedDoesNotSendOrReconnect() {
         val c = ResizeCoordinator()
         repeat(100) { c.update(it * 1000L, rotated, old, 0) { error("must not send before caps") } }

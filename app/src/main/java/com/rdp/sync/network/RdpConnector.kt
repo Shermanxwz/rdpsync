@@ -59,6 +59,7 @@ object RdpConnector {
     external fun nativeFileTransferRequestChunk(token: Long, index: Int, offset: Long, length: Int): Int
     external fun nativeFileTransferTakeChunk(token: Long): ByteArray?
     external fun nativeFileTransferFinishReceive(token: Long): Int
+    internal fun decoderTelemetry() = safeNative("decoderTelemetry", longArrayOf()) { nativeGetTelemetry() }
     fun sessionGeneration(): Long = safeNative("sessionGeneration", 0L) { nativeGetTelemetry().getOrElse(11) { 0L } }
     external fun nativeGetCertificateChallenge(): Array<String>?
     external fun nativeDisconnect(): Int
@@ -153,7 +154,11 @@ object RdpConnector {
         DisplayQuality.BALANCED, 0, "自适应已关闭")
 
     @Synchronized fun configureDisplay(settings: SessionDisplaySettings) {
-        if (displaySettings == settings) return
+        // Changing only the decoder preference takes effect on reconnect. Keep AUTO history intact.
+        if (displaySettings.copy(hardwareDecode = settings.hardwareDecode) == settings) {
+            displaySettings = settings
+            return
+        }
         displaySettings = settings
         adaptiveController.reset(settings.quality)
         resizeCoordinator.reset()
@@ -187,7 +192,10 @@ object RdpConnector {
             DesktopSize(stats[8].toInt(), stats[9].toInt()) else lastDisplayStatus.actual
         val desired = resolveDisplay(viewWidth, viewHeight, profileWidth, profileHeight)
         val capability = safeNative("displayControl", 0) { nativeGetDisplayControlState() }
-        resizeCoordinator.update(now, desired, actual, capability) { nativeRequestResize(it.width, it.height, 100) }
+        val send: (DesktopSize) -> Int = { nativeRequestResize(it.width, it.height, 100) }
+        if (displaySettings.adaptive) {
+            resizeCoordinator.updateAdaptive(now, DesktopSize(viewWidth, viewHeight), desired, actual, capability, send)
+        } else resizeCoordinator.update(now, desired, actual, capability, send)
         val unsupported = capability < 0 || (capability != 2 && now - connectedAtMillis > 8_000)
         val network = if (sample.networkSampleAgeMillis?.let { it <= 10_000 } == true && sample.rttMillis != null)
             " · RTT ${sample.rttMillis} ms" else if (displaySettings.adaptive) " · 网络测量不可用 / 等待中" else ""

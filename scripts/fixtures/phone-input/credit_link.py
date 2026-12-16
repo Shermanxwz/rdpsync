@@ -97,7 +97,7 @@ async def trial(kind, kib):
 
 
 async def main(kind):
-    for kib in (96, 128, 192, 256):
+    for kib in (48, 64, 96, 128, 192, 256):
         print(json.dumps(await trial(kind, kib)), flush=True)
 
 

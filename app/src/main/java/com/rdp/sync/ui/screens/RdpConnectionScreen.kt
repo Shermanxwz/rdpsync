@@ -77,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.data.Device
+import com.rdp.sync.display.HardwareVideoSupport
+import com.rdp.sync.display.RdpDecodeGuard
 import com.rdp.sync.display.DisplayQuality
 import com.rdp.sync.display.ResolutionMode
 import com.rdp.sync.display.SessionDisplaySettings
@@ -190,6 +192,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var connecting by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(true) }
     var viewportSize by remember(device.id) { mutableStateOf(IntSize.Zero) }
     var inputWarning by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
+    var sessionSoftwareOnly by remember(endpoint) { mutableStateOf(false) }
     var displaySummary by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
     var adaptiveReason by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(context.getString(R.string.waiting_measurement)) }
     var reconnectRequired by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
@@ -242,7 +245,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionUsername = device.username
                 val connectionPassword = device.password
                 val connectionDomain = device.domain
-                val initialHardwareDecode = latestSettings.hardwareDecode
+                val requestedHardware = latestSettings.hardwareDecode
+                if (requestedHardware && !sessionSoftwareOnly && !withContext(Dispatchers.IO) {
+                        HardwareVideoSupport.supportsAvc(size.width, size.height)
+                    }) sessionSoftwareOnly = true
+                val initialHardwareDecode = requestedHardware && !sessionSoftwareOnly
+                val decoderGuard = RdpDecodeGuard()
                 val connectionClipboardSync = SessionExperiencePrefs.isClipboardSyncEnabled(context)
                 val connectionAudioMode = SessionExperiencePrefs.getAudioMode(context)
                 val connectionMicEnabled = SessionExperiencePrefs.shouldEnableMicOnConnect(context)
@@ -274,7 +282,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     // Keep its generation alive until an explicit decision/retry.
                 }
                 var compatibilityRetried = false
-                var hwFallbackRetried = false
+                var needsSoftwareReconnect = false
                 var previouslyConnected = false
                 var transferSetupTried = false
                 // Cancellation is terminal for this attempt. A late read must never
@@ -303,9 +311,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         val display = withContext(Dispatchers.IO) {
                             RdpConnector.updateDisplay(viewportSize.width, viewportSize.height, device.width, device.height)
                         }
-                        displaySummary = display.summary
+                        displaySummary = if (sessionSoftwareOnly && !needsSoftwareReconnect && latestSettings.hardwareDecode)
+                            display.summary + " · " + context.getString(R.string.session_software_decode) else display.summary
                         adaptiveReason = display.adaptiveReason
-                        reconnectRequired = display.reconnectRequired
+                        reconnectRequired = display.reconnectRequired || needsSoftwareReconnect || latestSettings.hardwareDecode != requestedHardware
                         if (connectionFileTransferEnabled && !transferSetupTried) {
                             transferSetupTried = true
                             try {
@@ -330,18 +339,29 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         transferController = null
                         if (previouslyConnected || status.contains("失败")) connecting = false
                     }
-                    if (challenge == null && !isConnected && !hwFallbackRetried && initialHardwareDecode &&
-                        status.contains("H.264 硬件解码不兼容")) {
-                        hwFallbackRetried = true
-                        settings = settings.copy(hardwareDecode = false)
-                        preferences.edit().putBoolean("hardware_decode", false).apply()
+                    if (challenge == null && initialHardwareDecode && !compatibilityRetried && !sessionSoftwareOnly &&
+                        decoderGuard.needsSoftware(android.os.SystemClock.elapsedRealtime(),
+                            withContext(Dispatchers.IO) { RdpConnector.decoderTelemetry() }, isConnected)) {
+                        if (!isActive || !trustGuard.isActive()) break
+                        // Scope fallback to this endpoint on this screen. Never change another host's settings.
+                        sessionSoftwareOnly = true
                         if (permitsAutomaticActivationRetry(connectionSharedDriveMode)) {
                             connecting = true
+                            isConnected = false
+                            transferController?.close()
+                            transferController = null
+                            transferSetupTried = false
                             withContext(Dispatchers.IO) { RdpConnector.disconnect() }
-                            connect(true, false, false)
+                            if (!isActive || !trustGuard.isActive()) break
+                            if (!connect(true, false, false)) connecting = false
                         } else {
                             connecting = false
+                            status = context.getString(R.string.drive_compatibility_manual)
+                            needsSoftwareReconnect = true
+                            reconnectRequired = true
                         }
+                        delay(1000)
+                        continue
                     }
                     // Retain the existing, narrowly scoped RDPEI activation compatibility retry.
                     if (challenge == null && !isConnected && !previouslyConnected && !compatibilityRetried &&
@@ -432,6 +452,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
 
     fun saveSettings(value: SessionDisplaySettings) {
         val hwChanged = value.hardwareDecode != settings.hardwareDecode
+        if (hwChanged) sessionSoftwareOnly = false
         settings = value
         preferences.edit().putString("display_quality", value.quality.name)
             .putString("resolution_mode", value.resolution.name)

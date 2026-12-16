@@ -392,6 +392,9 @@ class RdpFixtureInstrumentedTest {
             compose.runOnUiThread { showing.value = false }
             waitFor("same-pin teardown") { !RdpConnector.isConnected() }
             waitFor("same-pin X session terminated", 90_000) { !fixtureReady() }
+            // Enable AVC independently. The classic peer cannot negotiate it, but the
+            // desktop must work and neither the stored opt-in nor AUTO may be rewritten.
+            check(preferences.edit().putBoolean("hardware_decode", true).commit())
             val beforeWeakTrust = controlState().getInt("auth_requests")
             compose.runOnUiThread { device.value = device.value.copy(id = 900002, port = 3390); showing.value = true }
             approveCertificate(expectedFingerprint, changed = false, authRequestsBefore = beforeWeakTrust)
@@ -412,6 +415,13 @@ class RdpFixtureInstrumentedTest {
             measurements.put("weak_link_touch_to_observed_remote_frame_ms", weakSamples.joinToString(","))
             measurements.put("weak_link_profile", "loopback proxy: 80ms per 16KiB read per direction, 1MiB/s per direction; not a radio simulation")
             measurements.put("native_telemetry_weak", RdpConnector.nativeGetTelemetry().joinToString(","))
+            assertTrue(preferences.getBoolean("hardware_decode", false))
+            assertTrue(preferences.getBoolean("adaptive_quality", false))
+            val decoder = RdpConnector.nativeGetTelemetry()
+            assertEquals(14, decoder.size)
+            assertEquals(0L, decoder[12])
+            assertEquals(0L, decoder[13])
+            measurements.put("classic_peer_preserved_both_preferences", true)
             measurements.put("adaptive_state_weak", RdpConnector.pollDisplayStatus().adaptiveReason)
             measurements.put("adaptive_quality_weak", RdpConnector.pollDisplayStatus().quality.name)
             screenshot("05-weak-link-live-session")
@@ -422,6 +432,7 @@ class RdpFixtureInstrumentedTest {
             compose.runOnUiThread { showing.value = false }
             waitFor("weak-link teardown") { !RdpConnector.isConnected() }
             waitFor("weak-link X session terminated", 90_000) { !fixtureReady() }
+            check(preferences.edit().putBoolean("hardware_decode", false).commit())
             // Rotate only this disposable runner's synthetic certificate, with no live session.
             val beforeChangedTrust = controlState().getInt("auth_requests")
             val changedFingerprint = controlRequest("/rotate-certificate", "POST").getString("fingerprint")

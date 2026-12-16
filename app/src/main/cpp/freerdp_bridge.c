@@ -128,7 +128,7 @@ struct RdpSession {
     RdpTransferIngress transfer_ingress;
     pReceiveChannelData receive_channel_data;
     int gfx_ready, gfx_last_codec;
-    int64_t gfx_commands;
+    int64_t gfx_commands, avc_commands;
     RdpGfxBudget gfx_budget;
     RdpGfxCacheBudget gfx_cache_budget;
     pcRdpgfxResetGraphics gfx_reset;
@@ -363,6 +363,7 @@ static UINT gfx_command(RdpgfxClientContext* gfx, const RDPGFX_SURFACE_COMMAND* 
     if (result == CHANNEL_RC_OK) {
         pthread_mutex_lock(&s->mutex);
         s->gfx_last_codec = (int)cmd->codecId; ++s->gfx_commands;
+        if (is_avc) ++s->avc_commands;
         pthread_mutex_unlock(&s->mutex);
     } else if (is_avc && s->hw_h264_active) {
         pthread_mutex_lock(&s->mutex);
@@ -892,8 +893,13 @@ static void configure_performance_profile(RdpSession* session, rdpSettings* sett
         const BOOL h264_ok = freerdp_settings_set_bool(settings, FreeRDP_GfxH264, TRUE) &&
             freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444, TRUE) &&
             freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444v2, TRUE);
-        session->hw_h264_active = h264_ok ? 1 : 0;
-    } else {
+        if (h264_ok) {
+            session->hw_h264_active = 1;
+            return;
+        }
+    }
+    /* Roll back all three capabilities even if a later setting failed. */
+    {
         (void)freerdp_settings_set_bool(settings, FreeRDP_GfxH264, FALSE);
         (void)freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444, FALSE);
         (void)freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444v2, FALSE);
