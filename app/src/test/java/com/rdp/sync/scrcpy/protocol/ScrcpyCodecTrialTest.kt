@@ -15,6 +15,7 @@ class ScrcpyCodecTrialTest {
     @Test fun advertisedHevcOnlyEnablesMeasurement() {
         val target = checkNotNull(ScrcpyCodecTrial.target(profile, probe, profile))
         assertEquals(1080, target.width)
+        assertNull(ScrcpyCodecTrial.target(profile, probe.copy(displayMetrics = null), profile))
         assertNull(ScrcpyCodecTrial.target(profile, probe.copy(isQemu = true), profile))
         assertNull(ScrcpyCodecTrial.target(profile, probe.copy(videoEncoders = listOf("c2.android.hevc.encoder")), profile))
         assertNull(ScrcpyCodecTrial.target(profile.copy(qualityPreset = ScrcpyQualityPreset.CUSTOM), probe, profile))

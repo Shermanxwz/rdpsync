@@ -18,7 +18,6 @@ internal object ScrcpyCodecTrial {
             base.videoCodec != ScrcpyVideoCodec.H264 || base.displayId != 0 || probe.isSoftwareOnly ||
             !probe.videoEncoders.any { ScrcpyAdaptivePolicy.isHardwareVideoEncoderName(it) &&
                 (it.contains("hevc", true) || it.contains("h265", true)) }) return null
-        val metrics = probe.displayMetrics
         val w: Int
         val h: Int
         if (launch.newDisplayEnabled) {
@@ -27,7 +26,8 @@ internal object ScrcpyCodecTrial {
             w = parts[0].toIntOrNull() ?: return null
             h = parts[1].toIntOrNull() ?: return null
         } else {
-            w = metrics?.overrideWidth ?: metrics?.physicalWidth ?: return null
+            val metrics = probe.displayMetrics ?: return null
+            w = metrics.overrideWidth ?: metrics.physicalWidth
             h = metrics.overrideHeight ?: metrics.physicalHeight
         }
         if (w !in 160..16384 || h !in 160..16384) return null
