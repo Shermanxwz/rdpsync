@@ -25,12 +25,18 @@ public final class Editor extends Activity {
         // Keep the center clear for editor taps. Consume real Android touch events
         // on the left and require content displacement, not merely a received UP.
         ScrollView article = new ScrollView(this) {
-            private int start;
+            private int start, completed;
             @Override public boolean onTouchEvent(MotionEvent event) {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN) start = getScrollY();
                 boolean consumed = super.onTouchEvent(event);
-                if (event.getActionMasked() == MotionEvent.ACTION_UP && getScrollY() - start > getHeight() / 6)
-                    Log.i("MirrorTest", "scrolled");
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    int distance = getScrollY() - start;
+                    if (distance > getHeight() / 6) {
+                        Log.i("MirrorTest", "scroll=" + (++completed) + " dy=" + distance);
+                    } else {
+                        Log.i("MirrorTest", "short-swipe dy=" + distance);
+                    }
+                }
                 return consumed;
             }
         };
