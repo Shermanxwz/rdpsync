@@ -10,6 +10,29 @@ namespace RdpSync.Tests;
 [TestClass]
 public sealed class ScrcpyPressureTests
 {
+    [TestMethod]
+    public void SparseSamplesDoNotInventHealthyTimeWhileRateIsRecovering()
+    {
+        var monitor = new ScrcpyRuntimeAdaptiveMonitor(0, 3);
+        for (int i = 1; i <= 5; i++)
+            monitor.Evaluate(new AdaptiveSample(3_000L * i, 12, 30, 400, 15, 200_000));
+        Assert.AreEqual(1, monitor.CurrentTierIndex);
+        int useful = 0;
+        for (int i = 1; i <= 30; i++)
+        {
+            var decision = monitor.Evaluate(new AdaptiveSample(15_000L + 3_000L * i, 25, 25, 25, 8, 250_000,
+                Traffic: new(0, 0, 2_000_000, 12)));
+            if (monitor.BitRate == 900_000 || decision.Action == AdaptiveActionKind.Upgrade) useful++;
+            if (useful < 12) Assert.AreEqual(AdaptiveActionKind.Hold, decision.Action);
+            else
+            {
+                Assert.AreEqual(AdaptiveActionKind.Upgrade, decision.Action);
+                return;
+            }
+        }
+        Assert.Fail("Did not recover after twelve healthy full-rate windows.");
+    }
+
     private static ScrcpyRuntimeAdaptiveMonitor Monitor(int tier) =>
         new(tier, ScrcpyAdaptivePolicy.HardwareTiers.Count, ScrcpyAdaptivePolicy.HardwareTiers);
 
