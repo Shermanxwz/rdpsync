@@ -16,6 +16,7 @@ import com.rdp.sync.network.scrcpy.ScrcpyConnectionMode
 import com.rdp.sync.network.scrcpy.ScrcpyInputMode
 import com.rdp.sync.network.scrcpy.ScrcpyProfile
 import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
+import com.rdp.sync.network.scrcpy.ScrcpyVideoCodec
 import com.rdp.sync.network.scrcpy.ScrcpyVideoSource
 import com.rdp.sync.network.ssh.LocalSshCredentialStore
 import com.rdp.sync.network.ssh.LocalSshHostPins
@@ -40,6 +41,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyReconnectHints
 import com.rdp.sync.scrcpy.protocol.ScrcpyAdaptivePolicy
 import com.rdp.sync.scrcpy.protocol.ScrcpyAppInfo
 import com.rdp.sync.scrcpy.protocol.ScrcpyCameraInfo
+import com.rdp.sync.scrcpy.protocol.ScrcpyCodecTrial
 import com.rdp.sync.scrcpy.protocol.ScrcpyCodecIds
 import com.rdp.sync.scrcpy.protocol.ScrcpyControlDispatcher
 import com.rdp.sync.scrcpy.protocol.ScrcpyControlWriter
@@ -51,7 +53,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyPlaybackHealth
 import com.rdp.sync.scrcpy.protocol.ScrcpyProtocolSession
 import com.rdp.sync.scrcpy.protocol.ScrcpyResolutionPlanner
 import com.rdp.sync.scrcpy.protocol.ScrcpyRuntimeAdaptiveMonitor
-import com.rdp.sync.scrcpy.protocol.ScrcpyStreamPressure
+import com.rdp.sync.scrcpy.protocol.ScrcpyVideoBudget
 import com.rdp.sync.scrcpy.protocol.ScrcpyServerOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,6 +163,8 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     // A tap never queries the phone or changes input focus on this client.
     private var lastTap: Pair<Long, Float>? = null
     private var teardownPending: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    private var codecSampleJob: Job? = null
+    @Volatile private var retryVideo: (() -> Unit)? = null
     private var adaptiveMonitorJob: Job? = null
     private var viewportResizeJob: Job? = null
     private val streamLoopJobs = mutableListOf<Job>()
@@ -224,6 +228,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         profile: ScrcpyProfile,
         overrideAuth: SshAuth? = null,
         usbDevice: UsbDevice? = null,
+    ) = connectInternal(profile, overrideAuth, usbDevice, allowHevc = true)
+
+    @Synchronized private fun connectInternal(
+        profile: ScrcpyProfile, overrideAuth: SshAuth?, usbDevice: UsbDevice?, allowHevc: Boolean,
     ) {
         if (closed.get()) return
         disconnect()
@@ -338,15 +346,49 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                 }
 
+                val target = if (allowHevc && adaptiveDecision != null && probe != null)
+                    ScrcpyCodecTrial.target(profile, probe, launchProfile) else null
+                val selected = target?.takeIf { codecHistory.approved(it, SystemClock.elapsedRealtime()) }
+                if (selected != null) {
+                    launchProfile = launchProfile.copy(videoCodec = ScrcpyVideoCodec.H265)
+                    synchronized(this@ScrcpySessionController) {
+                        if (!current()) return@launch
+                        latestDecision = adaptiveDecision?.copy(effectiveProfile = launchProfile)
+                        retryVideo = {
+                            codecHistory.reject(selected, SystemClock.elapsedRealtime())
+                            connectInternal(profile, overrideAuth, usbDevice, allowHevc = false)
+                        }
+                    }
+                }
+
                 currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
                 if (!current()) return@launch
-                val session = startProtocolAndPipelines(
-                    client = client,
-                    baseProfile = profile,
-                    launchProfile = launchProfile,
-                    probe = probe,
-                    summaryLabel = adaptiveDecision?.summaryLabel?.takeIf { it.isNotBlank() },
-                )
+                val budget = adaptiveDecision?.let {
+                    ScrcpyVideoBudget(launchProfile.videoBitRate, it.rttMs,
+                        profile.connectionMode == ScrcpyConnectionMode.SSH_TUNNEL, it.recentPressure, it.provenRate)
+                }
+                val session = try {
+                    startProtocolAndPipelines(
+                        budget = budget, client = client, baseProfile = profile,
+                        launchProfile = launchProfile, probe = probe,
+                        summaryLabel = adaptiveDecision?.summaryLabel?.takeIf { it.isNotBlank() },
+                    )
+                } catch (e: IOException) {
+                    if (selected == null || !current() || protocolSession != null) throw e
+                    // An encoder can fail after a previously successful probe. The protocol
+                    // closes its partial streams on failure; reuse this authenticated link once.
+                    codecHistory.reject(selected, SystemClock.elapsedRealtime())
+                    synchronized(this@ScrcpySessionController) {
+                        if (!current()) return@launch
+                        retryVideo = null
+                        latestDecision = adaptiveDecision
+                    }
+                    startProtocolAndPipelines(
+                        budget = budget, client = client, baseProfile = profile,
+                        launchProfile = launchProfile.copy(videoCodec = ScrcpyVideoCodec.H264), probe = probe,
+                        summaryLabel = adaptiveDecision?.summaryLabel,
+                    )
+                }
 
                 if (profile.clipboardAutosync && profile.videoSource == ScrcpyVideoSource.DISPLAY) {
                     withContext(Dispatchers.Main) {
@@ -357,16 +399,20 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 // Only the adaptive server understands live encoder messages.
                 if (!current() || protocolSession !== session) return@launch
                 if (server.remotePath != ScrcpyServerOptions.REMOTE_SERVER_PATH && adaptiveDecision != null &&
-                    adaptiveDecision.ladder.size > 1 && probe != null) {
+                    adaptiveDecision.ladder.size > 1 && probe != null && budget != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
                         initialTierIndex = adaptiveDecision.tierIndex,
+                        recentPressure = adaptiveDecision.recentPressure,
                         initialNowMs = SystemClock.elapsedRealtime(),
                     )
                     synchronized(this@ScrcpySessionController) {
                         if (!current() || protocolSession !== session) return@launch
                         runtimeMonitor = monitor
-                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor)
+                        if (target != null && selected == null && !adaptiveDecision.recentPressure) {
+                            scheduleCodecSample(target, session, client, sync)
+                        }
+                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor, budget)
                     }
                 }
 
@@ -383,6 +429,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     private fun startProtocolAndPipelines(
+        budget: ScrcpyVideoBudget?,
         client: AdbClient,
         baseProfile: ScrcpyProfile,
         launchProfile: ScrcpyProfile,
@@ -390,6 +437,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         summaryLabel: String?,
     ): ScrcpyProtocolSession {
         val session = ScrcpyProtocolSession.start(
+            budget = budget,
             adbClient = client,
             profile = launchProfile,
             serverPath = ScrcpyServerOptions.serverFor(baseProfile).remotePath,
@@ -403,7 +451,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 maxBatchBytes = minOf(ScrcpyControlDispatcher.MAX_BATCH_BYTES, client.peerMaxData),
                 moveMinIntervalMs = ScrcpyControlDispatcher.DEFAULT_MOVE_MIN_INTERVAL_MS,
                 externalRttProvider = { session.controlStream?.ewmaWriteRttMs ?: -1L },
-                onError = { failStream(session, it.message ?: "Control channel closed") },
+                onError = { controlClosed(session, it) },
             )
         }
 
@@ -424,6 +472,11 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                                 videoWidth = width, videoHeight = height) else it
                         }
                     }
+                }
+            },
+            onCodecError = {
+                if (session.videoCodecId == ScrcpyCodecIds.H265 && retryVideo != null) {
+                    failStream(session, "HEVC decoder unavailable", videoError = true)
                 }
             },
             onReferencesLost = health::referencesLost,
@@ -496,11 +549,36 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
+    private fun scheduleCodecSample(target: ScrcpyCodecTrial.Target, session: ScrcpyProtocolSession,
+                                    client: AdbClient, sync: AdbSyncClient) {
+        codecSampleJob = scope.launch {
+            delay(12_000)
+            fun idle(): Boolean {
+                val now = SystemClock.elapsedRealtime()
+                val last = lastFrameRenderedMs.get()
+                return isActive && protocolSession === session && !closed.get() && recorder == null &&
+                    last > 0 && now - last >= 1500 && pendingSurface?.isValid == true &&
+                    touching.get() == 0 && !editing(now) && now - lastUserInteractionMs.get() >= 5000 &&
+                    session.controlStream?.oldestPendingWriteMs == 0L
+            }
+            repeat(30) {
+                if (!idle()) { delay(2000); return@repeat }
+                val start = SystemClock.elapsedRealtime()
+                if (!codecHistory.reserve(target, start)) return@launch
+                val ok = try { ScrcpyCodecSampler.measure(appContext, target, client, sync, ::idle) }
+                    catch (_: Exception) { false }
+                if (ok && idle()) codecHistory.accept(target, start)
+                return@launch
+            }
+        }
+    }
+
     private fun startAdaptiveMonitorLoop(
         baseProfile: ScrcpyProfile,
         probe: ScrcpyDeviceProbe,
         ladder: List<com.rdp.sync.scrcpy.protocol.AdaptiveTier>,
         monitor: ScrcpyRuntimeAdaptiveMonitor,
+        budget: ScrcpyVideoBudget,
     ) {
         adaptiveMonitorJob?.cancel()
         adaptiveMonitorJob = scope.launch {
@@ -536,6 +614,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 val ctrlRtt = if (ack != lastAck) stream.ewmaWriteRttMs else -1L
                 lastAck = ack
 
+                val pending = stream.oldestPendingWriteMs
                 val action = monitor.evaluate(
                     AdaptiveTelemetrySample(
                         nowMs = nowMs,
@@ -545,13 +624,22 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         maxFrameIntervalMs = maxInterval,
                         isInteractiveActive = touching.get() != 0 || sinceInput < 180 || editing(nowMs),
                         recentInput = sinceInput <= INTERACTIVE_ACTIVE_WINDOW_MS,
-                        pendingMs = stream.oldestPendingWriteMs,
+                        pendingMs = pending,
                         traffic = traffic,
                     )
                 )
 
                 val previous = latestDecision ?: continue
                 val prior = previous.effectiveProfile
+                // Credit follows traffic even when neither the format nor bitrate changes.
+                val oldCredit = budget.current
+                val oldBand = budget.proven / 1_000_000
+                val oldWeak = budget.weak
+                val limit = budget.observe(nowMs, monitor.bitRate, ctrlRtt, pending, traffic)
+                if (session.videoStream.delayedAckActive && limit != oldCredit) session.videoStream.limitVideoCredit(limit)
+                if (oldBand != budget.proven / 1_000_000 || oldWeak != budget.weak) {
+                    reconnectHints.remember(baseProfile, probe, previous.tierIndex, nowMs, budget.proven, budget.weak)
+                }
                 if (action is AdaptiveMonitorAction.Hold && monitor.bitRate == prior.videoBitRate) continue
                 synchronized(this@ScrcpySessionController) {
                     val dispatcher = controlDispatcher ?: return@synchronized
@@ -564,7 +652,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                     // Only the viewport planner owns a virtual display's dimensions.
                     val next = ScrcpyAdaptivePolicy.resolveTier(
-                        baseProfile, probe, monitor.currentTierIndex, ladder,
+                        prior, probe, monitor.currentTierIndex, ladder,
                         ctrlRtt.takeIf { it > 0 } ?: previous.rttMs, monitor.bitRate,
                         prior.maxSize.takeIf { baseProfile.newDisplayEnabled || baseProfile.adaptiveResolution },
                     )
@@ -575,13 +663,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             effective.videoBitRate, if (format) effective.maxSize else 0, if (format) effective.maxFps else 0,
                         ))
                     }
-                    session.videoStream.limitVideoCredit(
-                        ScrcpyStreamPressure.videoCredit(effective.videoBitRate, probe.rttMs),
-                    )
                     currentTargetFps = effective.maxFps
                     latestDecision = next
                     if (action is AdaptiveMonitorAction.SwitchTier) {
-                        reconnectHints.remember(baseProfile, probe, monitor.currentTierIndex, nowMs)
+                        reconnectHints.remember(baseProfile, probe, monitor.currentTierIndex, nowMs, budget.proven, budget.weak)
                     }
                     _uiState.update { it.copy(adaptiveSummary = next.summaryLabel) }
                 }
@@ -613,12 +698,26 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
-    private fun failStream(session: ScrcpyProtocolSession, reason: String) {
+    private fun controlClosed(session: ScrcpyProtocolSession, cause: Throwable) {
+        // A failed encoder closes all sockets. The first EOF can be on control,
+        // before the video thread has reported a single frame.
+        failStream(session, cause.message ?: "Control channel closed", videoError = lastFrameRenderedMs.get() == 0L)
+    }
+
+    private fun failStream(session: ScrcpyProtocolSession, reason: String, videoError: Boolean = false) {
         if (closed.get() || protocolSession !== session) return
         scope.launch(Dispatchers.Main) {
-            if (closed.get() || protocolSession !== session) return@launch
-            disconnect()
-            _uiState.update { it.copy(phase = ScrcpyConnectionPhase.ERROR, errorMessage = reason) }
+            synchronized(this@ScrcpySessionController) {
+                if (closed.get() || protocolSession !== session) return@launch
+                val retry = retryVideo
+                if (videoError && retry != null) {
+                    retryVideo = null
+                    retry()
+                    return@launch
+                }
+                disconnect()
+                _uiState.update { it.copy(phase = ScrcpyConnectionPhase.ERROR, errorMessage = reason) }
+            }
         }
     }
 
@@ -662,7 +761,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         controlDispatcher?.enqueueResetVideo()
                     }
                     ScrcpyPlaybackHealth.Action.RETRY_CONNECTION -> {
-                        failStream(session, "Video decoder stopped responding")
+                        failStream(session, "Video decoder stopped responding", videoError = true)
                         break
                     }
                     ScrcpyPlaybackHealth.Action.HOLD -> Unit
@@ -688,7 +787,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     decoder.onPacket(pkt)
                 }
             } catch (ex: Exception) {
-                if (isActive) failStream(session, ex.message ?: "Video channel closed")
+                if (isActive) failStream(session, ex.message ?: "Video channel closed", videoError = !_uiState.value.hasVideo)
             }
         }
 
@@ -723,7 +822,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             }
                         }
                     }
-                }.onFailure { if (isActive) failStream(session, it.message ?: "Control channel closed") }
+                }.onFailure { if (isActive) controlClosed(session, it) }
             }
         }
 
@@ -1057,6 +1156,9 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     @Synchronized fun disconnect() {
+        codecSampleJob?.cancel()
+        codecSampleJob = null
+        retryVideo = null
         connectionGeneration.incrementAndGet()
         connectionJob?.cancel()
         connectionJob = null
@@ -1181,6 +1283,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     private companion object {
+        val codecHistory = ScrcpyCodecTrial.History()
         val reconnectHints = ScrcpyReconnectHints()
         const val VIEWPORT_RESIZE_DEBOUNCE_MS = 500L
         const val VIEWPORT_RESIZE_THRESHOLD_PX = 32

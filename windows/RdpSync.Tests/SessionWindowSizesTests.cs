@@ -48,6 +48,34 @@ public sealed class SessionWindowSizesTests
     }
 
     [TestMethod]
+    public void PreMaximizeSizeRecordsStillRestoreNormally()
+    {
+        const string json = "{\"Width\":538,\"Height\":626,\"SavedAt\":1}";
+        var old = Newtonsoft.Json.JsonConvert.DeserializeObject<SessionSize>(json)!;
+        Assert.AreEqual(new SessionSize(538, 626, 1, false), old);
+    }
+
+    [TestMethod]
+    public void MaximizingKeepsNormalBoundsAndDoesNotLeakToOtherSessions()
+    {
+        var states = new Dictionary<string, SessionSize>();
+        var key = SessionWindowSizes.Key("SCRCPY", "one")!;
+        var other = SessionWindowSizes.Key("SSH", "one")!;
+        var normal = new Size(418, 710);
+        var screen = new Size(1920, 1080);
+        Assert.IsTrue(SessionWindowSizes.RememberState(states, key, normal, true));
+        Assert.IsTrue(SessionWindowSizes.IsMaximized(states, key));
+        Assert.IsFalse(SessionWindowSizes.IsMaximized(states, other));
+        Assert.IsFalse(SessionWindowSizes.RememberState(states, key, screen, true));
+        Assert.AreEqual(normal, SessionWindowSizes.Resolve(states, key, screen, true));
+        Assert.IsTrue(SessionWindowSizes.RememberState(states, key, screen, false));
+        Assert.IsFalse(SessionWindowSizes.IsMaximized(states, key));
+        Assert.AreEqual(normal, SessionWindowSizes.Resolve(states, key, screen, true));
+        Assert.IsFalse(SessionWindowSizes.RememberState(states, other, new Size(1, 1), true));
+        Assert.IsFalse(SessionWindowSizes.IsMaximized(states, other));
+    }
+
+    [TestMethod]
     public void IgnoreFixedTemporaryAndInvalidDimensions()
     {
         Assert.IsNull(SessionWindowSizes.Key(new RDP { Id = "TMP_SESSION_1" }));

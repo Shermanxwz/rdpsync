@@ -143,7 +143,8 @@
     <string name="adaptive_quality">自适应网络与渲染负载</string>
     <string name="adaptive_help">自适应基于实测延迟、带宽和渲染耗时，持续变差才降级，恢复后缓慢提高。缺少测量时不会猜测网速。</string>
     <string name="hardware_decode">H.264 / AVC444 硬件解码（MediaCodec）</string>
-    <string name="hardware_decode_help">启用 Android MediaCodec 硬件视频流解码，大幅提升 Ubuntu GNOME 与 Windows 的拖动及滚页帧率。切换后重连生效；若设备芯片不兼容将自动回退软件 RemoteFX。</string>
+    <string name="session_software_decode">本次会话使用软件解码</string>
+    <string name="hardware_decode_help">重连后尝试硬解，实际模式取决于双方支持情况。解码失败时仅本次连接回退到软件解码。</string>
     <string name="gesture_help">操作提示：轻点单击，双指轻点右键，双击按住或长按后拖动；双指缩放/平移只改变本地视图。分辨率通过服务器显示控制通道协商。</string>
     <string name="security_help">安全提示：首次连接或证书变化时，必须通过独立渠道核对指纹后授权。这是手动指纹固定（TOFU），不是 CA 身份验证。同步数据可能含凭据，请仅使用受信任的 HTTPS WebDAV。</string>
     <string name="view_diagnostics_full">查看诊断信息</string>

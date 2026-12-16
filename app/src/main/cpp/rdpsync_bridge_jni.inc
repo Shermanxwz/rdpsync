@@ -620,7 +620,8 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDisplayCo
 }
 JNIEXPORT jlongArray JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetTelemetry(JNIEnv* e,jobject o) {
     (void)o;
-    jlong values[12] = {0, 0, 0, 0, 0, -1, -1, -1, 0, 0, 0, 0};
+    /* Keep indices 0..11 stable for existing consumers. */
+    jlong values[14] = {0, 0, 0, 0, 0, -1, -1, -1, 0, 0, 0, 0, 0, 0};
     pthread_mutex_lock(&g_lock);
     RdpSession* s = g_session;
     if (s) {
@@ -630,11 +631,12 @@ JNIEXPORT jlongArray JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetTel
         values[5] = s->rtt_ms; values[6] = s->bandwidth_kbps;
         values[7] = s->network_sample_ms > 0 ? monotonic_us() / 1000 - s->network_sample_ms : -1;
         values[8] = s->fb_width; values[9] = s->fb_height; values[10] = s->input_drops; values[11] = s->generation;
+        values[12] = s->hw_h264_failed; values[13] = s->avc_commands;
         pthread_mutex_unlock(&s->mutex);
     }
     pthread_mutex_unlock(&g_lock);
-    jlongArray result = (*e)->NewLongArray(e, 12);
-    if (result) (*e)->SetLongArrayRegion(e, result, 0, 12, values);
+    jlongArray result = (*e)->NewLongArray(e, 14);
+    if (result) (*e)->SetLongArrayRegion(e, result, 0, 14, values);
     return result;
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendPointerEvent(JNIEnv* e,jobject o,jint x,jint y,jint button) {

@@ -27,6 +27,10 @@ Smart Auto is the default for new devices. To set a frame rate or bit rate, expa
 
 Smart Auto checks device and link capabilities on connection. During playback both clients sample control acknowledgements, frame delivery and queue growth twice a second. The [adaptive video build](scripts/scrcpy-live/README.md) adjusts bitrate in place on supported codecs, even during a drag. If congestion persists, Auto can reduce frame rate and mirror resolution after the gesture or text composition ends. Virtual displays retain their layout. Quality recovers in steps when moving video shows headroom. Recording pauses adaptation. When recording ends, Auto resumes from the current bitrate.
 
+Short scrolls count toward recovery even when you pause to read. The first eligible upgrade needs at least eight seconds from startup and four seconds of healthy moving video. Congestion slows later attempts. On links with sustained pressure even at low video rates, the next Auto connection can start default Opus audio at 64 kbps instead of 128 kbps.
+
+On eligible devices Auto can compare H.264 and H.265 with synthetic frames after the session is idle. No screen content is used for this check. A successful comparison can select H.265 on a later connection to the same device and size within 30 minutes. If that selection fails to start or decode, the client retries H.264 once.
+
 An in-memory congestion hint can lower the next Auto launch tier for the same device and transport for up to five minutes. It never changes your saved profile. Fixed presets, custom settings and camera sessions use the [unmodified scrcpy 5.1 server](https://github.com/Genymobile/scrcpy/releases/tag/v5.1).
 
 Open Tools on Android or More on Windows to view connection details, switch fit/fill, open quick settings or adjust remote volume. Backlog reports how much frame delivery has fallen behind the video timestamps. RTT comes from control acknowledgements. The Windows tab menu opens the latest saved phone profile for editing. Reconnect to apply changes.
@@ -35,7 +39,7 @@ Tap a field to use the phone's own keyboard. On Windows, click the field and typ
 
 Standard input never polls for editors, registers a hardware keyboard or edits the phone's IME settings. **UHID hardware keyboard** is optional and can change how Android displays its own keyboard. Old profiles load without the discontinued takeover setting.
 
-Windows remembers the normal window size after you resize a saved session. Each device has its own size on this computer. Maximizing and entering full screen preserve it. Use the arrow beside the app icon to switch tabs in a narrow window.
+Windows remembers the normal size and maximized state for each saved, resizable session on this computer. Restore returns to the previous normal size. Minimizing, entering full screen, and switching tabs keep each device’s preference intact. Use the arrow beside the app icon to switch tabs in a narrow window.
 
 Remote phone sync verifies each WebDAV upload by reading it back. When overwriting a longer file, the client pads the end with JSON whitespace. Merge can repair a duplicated suffix only if the original document validates. For other damaged documents, choose **Upload** from a device with the complete list to replace the remote copy.
 

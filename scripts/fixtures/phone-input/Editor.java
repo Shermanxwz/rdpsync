@@ -6,9 +6,13 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.MotionEvent;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
-/** A disposable, full-screen editor. Only the emulator's own IME state is reported. */
+/** A disposable editor with a narrow scrolling article for the adaptive video test. */
 public final class Editor extends Activity {
     @Override
     public void onCreate(Bundle savedState) {
@@ -18,6 +22,25 @@ public final class Editor extends Activity {
         field.setSingleLine();
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         setContentView(field);
+        // Keep the center clear for editor taps. Consume real Android touch events
+        // on the left and require content displacement, not merely a received UP.
+        ScrollView article = new ScrollView(this) {
+            private int start;
+            @Override public boolean onTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) start = getScrollY();
+                boolean consumed = super.onTouchEvent(event);
+                if (event.getActionMasked() == MotionEvent.ACTION_UP && getScrollY() - start > getHeight() / 6)
+                    Log.i("MirrorTest", "scrolled");
+                return consumed;
+            }
+        };
+        TextView rows = new TextView(this);
+        StringBuilder content = new StringBuilder();
+        for (int i = 1; i <= 400; i++) content.append("Row ").append(i).append('\n');
+        rows.setText(content);
+        article.addView(rows);
+        addContentView(article, new FrameLayout.LayoutParams(getResources().getDisplayMetrics().widthPixels / 3,
+                FrameLayout.LayoutParams.MATCH_PARENT, android.view.Gravity.LEFT));
         field.requestFocus();
         // Pre-edge-to-edge decor can consume all insets before they reach
         // the EditText. Observe the actual root, not the child's dispatch.

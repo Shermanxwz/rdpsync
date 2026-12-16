@@ -36,6 +36,7 @@ class ScrcpyVideoDecoder(
     private val codecId: Int,
     private val recorderProvider: () -> ScrcpyMp4Recorder? = { null },
     private val onFrameRendered: ((nowMs: Long, width: Int, height: Int) -> Unit)? = null,
+    private val onCodecError: () -> Unit = {},
     private val onReferencesLost: () -> Unit = {},
 ) : Closeable {
     private val closed = AtomicBoolean(false)
@@ -264,6 +265,7 @@ class ScrcpyVideoDecoder(
     }
 
     private fun decoderFailed() {
+        onCodecError()
         releaseCodec()
         preferLowLatency = false
         inbox.rewind()

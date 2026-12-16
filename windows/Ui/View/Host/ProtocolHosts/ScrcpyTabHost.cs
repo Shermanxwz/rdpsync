@@ -543,7 +543,7 @@ public sealed class ScrcpyTabHost : HostBase
         base.Close();
     }
 
-    private async Task ConnectInternalAsync()
+    private async Task ConnectInternalAsync(bool retryAvc = false)
     {
         try { _connectCts?.Cancel(); } catch { }
         _connectCts?.Dispose();
@@ -553,7 +553,7 @@ public sealed class ScrcpyTabHost : HostBase
         try
         {
             if (!ct.IsCancellationRequested && !_disposed)
-                await OpenSessionAsync(ct);
+                await OpenSessionAsync(ct, retryAvc);
         }
         finally
         {
@@ -577,7 +577,7 @@ public sealed class ScrcpyTabHost : HostBase
             ? Stretch.UniformToFill : Stretch.Uniform;
     }
 
-    private async Task OpenSessionAsync(CancellationToken ct)
+    private async Task OpenSessionAsync(CancellationToken ct, bool retryAvc)
     {
 
         Dispatcher.Invoke(() =>
@@ -616,16 +616,16 @@ public sealed class ScrcpyTabHost : HostBase
         try
         {
             ct.ThrowIfCancellationRequested();
-            Dispatcher.Invoke(ReloadSavedProfile);
+            if (!retryAvc) Dispatcher.Invoke(ReloadSavedProfile);
             using var abort = ct.Register(_controller.Disconnect);
             ct.ThrowIfCancellationRequested();
             if (_profile.ConnectionMode == ScrcpyConnectionMode.Usb)
             {
-                await _controller.ConnectUsbAsync(_profile, ct: ct).ConfigureAwait(false);
+                await _controller.ConnectUsbAsync(_profile, ct: ct, allowAutomaticHevc: !retryAvc).ConfigureAwait(false);
             }
             else if (_openTransport is not null)
             {
-                await _controller.ConnectAsync(_profile, _openTransport, ct: ct).ConfigureAwait(false);
+                await _controller.ConnectAsync(_profile, _openTransport, ct: ct, allowAutomaticHevc: !retryAvc).ConfigureAwait(false);
             }
             else
             {
@@ -633,7 +633,7 @@ public sealed class ScrcpyTabHost : HostBase
                     _profile,
                     token => TcpAdbTransport.ConnectAsync(_profile.EffectiveAdbHost, _profile.EffectiveAdbPort, ct: token)
                         .ContinueWith<IAdbTransport>(t => t.Result, token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default),
-                    ct: ct).ConfigureAwait(false);
+                    ct: ct, allowAutomaticHevc: !retryAvc).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -693,6 +693,10 @@ public sealed class ScrcpyTabHost : HostBase
                             _virtualResizeTimer.Start();
                         }
                     }
+                    break;
+                case ScrcpySessionState.RetryingAvc:
+                    if (_connectCts is { IsCancellationRequested: false })
+                        _ = ConnectInternalAsync(retryAvc: true);
                     break;
                 case ScrcpySessionState.Error:
                     Interlocked.Exchange(ref _pendingFrame, null);

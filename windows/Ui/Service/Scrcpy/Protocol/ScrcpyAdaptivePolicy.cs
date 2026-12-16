@@ -45,7 +45,9 @@ public sealed record ScrcpyAdaptiveDecision(
     string NoticeText,
     int TierIndex = 0,
     int TierCount = 1,
-    ScrcpyDeviceProbe? Probe = null);
+    ScrcpyDeviceProbe? Probe = null,
+    bool RecentPressure = false,
+    int ProvenRate = 0);
 
 /// <summary>
 /// Stage-1 device &amp; link capability probe + WAN-friendly multi-tier quality ladder for <see cref="ScrcpyQualityPreset.Auto"/>.

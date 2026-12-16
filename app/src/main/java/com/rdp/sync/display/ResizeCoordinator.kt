@@ -11,6 +11,7 @@ class ResizeCoordinator {
     private var candidateAt = 0L
     private var requestedAt = 0L
     private var lastObservedActual: DesktopSize? = null
+    private var failedViewport: DesktopSize? = null
     var requested: DesktopSize? = null
         private set
     var failedTarget: DesktopSize? = null
@@ -24,8 +25,21 @@ class ResizeCoordinator {
         failedTarget = null
         failure = null
         lastObservedActual = null
+        failedViewport = null
         candidateAt = 0L
         requestedAt = 0L
+    }
+
+    /** A rejected AUTO resize freezes only wire geometry. Local pacing and hardware decoding continue.
+     * A real rotation, manual settings change, or late server acknowledgement unlocks resizing. */
+    fun updateAdaptive(now: Long, viewport: DesktopSize, desired: DesktopSize, actual: DesktopSize,
+                       capability: Int, send: (DesktopSize) -> Int) {
+        if (failedViewport != null) {
+            if (viewport == failedViewport && actual == lastObservedActual) return
+            reset()
+        }
+        update(now, desired, actual, capability, send)
+        if (failedTarget != null) failedViewport = viewport
     }
 
     fun update(now: Long, desired: DesktopSize, actual: DesktopSize, capability: Int, send: (DesktopSize) -> Int) {
@@ -42,6 +56,7 @@ class ResizeCoordinator {
             failedTarget = requested
             requested = null
             failure = "服务器未确认新分辨率；保留当前画面，可手动重连应用设置"
+            return // Do not send a later candidate before updateAdaptive can freeze this viewport.
         }
         if (candidate != desired) {
             candidate = desired

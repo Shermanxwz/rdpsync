@@ -144,7 +144,8 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="adaptive_quality">Adapt to network and rendering load</string>
     <string name="adaptive_help">Adaptive quality uses measured latency, bandwidth and render time. It reduces quality only after sustained slowdown, then recovers gradually. It does not guess when measurements are missing.</string>
     <string name="hardware_decode">Hardware H.264 / AVC444 decoding (MediaCodec)</string>
-    <string name="hardware_decode_help">Uses Android MediaCodec for smoother 60fps dragging and scrolling on Ubuntu GNOME &amp; Windows. Reconnect to apply; automatically falls back to software RemoteFX if the device decoder is incompatible.</string>
+    <string name="session_software_decode">Software decoding for this session</string>
+    <string name="hardware_decode_help">Reconnect to try MediaCodec when supported by both devices. A decoder failure falls back to software for this session only.</string>
     <string name="gesture_help">Tap to click, two-finger tap for right-click, double-tap and drag (or hold and move) to drag windows. Pinch and pan change only your local view.</string>
     <string name="security_help">Verify the fingerprint independently before trusting a new or changed certificate. This is manual fingerprint pinning (TOFU), not CA identity validation. Sync may contain credentials; use only trusted HTTPS WebDAV.</string>
     <string name="view_diagnostics_full">View diagnostics</string>

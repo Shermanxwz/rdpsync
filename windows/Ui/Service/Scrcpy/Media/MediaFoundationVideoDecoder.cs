@@ -85,6 +85,13 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private int _fpsWindowFrames;
     private double _currentFps;
     private double _lastDecodeLatencyMs;
+    private double _smoothedDecodeMs;
+    // Keep telemetry's instantaneous value for diagnostics. Sample every decoded
+    // frame, not just whichever frame happens to coincide with a monitor tick.
+    internal double SmoothedDecodeMs => System.Threading.Volatile.Read(ref _smoothedDecodeMs);
+    internal static double SmoothLatency(double mean, double ms) =>
+        mean <= 0 ? ms : mean + (ms - mean) / 8.0;
+
 
     public int Width => _width;
     public int Height => _height;
@@ -106,7 +113,12 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     /// <summary>
     /// Probes whether Windows has an installed HEVC/H.265 Media Foundation decoder MFT.
     /// </summary>
-    public static bool IsHevcDecoderAvailable()
+    public static bool IsHevcDecoderAvailable() => HasHevcDecoder(false);
+
+    // A hardware MFT alone does not prove the synchronous playback path is fast.
+    // Require hardware capability AND actual output timings from that exact path.
+    internal static bool HasHardwareHevcDecoder() => HasHevcDecoder(true);
+    private static bool HasHevcDecoder(bool hardwareOnly)
     {
         if (!OperatingSystem.IsWindows()) return false;
         var started = MFStartup(MfVersion, MfStartupNosocket) == 0;
@@ -119,7 +131,8 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             };
             var hr = MFTEnumEx(
                 MftCategoryVideoDecoder,
-                MftEnumFlagSyncMft | MftEnumFlagAsyncMft | MftEnumFlagHardware | MftEnumFlagLocalMft | MftEnumFlagSortAndFilter,
+                hardwareOnly ? MftEnumFlagHardware | MftEnumFlagSortAndFilter :
+                    MftEnumFlagSyncMft | MftEnumFlagAsyncMft | MftEnumFlagHardware | MftEnumFlagLocalMft | MftEnumFlagSortAndFilter,
                 ref inputType,
                 IntPtr.Zero,
                 out var activatesPtr,
@@ -164,6 +177,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             _codedHeight = _height;
             _nv12Stride = _width;
             HevcFallbackHint = false;
+            _smoothedDecodeMs = 0;
 
             if (!_mfStarted)
             {
@@ -322,7 +336,6 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 var unk = Marshal.ReadIntPtr(activatesPtr, i * IntPtr.Size);
                 if (unk == IntPtr.Zero) continue;
                 var activate = (IMFActivate)Marshal.GetObjectForIUnknown(unk);
-                Marshal.Release(unk);
                 try
                 {
                     var iidTransform = typeof(IMFTransform).GUID;
@@ -339,6 +352,13 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
         }
         finally
         {
+            // MFTEnumEx returns one owned reference per element, including untried
+            // activations after a successful early return.
+            for (var i = 0; i < count; i++)
+            {
+                var unk = Marshal.ReadIntPtr(activatesPtr, i * IntPtr.Size);
+                if (unk != IntPtr.Zero) Marshal.Release(unk);
+            }
             Marshal.FreeCoTaskMem(activatesPtr);
         }
     }
@@ -576,6 +596,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 _framesDecoded++;
                 _fpsWindowFrames++;
                 _lastDecodeLatencyMs = sw.Elapsed.TotalMilliseconds;
+                System.Threading.Volatile.Write(ref _smoothedDecodeMs, SmoothLatency(_smoothedDecodeMs, _lastDecodeLatencyMs));
                 var nowTicks = Stopwatch.GetTimestamp();
                 System.Threading.Interlocked.Exchange(ref _lastDecodedTicks, nowTicks);
                 var elapsedSec = (nowTicks - _fpsWindowStartTicks) / (double)Stopwatch.Frequency;

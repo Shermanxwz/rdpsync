@@ -24,6 +24,8 @@ public static class ScrcpyServerOptions
         public string BundledPath => Path.Combine(AppContext.BaseDirectory, "scrcpy", FileName);
     }
 
+    internal static readonly ServerAsset CodecProbe = new("rdpsync-codec-v1.jar",
+        "/data/local/tmp/rdpsync-codec-v1.jar", "c39398f787aed76b08a4ad6ca3dc3b21121464d5bc1c42309c70c189d438022f", 5272L);
     private static readonly ServerAsset Stock = new("scrcpy-server.jar", RemoteServerPath, ServerSha256, ServerSize);
     private static readonly ServerAsset Adaptive = new("rdpsync-video-5.1-v1.jar",
         "/data/local/tmp/rdpsync-video-5.1-v1.jar",

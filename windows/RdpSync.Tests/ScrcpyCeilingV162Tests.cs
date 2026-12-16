@@ -114,10 +114,15 @@ public class ScrcpyCeilingV162Tests
         StringAssert.Contains(virtualCmd, "flex_display=true");
     }
 
-    [TestMethod]
-    public void RuntimeAdaptiveMonitor_RespectsStaticGuardDowngradeAndUpgradeCooldown()
+    [DataTestMethod]
+    [DataRow(500, 60)]
+    [DataRow(3000, 22)]
+    public void RuntimeAdaptiveMonitor_RespectsStaticGuardDowngradeAndUpgradeCooldown(int sampleMs, int windows)
     {
-        var monitor = new ScrcpyRuntimeAdaptiveMonitor(initialTierIndex: 0, tierCount: 3);
+        // Same production constrained ladder as Android. Include both the actual cadence
+        // and the old sparse fixture, without counting delayed wall time as healthy video.
+        var ladder = ScrcpyAdaptivePolicy.SoftwareConstrainedTiers;
+        var monitor = new ScrcpyRuntimeAdaptiveMonitor(0, ladder.Count, ladder);
 
         // 1. Static screen (0 FPS, <8KB/s, normal RTT) must NEVER trigger downgrade
         for (var i = 1; i <= 6; i++)
@@ -141,10 +146,10 @@ public class ScrcpyCeilingV162Tests
 
         // 3. Sustained healthy windows + 30s cooldown -> upgrade back to tier 0
         var upgraded = false;
-        for (var i = 1; i <= 22; i++)
+        for (var i = 1; i <= windows; i++)
         {
-            var ts = downTs + i * 3_000L;
-            var dec = monitor.Evaluate(new AdaptiveSample(ts, VideoFps: 25, TargetFps: 25, ControlRttMs: 25, DecodeLatencyMs: 8.0, BytesPerSec: 250_000));
+            var ts = downTs + i * (long)sampleMs;
+            var dec = monitor.Evaluate(new AdaptiveSample(ts, VideoFps: 25, TargetFps: 25, ControlRttMs: 25, DecodeLatencyMs: 8.0, BytesPerSec: 250_000, Traffic: new(0, 0, 2_000_000, 12)));
             if (dec.Action == AdaptiveActionKind.Upgrade)
             {
                 Assert.IsTrue(ts - downTs >= ScrcpyRuntimeAdaptiveMonitor.UpgradeCooldownMs);

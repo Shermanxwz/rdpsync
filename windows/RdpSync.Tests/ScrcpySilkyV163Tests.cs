@@ -257,10 +257,15 @@ public sealed class ScrcpySilkyV163Tests
             $"Expected barrier flush < 45ms (bypassing 60ms move pacing), got {sw.ElapsedMilliseconds}ms.");
     }
 
-    [TestMethod]
-    public void RuntimeAdaptiveMonitor_AntiThrashingAndInteractiveDeferral()
+    [DataTestMethod]
+    [DataRow(500, 60)]
+    [DataRow(3000, 22)]
+    public void RuntimeAdaptiveMonitor_AntiThrashingAndInteractiveDeferral(int sampleMs, int windows)
     {
-        var monitor = new ScrcpyRuntimeAdaptiveMonitor(initialTierIndex: 0, tierCount: 3);
+        // Same production constrained ladder as Android. Include both the actual cadence
+        // and the old sparse fixture, without counting delayed wall time as healthy video.
+        var ladder = ScrcpyAdaptivePolicy.SoftwareConstrainedTiers;
+        var monitor = new ScrcpyRuntimeAdaptiveMonitor(0, ladder.Count, ladder);
 
         // 1. VFR 0 FPS or 5 FPS interactive with normal RTT must NEVER downgrade
         for (var i = 1; i <= 10; i++)
@@ -317,16 +322,16 @@ public sealed class ScrcpySilkyV163Tests
 
         // 4. Upgrade requires 12 healthy windows + 30s cooldown
         var upgraded = false;
-        for (var i = 1; i <= 22; i++)
+        for (var i = 1; i <= windows; i++)
         {
-            nowMs += 3_000;
+            nowMs += sampleMs;
             var dec = monitor.Evaluate(new AdaptiveSample(
                 TimestampMs: nowMs,
                 VideoFps: 25.0,
                 TargetFps: 25.0,
                 ControlRttMs: 35,
                 DecodeLatencyMs: 8.0,
-                BytesPerSec: 250_000,
+                BytesPerSec: 250_000, Traffic: new(0, 0, 2_000_000, 12),
                 IsStaticScreen: false,
                 IsInteractiveActive: false,
                 CurrentTierMaxRttMs: 280));

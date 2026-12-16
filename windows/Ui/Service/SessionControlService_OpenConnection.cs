@@ -180,7 +180,7 @@ namespace _1RM.Service
                     tab.GetViewModel().AddItem(new TabItemViewModel(host, protocol.DisplayName));
                     _connectionId2Hosts.TryAdd(host.ConnectionId, host);
                     host.Conn();
-                    tab.WindowState = tab.WindowState == WindowState.Minimized ? WindowState.Normal : tab.WindowState;
+                    tab.RestoreIfMinimized();
                     tab.Activate();
                 }
             });
@@ -204,7 +204,7 @@ namespace _1RM.Service
                     tab.GetViewModel().AddItem(new TabItemViewModel(host, displayTitle));
                     _connectionId2Hosts.TryAdd(host.ConnectionId, host);
                     host.Conn();
-                    tab.WindowState = tab.WindowState == WindowState.Minimized ? WindowState.Normal : tab.WindowState;
+                    tab.RestoreIfMinimized();
                     tab.Activate();
                 }
             });

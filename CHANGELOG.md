@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.9 - 2026-12-16
+
+- Restore the last maximized or normal window for each saved, resizable Windows session. Minimize, F11 and tab switches preserve the separate restore size.
+- Recover Smart Auto quality across short scrolls and reading pauses. Allow earlier trials on healthy new connections, then back off after congestion. Adjust ADB video credit from delivered frames and control delays. On a recent severely constrained path, start default Opus audio at 64 kbps for the next Auto connection.
+- Measure synthetic AVC and HEVC samples during idle time on eligible phones. An approved result can select HEVC on a later connection. A video startup or decoder failure returns to AVC once. Fixed and custom presets remain unchanged.
+- Keep Android RDP decoder fallback local to the current session. Pause rejected automatic resize requests without disabling local frame pacing or changing the saved preferences.
+
 ## 1.6.8 - 2026-12-16
 
 - Leave the phone keyboard under Android control. Use the Android toolbar for local typing or the focused desktop editor on Windows. Retire automatic keyboard takeover, input-field polling and remote settings scripts. Existing profiles remain readable.

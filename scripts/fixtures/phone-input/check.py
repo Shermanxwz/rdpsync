@@ -141,6 +141,7 @@ def prepare_editor():
     x, y = str(int(width) // 2), str(int(height) // 3)
     deadline = time.monotonic() + 60
     relaunch_at = 0
+    stopped_launcher = False
     while time.monotonic() < deadline:
         lines = signals()
         if focused(lines) and visible(lines):
@@ -148,7 +149,17 @@ def prepare_editor():
                 break
             shell("input", "tap", x, y)
         elif time.monotonic() >= relaunch_at:
-            print("Waiting for editor", foreground(), flush=True)
+            focus = foreground()
+            print("Waiting for editor", focus, flush=True)
+            # On a cold API 35 Google image a launcher ANR can cover the test
+            # editor indefinitely. Limit recovery to that exact system dialog,
+            # once on this disposable emulator, before any server is started.
+            if not stopped_launcher and any(
+                "mCurrentFocus=" in line and "Application Not Responding: com.google.android.apps.nexuslauncher}" in line
+                for line in focus
+            ):
+                shell("am", "force-stop", "com.google.android.apps.nexuslauncher")
+                stopped_launcher = True
             print(shell("am", "start", "-n", "org.rdpsync.fixture/.Editor"), flush=True)
             relaunch_at = time.monotonic() + 5
         time.sleep(0.7)
@@ -181,10 +192,35 @@ def tune(link, dimensions, frame, rate, size=0, fps=0):
     print("PASS", expected, "on existing connection", dimensions[-1], flush=True)
 
 
+def scroll_and_read(link, size, frame, dimensions):
+    # Match the pause-and-scroll trace used by both runtime monitor suites.
+    # Require actual content movement and new video for every full gesture.
+    w, h = size
+    initial = signals().count("scrolled")
+    formats = len(dimensions)
+    for turn in range(4):
+        frame.clear()
+        start = time.monotonic()
+        for step in range(31):
+            action = 0 if step == 0 else 1 if step == 30 else 2
+            y = int(h * (.72 - .44 * step / 30))
+            link.sendall(struct.pack(">BBqiiHHHII", 2, action, 0, w // 6, y,
+                                     w, h, 0 if action == 1 else 65535, 0, 0))
+            if step < 30:
+                time.sleep(max(0, start + (step + 1) / 30 - time.monotonic()))
+        expect(lambda s: s.count("scrolled") == initial + turn + 1, f"article swipe {turn + 1}")
+        assert frame.wait(3) and not stopped.is_set(), "Video stalled while scrolling"
+        assert len(dimensions) == formats, "Unexpected format reset during a swipe"
+        time.sleep(max(0, start + 4 - time.monotonic()))
+    print("PASS four 1s swipes with 3s reading intervals on one live stream", flush=True)
+
+
 def exercise(link, size, frame, dimensions):
     w, h = size
     taps = signals().count("tap")
     destroyed = signals().count("destroyed")
+    if adaptive:
+        scroll_and_read(link, size, frame, dimensions)
     frame.clear()
     for action in (0, 1):
         link.sendall(struct.pack(">BBqiiHHHII", 2, action, 0, w // 2, h // 3,

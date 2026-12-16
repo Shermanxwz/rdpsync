@@ -183,6 +183,14 @@ namespace _1RM.Service.Locality
         internal Size StandaloneWindowSize(string key, Size work, Size fallback)
             => SessionWindowSizes.Resolve(_localitySettings.SessionWindows ??= new(), key, work, fallback);
 
+        internal bool SessionMaximized(string? key)
+            => SessionWindowSizes.IsMaximized(_localitySettings.SessionWindows ??= new(), key);
+
+        internal void RememberSessionState(string key, Size normal, bool maximized)
+        {
+            if (SessionWindowSizes.RememberState(_localitySettings.SessionWindows ??= new(), key, normal, maximized)) Save();
+        }
+
         internal void RememberSessionWindow(string? key, Size size)
         {
             if (SessionWindowSizes.Remember(_localitySettings.SessionWindows ??= new(), key, size)) Save();

@@ -46,6 +46,8 @@ import com.rdp.sync.network.scrcpy.ScrcpyQualityPreset
 import com.rdp.sync.network.ssh.LocalSshHostPins
 import com.rdp.sync.network.ssh.SshAuth
 import com.rdp.sync.network.ssh.SshEndpoint
+import com.rdp.sync.scrcpy.player.ScrcpyCodecSampler
+import com.rdp.sync.scrcpy.protocol.ScrcpyCodecTrial
 import com.rdp.sync.scrcpy.player.ScrcpyVideoDecoder
 import com.rdp.sync.scrcpy.protocol.ScrcpyCodecIds
 import com.rdp.sync.scrcpy.protocol.ScrcpyControlDispatcher
@@ -87,6 +89,21 @@ class RemotePhonePlaybackTest {
     private fun requireFixture() {
         check(InstrumentationRegistry.getArguments().getString("disposableRemotePhone") == "true")
         check(shell("getprop ro.kernel.qemu") == "1")
+    }
+
+    @Test fun pairedDecoderSamplesAndSoftwareExclusion() {
+        requireFixture()
+        val target = ScrcpyCodecTrial.Target("fixture", "emulator", 480, 800)
+        val data = instrumentation.context.assets.open("codec-vectors.txt").bufferedReader().use { it.readText() }
+        val clips = checkNotNull(ScrcpyCodecTrial.parse(data, target))
+        assertNull(ScrcpyCodecTrial.parse(data.replace("hevc 1", "hevc 0"), target))
+        for (clip in clips) {
+            val timing = ScrcpyCodecSampler.decode(target, clip, { true }, requireHardware = false)
+            assertNotNull("No decoded output for " + clip.codec, timing)
+            assertNull("Emulated software output must not enter AUTO",
+                ScrcpyCodecSampler.decode(target, clip, { true }))
+            Log.i("RdpSyncFixture", "Decoded " + clip.codec + " " + timing)
+        }
     }
 
     @Test fun missingDeviceKeepsDetailsEditorAndSessionNavigable() {

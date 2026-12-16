@@ -1078,16 +1078,60 @@ namespace _1RM.Service.SelfTest
                 foreach (var h in hosts) h.Close();
             }
 
+            // A first-ever maximize has no prior manual size record. Recreate
+            // the independent SSH-style window from disk, then restore its size.
+            var standaloneId = Guid.NewGuid().ToString("N");
+            System.Windows.Window Standalone(string protocol)
+            {
+                var win = new System.Windows.Window { Width = 540, Height = 420, ShowInTaskbar = false };
+                SessionWindowSizes.AttachStandalone(win, protocol, standaloneId);
+                win.Show();
+                return win;
+            }
+            var terminal = Standalone("SSH");
+            await WaitUiSettledAsync(150);
+            terminal.WindowState = WindowState.Maximized;
+            await WaitUiSettledAsync(150);
+            terminal.Close();
+            Ensure(new LocalityService().SessionMaximized(SessionWindowSizes.Key("SSH", standaloneId)),
+                "First maximize of standalone session was not saved.");
+            var listing = Standalone("SFTP");
+            Ensure(listing.WindowState == WindowState.Normal, "Standalone SSH state leaked to SFTP.");
+            listing.Close();
+            terminal = Standalone("SSH");
+            await WaitUiSettledAsync(150);
+            Ensure(terminal.WindowState == WindowState.Maximized, "Standalone SSH did not reopen maximized.");
+            terminal.WindowState = WindowState.Normal;
+            await WaitUiSettledAsync(150);
+            Ensure(Math.Abs(terminal.ActualWidth - 540) <= 1 && Math.Abs(terminal.ActualHeight - 420) <= 1,
+                "Standalone restore lost its original size.");
+            terminal.Close();
+
             var (one, firstHost) = await Open(first);
             await Resize(one, 388, 572);
             var (two, secondHost) = await Open(second);
             await Resize(two, 688, 464);
             Check(one, 388, 572);
-            one.WindowState = WindowState.Maximized;
+            one.GetViewModel().CmdGoMaximize.Execute(null);
+            await WaitUiSettledAsync(160);
+            var firstKey = SessionWindowSizes.Key(firstHost.ProtocolServer);
+            Ensure(one.WindowState == WindowState.Maximized && new LocalityService().SessionMaximized(firstKey),
+                "Title bar maximize did not persist to disk.");
+            one.GetViewModel().CmdGoMaximizeF11.Execute(null);
+            await WaitUiSettledAsync(120);
+            Ensure(one.WindowStyle == WindowStyle.None && one.WindowState == WindowState.Maximized,
+                "F11 from maximized must enter borderless mode.");
+            one.GetViewModel().CmdGoMaximizeF11.Execute(null);
+            await WaitUiSettledAsync(120);
+            Ensure(one.WindowStyle == WindowStyle.SingleBorderWindow && one.WindowState == WindowState.Maximized &&
+                new LocalityService().SessionMaximized(firstKey), "F11 changed the saved maximized state.");
+            one.WindowState = WindowState.Minimized;
             await WaitUiSettledAsync(100);
-            one.WindowState = WindowState.Normal;
+            Ensure(new LocalityService().SessionMaximized(firstKey), "Minimizing lost the saved maximized state.");
+            one.RestoreIfMinimized();
             await WaitUiSettledAsync(100);
-            Check(one, 388, 572);
+            Ensure(one.WindowState == WindowState.Maximized, "Reactivation lost maximized state.");
+            Check(two, 688, 464);
             Release(two, secondHost);
             Release(one, firstHost);
 
@@ -1095,6 +1139,27 @@ namespace _1RM.Service.SelfTest
             var hostB = new ScrcpyTabHost(second, previewMode: true);
             try
             {
+                Ensure(restored.WindowState == WindowState.Maximized, "Reopen did not restore maximized state.");
+                var probeModel = restored.GetViewModel();
+                var maxTab = probeModel.SelectedItem!;
+                probeModel.AddItem(new TabItemViewModel(hostB, second.Name));
+                hostB.RenderSyntheticPhoneFrameForPreview();
+                await WaitUiSettledAsync(200);
+                Ensure(restored.WindowState == WindowState.Normal, "Maximized state leaked across tabs.");
+                Check(restored, 688, 464);
+                probeModel.SelectedItem = maxTab;
+                await WaitUiSettledAsync(200);
+                Ensure(restored.WindowState == WindowState.Maximized, "Tab switch lost maximized state.");
+                restored.GetViewModel().CmdGoMaximize.Execute(null);
+                await WaitUiSettledAsync(200);
+                Ensure(!new LocalityService().SessionMaximized(firstKey), "Restore did not clear the saved state.");
+                probeModel.CmdGoMaximizeF11.Execute(null);
+                await WaitUiSettledAsync(120);
+                Ensure(!new LocalityService().SessionMaximized(firstKey), "F11 persisted a temporary maximization.");
+                probeModel.CmdGoMaximizeF11.Execute(null);
+                await WaitUiSettledAsync(120);
+                Ensure(restored.WindowState == WindowState.Normal, "F11 failed to restore a normal window.");
+                report["perDeviceMaximize"] = true;
                 Check(restored, 388, 572);
                 CheckHeader(restored);
                 await VerifyNativeDragAsync(restored, report);
@@ -1102,8 +1167,7 @@ namespace _1RM.Service.SelfTest
                 CaptureWindowPng(restored, Path.Combine(output, "25b-narrow-window.png"));
                 var model = restored.GetViewModel();
                 var tabA = model.SelectedItem!;
-                model.AddItem(new TabItemViewModel(hostB, second.Name));
-                hostB.RenderSyntheticPhoneFrameForPreview();
+                model.SelectedItem = model.Items.Single(item => item.Content == hostB);
                 await WaitUiSettledAsync(200);
                 Check(restored, 688, 464);
                 CheckHeader(restored);

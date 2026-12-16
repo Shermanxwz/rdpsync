@@ -199,6 +199,7 @@ class ScrcpyCeilingV162Test {
                     targetFps = 25,
                     maxFrameIntervalMs = 45L,
                     isInteractiveActive = false,
+                    traffic = ScrcpyStreamPressure.Window(0, 0, 2_000_000, 12),
                 )
             )
             if (act is AdaptiveMonitorAction.SwitchTier) {

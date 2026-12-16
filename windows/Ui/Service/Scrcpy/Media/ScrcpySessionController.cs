@@ -20,6 +20,7 @@ public enum ScrcpySessionState
     DeployingServer,
     Connected,
     Error,
+    RetryingAvc,
 }
 
 /// <summary>
@@ -43,6 +44,10 @@ public sealed class ScrcpySessionController : IDisposable
 
     private IAdbTransport? _transport;
     private AdbKeyPair? _keyPair;
+    private static readonly ScrcpyCodecTrial.History CodecHistory = new();
+    private ScrcpyCodecTrial.Target? _codecTarget;
+    private ScrcpyCodecTrial.Target? _automaticHevc;
+    private long _lastPicture;
     private static readonly ScrcpyReconnectHints ReconnectHints = new();
     private ScrcpyHardwareKeyboard? _hardwareKeys;
     private AdbClient? _adbClient;
@@ -66,6 +71,7 @@ public sealed class ScrcpySessionController : IDisposable
     private ScrcpyProfile? _activeEffectiveProfile;
     private ScrcpyDeviceProbe? _deviceProbe;
     private ScrcpyRuntimeAdaptiveMonitor? _adaptiveMonitor;
+    private ScrcpyVideoBudget? _videoBudget;
     private int _clientViewportWidthPx;
     private int _clientViewportHeightPx;
     private int _lastAppliedResW;
@@ -124,7 +130,8 @@ public sealed class ScrcpySessionController : IDisposable
         Func<CancellationToken, Task<IAdbTransport>> openTransport,
         bool enableVideoDecoder = true,
         bool enableAudioPlayer = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowAutomaticHevc = true)
     {
         if (profile is null) throw new ArgumentNullException(nameof(profile));
         if (openTransport is null) throw new ArgumentNullException(nameof(openTransport));
@@ -156,11 +163,14 @@ public sealed class ScrcpySessionController : IDisposable
             var adaptiveDecision = await ProbeAndResolveAdaptiveAsync(profile, ct).ConfigureAwait(false);
             AdaptiveDecision = adaptiveDecision;
             var effectiveProfile = await ApplyInitialAdaptiveResolutionAsync(adaptiveDecision.EffectiveProfile, ct).ConfigureAwait(false);
-            _activeEffectiveProfile = effectiveProfile;
-
             var launchProfile = BuildLaunchProfile(effectiveProfile, enableAudioPlayer);
-            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true, serverPath: server.RemotePath), ct)
-                .ConfigureAwait(false);
+            _videoBudget = adaptiveDecision.IsAdaptiveApplied
+                ? new ScrcpyVideoBudget(launchProfile.VideoBitRate, adaptiveDecision.RttMs,
+                    profile.ConnectionMode == ScrcpyConnectionMode.SshTunnel, adaptiveDecision.RecentPressure, adaptiveDecision.ProvenRate)
+                : null;
+            effectiveProfile = await OpenVideoAsync(profile, launchProfile, enableVideoDecoder && allowAutomaticHevc,
+                options => ScrcpyProtocolSession.Start(_adbClient, options, controlEnabled: true,
+                    serverPath: server.RemotePath, budget: _videoBudget), ct).ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
             StartMediaAndLoops(effectiveProfile, enableVideoDecoder, enableAudioPlayer);
@@ -184,7 +194,8 @@ public sealed class ScrcpySessionController : IDisposable
         AdbHostBridgeClient? bridge = null,
         bool enableVideoDecoder = true,
         bool enableAudioPlayer = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowAutomaticHevc = true)
     {
         if (profile is null) throw new ArgumentNullException(nameof(profile));
         profile.Validate();
@@ -226,12 +237,10 @@ public sealed class ScrcpySessionController : IDisposable
             var adaptiveDecision = await ProbeAndResolveAdaptiveAsync(profile, ct).ConfigureAwait(false);
             AdaptiveDecision = adaptiveDecision;
             var effectiveProfile = await ApplyInitialAdaptiveResolutionAsync(adaptiveDecision.EffectiveProfile, ct).ConfigureAwait(false);
-            _activeEffectiveProfile = effectiveProfile;
-
             var launchProfile = BuildLaunchProfile(effectiveProfile, enableAudioPlayer);
-            _protocol = await Task.Run(
-                () => ScrcpyProtocolSession.StartUsb(hostBridge, serial, launchProfile, controlEnabled: true, serverPath: server.RemotePath, ct: ct),
-                ct).ConfigureAwait(false);
+            effectiveProfile = await OpenVideoAsync(profile, launchProfile, enableVideoDecoder && allowAutomaticHevc,
+                options => ScrcpyProtocolSession.StartUsb(hostBridge, serial, options, controlEnabled: true,
+                    serverPath: server.RemotePath, ct: ct), ct).ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
             StartMediaAndLoops(effectiveProfile, enableVideoDecoder, enableAudioPlayer);
@@ -244,6 +253,74 @@ public sealed class ScrcpySessionController : IDisposable
             SetState(ScrcpySessionState.Error, ex.Message);
             throw;
         }
+    }
+
+    private async Task<ScrcpyProfile> OpenVideoAsync(ScrcpyProfile profile, ScrcpyProfile launch, bool allowAuto,
+        Func<ScrcpyProfile, ScrcpyProtocolSession> open, CancellationToken ct)
+    {
+        _codecTarget = allowAuto && _deviceProbe != null
+            ? ScrcpyCodecTrial.GetTarget(profile, _deviceProbe, launch) : null;
+        var selected = _codecTarget is { } target && CodecHistory.Approved(target, Environment.TickCount64)
+            ? target : null;
+        var effective = selected != null ? launch with { VideoCodec = ScrcpyVideoCodec.H265 } : launch;
+        try
+        {
+            _protocol = await Task.Run(() => open(effective), ct).ConfigureAwait(false);
+        }
+        catch (IOException) when (selected != null && !ct.IsCancellationRequested)
+        {
+            // The previous attempt already closed its streams. No second SSH/ADB authentication.
+            CodecHistory.Reject(selected, Environment.TickCount64);
+            effective = launch;
+            selected = null;
+            _protocol = await Task.Run(() => open(launch), ct).ConfigureAwait(false);
+        }
+        _automaticHevc = selected;
+        _activeEffectiveProfile = effective;
+        if (AdaptiveDecision is { } decision)
+            AdaptiveDecision = decision with { EffectiveProfile = effective };
+        return effective;
+    }
+
+    private async Task SampleCodecWhenIdle(ScrcpyCodecTrial.Target target, ScrcpyProtocolSession session, CancellationToken ct)
+    {
+        bool Idle()
+        {
+            var last = Interlocked.Read(ref _lastPicture);
+            var key = Interlocked.Read(ref _lastUserInteractionTicks);
+            return !ct.IsCancellationRequested && ReferenceEquals(_protocol, session) && !IsRecording &&
+                last > 0 && Environment.TickCount64 - last >= 1500 &&
+                Volatile.Read(ref _touching) == 0 && !Editing &&
+                (key == 0 || Stopwatch.GetElapsedTime(key).TotalSeconds >= 5) &&
+                (session.ControlAdbStream?.OldestPendingWriteMs ?? 0) == 0;
+        }
+        try
+        {
+            await Task.Delay(12_000, ct).ConfigureAwait(false);
+            for (int attempt = 0; attempt < 30; attempt++)
+            {
+                if (!Idle()) { await Task.Delay(2000, ct).ConfigureAwait(false); continue; }
+                var start = Environment.TickCount64;
+                if (!CodecHistory.Reserve(target, start) || !MediaFoundationVideoDecoder.HasHardwareHevcDecoder() || !Idle()) return;
+                var asset = ScrcpyServerOptions.CodecProbe;
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(12));
+                if (_adbClient is { } adb && _syncClient is { } sync)
+                    ScrcpyServerOptions.EnsureServerDeployed(adb, sync, () => File.ReadAllBytes(asset.BundledPath),
+                        asset.Sha256, asset.Size, asset.RemotePath);
+                else if (_usbBridge is { } bridge && _usbSerial is { } serial)
+                    await EnsureUsbServerDeployedAsync(bridge, serial, asset, limit.Token).ConfigureAwait(false);
+                else return;
+                if (!Idle()) return;
+                var command = FormattableString.Invariant(
+                    $"CLASSPATH={asset.RemotePath} timeout 5 app_process / com.rdpsync.probe.CodecProbe {target.Width} {target.Height}");
+                var text = await ExecShellViaActiveLinkAsync(command, limit.Token).ConfigureAwait(false);
+                if (Idle() && ScrcpyCodecSampler.Measure(text, target, Idle) && Idle())
+                    CodecHistory.Accept(target, start);
+                return;
+            }
+        }
+        catch (Exception) { /* Unsupported or busy: no admission and no impact on the active AVC stream. */ }
     }
 
     private static ScrcpyProfile BuildLaunchProfile(ScrcpyProfile effectiveProfile, bool enableAudioPlayer) =>
@@ -280,7 +357,7 @@ public sealed class ScrcpySessionController : IDisposable
                 peerMaxData,
                 ScrcpyControlDispatcher.DefaultMoveMinIntervalMs,
                 rttProvider);
-            _controlDispatcher.DispatchError += ex => StreamFailed(session, ex.Message);
+            _controlDispatcher.DispatchError += ex => ControlClosed(session, ex);
             // Never register a keyboard in standard mode, even if the phone supports UHID.
             if (profile.VideoSource == ScrcpyVideoSource.Display && profile.InputMode == ScrcpyInputMode.Uhid && UhidAvailable)
                 _hardwareKeys = new ScrcpyHardwareKeyboard(_controlDispatcher.EnqueueControl);
@@ -294,6 +371,7 @@ public sealed class ScrcpySessionController : IDisposable
             decoder.FrameDecoded += frame =>
             {
                 if (!ReferenceEquals(_protocol, session)) return;
+                Interlocked.Exchange(ref _lastPicture, Environment.TickCount64);
                 health.Presented();
                 Interlocked.Increment(ref _videoFramesInWindow);
                 VideoFrameReady?.Invoke(frame);
@@ -319,8 +397,11 @@ public sealed class ScrcpySessionController : IDisposable
         if (_baseProfile is { QualityPreset: ScrcpyQualityPreset.Auto, VideoSource: ScrcpyVideoSource.Display }
             && AdaptiveDecision is { IsAdaptiveApplied: true, TierCount: > 1 } ad)
         {
-            _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount, ScrcpyAdaptivePolicy.GetLadder(_deviceProbe!));
+            _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount,
+                ScrcpyAdaptivePolicy.GetLadder(_deviceProbe!), ad.RecentPressure);
             var sessionToken = _sessionCts.Token;
+            if (_codecTarget is { } target && _automaticHevc == null && !ad.RecentPressure && _loadServerBytes == null)
+                _ = Task.Run(() => SampleCodecWhenIdle(target, session, sessionToken), sessionToken);
             _adaptiveLoop = Task.Run(() => RunAdaptiveMonitorLoop(sessionToken), sessionToken);
         }
 
@@ -435,6 +516,7 @@ public sealed class ScrcpySessionController : IDisposable
     private async Task RunAdaptiveMonitorLoop(CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
+        var budget = _videoBudget;
         AdbStream? lastStream = null;
         long lastAck = 0, lastWindow = 0;
         try
@@ -473,7 +555,7 @@ public sealed class ScrcpySessionController : IDisposable
                     monitor.Reset(monitor.CurrentTierIndex, now, activeProfile.VideoBitRate);
                     continue;
                 }
-                var decodeLatencyMs = _videoDecoder?.Telemetry.LastDecodeLatencyMs ?? 0.0;
+                var decodeLatencyMs = _videoDecoder?.SmoothedDecodeMs ?? 0.0;
 
                 var lastInteraction = Interlocked.Read(ref _lastUserInteractionTicks);
                 var sinceInput = lastInteraction > 0
@@ -497,6 +579,18 @@ public sealed class ScrcpySessionController : IDisposable
                     CurrentTierMaxRttMs: currentTierMaxRtt);
 
                 var decision = monitor.Evaluate(sample);
+                if (budget != null)
+                {
+                    var oldCredit = budget.Current;
+                    var oldBand = budget.Proven / 1_000_000;
+                    var oldWeak = budget.Weak;
+                    var limit = budget.Observe(now, monitor.BitRate, controlRtt, sample.PendingMs, traffic);
+                    if (session.VideoAdbStream is { UseDelayedAck: true } video && oldCredit != limit)
+                        video.LimitVideoCredit(limit);
+                    if (oldBand != budget.Proven / 1_000_000 || oldWeak != budget.Weak)
+                        ReconnectHints.Remember(baseProfile, probe, AdaptiveDecision?.TierIndex ?? monitor.CurrentTierIndex,
+                            Environment.TickCount64, budget.Proven, budget.Weak);
+                }
                 if (decision.Action == AdaptiveActionKind.Hold && monitor.BitRate == activeProfile.VideoBitRate)
                     continue;
                 lock (_gate)
@@ -521,12 +615,11 @@ public sealed class ScrcpySessionController : IDisposable
                     if ((format || effective.VideoBitRate != activeProfile.VideoBitRate) &&
                         !dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeVideoTune(effective.VideoBitRate,
                             format ? effective.MaxSize : 0, format ? effective.MaxFps : 0))) return;
-                    session.VideoAdbStream?.LimitVideoCredit(
-                        ScrcpyStreamPressure.VideoCredit(effective.VideoBitRate, probe.RttMs));
                     _activeEffectiveProfile = effective;
                     AdaptiveDecision = next;
                     if (decision.Action != AdaptiveActionKind.Hold)
-                        ReconnectHints.Remember(baseProfile, probe, monitor.CurrentTierIndex, Environment.TickCount64);
+                        ReconnectHints.Remember(baseProfile, probe, monitor.CurrentTierIndex, Environment.TickCount64,
+                            budget?.Proven ?? 0, budget?.Weak ?? false);
                 }
             }
         }
@@ -869,6 +962,10 @@ public sealed class ScrcpySessionController : IDisposable
             keyPair = _keyPair;
             _keyPair = null;
             _adaptiveMonitor = null;
+            _codecTarget = null;
+            _automaticHevc = null;
+            Interlocked.Exchange(ref _lastPicture, 0);
+            _videoBudget = null;
             lock (_activePointers) _activePointers.Clear();
             Volatile.Write(ref _touching, 0);
             Interlocked.Exchange(ref _lastUserInteractionTicks, 0L);
@@ -913,11 +1010,24 @@ public sealed class ScrcpySessionController : IDisposable
         });
     }
 
-    private void StreamFailed(ScrcpyProtocolSession session, string error)
+    private void ControlClosed(ScrcpyProtocolSession session, Exception cause)
+    {
+        // The control socket can see EOF first if the encoder dies before the first picture.
+        StreamFailed(session, cause.Message, videoError: Interlocked.Read(ref _lastPicture) == 0);
+    }
+
+    private void StreamFailed(ScrcpyProtocolSession session, string error, bool videoError = false)
     {
         lock (_gate)
         {
             if (!ReferenceEquals(_protocol, session) || _streamCts?.IsCancellationRequested == true) return;
+            if (videoError && _automaticHevc is { } selected)
+            {
+                CodecHistory.Reject(selected, Environment.TickCount64);
+                Disconnect();
+                SetState(ScrcpySessionState.RetryingAvc, null);
+                return;
+            }
             Disconnect();
             SetState(ScrcpySessionState.Error, error);
         }
@@ -946,7 +1056,7 @@ public sealed class ScrcpySessionController : IDisposable
                 }
                 else if (action == ScrcpyPlaybackHealth.Action.RetryConnection)
                 {
-                    StreamFailed(session, "视频解码无响应，请重新连接。");
+                    StreamFailed(session, "视频解码无响应，请重新连接。", videoError: true);
                     return;
                 }
             }
@@ -985,7 +1095,7 @@ public sealed class ScrcpySessionController : IDisposable
                         if (decoder is null || awaitSession) break;
                         health.Received(Environment.TickCount64);
                         try { decoder.DecodeFrame(f); }
-                        catch (System.Runtime.InteropServices.COMException)
+                        catch (System.Runtime.InteropServices.COMException) when (_automaticHevc == null)
                         {
                             // Discard dependent frames until a fresh Session + CSD + IDR.
                             awaitSession = true;
@@ -995,7 +1105,11 @@ public sealed class ScrcpySessionController : IDisposable
                 }
             }
         }
-        catch (Exception ex) { if (!ct.IsCancellationRequested) StreamFailed(session, ex.Message); }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested)
+                StreamFailed(session, ex.Message, videoError: ex is not IOException || Interlocked.Read(ref _lastPicture) == 0);
+        }
     }
 
     private void RunAudioLoop(ScrcpyProtocolSession session, CancellationToken ct)
@@ -1034,7 +1148,7 @@ public sealed class ScrcpySessionController : IDisposable
                     RemoteClipboardReceived?.Invoke(clip.Text);
             }
         }
-        catch (Exception ex) { if (!ct.IsCancellationRequested) StreamFailed(session, ex.Message); }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) ControlClosed(session, ex); }
     }
 
     private AdbSyncClient EnsureSyncClient() =>
