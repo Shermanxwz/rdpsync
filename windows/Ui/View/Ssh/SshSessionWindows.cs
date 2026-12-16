@@ -184,8 +184,8 @@ internal static class SshSessionWindows
             var screenEx = new RdpSync.Platform.DisplayArea(screen);
             var scale = screenEx.ScaleFactor > 0 ? screenEx.ScaleFactor : 1.0;
 
-            window.WindowState = WindowState.Normal;
             window.WindowStyle = WindowStyle.None;
+            window.WindowState = WindowState.Normal;
             window.ResizeMode = ResizeMode.NoResize;
             window.Left = screen.Bounds.Left / scale;
             window.Top = screen.Bounds.Top / scale;

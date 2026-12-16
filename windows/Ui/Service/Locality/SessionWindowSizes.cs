@@ -11,9 +11,9 @@ using _1RM.Model.Protocol.Base;
 
 namespace _1RM.Service.Locality;
 
-internal sealed record SessionSize(double Width, double Height, long SavedAt);
+internal sealed record SessionSize(double Width, double Height, long SavedAt, bool Maximized = false);
 
-/// <summary>Normal WPF window sizes in device-independent pixels. Never part of WebDAV.</summary>
+/// <summary>Normal WPF bounds in DIPs and the last non-minimized state per session. Never part of WebDAV.</summary>
 internal static class SessionWindowSizes
 {
     internal const int Limit = 512;
@@ -37,6 +37,7 @@ internal static class SessionWindowSizes
         var size = settings.StandaloneWindowSize(key, area.Size, new Size(window.Width, window.Height));
         window.Width = size.Width;
         window.Height = size.Height;
+        if (settings.SessionMaximized(key)) window.WindowState = WindowState.Maximized;
         Track(window, () => key);
     }
 
@@ -62,6 +63,18 @@ internal static class SessionWindowSizes
             }
             return IntPtr.Zero;
         }
+        var previous = window.WindowState;
+        window.StateChanged += (_, _) =>
+        {
+            var prior = previous;
+            previous = window.WindowState;
+            // Neither minimizing nor transient full-screen chrome is a size preference.
+            if (!window.IsLoaded || previous == WindowState.Minimized || prior == WindowState.Minimized ||
+                window.WindowStyle == WindowStyle.None || active() is not { } key) return;
+            var bounds = window.RestoreBounds;
+            var normal = bounds.IsEmpty ? new Size(window.Width, window.Height) : bounds.Size;
+            IoC.Get<LocalityService>().RememberSessionState(key, normal, previous == WindowState.Maximized);
+        };
         window.SourceInitialized += (_, _) =>
         {
             var source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
@@ -71,12 +84,25 @@ internal static class SessionWindowSizes
         };
     }
 
-    internal static bool Remember(Dictionary<string, SessionSize> sizes, string? key, Size size)
+    internal static bool IsMaximized(Dictionary<string, SessionSize> sizes, string? key) =>
+        key != null && sizes.TryGetValue(key, out var saved) && saved is { Maximized: true } &&
+        Valid(saved.Width, saved.Height);
+
+    internal static bool RememberState(Dictionary<string, SessionSize> sizes, string key, Size normal, bool maximized)
+    {
+        // RestoreBounds can be stale during a tab switch or clipped on a smaller monitor.
+        if (sizes.TryGetValue(key, out var saved) && saved != null && Valid(saved.Width, saved.Height))
+            normal = new Size(saved.Width, saved.Height);
+        else if (!maximized) return false;
+        return Remember(sizes, key, normal, maximized);
+    }
+
+    internal static bool Remember(Dictionary<string, SessionSize> sizes, string? key, Size size, bool maximized = false)
     {
         if (key == null || !Valid(size.Width, size.Height)) return false;
         if (sizes.TryGetValue(key, out var old) && old != null &&
-            Math.Abs(old.Width - size.Width) < .5 && Math.Abs(old.Height - size.Height) < .5) return false;
-        sizes[key] = new SessionSize(size.Width, size.Height, DateTime.UtcNow.Ticks);
+            old.Maximized == maximized && Math.Abs(old.Width - size.Width) < .5 && Math.Abs(old.Height - size.Height) < .5) return false;
+        sizes[key] = new SessionSize(size.Width, size.Height, DateTime.UtcNow.Ticks, maximized);
         if (sizes.Count > Limit)
         {
             foreach (var stale in sizes.Where(p => p.Key != key).OrderBy(p => p.Value?.SavedAt ?? 0)

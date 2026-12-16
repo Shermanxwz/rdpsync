@@ -82,7 +82,7 @@ namespace _1RM.View.Host
 
 
         private string? _activeSizeKey;
-        private bool _restoreAfterMaximize;
+        private bool _applyingPlacement;
 
         public TabWindowView() : this(null) { }
 
@@ -96,7 +96,7 @@ namespace _1RM.View.Host
             this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             this.WindowStyle = WindowStyle.SingleBorderWindow;
 
-            SessionWindowSizes.Track(this, () => _activeSizeKey);
+            SessionWindowSizes.Track(this, () => _applyingPlacement ? null : _activeSizeKey);
             SizeChanged += (_, _) => UpdateHeaderLayout();
             Focusable = true;
             this.Loaded += (_, _) =>
@@ -125,8 +125,6 @@ namespace _1RM.View.Host
                         return;
                     }
                     Vm?.SelectedItem?.Content?.ToggleAutoResize(true);
-                    if (WindowState == WindowState.Normal && _restoreAfterMaximize)
-                        RestoreDeviceSize(Vm.SelectedItem?.Content.ProtocolServer);
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                 };
 
@@ -218,17 +216,37 @@ namespace _1RM.View.Host
             return IntPtr.Zero;
         }
 
+        internal void RestoreIfMinimized()
+        {
+            if (WindowState != WindowState.Minimized) return;
+            WindowState = IoC.Get<LocalityService>().SessionMaximized(_activeSizeKey)
+                ? WindowState.Maximized : WindowState.Normal;
+        }
+
         internal void RestoreDeviceSize(ProtocolBase? device, bool initial = false)
         {
             if (!initial && !IsLoaded) return;
             var key = SessionWindowSizes.Key(device);
-            if (!initial && key == _activeSizeKey && !_restoreAfterMaximize) return;
+            if (!initial && key == _activeSizeKey) return;
             _activeSizeKey = key;
-
-            _restoreAfterMaximize = WindowState != WindowState.Normal;
-            if (_restoreAfterMaximize || (!initial && key == null)) return;
+            if (!initial && key == null) return;
 
             var settings = IoC.Get<LocalityService>();
+            // A programmatic tab transition must never update either device's preference.
+            _applyingPlacement = true;
+            try
+            {
+                if (WindowStyle == WindowStyle.None) return;
+                var maximize = settings.SessionMaximized(key);
+                if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+                ApplyNormalBounds(device, initial, settings, key);
+                if (maximize) WindowState = WindowState.Maximized;
+            }
+            finally { _applyingPlacement = false; }
+        }
+
+        private void ApplyNormalBounds(ProtocolBase? device, bool initial, LocalityService settings, string? key)
+        {
             var area = DisplayArea.GetCurrentScreen(initial ? null : this).VirtualWorkingArea;
             var size = settings.SessionWindowSize(key, area.Size, device is ScrcpyProtocolAdapter);
             var left = initial ? settings.TabWindowLeft : Left;

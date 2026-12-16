@@ -1083,11 +1083,18 @@ namespace _1RM.Service.SelfTest
             var (two, secondHost) = await Open(second);
             await Resize(two, 688, 464);
             Check(one, 388, 572);
-            one.WindowState = WindowState.Maximized;
+            one.GetViewModel().CmdGoMaximize.Execute(null);
+            await WaitUiSettledAsync(160);
+            var firstKey = SessionWindowSizes.Key(firstHost.ProtocolServer);
+            Ensure(one.WindowState == WindowState.Maximized && new LocalityService().SessionMaximized(firstKey),
+                "Title bar maximize did not persist to disk.");
+            one.WindowState = WindowState.Minimized;
             await WaitUiSettledAsync(100);
-            one.WindowState = WindowState.Normal;
+            Ensure(new LocalityService().SessionMaximized(firstKey), "Minimizing lost the saved maximized state.");
+            one.RestoreIfMinimized();
             await WaitUiSettledAsync(100);
-            Check(one, 388, 572);
+            Ensure(one.WindowState == WindowState.Maximized, "Reactivation lost maximized state.");
+            Check(two, 688, 464);
             Release(two, secondHost);
             Release(one, firstHost);
 
@@ -1095,6 +1102,21 @@ namespace _1RM.Service.SelfTest
             var hostB = new ScrcpyTabHost(second, previewMode: true);
             try
             {
+                Ensure(restored.WindowState == WindowState.Maximized, "Reopen did not restore maximized state.");
+                var probeModel = restored.GetViewModel();
+                var maxTab = probeModel.SelectedItem!;
+                probeModel.AddItem(new TabItemViewModel(hostB, second.Name));
+                hostB.RenderSyntheticPhoneFrameForPreview();
+                await WaitUiSettledAsync(200);
+                Ensure(restored.WindowState == WindowState.Normal, "Maximized state leaked across tabs.");
+                Check(restored, 688, 464);
+                probeModel.SelectedItem = maxTab;
+                await WaitUiSettledAsync(200);
+                Ensure(restored.WindowState == WindowState.Maximized, "Tab switch lost maximized state.");
+                restored.GetViewModel().CmdGoMaximize.Execute(null);
+                await WaitUiSettledAsync(200);
+                Ensure(!new LocalityService().SessionMaximized(firstKey), "Restore did not clear the saved state.");
+                report["perDeviceMaximize"] = true;
                 Check(restored, 388, 572);
                 CheckHeader(restored);
                 await VerifyNativeDragAsync(restored, report);
@@ -1102,8 +1124,7 @@ namespace _1RM.Service.SelfTest
                 CaptureWindowPng(restored, Path.Combine(output, "25b-narrow-window.png"));
                 var model = restored.GetViewModel();
                 var tabA = model.SelectedItem!;
-                model.AddItem(new TabItemViewModel(hostB, second.Name));
-                hostB.RenderSyntheticPhoneFrameForPreview();
+                model.SelectedItem = model.Items.Single(item => item.Content == hostB);
                 await WaitUiSettledAsync(200);
                 Check(restored, 688, 464);
                 CheckHeader(restored);

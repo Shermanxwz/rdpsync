@@ -162,7 +162,8 @@ namespace _1RM.Service
                     Execute.OnUIThreadSync(() =>
                     {
                         if (win.IsClosing != false) return;
-                        win.WindowState = win.WindowState == WindowState.Minimized ? WindowState.Normal : win.WindowState;
+                        if (win is TabWindowView session) session.RestoreIfMinimized();
+                        else if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal;
                         win.Show();
                         win.ShowInTaskbar = true;
                         win.Activate();
