@@ -40,6 +40,8 @@ namespace _1RM.View
         // Event handler delegates to prevent memory leaks
         private EventHandler? _deactivatedHandler;
         private KeyEventHandler? _keyDownHandler;
+        private bool _isLauncherVisible;
+        public bool IsLauncherVisible => System.Threading.Volatile.Read(ref _isLauncherVisible);
 
         #region properties
 
@@ -164,6 +166,7 @@ namespace _1RM.View
 
                     window.Show();
                     window.Visibility = Visibility.Visible;
+                    System.Threading.Volatile.Write(ref _isLauncherVisible, true);
                     window.Activate();
                     window.Topmost = true; // important
                     window.Topmost = false; // important
@@ -191,11 +194,16 @@ namespace _1RM.View
                     //    MsAppCenterHelper.TraceView(nameof(LauncherWindowView), false);
                     //}
                     window.Hide();
+                    System.Threading.Volatile.Write(ref _isLauncherVisible, false);
                     QuickConnectionViewModel.Filter = "";
                     QuickConnectionViewModel.Show();
                     ServerSelectionsViewModel.Show();
                     // After startup and initalizing our application and when closing our window and minimize the application to tray we free memory with the following line:
-                    System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                    try
+                    {
+                        System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                    }
+                    catch { }
                 });
             }
         }

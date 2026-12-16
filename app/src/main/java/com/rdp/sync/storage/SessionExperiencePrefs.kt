@@ -26,6 +26,8 @@ object SessionExperiencePrefs {
     private const val KEY_MIC_REDIRECT = "mic_redirect_enabled"
     private const val KEY_CAMERA_REDIRECT = "camera_redirect_enabled"
     private const val KEY_HARDWARE_DECODE = "hardware_decode"
+    private const val KEY_RDP_FULLSCREEN = "rdp_fullscreen_enabled"
+    private const val KEY_SCRCPY_FULLSCREEN = "scrcpy_fullscreen_enabled"
     private const val KEY_SSH_FONT_SIZE_SP = "ssh_font_size_sp"
 
     const val CLIPBOARD_TEXT_CAP_BYTES = 512 * 1024
@@ -80,6 +82,20 @@ object SessionExperiencePrefs {
 
     fun setHardwareDecodeEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HARDWARE_DECODE, enabled).apply()
+    }
+
+    fun isRdpFullscreenEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_RDP_FULLSCREEN, com.rdp.sync.ui.rdp.SessionUiDefaults.FULLSCREEN)
+
+    fun setRdpFullscreenEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_RDP_FULLSCREEN, enabled).apply()
+    }
+
+    fun isScrcpyFullscreenEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCRCPY_FULLSCREEN, false)
+
+    fun setScrcpyFullscreenEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCRCPY_FULLSCREEN, enabled).apply()
     }
 
     fun getSshFontSizeSp(context: Context, fallback: Float): Float {

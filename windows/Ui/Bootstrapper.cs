@@ -31,6 +31,7 @@ namespace _1RM
     public class Bootstrapper : Bootstrapper<LauncherWindowViewModel>
     {
         private readonly DisplayChanges _desktopResolutionWatcher = new();
+        private static int _globalExceptionHooksInstalled;
 
         protected override void OnStart()
         {
@@ -38,6 +39,29 @@ namespace _1RM
             // This is called just after the application is started, but before the IoC container is set up.
             // Set up things like logging, etc
             AppInitHelper.InitOnStart();
+            if (Interlocked.Exchange(ref _globalExceptionHooksInstalled, 1) == 0)
+            {
+                AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+                {
+                    var ex = args.ExceptionObject as Exception
+                        ?? new Exception(args.ExceptionObject?.ToString() ?? "Unhandled non-Exception error");
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Fatal, ex);
+                    UnifyTracing.Error(ex, new Dictionary<string, string>
+                    {
+                        { "Where", "AppDomain.UnhandledException" },
+                        { "IsTerminating", args.IsTerminating.ToString() },
+                    });
+                };
+                TaskScheduler.UnobservedTaskException += (_, args) =>
+                {
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, args.Exception);
+                    UnifyTracing.Error(args.Exception, new Dictionary<string, string>
+                    {
+                        { "Where", "TaskScheduler.UnobservedTaskException" },
+                    });
+                    args.SetObserved();
+                };
+            }
         }
 
         protected override void ConfigureIoC(IStyletIoCBuilder builder)

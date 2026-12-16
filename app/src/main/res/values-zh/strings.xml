@@ -289,4 +289,14 @@
     <string name="disconnected_banner_action">一键重新连接</string>
     <string name="ssh_disconnected_banner">连接已断开 · 一键重新连接</string>
     <string name="rdp_disconnected_banner">连接已断开 · 一键重新连接</string>
+    <string name="display_area_title">显示区域</string>
+    <string name="display_area_normal">正常显示（安全区）</string>
+    <string name="display_area_fullscreen">铺满屏幕（全屏）</string>
+    <string name="display_area_normal_short">正常显示</string>
+    <string name="display_area_fullscreen_short">铺满屏幕</string>
+    <string name="display_area_help">正常显示会避开状态栏、挖孔与底部手势条，避免任务栏和边角按键点不到；铺满屏幕为沉浸全屏。切换后即时生效，无需重连。</string>
+    <string name="display_mode_switch_normal">切换正常显示（避开状态栏）</string>
+    <string name="display_mode_switch_fullscreen">切换铺满屏幕（全屏）</string>
+    <string name="scrcpy_hud_display_normal">正常显示（避开状态栏）</string>
+    <string name="scrcpy_hud_display_fullscreen">铺满屏幕（全屏）</string>
 </resources>

@@ -126,12 +126,16 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val wideLandscapeToolbar = configuration.screenWidthDp >= 520
-    var fullscreen by remember(device.id) { mutableStateOf(SessionUiDefaults.FULLSCREEN) }
+    val preferences = remember(context) { context.getSharedPreferences("session_preferences", Context.MODE_PRIVATE) }
+    var fullscreen by remember(preferences) { mutableStateOf(SessionExperiencePrefs.isRdpFullscreenEnabled(context)) }
+    fun setDisplayFullscreen(enabled: Boolean) {
+        fullscreen = enabled
+        SessionExperiencePrefs.setRdpFullscreenEnabled(context, enabled)
+    }
     SessionSystemBars(fullscreen)
     val rotateScreen = rememberSessionOrientation(device.id)
     var expandedLandscapeTools by remember(device.id) { mutableStateOf(false) }
     val compactLandscape = landscape && !expandedLandscapeTools
-    val preferences = remember(context) { context.getSharedPreferences("session_preferences", Context.MODE_PRIVATE) }
     val hudDockState = rememberHudDockState(preferences)
     var localDesktopSize by remember(device.id) { mutableStateOf(IntSize.Zero) }
     var peerIsUnix by remember(device.id) { mutableStateOf(false) }
@@ -539,6 +543,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
 
     SessionViewportLayout(
         fullscreen = fullscreen,
+        floatingHudAlways = true,
         hudDockState = hudDockState,
         onLocalDesktopSize = { localDesktopSize = it },
         onLogicalViewport = {
@@ -567,9 +572,14 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         factory = { RdpDesktopView(it, input).also { view ->
                             desktopView = view
                             view.setPointerMode(pointerMode)
+                            view.setFullscreenGestureExclusion(fullscreen)
                             view.setLogicalViewport(viewportSize.width, viewportSize.height)
                         } },
-                        update = { it.setPointerMode(pointerMode); it.setLogicalViewport(viewportSize.width, viewportSize.height) },
+                        update = {
+                            it.setPointerMode(pointerMode)
+                            it.setFullscreenGestureExclusion(fullscreen)
+                            it.setLogicalViewport(viewportSize.width, viewportSize.height)
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -690,7 +700,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onResetZoom = { desktopView?.resetZoom() },
                 onExit = ::exitSession,
                 onSharedDrive = ::openSharedDrive,
-                onRotateScreen = rotateScreen
+                onRotateScreen = rotateScreen,
+                onToggleFullscreen = { setDisplayFullscreen(!fullscreen) }
             )
         }
     )
@@ -803,7 +814,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             audioMode = mode
             SessionExperiencePrefs.setAudioMode(context, mode)
             if (isConnected) reconnectRequired = true
-        })
+        },
+        fullscreen = fullscreen,
+        onFullscreenChange = ::setDisplayFullscreen)
     if (showReconnect) AlertDialog(onDismissRequest = { showReconnect = false }, title = { Text(context.getString(R.string.reconnect_title)) }, text = { Text(context.getString(R.string.reconnect_body)) },
         confirmButton = { TextButton(onClick = { showReconnect = false; reconnect() }) { Text(context.getString(R.string.reconnect)) } }, dismissButton = { TextButton(onClick = { showReconnect = false }) { Text(context.getString(R.string.cancel)) } })
     if (showPaste) {
@@ -888,7 +901,9 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
     clipboardSyncEnabled: Boolean = true,
     onClipboardSyncChange: (Boolean) -> Unit = {},
     audioMode: RdpAudioMode = RdpAudioMode.LOCAL,
-    onAudioModeChange: (RdpAudioMode) -> Unit = {}) {
+    onAudioModeChange: (RdpAudioMode) -> Unit = {},
+    fullscreen: Boolean = SessionUiDefaults.FULLSCREEN,
+    onFullscreenChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     AlertDialog(onDismissRequest = onDismiss, title = { Text(context.getString(R.string.display_network)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -902,6 +917,21 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
             TextButton(onClick = onSharedDrive, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(context.getString(R.string.drive_status_title))
             }
+            Spacer(Modifier.height(8.dp))
+            Text(context.getString(R.string.display_area_title), style = MaterialTheme.typography.titleSmall)
+            listOf(
+                false to context.getString(R.string.display_area_normal),
+                true to context.getString(R.string.display_area_fullscreen)
+            ).forEach { (isFull, label) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = fullscreen == isFull, role = Role.RadioButton,
+                    onClick = { onFullscreenChange(isFull) }
+                ), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = fullscreen == isFull, onClick = null)
+                    Text(label, modifier = Modifier.weight(1f))
+                }
+            }
+            Text(context.getString(R.string.display_area_help), style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
             Text(context.getString(R.string.remote_resolution), style = MaterialTheme.typography.titleSmall)
             ResolutionMode.entries.forEach { mode ->

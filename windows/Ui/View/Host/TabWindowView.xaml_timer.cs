@@ -16,22 +16,28 @@ namespace _1RM.View.Host
     public partial class TabWindowView
     {
         private readonly Timer _timer4CheckForegroundWindow = new Timer();
+        private int _timerDisposed = 0;
 
         private void TimerInitOnLoaded()
         {
+            if (System.Threading.Volatile.Read(ref _timerDisposed) != 0) return;
             _timer4CheckForegroundWindow.Interval = 100;
             _timer4CheckForegroundWindow.AutoReset = false;
+            _timer4CheckForegroundWindow.Elapsed -= Timer4CheckForegroundWindowOnElapsed;
             _timer4CheckForegroundWindow.Elapsed += Timer4CheckForegroundWindowOnElapsed;
             _timer4CheckForegroundWindow.Start();
         }
 
         private void TimerDispose()
         {
+            if (System.Threading.Interlocked.Exchange(ref _timerDisposed, 1) != 0) return;
             try
             {
-                _timer4CheckForegroundWindow?.Dispose();
+                _timer4CheckForegroundWindow.Elapsed -= Timer4CheckForegroundWindowOnElapsed;
+                _timer4CheckForegroundWindow.Stop();
+                _timer4CheckForegroundWindow.Dispose();
             }
-            finally
+            catch (ObjectDisposedException)
             {
             }
         }
@@ -40,7 +46,8 @@ namespace _1RM.View.Host
 
         private void Timer4CheckForegroundWindowOnElapsed(object? sender, ElapsedEventArgs e)
         {
-            _timer4CheckForegroundWindow.Stop();
+            if (System.Threading.Volatile.Read(ref _timerDisposed) != 0 || App.ExitingFlag) return;
+            try { _timer4CheckForegroundWindow.Stop(); } catch (ObjectDisposedException) { return; }
             try
             {
                 RunForRdpV2();
@@ -52,7 +59,10 @@ namespace _1RM.View.Host
             }
             finally
             {
-                _timer4CheckForegroundWindow.Start();
+                if (System.Threading.Volatile.Read(ref _timerDisposed) == 0 && !App.ExitingFlag)
+                {
+                    try { _timer4CheckForegroundWindow.Start(); } catch (ObjectDisposedException) { }
+                }
             }
         }
 
@@ -154,14 +164,23 @@ namespace _1RM.View.Host
             Point windowPos = new Point(-1, -1);
             Point windowBottomRight = new Point(-1, -1);
             IntPtr myHandle = IntPtr.Zero;
-            Execute.OnUIThreadSync(() =>
+            if (App.ExitingFlag) return false;
+            try
             {
-                if (!window.IsLoaded || window.WindowState == WindowState.Minimized) return; // avoid PointToScreen throwing exception when window is not loaded or minimized
-                windowPos = window.PointToScreen(new Point(0, 0));
-                windowBottomRight = window.PointToScreen(new Point(window.Width, window.Height));
-                var helper = new System.Windows.Interop.WindowInteropHelper(window);
-                myHandle = helper.Handle;
-            });
+                Execute.OnUIThreadSync(() =>
+                {
+                    if (!window.IsLoaded || window.WindowState == WindowState.Minimized) return; // avoid PointToScreen throwing exception when window is not loaded or minimized
+                    if (window is AppWindow { IsClosed: true }) return;
+                    windowPos = window.PointToScreen(new Point(0, 0));
+                    windowBottomRight = window.PointToScreen(new Point(window.Width, window.Height));
+                    var helper = new System.Windows.Interop.WindowInteropHelper(window);
+                    myHandle = helper.Handle;
+                });
+            }
+            catch
+            {
+                return false;
+            }
 
             if (myHandle == IntPtr.Zero)
                 return false;

@@ -178,4 +178,39 @@ class SessionViewportGeometryTest {
         assertEquals(1820, g.width)
     }
 
+    @Test fun safeAreaNormalModeWithFloatingHudRespectsSystemBarsWithoutBulkyChrome() {
+        // Portrait phone (1080x2400) with status bar + cutout (112px top) and gesture nav bar (72px bottom)
+        val phoneSafe = SessionSafeInsets(0, 112, 0, 72)
+        val normal = SessionViewportGeometry.calculate(
+            1080, 2400, 1080, 2400, 0, 0,
+            phoneSafe, imeBottom = 0, headerHeight = 168, toolbarHeight = 316,
+            fullscreen = false, floatingHudAlways = true
+        )
+        assertEquals(1080, normal.logicalDesktopWidth)
+        assertEquals(2400 - 112 - 72, normal.logicalDesktopHeight)
+        assertEquals(2400 - 112 - 72, normal.localDesktopHeight)
+        assertEquals(112, normal.desktopTop)
+        assertEquals(0, normal.left)
+
+        // Switching to fullscreen fills entire display (0 top, 0 bottom)
+        val edgeToEdge = SessionViewportGeometry.calculate(
+            1080, 2400, 1080, 2400, 0, 0,
+            SessionSafeInsets(0, 0, 0, 0), imeBottom = 0, headerHeight = 168, toolbarHeight = 316,
+            fullscreen = true, floatingHudAlways = true
+        )
+        assertEquals(1080, edgeToEdge.logicalDesktopWidth)
+        assertEquals(2400, edgeToEdge.logicalDesktopHeight)
+        assertEquals(0, edgeToEdge.desktopTop)
+
+        // Opening IME in safe-area floating HUD mode preserves logical DISP height
+        val typing = SessionViewportGeometry.calculate(
+            1080, 2400, 1080, 2400, 0, 0,
+            phoneSafe, imeBottom = 840, headerHeight = 168, toolbarHeight = 316,
+            fullscreen = false, floatingHudAlways = true
+        )
+        assertEquals(normal.logicalDesktopHeight, typing.logicalDesktopHeight)
+        assertEquals(2400 - 112 - 840, typing.localDesktopHeight)
+        assertTrue(typing.imeOccluded)
+    }
+
 }

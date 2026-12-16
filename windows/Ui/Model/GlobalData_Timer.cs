@@ -99,8 +99,25 @@ namespace _1RM.Model
                 ds.AddRange(_sourceService.AdditionalSources.Values);
 
                 // do not reload when any selected / launcher is shown / editor view is show
-                if (listPageViewModel.VmServerList.Any(x => x.IsSelected)
-                    || launcherWindowViewModel?.View?.IsVisible == true)
+                bool anySelected = false;
+                var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+                {
+                    try
+                    {
+                        // Snapshot on the UI thread with a short timeout so a busy UI never stalls this background timer.
+                        using var cts = new System.Threading.CancellationTokenSource(200);
+                        anySelected = dispatcher.Invoke(
+                            () => listPageViewModel.VmServerList.Any(x => x.IsSelected),
+                            System.Windows.Threading.DispatcherPriority.Background,
+                            cts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
+                if (anySelected || launcherWindowViewModel.IsLauncherVisible)
                 {
                     var pause = IoC.Translate("Pause");
                     foreach (var s in ds)
@@ -188,13 +205,17 @@ namespace _1RM.Model
                     // TODO: reload credentials
                 }
 
-                System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                try
+                {
+                    System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                }
+                catch { }
                 CheckUpdateTime = DateTime.Now.AddSeconds(_configurationService.DatabaseCheckPeriod);
             }
             catch (Exception ex)
             {
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
                 UnifyTracing.Error(ex);
-                throw;
             }
             finally
             {

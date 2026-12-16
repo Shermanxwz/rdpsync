@@ -41,16 +41,21 @@ namespace _1RM.Service
             GlobalEventHelper.OnRequestQuickConnect -= this.OnRequestOpenConnection;
             GlobalEventHelper.OnRequestServersConnect -= this.OnRequestOpenConnection;
 
+            KeyValuePair<string, TabWindowView>[] tabWindows;
+            KeyValuePair<string, FullScreenWindowView>[] fullScreenWindows;
             lock (_dictLock)
             {
-                foreach (var tabWindow in _token2TabWindows.ToArray())
-                {
-                    Execute.OnUIThreadSync(() => tabWindow.Value.Hide());
-                }
-                foreach (var kv in _connectionId2FullScreenWindows.ToArray())
-                {
-                    Execute.OnUIThreadSync(() => kv.Value.Hide());
-                }
+                tabWindows = _token2TabWindows.ToArray();
+                fullScreenWindows = _connectionId2FullScreenWindows.ToArray();
+            }
+            // Never dispatch synchronously to the UI thread while holding _dictLock (AB-BA deadlock risk).
+            foreach (var tabWindow in tabWindows)
+            {
+                Execute.OnUIThreadSync(() => { if (!tabWindow.Value.IsClosed) tabWindow.Value.Hide(); });
+            }
+            foreach (var kv in fullScreenWindows)
+            {
+                Execute.OnUIThreadSync(() => { if (!kv.Value.IsClosed) kv.Value.Hide(); });
             }
             this.CloseProtocolHostAsync(_connectionId2Hosts.Keys.ToArray());
         }
@@ -140,16 +145,8 @@ namespace _1RM.Service
 
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
             // Find activate
-            if (_connectionId2Hosts[connectionId].ParentWindow is { } win)
+            if (_connectionId2Hosts.TryGetValue(connectionId, out var existingHost) && existingHost.ParentWindow is { } win)
             {
-                if (win is TabWindowView tab)
-                {
-                    var serverId = server.Id;
-                    var s = tab.GetViewModel().Items.FirstOrDefault(x => x.Content?.ProtocolServer?.BuildConnectionId() == connectionId);
-                    if (s != null)
-                        tab.GetViewModel().SelectedItem = s;
-                }
-
                 if (win.IsClosed)
                 {
                     MarkProtocolHostToClose(new string[] { connectionId });
@@ -161,9 +158,18 @@ namespace _1RM.Service
                 {
                     Execute.OnUIThreadSync(() =>
                     {
-                        if (win.IsClosing != false) return;
-                        if (win is TabWindowView session) session.RestoreIfMinimized();
-                        else if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal;
+                        if (win.IsClosing != false || win.IsClosed) return;
+                        if (win is TabWindowView tab)
+                        {
+                            var s = tab.GetViewModel().Items.FirstOrDefault(x => x.Content?.ProtocolServer?.BuildConnectionId() == connectionId);
+                            if (s != null)
+                                tab.GetViewModel().SelectedItem = s;
+                            tab.RestoreIfMinimized();
+                        }
+                        else if (win.WindowState == WindowState.Minimized)
+                        {
+                            win.WindowState = WindowState.Normal;
+                        }
                         win.Show();
                         win.ShowInTaskbar = true;
                         win.Activate();
@@ -181,10 +187,10 @@ namespace _1RM.Service
             }
 
             // Reconnect
-            if (_connectionId2Hosts[connectionId].ParentWindow != null)
+            if (_connectionId2Hosts.TryGetValue(connectionId, out var reconnectHost) && reconnectHost.ParentWindow != null)
             {
-                if (_connectionId2Hosts[connectionId].Status != ProtocolHostStatus.Connected)
-                    _connectionId2Hosts[connectionId].ReConn();
+                if (reconnectHost.Status != ProtocolHostStatus.Connected)
+                    reconnectHost.ReConn();
             }
             return true;
         }
@@ -225,6 +231,8 @@ namespace _1RM.Service
             // Full-screen windows to ShowOrHide after the lock (ShowOrHide must run on the UI thread,
             // and dispatching while holding _dictLock has the same deadlock risk).
             var fullScreensToShowOrHide = new List<FullScreenWindowView>();
+            // Defer after-disconnect scripts until _dictLock is released so slow external scripts never stall lock waiters.
+            var hostsForAfterDisconnect = new List<HostBase>();
 
             lock (_dictLock)
             {
@@ -237,7 +245,7 @@ namespace _1RM.Service
                     host.OnClosed -= OnRequestCloseConnection;
                     host.OnFullScreen2Window -= this.MoveSessionToTabWindow;
                     _hostToBeDispose.Enqueue(host);
-                    host.ProtocolServer.RunScriptAfterDisconnected();
+                    hostsForAfterDisconnect.Add(host);
                     PrintCacheCount();
 
 #if NETFRAMEWORK
@@ -249,8 +257,8 @@ namespace _1RM.Service
                     foreach (var (key, tab) in _token2TabWindows.ToArray())
                     {
 #endif
-                        // detect only, defer the UI round-trip to after the lock
-                        if (tab.GetViewModel().Items.Any(x => x.Content.ConnectionId == connectionId))
+                        // Read thread-safe snapshot instead of enumerating WPF ObservableCollection off the UI thread.
+                        if (tab.GetViewModel().GetConnectionIdsSnapshot().Contains(connectionId))
                         {
                             tabsToRemoveItem.Add((key, tab, connectionId));
                         }
@@ -285,8 +293,7 @@ namespace _1RM.Service
                     foreach (var kv in _token2TabWindows)
                     {
                         var tab = kv.Value;
-                        var items = tab.GetViewModel().Items.ToList();
-                        if (items.Any(x => x.Content.ConnectionId == id))
+                        if (tab.GetViewModel().GetConnectionIdsSnapshot().Contains(id))
                         {
                             unhandledFlag = false;
                             break;
@@ -306,10 +313,16 @@ namespace _1RM.Service
                         host.OnClosed -= OnRequestCloseConnection;
                         host.OnFullScreen2Window -= this.MoveSessionToTabWindow;
                         _hostToBeDispose.Enqueue(host);
-                        host.ProtocolServer.RunScriptAfterDisconnected();
+                        hostsForAfterDisconnect.Add(host);
                         PrintCacheCount();
                     }
                 }
+            }
+
+            foreach (var host in hostsForAfterDisconnect)
+            {
+                try { host.ProtocolServer.RunScriptAfterDisconnected(); }
+                catch (Exception e) { LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, e); }
             }
 
             // perform UI operations outside the lock
@@ -317,8 +330,7 @@ namespace _1RM.Service
             {
                 if (tab.GetViewModel().TryRemoveItem(connectionId))
                 {
-                    var items = tab.GetViewModel().Items.ToList();
-                    if (items.Count == 0)
+                    if (tab.GetViewModel().GetConnectionIdsSnapshot().Length == 0)
                     {
                         // retire the window from the routing dict under a short re-lock
                         // (dictionary operations only, no UI dispatch inside)
@@ -339,13 +351,13 @@ namespace _1RM.Service
             foreach (var full in fullScreensToShowOrHide)
             {
                 // execute ShowOrHide in UI thread
-                Execute.OnUIThreadSync(() => full.ShowOrHide(null));
+                Execute.OnUIThreadSync(() => { if (!full.IsClosed) full.ShowOrHide(null); });
             }
 
             foreach (var (key, tab) in tabsToHide)
             {
                 // execute Hide in UI thread
-                Execute.OnUIThreadSync(() => tab.Hide());
+                Execute.OnUIThreadSync(() => { if (!tab.IsClosed) tab.Hide(); });
             }
         }
 
@@ -385,9 +397,8 @@ namespace _1RM.Service
             {
                 var key = kv.Key;
                 var tab = kv.Value;
-                var items = tab.GetViewModel().Items.ToList();
-                items = items.Where(x => x != null).ToList();
-                if (items.Count == 0 || items.All(x => _connectionId2Hosts.ContainsKey(x?.Content?.ConnectionId ?? "****") == false))
+                var connectionIds = tab.GetViewModel().GetConnectionIdsSnapshot();
+                if (connectionIds.Length == 0 || connectionIds.All(id => _connectionId2Hosts.ContainsKey(id) == false))
                 {
                     LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
                     ++closeCount;

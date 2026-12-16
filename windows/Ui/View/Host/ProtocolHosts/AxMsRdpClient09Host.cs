@@ -214,7 +214,10 @@ namespace _1RM.View.Host.ProtocolHosts
             this.ParentWindow?.FlashIfNotActive();
 
             _lastLoginTime = DateTime.Now;
-            _loginResizeTimer.Start();
+            if (System.Threading.Volatile.Read(ref _disposed) == 0)
+            {
+                try { _loginResizeTimer.Start(); } catch (ObjectDisposedException) { }
+            }
 
             _flagHasConnected = true;
             _flagHasEverConnected = true;

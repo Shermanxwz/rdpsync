@@ -1928,7 +1928,11 @@ namespace _1RM.View
                 window.ShowInTaskbar = false;
                 window.Hide();
                 window.Visibility = Visibility.Hidden;
-                System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                try
+                {
+                    System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                }
+                catch { }
             });
         }
 

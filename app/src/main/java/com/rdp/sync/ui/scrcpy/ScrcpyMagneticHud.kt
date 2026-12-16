@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
@@ -88,6 +90,7 @@ data class ScrcpyHudActions(
     val onToggleScaleMode: () -> Unit = {},
     val onRefreshVideo: () -> Unit = {},
     val onToggleStats: () -> Unit = {},
+    val onToggleFullscreen: () -> Unit = {},
     val onDisconnect: () -> Unit = {},
     val onToggleTorch: () -> Unit = {},
     val onZoomIn: () -> Unit = {},
@@ -228,6 +231,7 @@ fun ScrcpyMagneticHud(
     torchEnabled: Boolean,
     scaleMode: ScrcpyDisplayScaleMode,
     showStats: Boolean,
+    fullscreen: Boolean = false,
     actions: ScrcpyHudActions,
     modifier: Modifier = Modifier,
 ) {
@@ -276,6 +280,17 @@ fun ScrcpyMagneticHud(
                                         color = Color(0xFFFDE68A), maxLines = 1)
                                 }
                             }
+                        }
+                        IconButton(onClick = actions.onToggleFullscreen, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                stringResource(
+                                    if (fullscreen) R.string.scrcpy_hud_display_normal
+                                    else R.string.scrcpy_hud_display_fullscreen
+                                ),
+                                tint = if (fullscreen) Color(0xFF7DDBC9) else Color(0xFFAABBC0),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         IconButton(onClick = actions.onRefreshVideo, modifier = Modifier.size(40.dp)) {
                             Icon(Icons.Default.Refresh, stringResource(R.string.scrcpy_session_refresh_video),

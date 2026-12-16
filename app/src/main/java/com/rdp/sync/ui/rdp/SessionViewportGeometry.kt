@@ -27,10 +27,11 @@ internal data class SessionViewportGeometry(
             windowWidth: Int, windowHeight: Int, availableWidth: Int, availableHeight: Int,
             originX: Int, originY: Int, safe: SessionSafeInsets, imeBottom: Int,
             headerHeight: Int, toolbarHeight: Int,
-            fullscreen: Boolean = false, localSafe: SessionSafeInsets = safe
+            fullscreen: Boolean = false, localSafe: SessionSafeInsets = safe,
+            floatingHudAlways: Boolean = false
         ): SessionViewportGeometry {
-            // `safe` is the stable logical inset policy: system bars in bordered
-            // mode, only cutout/non-hideable caption in fullscreen. Visible transient
+            // `safe` is the stable logical inset policy: system bars + cutout in normal
+            // safe-area mode, only cutout/non-hideable caption in fullscreen. Visible transient
             // bars affect local cropping, never remote size or the reference fit.
             val logicalLeft = (safe.left - originX).coerceAtLeast(0)
             val logicalTop = (safe.top - originY).coerceAtLeast(0)
@@ -41,12 +42,13 @@ internal data class SessionViewportGeometry(
             val right = minOf(availableWidth, windowWidth - maxOf(safe.right, localSafe.right) - originX).coerceAtLeast(left)
             val localBottom = minOf(availableHeight,
                 windowHeight - maxOf(safe.bottom, localSafe.bottom, imeBottom) - originY)
-            val logicalHeader = if (fullscreen) 0 else headerHeight
-            val logicalToolbar = if (fullscreen) 0 else toolbarHeight
+            val omitDockedChrome = fullscreen || floatingHudAlways
+            val logicalHeader = if (omitDockedChrome) 0 else headerHeight
+            val logicalToolbar = if (omitDockedChrome) 0 else toolbarHeight
             val logicalHeight = (logicalBottom - logicalTop - logicalHeader - logicalToolbar).coerceAtLeast(0)
             val imeOccluded = imeBottom > 0
             // Inactive base chrome stays measured so an IME never changes DISP.
-            val floatingControls = fullscreen || imeOccluded
+            val floatingControls = omitDockedChrome || imeOccluded
             val desktopTop = top + if (floatingControls) 0 else headerHeight
             val localToolbar = if (floatingControls) 0 else toolbarHeight
             val localHeight = (localBottom - desktopTop - localToolbar).coerceAtLeast(0)

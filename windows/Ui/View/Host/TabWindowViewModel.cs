@@ -24,8 +24,20 @@ namespace _1RM.View.Host
 
         private IntPtr _hWndTabContent = IntPtr.Zero;
         private readonly Timer _timer_ObserveTabSwitching = new Timer(5);
-        private ElapsedEventHandler _awaitTabSwitchingHandler;
+        private ElapsedEventHandler _awaitTabSwitchingHandler = null!;
         private int _timer_Count = 0;
+        private int _disposed = 0;
+        private volatile string[] _connectionIdsSnapshot = Array.Empty<string>();
+
+        public string[] GetConnectionIdsSnapshot() => _connectionIdsSnapshot;
+
+        private void RefreshConnectionIdsSnapshot()
+        {
+            _connectionIdsSnapshot = Items
+                .Where(x => x?.Content != null)
+                .Select(x => x.Content.ConnectionId)
+                .ToArray();
+        }
 
         private void InitTabSwitchingTimer()
         {
@@ -44,9 +56,10 @@ namespace _1RM.View.Host
 
         private void ItemsOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
+            RefreshConnectionIdsSnapshot();
             RaisePropertyChanged(nameof(BtnCloseAllVisibility));
             View.UpdateHeaderLayout();
-            if (Items.Count == 0)
+            if (Items.Count == 0 && System.Threading.Volatile.Read(ref _disposed) == 0 && !View.IsClosed)
             {
                 View.Hide();
             }
@@ -54,20 +67,24 @@ namespace _1RM.View.Host
 
         public void Dispose()
         {
+            if (System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;
             _timer_ObserveTabSwitching.Elapsed -= _awaitTabSwitchingHandler;
-            _timer_ObserveTabSwitching.Stop();
-            _timer_ObserveTabSwitching.Dispose();
+            try { _timer_ObserveTabSwitching.Stop(); } catch (ObjectDisposedException) { }
+            try { _timer_ObserveTabSwitching.Dispose(); } catch (ObjectDisposedException) { }
+            _connectionIdsSnapshot = Array.Empty<string>();
             Execute.OnUIThread(() =>
             {
                 SelectedItem = null;
+                Items.CollectionChanged -= ItemsOnCollectionChanged;
                 foreach (var item in Items.ToArray())
                 {
-                    if (item.Content is IDisposable dp)
+                    // Dispose TabItemViewModel event subscriptions; host disposal is owned by SessionControlService
+                    // (and idempotent if already invoked).
+                    if (item is IDisposable itemDisposable)
                     {
-                        dp.Dispose();
+                        try { itemDisposable.Dispose(); } catch { }
                     }
                 }
-                Items.CollectionChanged -= ItemsOnCollectionChanged;
                 Items.Clear();
             });
         }
@@ -100,7 +117,10 @@ namespace _1RM.View.Host
             get => _selectedItem;
             set
             {
-                _timer_ObserveTabSwitching.Stop();
+                if (System.Threading.Volatile.Read(ref _disposed) == 0)
+                {
+                    try { _timer_ObserveTabSwitching.Stop(); } catch (ObjectDisposedException) { }
+                }
 
                 // Get effective window of the current tab content.
                 _hWndTabContent = GetCurrentTabContentWindow();
@@ -134,8 +154,11 @@ namespace _1RM.View.Host
                         // Since there is no event notification when a new tab becomes active,
                         // we use a timer to detect this change and then give focus to the newly
                         // active tab.
-                        _timer_Count = 40;  // 5ms interval, total 200ms
-                        _timer_ObserveTabSwitching.Start();
+                        if (System.Threading.Volatile.Read(ref _disposed) == 0)
+                        {
+                            _timer_Count = 40;  // 5ms interval, total 200ms
+                            try { _timer_ObserveTabSwitching.Start(); } catch (ObjectDisposedException) { }
+                        }
                     }
                     foreach (var item in Items)
                     {
@@ -171,14 +194,29 @@ namespace _1RM.View.Host
 
         private void AwaitTabSwitching()
         {
-            if (_timer_Count <= 0) return;
+            if (System.Threading.Volatile.Read(ref _disposed) != 0 || _timer_Count <= 0 || App.ExitingFlag) return;
             _timer_Count--;
-            Execute.OnUIThreadSync(() =>
+            try
             {
-                var hWnd = GetCurrentTabContentWindow();
-                if (hWnd == IntPtr.Zero || hWnd == _hWndTabContent) _timer_ObserveTabSwitching.Start();
-                else Win32Api.SetForegroundWindow(hWnd);
-            });
+                Execute.OnUIThreadSync(() =>
+                {
+                    if (System.Threading.Volatile.Read(ref _disposed) != 0 || View.IsClosed || App.ExitingFlag) return;
+                    var hWnd = GetCurrentTabContentWindow();
+                    if (hWnd == IntPtr.Zero || hWnd == _hWndTabContent)
+                    {
+                        if (System.Threading.Volatile.Read(ref _disposed) == 0)
+                        {
+                            try { _timer_ObserveTabSwitching.Start(); } catch (ObjectDisposedException) { }
+                        }
+                    }
+                    else
+                    {
+                        Win32Api.SetForegroundWindow(hWnd);
+                    }
+                });
+            }
+            catch (ObjectDisposedException) { }
+            catch (OperationCanceledException) { }
         }
 
         private void SelectedItemOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -211,10 +249,11 @@ namespace _1RM.View.Host
 
         public bool TryRemoveItem(string connectionId)
         {
-            var item = Items.FirstOrDefault(x => x.Content.ConnectionId == connectionId);
-            if (item != null)
+            var removed = false;
+            Execute.OnUIThreadSync(() =>
             {
-                Execute.OnUIThreadSync(() =>
+                var item = Items.FirstOrDefault(x => x.Content.ConnectionId == connectionId);
+                if (item != null)
                 {
                     Items.Remove(item);
                     // Dispose the item to release event subscriptions
@@ -223,10 +262,10 @@ namespace _1RM.View.Host
                         disposable.Dispose();
                     }
                     SelectedItem = Items.FirstOrDefault();
-                });
-                return true;
-            }
-            return false;
+                    removed = true;
+                }
+            });
+            return removed;
         }
 
         public void AddItem(TabItemViewModel newItem)
