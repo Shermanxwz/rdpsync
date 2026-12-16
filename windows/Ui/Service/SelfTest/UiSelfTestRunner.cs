@@ -1078,6 +1078,35 @@ namespace _1RM.Service.SelfTest
                 foreach (var h in hosts) h.Close();
             }
 
+            // A first-ever maximize has no prior manual size record. Recreate
+            // the independent SSH-style window from disk, then restore its size.
+            var standaloneId = Guid.NewGuid().ToString("N");
+            System.Windows.Window Standalone(string protocol)
+            {
+                var win = new System.Windows.Window { Width = 540, Height = 420, ShowInTaskbar = false };
+                SessionWindowSizes.AttachStandalone(win, protocol, standaloneId);
+                win.Show();
+                return win;
+            }
+            var terminal = Standalone("SSH");
+            await WaitUiSettledAsync(150);
+            terminal.WindowState = WindowState.Maximized;
+            await WaitUiSettledAsync(150);
+            terminal.Close();
+            Ensure(new LocalityService().SessionMaximized(SessionWindowSizes.Key("SSH", standaloneId)),
+                "First maximize of standalone session was not saved.");
+            var listing = Standalone("SFTP");
+            Ensure(listing.WindowState == WindowState.Normal, "Standalone SSH state leaked to SFTP.");
+            listing.Close();
+            terminal = Standalone("SSH");
+            await WaitUiSettledAsync(150);
+            Ensure(terminal.WindowState == WindowState.Maximized, "Standalone SSH did not reopen maximized.");
+            terminal.WindowState = WindowState.Normal;
+            await WaitUiSettledAsync(150);
+            Ensure(Math.Abs(terminal.ActualWidth - 540) <= 1 && Math.Abs(terminal.ActualHeight - 420) <= 1,
+                "Standalone restore lost its original size.");
+            terminal.Close();
+
             var (one, firstHost) = await Open(first);
             await Resize(one, 388, 572);
             var (two, secondHost) = await Open(second);

@@ -48,6 +48,14 @@ public sealed class SessionWindowSizesTests
     }
 
     [TestMethod]
+    public void PreMaximizeSizeRecordsStillRestoreNormally()
+    {
+        const string json = "{\"Width\":538,\"Height\":626,\"SavedAt\":1}";
+        var old = Newtonsoft.Json.JsonConvert.DeserializeObject<SessionSize>(json)!;
+        Assert.AreEqual(new SessionSize(538, 626, 1, false), old);
+    }
+
+    [TestMethod]
     public void MaximizingKeepsNormalBoundsAndDoesNotLeakToOtherSessions()
     {
         var states = new Dictionary<string, SessionSize>();
