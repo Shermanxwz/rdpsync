@@ -66,6 +66,7 @@ public sealed class ScrcpySessionController : IDisposable
     private ScrcpyProfile? _activeEffectiveProfile;
     private ScrcpyDeviceProbe? _deviceProbe;
     private ScrcpyRuntimeAdaptiveMonitor? _adaptiveMonitor;
+    private ScrcpyVideoBudget? _videoBudget;
     private int _clientViewportWidthPx;
     private int _clientViewportHeightPx;
     private int _lastAppliedResW;
@@ -159,7 +160,12 @@ public sealed class ScrcpySessionController : IDisposable
             _activeEffectiveProfile = effectiveProfile;
 
             var launchProfile = BuildLaunchProfile(effectiveProfile, enableAudioPlayer);
-            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile, controlEnabled: true, serverPath: server.RemotePath), ct)
+            _videoBudget = adaptiveDecision.IsAdaptiveApplied
+                ? new ScrcpyVideoBudget(launchProfile.VideoBitRate, adaptiveDecision.RttMs,
+                    profile.ConnectionMode == ScrcpyConnectionMode.SshTunnel, adaptiveDecision.RecentPressure, adaptiveDecision.ProvenRate)
+                : null;
+            _protocol = await Task.Run(() => ScrcpyProtocolSession.Start(_adbClient, launchProfile,
+                controlEnabled: true, serverPath: server.RemotePath, budget: _videoBudget), ct)
                 .ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
@@ -319,7 +325,8 @@ public sealed class ScrcpySessionController : IDisposable
         if (_baseProfile is { QualityPreset: ScrcpyQualityPreset.Auto, VideoSource: ScrcpyVideoSource.Display }
             && AdaptiveDecision is { IsAdaptiveApplied: true, TierCount: > 1 } ad)
         {
-            _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount, ScrcpyAdaptivePolicy.GetLadder(_deviceProbe!));
+            _adaptiveMonitor = new ScrcpyRuntimeAdaptiveMonitor(ad.TierIndex, ad.TierCount,
+                ScrcpyAdaptivePolicy.GetLadder(_deviceProbe!), ad.RecentPressure);
             var sessionToken = _sessionCts.Token;
             _adaptiveLoop = Task.Run(() => RunAdaptiveMonitorLoop(sessionToken), sessionToken);
         }
@@ -435,6 +442,7 @@ public sealed class ScrcpySessionController : IDisposable
     private async Task RunAdaptiveMonitorLoop(CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
+        var budget = _videoBudget;
         AdbStream? lastStream = null;
         long lastAck = 0, lastWindow = 0;
         try
@@ -473,7 +481,7 @@ public sealed class ScrcpySessionController : IDisposable
                     monitor.Reset(monitor.CurrentTierIndex, now, activeProfile.VideoBitRate);
                     continue;
                 }
-                var decodeLatencyMs = _videoDecoder?.Telemetry.LastDecodeLatencyMs ?? 0.0;
+                var decodeLatencyMs = _videoDecoder?.SmoothedDecodeMs ?? 0.0;
 
                 var lastInteraction = Interlocked.Read(ref _lastUserInteractionTicks);
                 var sinceInput = lastInteraction > 0
@@ -497,6 +505,18 @@ public sealed class ScrcpySessionController : IDisposable
                     CurrentTierMaxRttMs: currentTierMaxRtt);
 
                 var decision = monitor.Evaluate(sample);
+                if (budget != null)
+                {
+                    var oldCredit = budget.Current;
+                    var oldBand = budget.Proven / 1_000_000;
+                    var oldWeak = budget.Weak;
+                    var limit = budget.Observe(now, monitor.BitRate, controlRtt, sample.PendingMs, traffic);
+                    if (session.VideoAdbStream is { UseDelayedAck: true } video && oldCredit != limit)
+                        video.LimitVideoCredit(limit);
+                    if (oldBand != budget.Proven / 1_000_000 || oldWeak != budget.Weak)
+                        ReconnectHints.Remember(baseProfile, probe, AdaptiveDecision?.TierIndex ?? monitor.CurrentTierIndex,
+                            Environment.TickCount64, budget.Proven, budget.Weak);
+                }
                 if (decision.Action == AdaptiveActionKind.Hold && monitor.BitRate == activeProfile.VideoBitRate)
                     continue;
                 lock (_gate)
@@ -521,12 +541,11 @@ public sealed class ScrcpySessionController : IDisposable
                     if ((format || effective.VideoBitRate != activeProfile.VideoBitRate) &&
                         !dispatcher.EnqueueControl(ScrcpyControlWriter.EncodeVideoTune(effective.VideoBitRate,
                             format ? effective.MaxSize : 0, format ? effective.MaxFps : 0))) return;
-                    session.VideoAdbStream?.LimitVideoCredit(
-                        ScrcpyStreamPressure.VideoCredit(effective.VideoBitRate, probe.RttMs));
                     _activeEffectiveProfile = effective;
                     AdaptiveDecision = next;
                     if (decision.Action != AdaptiveActionKind.Hold)
-                        ReconnectHints.Remember(baseProfile, probe, monitor.CurrentTierIndex, Environment.TickCount64);
+                        ReconnectHints.Remember(baseProfile, probe, monitor.CurrentTierIndex, Environment.TickCount64,
+                            budget?.Proven ?? 0, budget?.Weak ?? false);
                 }
             }
         }
@@ -869,6 +888,7 @@ public sealed class ScrcpySessionController : IDisposable
             keyPair = _keyPair;
             _keyPair = null;
             _adaptiveMonitor = null;
+            _videoBudget = null;
             lock (_activePointers) _activePointers.Clear();
             Volatile.Write(ref _touching, 0);
             Interlocked.Exchange(ref _lastUserInteractionTicks, 0L);

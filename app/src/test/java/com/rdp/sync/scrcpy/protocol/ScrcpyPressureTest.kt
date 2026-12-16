@@ -68,10 +68,10 @@ class ScrcpyPressureTest {
         val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 4)
         for (i in 1..90) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 120_000, 12)))
         assertEquals(4, m.currentTierIndex)
-        for (i in 91..114) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 850_000, 12)))
+        for (i in 91..102) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 850_000, 12)))
         assertEquals(3, m.currentTierIndex)
         assertEquals(1_125_000, m.bitRate)
-        for (i in 115..140) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 1_720_000, 12)))
+        for (i in 103..128) m.evaluate(tick(500L * i, 15, traffic = ScrcpyStreamPressure.Window(0, 0, 1_720_000, 12)))
         assertEquals(1_800_000, m.bitRate)
     }
 
@@ -164,7 +164,7 @@ class ScrcpyPressureTest {
         assertEquals(900_000, ladder[m.currentTierIndex].videoBitRate)
         for (i in 4..70) m.evaluate(tick(i * 500L))
         assertEquals(4, m.currentTierIndex)
-        for (i in 71..99) m.evaluate(tick(i * 500L, rtt = 25, recent = true))
+        for (i in 71..99) m.evaluate(tick(i * 500L, rtt = 25, recent = true, traffic = ScrcpyStreamPressure.Window(0, 0, 900_000, 12)))
         assertEquals(4, m.currentTierIndex)
         m.evaluate(tick(50_000, rtt = 25))
         assertEquals(3, m.currentTierIndex)
@@ -185,13 +185,14 @@ class ScrcpyPressureTest {
 
     @Test fun failedProbeBacksOffUntilThereIsSustainedHeadroom() {
         val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 4)
-        for (i in 1..60) m.evaluate(tick(i * 500L, rtt = 25))
+        val load = ScrcpyStreamPressure.Window(0, 0, 900_000, 12)
+        for (i in 1..60) m.evaluate(tick(i * 500L, rtt = 25, traffic = load, recent = i < 60))
         assertEquals(3, m.currentTierIndex)
         for (i in 61..68) m.evaluate(tick(i * 500L, rtt = 750))
         assertEquals(4, m.currentTierIndex)
-        for (i in 69..180) m.evaluate(tick(i * 500L, rtt = 25))
+        for (i in 69..180) m.evaluate(tick(i * 500L, rtt = 25, traffic = load))
         assertEquals(4, m.currentTierIndex)
-        for (i in 181..190) m.evaluate(tick(i * 500L, rtt = 25))
+        for (i in 181..190) m.evaluate(tick(i * 500L, rtt = 25, traffic = load))
         assertEquals(3, m.currentTierIndex)
     }
 
@@ -202,6 +203,85 @@ class ScrcpyPressureTest {
         assertEquals("480x960/200", narrow.toNewDisplaySpec())
         val rotated = ScrcpyResolutionPlanner.plan(3000, 480, true, 2, 720)!!
         assertEquals("720x480/200", rotated.toNewDisplaySpec())
+    }
+
+    @Test fun coldProbeNeedsLoadAndNeverInterruptsTouchOrComposition() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 3, 1_000_000L)
+        val load = ScrcpyStreamPressure.Window(10, 0, 1_600_000, 14)
+        for (i in 1..15) m.evaluate(tick(1_000_000L + i * 500, 65, traffic = load))
+        assertEquals(3, m.currentTierIndex)
+        m.evaluate(tick(1_008_000, 65, touching = true, traffic = load))
+        assertEquals(3, m.currentTierIndex)
+        m.evaluate(tick(1_008_500, 65, traffic = load))
+        assertEquals(2, m.currentTierIndex)
+        assertEquals(2_250_000, m.bitRate)
+        val constrained = ScrcpyRuntimeAdaptiveMonitor(ladder, 3, recentPressure = true)
+        for (i in 1..59) constrained.evaluate(tick(i * 500L, 65, traffic = load))
+        assertEquals(3, constrained.currentTierIndex)
+        constrained.evaluate(tick(30_000, 65, traffic = load))
+        assertEquals(2, constrained.currentTierIndex)
+    }
+
+    @Test fun shortSwipesAndReadingAccumulateOnlyActiveTimeAndResumeTheRateRamp() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 3)
+        // A second of video, followed by three seconds with no frames.
+        for (i in 0..31) {
+            val phase = i % 8
+            val t = if (phase < 2) ScrcpyStreamPressure.Window(0, 0, 1_500_000, 14)
+                else ScrcpyStreamPressure.Window(0, 0, 0, 0)
+            m.evaluate(tick((i + 1) * 500L, if (phase < 2) 65 else -1, touching = phase < 2,
+                traffic = t, recent = phase < 6).copy(renderedFps = if (phase < 2) 28 else 0))
+            if (i < 30) assertEquals(3, m.currentTierIndex)
+        }
+        assertEquals(2, m.currentTierIndex)
+        val start = m.bitRate
+        for (i in 32..41) {
+            if (i % 8 < 2) m.evaluate(tick((i + 1) * 500L, 65, traffic = ScrcpyStreamPressure.Window(0, 0, 2_000_000, 14)))
+            else m.evaluate(tick((i + 1) * 500L).copy(renderedFps = 0))
+        }
+        assertTrue(m.bitRate > start)
+    }
+
+    @Test fun staleObservationsAndControlAcksNeverSubstituteForVideo() {
+        val m = ScrcpyRuntimeAdaptiveMonitor(ladder, 3)
+        val load = ScrcpyStreamPressure.Window(10, 0, 1_600_000, 14)
+        for (i in 1..7) m.evaluate(tick(500L * i, 65, traffic = load))
+        for (i in 8..55) m.evaluate(tick(500L * i, 10))
+        m.evaluate(tick(28_000, 65, traffic = load))
+        assertEquals(3, m.currentTierIndex)
+        val blocked = ScrcpyRuntimeAdaptiveMonitor(ladder, 1)
+        for (i in 1..75) blocked.evaluate(tick(500L * i, 65, traffic = load.copy(receivedBps = 5_600_000)))
+        assertEquals(1, blocked.currentTierIndex)
+    }
+
+    @Test fun videoBudgetContractsOnQueueAndRequiresEvidenceToReopen() {
+        val b = ScrcpyVideoBudget(6_000_000, 120, true, false, 0)
+        assertEquals(96 * 1024, b.opening)
+        val jam = ScrcpyStreamPressure.Window(400, 200, 600_000, 8)
+        assertEquals(24 * 1024, b.observe(500, 6_000_000, 900, 600, jam))
+        repeat(5) { b.observe(1000 + it * 500L, 600_000, 450, 200, jam) }
+        assertTrue(b.weak)
+        val clean = ScrcpyStreamPressure.Window(0, 0, 6_000_000, 24)
+        repeat(2) { b.observe(3500 + it * 500L, 6_000_000, 120, 0, clean) }
+        assertEquals(24 * 1024, b.current)
+        repeat(16) { b.observe(4500 + it * 500L, 6_000_000, 120, 0, clean) }
+        assertFalse(b.weak)
+        assertEquals(b.opening, b.current)
+        val next = ScrcpyVideoBudget(1_800_000, 120, true, false, b.proven)
+        assertTrue(next.opening in 97 * 1024..192 * 1024)
+        assertTrue(ScrcpyVideoBudget(1_800_000, 120, true, true, b.proven).opening <= 48 * 1024)
+    }
+
+    @Test fun weakOpusHintIsLocalScopedAndExpiresWithoutOverwritingManualAudio() {
+        val p = ScrcpyProfile(name = "Phone", connectionMode = ScrcpyConnectionMode.SSH_TUNNEL, audioEnabled = true)
+        val device = ScrcpyDeviceProbe("phone", false, 8, emptyList(), 65)
+        val hints = ScrcpyReconnectHints()
+        hints.remember(p, device, 4, 0, weak = true)
+        assertEquals(64_000, hints.resolve(p, device, 10).effectiveProfile.audioBitRate)
+        assertEquals(96_000, hints.resolve(p.copy(audioBitRate = 96_000), device, 20).effectiveProfile.audioBitRate)
+        assertEquals(128_000, hints.resolve(p, device.copy(rttMs = 12), 30).effectiveProfile.audioBitRate)
+        assertEquals(128_000, hints.resolve(p, device, 300_000).effectiveProfile.audioBitRate)
+        assertEquals(128_000, p.audioBitRate)
     }
 
     @Test fun liveTrafficGetsBoundedGraceAndCreditIsBounded() {

@@ -77,10 +77,10 @@ public sealed class ScrcpyPressureTests
         var m = Monitor(4);
         for (int i = 1; i <= 90; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 120_000, 12)));
         Assert.AreEqual(4, m.CurrentTierIndex);
-        for (int i = 91; i <= 114; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 850_000, 12)));
+        for (int i = 91; i <= 102; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 850_000, 12)));
         Assert.AreEqual(3, m.CurrentTierIndex);
         Assert.AreEqual(1_125_000, m.BitRate);
-        for (int i = 115; i <= 140; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 1_720_000, 12)));
+        for (int i = 103; i <= 128; i++) m.Evaluate(Tick(500L * i, 15, traffic: new(0, 0, 1_720_000, 12)));
         Assert.AreEqual(1_800_000, m.BitRate);
     }
 
@@ -182,7 +182,7 @@ public sealed class ScrcpyPressureTests
         Assert.AreEqual(900_000, ScrcpyAdaptivePolicy.HardwareTiers[m.CurrentTierIndex].BitRate);
         for (var i = 4; i <= 70; i++) m.Evaluate(Tick(i * 500));
         Assert.AreEqual(4, m.CurrentTierIndex);
-        for (var i = 71; i <= 99; i++) m.Evaluate(Tick(i * 500, 25, recent: true));
+        for (var i = 71; i <= 99; i++) m.Evaluate(Tick(i * 500, 25, traffic: new(0, 0, 900_000, 12), recent: true));
         Assert.AreEqual(4, m.CurrentTierIndex);
         m.Evaluate(Tick(50_000, 25));
         Assert.AreEqual(3, m.CurrentTierIndex);
@@ -206,14 +206,108 @@ public sealed class ScrcpyPressureTests
     public void FailedProbeBacksOffUntilThereIsSustainedHeadroom()
     {
         var m = Monitor(4);
-        for (var i = 1; i <= 60; i++) m.Evaluate(Tick(i * 500, 25));
+        var load = new ScrcpyStreamPressure.Window(0, 0, 900_000, 12);
+        for (var i = 1; i <= 60; i++) m.Evaluate(Tick(i * 500, 25, traffic: load, recent: i < 60));
         Assert.AreEqual(3, m.CurrentTierIndex);
         for (var i = 61; i <= 68; i++) m.Evaluate(Tick(i * 500, 750));
         Assert.AreEqual(4, m.CurrentTierIndex);
-        for (var i = 69; i <= 180; i++) m.Evaluate(Tick(i * 500, 25));
+        for (var i = 69; i <= 180; i++) m.Evaluate(Tick(i * 500, 25, traffic: load));
         Assert.AreEqual(4, m.CurrentTierIndex);
-        for (var i = 181; i <= 190; i++) m.Evaluate(Tick(i * 500, 25));
+        for (var i = 181; i <= 190; i++) m.Evaluate(Tick(i * 500, 25, traffic: load));
         Assert.AreEqual(3, m.CurrentTierIndex);
+    }
+
+    [TestMethod]
+    public void ColdStartProbesOnlyAfterLoadAndOutsideTouch()
+    {
+        var m = Monitor(3);
+        var load = new ScrcpyStreamPressure.Window(10, 0, 1_600_000, 14);
+        for (int i = 1; i <= 15; i++) m.Evaluate(Tick(i * 500, 65, traffic: load));
+        Assert.AreEqual(3, m.CurrentTierIndex);
+        m.Evaluate(Tick(8000, 65, touching: true, traffic: load));
+        Assert.AreEqual(3, m.CurrentTierIndex);
+        m.Evaluate(Tick(8500, 65, traffic: load));
+        Assert.AreEqual(2, m.CurrentTierIndex);
+        Assert.AreEqual(2_250_000, m.BitRate);
+        var constrained = new ScrcpyRuntimeAdaptiveMonitor(3, ScrcpyAdaptivePolicy.HardwareTiers.Count,
+            ScrcpyAdaptivePolicy.HardwareTiers, recentPressure: true);
+        for (int i = 1; i <= 59; i++) constrained.Evaluate(Tick(i * 500, 65, traffic: load));
+        Assert.AreEqual(3, constrained.CurrentTierIndex);
+        constrained.Evaluate(Tick(30_000, 65, traffic: load));
+        Assert.AreEqual(2, constrained.CurrentTierIndex);
+    }
+
+    [TestMethod]
+    public void ShortSwipesPauseDuringReadingAndResumeRateRecovery()
+    {
+        var m = Monitor(3);
+        for (int i = 0; i < 32; i++)
+        {
+            var phase = i % 8;
+            var t = phase < 2 ? new ScrcpyStreamPressure.Window(0, 0, 1_500_000, 14) : default;
+            m.Evaluate(Tick((i + 1) * 500, phase < 2 ? 65 : -1, touching: phase < 2, traffic: t,
+                recent: phase < 6) with { IsStaticScreen = phase >= 2, VideoFps = phase < 2 ? 28 : 0 });
+            if (i < 30) Assert.AreEqual(3, m.CurrentTierIndex);
+        }
+        Assert.AreEqual(2, m.CurrentTierIndex);
+        var start = m.BitRate;
+        for (int i = 32; i <= 41; i++)
+        {
+            if (i % 8 < 2) m.Evaluate(Tick((i + 1) * 500, 65, traffic: new(0, 0, 2_000_000, 14)));
+            else m.Evaluate(Tick((i + 1) * 500) with { IsStaticScreen = true, VideoFps = 0 });
+        }
+        Assert.IsTrue(m.BitRate > start);
+    }
+
+    [TestMethod]
+    public void StaleVideoAndFastAcksDoNotProveCapacity()
+    {
+        var m = Monitor(3);
+        var load = new ScrcpyStreamPressure.Window(10, 0, 1_600_000, 14);
+        for (int i = 1; i <= 7; i++) m.Evaluate(Tick(i * 500, 65, traffic: load));
+        for (int i = 8; i <= 55; i++) m.Evaluate(Tick(i * 500, 10));
+        m.Evaluate(Tick(28_000, 65, traffic: load));
+        Assert.AreEqual(3, m.CurrentTierIndex);
+        var blocked = Monitor(1);
+        for (int i = 1; i <= 75; i++) blocked.Evaluate(Tick(i * 500, 65, traffic: load with { ReceivedBps = 5_600_000 }));
+        Assert.AreEqual(1, blocked.CurrentTierIndex);
+        var latency = MediaFoundationVideoDecoder.SmoothLatency(8, 70);
+        Assert.IsTrue(latency < 25);
+        for (int n = 0; n < 20; n++) latency = MediaFoundationVideoDecoder.SmoothLatency(latency, 55);
+        Assert.IsTrue(latency > 45);
+    }
+
+    [TestMethod]
+    public void CreditContractAndRecoveryAreIndependentOfTierChanges()
+    {
+        var b = new ScrcpyVideoBudget(6_000_000, 120, true, false, 0);
+        Assert.AreEqual(96 * 1024, b.Opening);
+        var jam = new ScrcpyStreamPressure.Window(400, 200, 600_000, 8);
+        Assert.AreEqual(24 * 1024, b.Observe(500, 6_000_000, 900, 600, jam));
+        for (int i = 0; i < 5; i++) b.Observe(1000 + i * 500, 600_000, 450, 200, jam);
+        Assert.IsTrue(b.Weak);
+        var clean = new ScrcpyStreamPressure.Window(0, 0, 6_000_000, 24);
+        for (int i = 0; i < 2; i++) b.Observe(3500 + i * 500, 6_000_000, 120, 0, clean);
+        Assert.AreEqual(24 * 1024, b.Current);
+        for (int i = 0; i < 16; i++) b.Observe(4500 + i * 500, 6_000_000, 120, 0, clean);
+        Assert.IsFalse(b.Weak);
+        Assert.AreEqual(b.Opening, b.Current);
+        Assert.IsTrue(new ScrcpyVideoBudget(1_800_000, 120, true, false, b.Proven).Opening is > 98304 and <= 196608);
+        Assert.IsTrue(new ScrcpyVideoBudget(1_800_000, 120, true, true, b.Proven).Opening <= 48 * 1024);
+    }
+
+    [TestMethod]
+    public void WeakOpusHintIsLocalScopedAndExpiresWithoutOverwritingManualAudio()
+    {
+        var p = new ScrcpyProfile { Name = "Phone", ConnectionMode = ScrcpyConnectionMode.SshTunnel, AudioEnabled = true };
+        var device = new ScrcpyDeviceProbe("phone", false, 8, System.Array.Empty<string>(), 65);
+        var hints = new ScrcpyReconnectHints();
+        hints.Remember(p, device, 4, 0, weak: true);
+        Assert.AreEqual(64_000, hints.Resolve(p, device, 10).EffectiveProfile.AudioBitRate);
+        Assert.AreEqual(96_000, hints.Resolve(p with { AudioBitRate = 96_000 }, device, 20).EffectiveProfile.AudioBitRate);
+        Assert.AreEqual(128_000, hints.Resolve(p, device with { RttMs = 12 }, 30).EffectiveProfile.AudioBitRate);
+        Assert.AreEqual(128_000, hints.Resolve(p, device, 300_000).EffectiveProfile.AudioBitRate);
+        Assert.AreEqual(128_000, p.AudioBitRate);
     }
 
     [TestMethod]

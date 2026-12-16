@@ -51,7 +51,7 @@ import com.rdp.sync.scrcpy.protocol.ScrcpyPlaybackHealth
 import com.rdp.sync.scrcpy.protocol.ScrcpyProtocolSession
 import com.rdp.sync.scrcpy.protocol.ScrcpyResolutionPlanner
 import com.rdp.sync.scrcpy.protocol.ScrcpyRuntimeAdaptiveMonitor
-import com.rdp.sync.scrcpy.protocol.ScrcpyStreamPressure
+import com.rdp.sync.scrcpy.protocol.ScrcpyVideoBudget
 import com.rdp.sync.scrcpy.protocol.ScrcpyServerOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -340,7 +340,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
 
                 currentTargetFps = launchProfile.maxFps.takeIf { it > 0 } ?: 60
                 if (!current()) return@launch
+                val budget = adaptiveDecision?.let {
+                    ScrcpyVideoBudget(launchProfile.videoBitRate, it.rttMs,
+                        profile.connectionMode == ScrcpyConnectionMode.SSH_TUNNEL, it.recentPressure, it.provenRate)
+                }
                 val session = startProtocolAndPipelines(
+                    budget = budget,
                     client = client,
                     baseProfile = profile,
                     launchProfile = launchProfile,
@@ -357,16 +362,17 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 // Only the adaptive server understands live encoder messages.
                 if (!current() || protocolSession !== session) return@launch
                 if (server.remotePath != ScrcpyServerOptions.REMOTE_SERVER_PATH && adaptiveDecision != null &&
-                    adaptiveDecision.ladder.size > 1 && probe != null) {
+                    adaptiveDecision.ladder.size > 1 && probe != null && budget != null) {
                     val monitor = ScrcpyRuntimeAdaptiveMonitor(
                         ladder = adaptiveDecision.ladder,
                         initialTierIndex = adaptiveDecision.tierIndex,
+                        recentPressure = adaptiveDecision.recentPressure,
                         initialNowMs = SystemClock.elapsedRealtime(),
                     )
                     synchronized(this@ScrcpySessionController) {
                         if (!current() || protocolSession !== session) return@launch
                         runtimeMonitor = monitor
-                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor)
+                        startAdaptiveMonitorLoop(profile, probe, adaptiveDecision.ladder, monitor, budget)
                     }
                 }
 
@@ -383,6 +389,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
     }
 
     private fun startProtocolAndPipelines(
+        budget: ScrcpyVideoBudget?,
         client: AdbClient,
         baseProfile: ScrcpyProfile,
         launchProfile: ScrcpyProfile,
@@ -390,6 +397,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         summaryLabel: String?,
     ): ScrcpyProtocolSession {
         val session = ScrcpyProtocolSession.start(
+            budget = budget,
             adbClient = client,
             profile = launchProfile,
             serverPath = ScrcpyServerOptions.serverFor(baseProfile).remotePath,
@@ -501,6 +509,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         probe: ScrcpyDeviceProbe,
         ladder: List<com.rdp.sync.scrcpy.protocol.AdaptiveTier>,
         monitor: ScrcpyRuntimeAdaptiveMonitor,
+        budget: ScrcpyVideoBudget,
     ) {
         adaptiveMonitorJob?.cancel()
         adaptiveMonitorJob = scope.launch {
@@ -536,6 +545,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 val ctrlRtt = if (ack != lastAck) stream.ewmaWriteRttMs else -1L
                 lastAck = ack
 
+                val pending = stream.oldestPendingWriteMs
                 val action = monitor.evaluate(
                     AdaptiveTelemetrySample(
                         nowMs = nowMs,
@@ -545,13 +555,22 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                         maxFrameIntervalMs = maxInterval,
                         isInteractiveActive = touching.get() != 0 || sinceInput < 180 || editing(nowMs),
                         recentInput = sinceInput <= INTERACTIVE_ACTIVE_WINDOW_MS,
-                        pendingMs = stream.oldestPendingWriteMs,
+                        pendingMs = pending,
                         traffic = traffic,
                     )
                 )
 
                 val previous = latestDecision ?: continue
                 val prior = previous.effectiveProfile
+                // Credit follows traffic even when neither the format nor bitrate changes.
+                val oldCredit = budget.current
+                val oldBand = budget.proven / 1_000_000
+                val oldWeak = budget.weak
+                val limit = budget.observe(nowMs, monitor.bitRate, ctrlRtt, pending, traffic)
+                if (session.videoStream.delayedAckActive && limit != oldCredit) session.videoStream.limitVideoCredit(limit)
+                if (oldBand != budget.proven / 1_000_000 || oldWeak != budget.weak) {
+                    reconnectHints.remember(baseProfile, probe, previous.tierIndex, nowMs, budget.proven, budget.weak)
+                }
                 if (action is AdaptiveMonitorAction.Hold && monitor.bitRate == prior.videoBitRate) continue
                 synchronized(this@ScrcpySessionController) {
                     val dispatcher = controlDispatcher ?: return@synchronized
@@ -564,7 +583,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                     }
                     // Only the viewport planner owns a virtual display's dimensions.
                     val next = ScrcpyAdaptivePolicy.resolveTier(
-                        baseProfile, probe, monitor.currentTierIndex, ladder,
+                        prior, probe, monitor.currentTierIndex, ladder,
                         ctrlRtt.takeIf { it > 0 } ?: previous.rttMs, monitor.bitRate,
                         prior.maxSize.takeIf { baseProfile.newDisplayEnabled || baseProfile.adaptiveResolution },
                     )
@@ -575,13 +594,10 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             effective.videoBitRate, if (format) effective.maxSize else 0, if (format) effective.maxFps else 0,
                         ))
                     }
-                    session.videoStream.limitVideoCredit(
-                        ScrcpyStreamPressure.videoCredit(effective.videoBitRate, probe.rttMs),
-                    )
                     currentTargetFps = effective.maxFps
                     latestDecision = next
                     if (action is AdaptiveMonitorAction.SwitchTier) {
-                        reconnectHints.remember(baseProfile, probe, monitor.currentTierIndex, nowMs)
+                        reconnectHints.remember(baseProfile, probe, monitor.currentTierIndex, nowMs, budget.proven, budget.weak)
                     }
                     _uiState.update { it.copy(adaptiveSummary = next.summaryLabel) }
                 }

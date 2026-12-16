@@ -8,20 +8,20 @@ namespace _1RM.Service.Scrcpy.Protocol;
 internal sealed class ScrcpyReconnectHints
 {
     private readonly record struct Key(string Id, ScrcpyConnectionMode Mode, AdaptiveTier EncoderTier);
-    private readonly Dictionary<Key, (int Tier, long ObservedAt)> _hints = new();
+    private readonly Dictionary<Key, (int Tier, long ObservedAt, long Rtt, int Proven, bool Weak)> _hints = new();
 
     private static Key Identify(ScrcpyProfile profile, ScrcpyDeviceProbe probe) =>
         new(profile.Id, profile.ConnectionMode, ScrcpyAdaptivePolicy.GetLadder(probe)[0]);
 
-    internal void Remember(ScrcpyProfile profile, ScrcpyDeviceProbe probe, int tier, long nowMs)
+    internal void Remember(ScrcpyProfile profile, ScrcpyDeviceProbe probe, int tier, long nowMs, int proven = 0, bool weak = false)
     {
         var key = Identify(profile, probe);
         lock (_hints)
         {
             _hints.Remove(key);
-            if (tier <= 0) return;
+            if (tier <= 0 && proven == 0 && !weak) return;
             if (_hints.Count >= 32) _hints.Remove(_hints.MinBy(e => e.Value.ObservedAt).Key);
-            _hints[key] = (tier, nowMs);
+            _hints[key] = (tier, nowMs, probe.RttMs, proven, weak);
         }
     }
 
@@ -38,7 +38,17 @@ internal sealed class ScrcpyReconnectHints
                 _hints.Remove(key);
                 return fresh;
             }
-            return hint.Tier > fresh.TierIndex ? ScrcpyAdaptivePolicy.ResolveTier(profile, probe, hint.Tier) : fresh;
+            var selected = hint.Tier > fresh.TierIndex ? ScrcpyAdaptivePolicy.ResolveTier(profile, probe, hint.Tier) : fresh;
+            var comparable = hint.Rtt > 0 && probe.RttMs >= hint.Rtt * 2 / 3 && probe.RttMs <= hint.Rtt * 3 / 2;
+            var audio = selected.EffectiveProfile;
+            var weak = hint.Weak && comparable;
+            return selected with
+            {
+                EffectiveProfile = weak && audio is { AudioEnabled: true, AudioCodec: ScrcpyAudioCodec.Opus, AudioBitRate: 128_000 }
+                    ? audio with { AudioBitRate = 64_000 } : audio,
+                RecentPressure = hint.Tier > fresh.TierIndex || weak,
+                ProvenRate = comparable && !weak ? hint.Proven : 0,
+            };
         }
     }
 }

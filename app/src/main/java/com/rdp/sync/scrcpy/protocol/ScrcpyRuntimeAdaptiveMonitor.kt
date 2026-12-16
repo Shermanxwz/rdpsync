@@ -23,6 +23,7 @@ class ScrcpyRuntimeAdaptiveMonitor(
     private val ladder: List<AdaptiveTier>,
     initialTierIndex: Int = 0,
     initialNowMs: Long = 0L,
+    recentPressure: Boolean = false,
 ) {
     companion object {
         const val EVAL_INTERVAL_MS = 500L
@@ -42,8 +43,13 @@ class ScrcpyRuntimeAdaptiveMonitor(
     private var clearWindows = 0
     private var drainEstimate = 0L
     private var congested = 0
-    private var healthy = 0
-    private var healthySince = 0L
+    // Only count windows that actually carried and rendered useful video.
+    private var healthyMs = 0L
+    private var lastHealthy = -1L
+    private var lastClear = -1L
+    private var lastEvaluation = initialNowMs
+    private var probing = !recentPressure
+    private val startedAt = initialNowMs
     private var lastSwitch = initialNowMs
     private var lastUpgrade: Long? = null
     private var retryMs = UPGRADE_COOLDOWN_MS
@@ -57,6 +63,10 @@ class ScrcpyRuntimeAdaptiveMonitor(
         val hold = AdaptiveMonitorAction.Hold
         if (ladder.size < 2) return hold
         val now = sample.nowMs
+        val step = (now - lastEvaluation).coerceIn(0L, EVAL_INTERVAL_MS)
+        lastEvaluation = now
+        if (lastHealthy >= 0 && now - lastHealthy !in 0L..15_000L) healthyMs = 0
+        if (lastClear >= 0 && now - lastClear !in 0L..8_000L) clearWindows = 0
         val rtt = sample.controlRttMs
         if (rtt > 0) {
             baseline = minOf(baseline, rtt)
@@ -107,6 +117,7 @@ class ScrcpyRuntimeAdaptiveMonitor(
         } else if (moving && active && traffic.backlogMs < 140 && sample.pendingMs < 120 &&
             traffic.receivedBps >= bitRate / 4 && rtt < threshold
         ) {
+            lastClear = now
             clearWindows = (clearWindows + 1).coerceAtMost(4)
             // Cancel an old deferred drop only with sustained evidence the original load fits.
             if (clearWindows >= 3 && traffic.receivedBps >= nominal * 3L / 4) deferredTier = -1
@@ -114,13 +125,14 @@ class ScrcpyRuntimeAdaptiveMonitor(
                 bitRate = minOf(nominal, bitRate + maxOf(50_000, bitRate / 8))
                 lastRateChange = now
             }
-        } else clearWindows = 0
+        } else if (active || sample.pendingMs >= 120) clearWindows = 0
 
         // If pressure does not drain after a rate cut, reduce pixel cost too.
         overshoot = if (active && bitRate <= nominal / 2 && traffic.backlogMs >= 220 &&
             traffic.growthMs >= -20) (overshoot + 1).coerceAtMost(6) else 0
         if (pressure || overshoot >= 3) {
-            healthy = 0
+            healthyMs = (healthyMs - 2_000L).coerceAtLeast(0L)
+            if (urgent || congested >= 1) probing = false
             congested = (congested + if (growing) 2 else 1).coerceAtMost(DOWNGRADE_STREAK)
             if ((urgent || congested >= DOWNGRADE_STREAK) && currentTierIndex < ladder.lastIndex) {
                 var target = currentTierIndex + 1
@@ -141,27 +153,30 @@ class ScrcpyRuntimeAdaptiveMonitor(
             if (sample.isInteractiveActive || now - lastSwitch < (if (urgent) 1500L else 3500L)) return hold
             return switch(deferredTier, now, "congestion")
         }
-        if (pressure || currentTierIndex == 0) return hold
+        if (pressure || overshoot >= 3 || currentTierIndex == 0) return hold
 
         val next = ladder[currentTierIndex - 1]
-        val delivered = active && traffic.receivedBps >= nominal / 2
-        // A quick ACK next to a trickle of video is not proof of capacity.
-        val safe = moving && !late && (delivered || !active && rtt > 0) && sample.pendingMs < 150 &&
-            (!active || bitRate == nominal) && traffic.backlogMs < 150 &&
-            (now - lastAckAt > 5000 || lastAckRtt <= next.maxControlRttMs.coerceAtMost(1000) * 85 / 100)
-        if (!safe) {
-            healthy = 0
+        val fast = probing && now - startedAt < UPGRADE_COOLDOWN_MS
+        val required = if (fast) 4_000L else UPGRADE_STREAK * EVAL_INTERVAL_MS
+        val deadline = if (fast) 8_000L else retryMs
+        val ackFits = now - lastAckAt > 5000 || lastAckRtt <= next.maxControlRttMs.coerceAtMost(1000) * 85 / 100
+        if (late || !ackFits || sample.pendingMs >= 150 || traffic.backlogMs >= 150 || bitRate < nominal) {
+            healthyMs = (healthyMs - step * 2).coerceAtLeast(0L)
             return hold
         }
-        if (healthy == 0) healthySince = now
-        healthy = (healthy + 1).coerceAtMost(UPGRADE_STREAK)
-        if (healthy < UPGRADE_STREAK || now - healthySince < 11_500 || now - lastSwitch < retryMs ||
-            sample.isInteractiveActive || sample.recentInput
+        if (moving && active && traffic.receivedBps >= nominal / 2) {
+            healthyMs = minOf(UPGRADE_STREAK * EVAL_INTERVAL_MS, healthyMs + step)
+            lastHealthy = now
+        } else if (active) {
+            // A trickle of frames with fast control ACKs does not prove headroom.
+            return hold
+        }
+        // Let a finished swipe settle. Still screens never earn time or use stale evidence.
+        if (lastHealthy < 0 || now - lastHealthy !in 0L..3_000L || healthyMs < required ||
+            now - lastSwitch < deadline || sample.isInteractiveActive || sample.recentInput
         ) return hold
         val result = switch(currentTierIndex - 1, now, "recovered")
-        // Probe a faster tier in steps. Jumping immediately from 0.9 to 1.8
-        // Mbps can recreate the very queue that just drained.
-        if (delivered) bitRate = minOf(bitRate, nominal + nominal / 4)
+        bitRate = minOf(bitRate, nominal + nominal / 4)
         return result
     }
 
@@ -171,6 +186,7 @@ class ScrcpyRuntimeAdaptiveMonitor(
         if (index < currentTierIndex) {
             lastUpgrade = now
         } else {
+            probing = false
             retryMs = if (lastUpgrade?.let { now - it < 15_000 } == true) {
                 (retryMs * 2).coerceAtMost(240_000L)
             } else UPGRADE_COOLDOWN_MS
@@ -195,9 +211,11 @@ class ScrcpyRuntimeAdaptiveMonitor(
         drainEstimate = 0
         lastRateChange = nowMs
         congested = 0
-        healthy = 0
+        healthyMs = 0
+        lastHealthy = -1
+        lastClear = -1
+        lastEvaluation = nowMs
         deferredTier = -1
         lastSwitch = nowMs
-        lastAckRtt = 0
     }
 }

@@ -326,7 +326,7 @@ public sealed class ScrcpySilkyV163Tests
                 TargetFps: 25.0,
                 ControlRttMs: 35,
                 DecodeLatencyMs: 8.0,
-                BytesPerSec: 250_000,
+                BytesPerSec: 250_000, Traffic: new(0, 0, 2_000_000, 12),
                 IsStaticScreen: false,
                 IsInteractiveActive: false,
                 CurrentTierMaxRttMs: 280));

@@ -85,6 +85,13 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
     private int _fpsWindowFrames;
     private double _currentFps;
     private double _lastDecodeLatencyMs;
+    private double _smoothedDecodeMs;
+    // Keep telemetry's instantaneous value for diagnostics. Sample every decoded
+    // frame, not just whichever frame happens to coincide with a monitor tick.
+    internal double SmoothedDecodeMs => System.Threading.Volatile.Read(ref _smoothedDecodeMs);
+    internal static double SmoothLatency(double mean, double ms) =>
+        mean <= 0 ? ms : mean + (ms - mean) / 8.0;
+
 
     public int Width => _width;
     public int Height => _height;
@@ -164,6 +171,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
             _codedHeight = _height;
             _nv12Stride = _width;
             HevcFallbackHint = false;
+            _smoothedDecodeMs = 0;
 
             if (!_mfStarted)
             {
@@ -576,6 +584,7 @@ public sealed class MediaFoundationVideoDecoder : IDisposable
                 _framesDecoded++;
                 _fpsWindowFrames++;
                 _lastDecodeLatencyMs = sw.Elapsed.TotalMilliseconds;
+                System.Threading.Volatile.Write(ref _smoothedDecodeMs, SmoothLatency(_smoothedDecodeMs, _lastDecodeLatencyMs));
                 var nowTicks = Stopwatch.GetTimestamp();
                 System.Threading.Interlocked.Exchange(ref _lastDecodedTicks, nowTicks);
                 var elapsedSec = (nowTicks - _fpsWindowStartTicks) / (double)Stopwatch.Frequency;

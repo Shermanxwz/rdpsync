@@ -37,18 +37,21 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
     public int BitRate { get; private set; }
     private int _slow, _overshoot, _clearWindows;
     private long _lastRateChange, _drainEstimate;
-    private int _congested, _healthy, _deferredTier = -1;
+    private int _congested, _deferredTier = -1;
+    private long _healthyMs, _lastHealthy, _lastClear, _lastEvaluation;
+    private bool _probing;
     private long? _lastUpgrade;
     private long _retryMs = UpgradeCooldownMs;
-    private long _lastSwitch, _healthySince, _deferredUntil;
+    private long _lastSwitch, _deferredUntil;
     private long _baseline = long.MaxValue, _lastAckRtt, _lastAckAt;
 
-    public ScrcpyRuntimeAdaptiveMonitor(int initialTierIndex, int tierCount, IReadOnlyList<AdaptiveTier>? ladder = null)
+    public ScrcpyRuntimeAdaptiveMonitor(int initialTierIndex, int tierCount, IReadOnlyList<AdaptiveTier>? ladder = null, bool recentPressure = false)
     {
         if (tierCount < 1 || ladder != null && ladder.Count != tierCount)
             throw new ArgumentOutOfRangeException(nameof(tierCount));
         TierCount = tierCount;
         _ladder = ladder;
+        _probing = !recentPressure;
         Reset(initialTierIndex);
         _lastRateChange = -1000;
     }
@@ -63,10 +66,12 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         _slow = _overshoot = _clearWindows = 0;
         _drainEstimate = 0;
         _lastRateChange = nowMs;
-        _congested = _healthy = 0;
+        _congested = 0;
+        _healthyMs = 0;
+        _lastHealthy = _lastClear = -1;
+        _lastEvaluation = nowMs;
         _deferredTier = -1;
         _lastSwitch = nowMs;
-        _lastAckRtt = 0;
     }
 
     public AdaptiveMonitorDecision Evaluate(AdaptiveSample sample)
@@ -74,6 +79,10 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         var hold = new AdaptiveMonitorDecision(AdaptiveActionKind.Hold, CurrentTierIndex, string.Empty);
         if (TierCount < 2) return hold;
         var now = sample.TimestampMs;
+        var step = Math.Clamp(now - _lastEvaluation, 0L, EvalIntervalMs);
+        _lastEvaluation = now;
+        if (_lastHealthy >= 0 && (now - _lastHealthy is < 0 or > 15_000)) _healthyMs = 0;
+        if (_lastClear >= 0 && (now - _lastClear is < 0 or > 8_000)) _clearWindows = 0;
         var rtt = sample.ControlRttMs;
         if (rtt > 0)
         {
@@ -123,6 +132,7 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         else if (moving && active && traffic.BacklogMs < 140 && sample.PendingMs < 120 &&
                  traffic.ReceivedBps >= BitRate / 4 && rtt < threshold)
         {
+            _lastClear = now;
             _clearWindows = Math.Min(_clearWindows + 1, 4);
             if (_clearWindows >= 3 && traffic.ReceivedBps >= nominal * 3L / 4) _deferredTier = -1;
             if (_clearWindows >= 4 && BitRate < nominal && now - _lastRateChange >= 1000)
@@ -131,12 +141,13 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
                 _lastRateChange = now;
             }
         }
-        else _clearWindows = 0;
+        else if (active || sample.PendingMs >= 120) _clearWindows = 0;
         _overshoot = active && BitRate <= nominal / 2 && traffic.BacklogMs >= 220 && traffic.GrowthMs >= -20
             ? Math.Min(6, _overshoot + 1) : 0;
         if (pressure || _overshoot >= 3)
         {
-            _healthy = 0;
+            _healthyMs = Math.Max(0, _healthyMs - 2_000);
+            if (urgent || _congested >= 1) _probing = false;
             _congested = Math.Min(DowngradeStreakRequired, _congested + (growing ? 2 : 1));
             if ((urgent || _congested >= DowngradeStreakRequired) && CurrentTierIndex < TierCount - 1)
             {
@@ -156,6 +167,7 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
         {
             if (sample.IsInteractiveActive || now - _lastSwitch < (urgent ? 1500 : 3500)) return hold;
             // Back off an unsuccessful higher-quality trial on a saturated link.
+            _probing = false;
             _retryMs = _lastUpgrade is long upgraded && now - upgraded < 15_000
                 ? Math.Min(240_000L, _retryMs * 2) : UpgradeCooldownMs;
             _lastUpgrade = null;
@@ -164,24 +176,30 @@ public sealed class ScrcpyRuntimeAdaptiveMonitor
             BitRate = Math.Min(BitRate, previousRate);
             return new AdaptiveMonitorDecision(AdaptiveActionKind.Downgrade, CurrentTierIndex, "congestion");
         }
-        if (pressure || CurrentTierIndex == 0) return hold;
+        if (pressure || _overshoot >= 3 || CurrentTierIndex == 0) return hold;
         var nextRtt = Math.Min(1000L, _ladder?[CurrentTierIndex - 1].MaxControlRttMs ?? 120L);
-        var delivered = active && traffic.ReceivedBps >= nominal / 2;
-        var safe = moving && !late && (delivered || !active && rtt > 0) && sample.PendingMs < 150 && sample.DecodeLatencyMs < 25 &&
-                   (!active || BitRate == nominal) && traffic.BacklogMs < 150 &&
-                   (now - _lastAckAt > 5000 || _lastAckRtt <= nextRtt * 85 / 100);
-        if (!safe)
+        var fast = _probing && now < UpgradeCooldownMs;
+        var required = fast ? 4_000L : UpgradeStreakRequired * EvalIntervalMs;
+        var deadline = fast ? 8_000L : _retryMs;
+        var ackFits = now - _lastAckAt > 5000 || _lastAckRtt <= nextRtt * 85 / 100;
+        if (late || !ackFits || sample.PendingMs >= 150 || traffic.BacklogMs >= 150 ||
+            BitRate < nominal || (active && sample.DecodeLatencyMs >= 25))
         {
-            _healthy = 0;
+            _healthyMs = Math.Max(0, _healthyMs - step * 2);
             return hold;
         }
-        if (_healthy == 0) _healthySince = now;
-        _healthy = Math.Min(UpgradeStreakRequired, _healthy + 1);
-        if (_healthy < UpgradeStreakRequired || now - _healthySince < 11_500 || now - _lastSwitch < _retryMs ||
-            sample.IsInteractiveActive || sample.RecentInput) return hold;
+        if (moving && active && traffic.ReceivedBps >= nominal / 2)
+        {
+            _healthyMs = Math.Min(UpgradeStreakRequired * EvalIntervalMs, _healthyMs + step);
+            _lastHealthy = now;
+        }
+        else if (active) return hold;
+        // Count loaded video windows only. Finish a swipe before a format change.
+        if (_lastHealthy < 0 || (now - _lastHealthy is < 0 or > 3_000) || _healthyMs < required ||
+            now - _lastSwitch < deadline || sample.IsInteractiveActive || sample.RecentInput) return hold;
         _lastUpgrade = now;
         Reset(CurrentTierIndex - 1, now);
-        if (delivered) BitRate = Math.Min(BitRate, nominal + nominal / 4);
+        BitRate = Math.Min(BitRate, nominal + nominal / 4);
         return new AdaptiveMonitorDecision(AdaptiveActionKind.Upgrade, CurrentTierIndex, "recovered");
     }
 }

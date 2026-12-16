@@ -48,6 +48,8 @@ data class ScrcpyAdaptiveDecision(
     val tierIndex: Int = 0,
     val ladder: List<AdaptiveTier> = emptyList(),
     val probe: ScrcpyDeviceProbe? = null,
+    val recentPressure: Boolean = false,
+    val provenRate: Int = 0,
 )
 
 /**

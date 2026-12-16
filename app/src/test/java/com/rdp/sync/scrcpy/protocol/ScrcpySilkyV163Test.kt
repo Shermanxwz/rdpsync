@@ -340,6 +340,7 @@ class ScrcpySilkyV163Test {
                     targetFps = 25,
                     maxFrameIntervalMs = 40L,
                     isInteractiveActive = false,
+                    traffic = ScrcpyStreamPressure.Window(0, 0, 2_000_000, 12),
                 )
             )
             if (act is AdaptiveMonitorAction.SwitchTier) {

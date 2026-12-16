@@ -271,11 +271,11 @@ public sealed class ScrcpyProtocolSession : IDisposable
         string? scid = null,
         bool controlEnabled = true,
         int connectTimeoutMs = 4_000,
-        string serverPath = ScrcpyServerOptions.RemoteServerPath)
+        string serverPath = ScrcpyServerOptions.RemoteServerPath, ScrcpyVideoBudget? budget = null)
     {
         try
         {
-            return StartOnce(adbClient, profile, scid, controlEnabled, connectTimeoutMs, serverPath, forceAudioDegraded: false);
+            return StartOnce(adbClient, profile, scid, controlEnabled, connectTimeoutMs, serverPath, budget, forceAudioDegraded: false);
         }
         catch (AudioEncoderFatalException) when (profile.AudioEnabled)
         {
@@ -290,7 +290,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                         controlEnabled,
                         connectTimeoutMs,
                         serverPath,
-                        forceAudioDegraded: false);
+                        budget, forceAudioDegraded: false);
                 }
                 catch (AudioEncoderFatalException)
                 {
@@ -305,7 +305,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
                 controlEnabled,
                 connectTimeoutMs,
                 serverPath,
-                forceAudioDegraded: true);
+                budget, forceAudioDegraded: true);
         }
     }
 
@@ -316,6 +316,7 @@ public sealed class ScrcpyProtocolSession : IDisposable
         bool controlEnabled,
         int connectTimeoutMs,
         string serverPath,
+        ScrcpyVideoBudget? budget,
         bool forceAudioDegraded)
     {
         var effectiveScid = scid ?? ScrcpyServerOptions.GenerateScid();
@@ -331,11 +332,11 @@ public sealed class ScrcpyProtocolSession : IDisposable
 
             // 1. Connect Video socket and consume the 1-byte tunnel_forward dummy byte
             var credit = ScrcpyStreamPressure.VideoCredit(ScrcpyServerOptions.EffectiveVideoBitRate(profile), adbClient.LastOpenRttMs);
-            var opening = ScrcpyStreamPressure.OpeningVideoCredit(credit,
+            var opening = budget?.Opening ?? ScrcpyStreamPressure.OpeningVideoCredit(credit,
                 serverPath != ScrcpyServerOptions.RemoteServerPath, profile.ConnectionMode == ScrcpyConnectionMode.SshTunnel);
             videoStream = ConnectWithBackoff(() => adbClient.OpenStream($"localabstract:{socketName}", connectTimeoutMs,
                 receiveCredit: opening), socketName, connectTimeoutMs);
-            videoStream.LimitVideoCredit(credit);
+            videoStream.LimitVideoCredit(budget?.Current ?? credit);
             videoStream.ReadTimeoutMs = Math.Max(8_000, connectTimeoutMs);
             var dummy = videoStream.InputStream.ReadByte();
             if (dummy != 0)

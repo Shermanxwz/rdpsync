@@ -144,7 +144,7 @@ public class ScrcpyCeilingV162Tests
         for (var i = 1; i <= 22; i++)
         {
             var ts = downTs + i * 3_000L;
-            var dec = monitor.Evaluate(new AdaptiveSample(ts, VideoFps: 25, TargetFps: 25, ControlRttMs: 25, DecodeLatencyMs: 8.0, BytesPerSec: 250_000));
+            var dec = monitor.Evaluate(new AdaptiveSample(ts, VideoFps: 25, TargetFps: 25, ControlRttMs: 25, DecodeLatencyMs: 8.0, BytesPerSec: 250_000, Traffic: new(0, 0, 2_000_000, 12)));
             if (dec.Action == AdaptiveActionKind.Upgrade)
             {
                 Assert.IsTrue(ts - downTs >= ScrcpyRuntimeAdaptiveMonitor.UpgradeCooldownMs);

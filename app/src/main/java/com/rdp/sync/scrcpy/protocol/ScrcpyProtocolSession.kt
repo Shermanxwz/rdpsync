@@ -234,6 +234,7 @@ class ScrcpyProtocolSession private constructor(
             controlEnabled: Boolean = true,
             connectTimeoutMs: Long = 4_000L,
             serverPath: String = ScrcpyServerOptions.REMOTE_SERVER_PATH,
+            budget: ScrcpyVideoBudget? = null,
         ): ScrcpyProtocolSession {
             return try {
                 startOnce(
@@ -242,7 +243,7 @@ class ScrcpyProtocolSession private constructor(
                     scid = scid,
                     controlEnabled = controlEnabled,
                     connectTimeoutMs = connectTimeoutMs,
-                    serverPath = serverPath,
+                    serverPath = serverPath, budget = budget,
                     forceAudioDegraded = false,
                 )
             } catch (ex: AudioEncoderFatalException) {
@@ -257,7 +258,7 @@ class ScrcpyProtocolSession private constructor(
                             scid = ScrcpyServerOptions.generateScid(),
                             controlEnabled = controlEnabled,
                             connectTimeoutMs = connectTimeoutMs,
-                            serverPath = serverPath,
+                            serverPath = serverPath, budget = budget,
                             forceAudioDegraded = false,
                         )
                     } catch (_: AudioEncoderFatalException) {
@@ -270,7 +271,7 @@ class ScrcpyProtocolSession private constructor(
                     scid = ScrcpyServerOptions.generateScid(),
                     controlEnabled = controlEnabled,
                     connectTimeoutMs = connectTimeoutMs,
-                    serverPath = serverPath,
+                    serverPath = serverPath, budget = budget,
                     forceAudioDegraded = true,
                 )
             }
@@ -284,6 +285,7 @@ class ScrcpyProtocolSession private constructor(
             connectTimeoutMs: Long,
             serverPath: String,
             forceAudioDegraded: Boolean,
+            budget: ScrcpyVideoBudget?,
         ): ScrcpyProtocolSession {
             val launchCmd = ScrcpyServerOptions.buildLaunchCommand(
                 profile = profile,
@@ -301,12 +303,12 @@ class ScrcpyProtocolSession private constructor(
                 val credit = ScrcpyStreamPressure.videoCredit(
                     ScrcpyServerOptions.effectiveVideoBitRate(profile), adbClient.lastOpenRttMs,
                 )
-                val opening = ScrcpyStreamPressure.openingVideoCredit(
+                val opening = budget?.opening ?: ScrcpyStreamPressure.openingVideoCredit(
                     credit, serverPath != ScrcpyServerOptions.REMOTE_SERVER_PATH,
                     profile.connectionMode == ScrcpyConnectionMode.SSH_TUNNEL,
                 )
                 videoStream = connectWithBackoff(adbClient, socketName, connectTimeoutMs, receiveCredit = opening)
-                videoStream.limitVideoCredit(credit)
+                videoStream.limitVideoCredit(budget?.current ?: credit)
                 videoStream.readTimeoutMs = maxOf(8_000L, connectTimeoutMs)
                 val dummy = videoStream.inputStream.read()
                 if (dummy != 0) throw IOException("Expected scrcpy dummy byte 0x00, got $dummy")
