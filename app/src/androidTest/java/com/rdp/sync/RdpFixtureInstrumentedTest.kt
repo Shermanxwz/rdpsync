@@ -271,6 +271,14 @@ class RdpFixtureInstrumentedTest {
                 RdpConnector.getDiag().contains("connection=compatibility-retry"))
             measurements.put("latency_method", "One public zero-duration stationary FINGER swipe (actual View DOWN/UP event-time span recorded and required below 500ms) to exact synthetic response color in UiAutomation screen capture; 100ms polling + screenshot overhead included. Not click-to-photon or physical handset/radio latency.")
             waitFor("configured profile resolution") { RdpConnector.getWidth() == 1024 && RdpConnector.getHeight() == 768 }
+            assertSafeAreaDefault("initial_safe_area")
+            screenshot("00b-normal-safe-area-default")
+            // Live switch from safe-area normal display to edge-to-edge fullscreen via the floating HUD.
+            tapAccessibleControl("会话菜单")
+            boundedScroll.to(compose.onNodeWithText("切换铺满屏幕（全屏）")).assertIsDisplayed()
+            tapObservedAppPopupItem("切换铺满屏幕（全屏）")
+            assertTrue("Fullscreen preference must persist after in-session toggle",
+                preferences.getBoolean("rdp_fullscreen_enabled", false))
             measurements.put("system_immersive_coachmark", acknowledgeSystemImmersiveCoachmark(compose.activity,
                 { compose.mainClock.advanceTimeBy(32) }, { screenshot("00-system-immersive-coachmark") },
                 { measurements.put("system_immersive_coachmark", it) },
@@ -853,6 +861,23 @@ class RdpFixtureInstrumentedTest {
         return IntArray(region.width() * region.height()).also {
             bitmap.getPixels(it, 0, region.width(), region.left, region.top, region.width(), region.height())
         }
+    }
+
+    private fun assertSafeAreaDefault(key: String) {
+        waitFor("normal safe-area display keeps system bars visible and avoids status/nav insets") {
+            val b = desktopBounds()
+            b.getBoolean("status_bar_visible") && b.getBoolean("navigation_bar_visible") &&
+                b.getInt("left") == b.getInt("window_left") + b.getInt("safe_left") &&
+                b.getInt("top") == b.getInt("window_top") + b.getInt("safe_top") &&
+                b.getInt("width") == b.getInt("window_width") - b.getInt("safe_left") - b.getInt("safe_right") &&
+                b.getInt("height") == b.getInt("window_height") - b.getInt("safe_top") - b.getInt("safe_bottom")
+        }
+        compose.onAllNodes(hasContentDescription("会话菜单") and hasClickAction()).assertCountEquals(1)
+        compose.onNodeWithContentDescription("会话菜单").assertIsDisplayed()
+        listOf("显示或隐藏键盘", "切换到触控板", "显示与网络设置", "断开", "进入全屏").forEach {
+            compose.onNodeWithContentDescription(it).assertDoesNotExist()
+        }
+        measurements.put(key, desktopBounds())
     }
 
     private fun assertFullscreenDefault(key: String) {

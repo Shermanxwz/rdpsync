@@ -66,8 +66,8 @@ public sealed class WindowsStabilityTests
                 Id = "stability-test-phone",
                 Name = "Stability Phone",
                 ConnectionMode = ScrcpyConnectionMode.Tcp,
-                TcpHost = "127.0.0.1",
-                TcpPort = 5555,
+                AdbHost = "127.0.0.1",
+                AdbPort = 5555,
             };
             var gate = new TaskCompletionSource<IAdbTransport>(TaskCreationOptions.RunContinuationsAsynchronously);
             var host = new ScrcpyTabHost(
