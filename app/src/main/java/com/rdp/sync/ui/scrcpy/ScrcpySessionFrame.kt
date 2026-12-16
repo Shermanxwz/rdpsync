@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,15 +59,18 @@ internal fun ScrcpySessionFrame(
     focusFraction: Float?,
     onViewport: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    edgeToEdge: Boolean = false,
     dock: @Composable () -> Unit,
     content: @Composable BoxWithConstraintsScope.(Modifier) -> Unit,
 ) {
     val nav = WindowInsets.navigationBarsIgnoringVisibility
+    val safeOuter = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    val outerInsets = if (edgeToEdge) nav else safeOuter
     val ime = WindowInsets.ime
     val dockHeight = 56.dp
     var viewportHeight by remember { mutableIntStateOf(0) }
     var surfaceHeight by remember { mutableIntStateOf(0) }
-    Box(modifier.fillMaxSize().windowInsetsPadding(nav)) {
+    Box(modifier.fillMaxSize().windowInsetsPadding(outerInsets)) {
         BoxWithConstraints(
             Modifier.fillMaxSize().padding(bottom = dockHeight).clipToBounds()
                 .onSizeChanged {

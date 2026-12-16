@@ -146,7 +146,8 @@ internal fun MagneticEdgeHud(
     onResetZoom: () -> Unit,
     onExit: () -> Unit,
     onSharedDrive: () -> Unit = {},
-    onRotateScreen: () -> Unit = {}
+    onRotateScreen: () -> Unit = {},
+    onToggleFullscreen: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -220,7 +221,7 @@ internal fun MagneticEdgeHud(
             modifier = Modifier
                 .size(width = handleWidth, height = handleHeight)
                 .semantics {
-                    contentDescription = if (fullscreen) {
+                    contentDescription = if (fullscreen || onToggleFullscreen != null) {
                         context.getString(R.string.session_menu)
                     } else {
                         context.getString(R.string.session_tools)
@@ -425,6 +426,19 @@ internal fun MagneticEdgeHud(
                         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
                         // Tier 4: Streamlined Display & Phone Storage Drive
+                        if (onToggleFullscreen != null) {
+                            HudActionRow(
+                                icon = if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                label = if (fullscreen) {
+                                    context.getString(R.string.display_mode_switch_normal)
+                                } else {
+                                    context.getString(R.string.display_mode_switch_fullscreen)
+                                },
+                                enabled = true
+                            ) {
+                                expanded = false; onToggleFullscreen()
+                            }
+                        }
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
                             expanded = false; onSettings()
                         }

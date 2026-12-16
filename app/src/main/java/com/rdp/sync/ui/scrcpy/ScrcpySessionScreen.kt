@@ -79,6 +79,8 @@ import com.rdp.sync.scrcpy.player.ScrcpyScreenshotHelper
 import com.rdp.sync.scrcpy.player.ScrcpySessionController
 import com.rdp.sync.scrcpy.player.ScrcpyTelemetry
 import com.rdp.sync.scrcpy.protocol.ScrcpyAppInfo
+import com.rdp.sync.storage.SessionExperiencePrefs
+import com.rdp.sync.ui.rdp.SessionSystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -108,6 +110,8 @@ fun ScrcpySessionRoute(
     var imeComposingText by remember { mutableStateOf("") }
     var directImeViewRef by remember { mutableStateOf<ScrcpyDirectImeView?>(null) }
     var showStats by remember { mutableStateOf(false) }
+    var scrcpyFullscreen by remember(context) { mutableStateOf(SessionExperiencePrefs.isScrcpyFullscreenEnabled(context)) }
+    SessionSystemBars(fullscreen = scrcpyFullscreen)
     var scaleMode by remember(loaded) { mutableStateOf(loaded.displayScaleMode) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var surfaceViewRef by remember { mutableStateOf<SurfaceView?>(null) }
@@ -289,6 +293,7 @@ fun ScrcpySessionRoute(
         focusFraction = localPanAnchor,
         onViewport = controller::onClientViewportChanged,
         modifier = Modifier.background(CanvasBackdrop),
+        edgeToEdge = scrcpyFullscreen,
         dock = {
             if (state.phase == ScrcpyConnectionPhase.CONNECTED) {
                 if (localKeyboardOpen) {
@@ -402,6 +407,7 @@ fun ScrcpySessionRoute(
                 torchEnabled = state.torchEnabled,
                 scaleMode = scaleMode,
                 showStats = showStats,
+                fullscreen = scrcpyFullscreen,
                 actions = ScrcpyHudActions(
                     onBackKey = { controller.sendBackOrScreenOn() },
                     onHomeKey = { controller.sendTapKey(KeyEvent.KEYCODE_HOME) },
@@ -467,6 +473,11 @@ fun ScrcpySessionRoute(
                         changeProfile { it.copy(displayScaleMode = next) }
                     },
                     onToggleStats = { showStats = !showStats },
+                    onToggleFullscreen = {
+                        val next = !scrcpyFullscreen
+                        scrcpyFullscreen = next
+                        SessionExperiencePrefs.setScrcpyFullscreenEnabled(context, next)
+                    },
                     onDisconnect = {
                         closeLocalKeyboard()
                         controller.disconnect()

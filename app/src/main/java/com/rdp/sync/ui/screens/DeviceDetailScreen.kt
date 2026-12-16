@@ -69,6 +69,7 @@ fun DeviceDetailScreen(
     var hasCameraAccess by remember { mutableStateOf(SessionExperiencePrefs.hasCameraPermission(context)) }
     var cameraEnabled by remember { mutableStateOf(SessionExperiencePrefs.isCameraRedirectEnabled(context)) }
     var hardwareDecodeEnabled by remember { mutableStateOf(SessionExperiencePrefs.isHardwareDecodeEnabled(context)) }
+    var rdpFullscreenEnabled by remember { mutableStateOf(SessionExperiencePrefs.isRdpFullscreenEnabled(context)) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val micDeniedMsg = stringResource(R.string.mic_permission_denied)
@@ -136,6 +137,7 @@ fun DeviceDetailScreen(
                 clipboardSyncEnabled = SessionExperiencePrefs.isClipboardSyncEnabled(context)
                 audioMode = SessionExperiencePrefs.getAudioMode(context)
                 hardwareDecodeEnabled = SessionExperiencePrefs.isHardwareDecodeEnabled(context)
+                rdpFullscreenEnabled = SessionExperiencePrefs.isRdpFullscreenEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -382,6 +384,47 @@ fun DeviceDetailScreen(
                                 },
                                 tag = "toggle_hw_decode"
                             )
+
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                            // 7. Display Area Mode (Normal Safe Area vs Edge-to-Edge Fullscreen)
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        if (rdpFullscreenEnabled) Icons.Default.Fullscreen else Icons.Default.FitScreen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            stringResource(R.string.display_area_title),
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            stringResource(
+                                                if (rdpFullscreenEnabled) R.string.display_area_fullscreen
+                                                else R.string.display_area_normal
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                DisplayAreaSegmentedPill(
+                                    fullscreen = rdpFullscreenEnabled,
+                                    onSelect = { next ->
+                                        rdpFullscreenEnabled = next
+                                        SessionExperiencePrefs.setRdpFullscreenEnabled(context, next)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -496,6 +539,59 @@ internal fun AudioModeSegmentedPill(
                         .clickable { onSelect(mode) }
                         .semantics { this.selected = active }
                         .testTag("audio_mode_${mode.name.lowercase()}")
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DisplayAreaSegmentedPill(
+    fullscreen: Boolean,
+    onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = listOf(
+        false to stringResource(R.string.display_area_normal_short),
+        true to stringResource(R.string.display_area_fullscreen_short),
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth().testTag("display_area_selector"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { (isFull, label) ->
+                val active = fullscreen == isFull
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                        .clickable { onSelect(isFull) }
+                        .semantics { this.selected = active }
+                        .testTag(if (isFull) "display_area_fullscreen" else "display_area_normal")
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {

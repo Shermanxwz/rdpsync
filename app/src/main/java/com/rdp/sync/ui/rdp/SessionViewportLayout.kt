@@ -51,6 +51,7 @@ internal val SessionQuickBarHeight = 40.dp
 internal fun SessionViewportLayout(
     onLogicalViewport: (IntSize) -> Unit,
     fullscreen: Boolean = false,
+    floatingHudAlways: Boolean = false,
     hudDockState: HudDockState? = null,
     onLocalDesktopSize: (IntSize) -> Unit = {},
     header: @Composable () -> Unit,
@@ -71,7 +72,7 @@ internal fun SessionViewportLayout(
     val legacyHideMask = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
     var legacyUiVisibility by remember(root) { mutableIntStateOf(root.windowSystemUiVisibility and legacyHideMask) }
     var layoutOrigin by remember(root) { mutableStateOf(IntOffset.Zero) }
-    var floatingChromeActive by remember { mutableStateOf(fullscreen) }
+    var floatingChromeActive by remember { mutableStateOf(fullscreen || floatingHudAlways) }
     var quickBarEligible by remember { mutableStateOf(false) }
     val rootLocation = remember { IntArray(2) }
 
@@ -203,7 +204,8 @@ internal fun SessionViewportLayout(
             0,
             0,
             fullscreen,
-            localSafe
+            localSafe,
+            floatingHudAlways
         )
         val chromeConstraints = Constraints(
             minWidth = base.width,
@@ -226,9 +228,10 @@ internal fun SessionViewportLayout(
             headerPlaceable.height,
             toolbarPlaceable.height,
             fullscreen,
-            localSafe
+            localSafe,
+            floatingHudAlways
         )
-        floatingChromeActive = fullscreen || geometry.imeOccluded
+        floatingChromeActive = fullscreen || floatingHudAlways || geometry.imeOccluded
         // Eligibility depends on the unmodified viewport, never the previous measurement.
         // Remove the whole strip when it cannot fit, including semantics and latched keys.
         quickBarEligible = geometry.fitsImeQuickBar(SessionQuickBarHeight.roundToPx())
@@ -243,7 +246,7 @@ internal fun SessionViewportLayout(
             if (quickBarReserve > 0) {
                 quickBarPlaceable.place(geometry.left, geometry.desktopTop + effectiveLocalDesktopHeight)
             }
-            if (fullscreen || geometry.imeOccluded) {
+            if (fullscreen || floatingHudAlways || geometry.imeOccluded) {
                 val cs = SessionInsetPolicy.controlInsets(Build.VERSION.SDK_INT, fullscreen, stableControlSafe, localSafe)
                 val safeLeft = maxOf(geometry.left, (cs.left - originX).coerceAtLeast(0))
                 val safeRight = minOf(

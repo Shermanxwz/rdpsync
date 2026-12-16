@@ -157,7 +157,11 @@ namespace _1RM.View.Host
                     finally
                     {
                         DataContext = null;
-                        System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                        try
+                        {
+                            System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet = System.Diagnostics.Process.GetCurrentProcess().MinWorkingSet;
+                        }
+                        catch { }
                     }
                 };
 

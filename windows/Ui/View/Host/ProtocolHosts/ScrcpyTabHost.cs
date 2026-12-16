@@ -124,6 +124,7 @@ public sealed class ScrcpyTabHost : HostBase
     private DateTime _recordingStartedUtc;
     private string _lastRemoteClipboard = string.Empty;
     private readonly SemaphoreSlim _connectGate = new(1, 1);
+    private readonly object _connectCtsLock = new();
     private CancellationTokenSource? _connectCts;
     private bool _disposed;
 
@@ -532,8 +533,14 @@ public sealed class ScrcpyTabHost : HostBase
         if (!_disposed)
         {
             _disposed = true;
-            try { _connectCts?.Cancel(); } catch { }
-            try { _connectCts?.Dispose(); } catch { }
+            CancellationTokenSource? oldCts;
+            lock (_connectCtsLock)
+            {
+                oldCts = _connectCts;
+                _connectCts = null;
+            }
+            try { oldCts?.Cancel(); } catch { }
+            try { oldCts?.Dispose(); } catch { }
             _toolbarHideTimer.Stop();
             _toastTimer.Stop();
             _recordingTimer.Stop();
@@ -545,15 +552,27 @@ public sealed class ScrcpyTabHost : HostBase
 
     private async Task ConnectInternalAsync(bool retryAvc = false)
     {
-        try { _connectCts?.Cancel(); } catch { }
-        _connectCts?.Dispose();
-        _connectCts = new CancellationTokenSource();
-        var ct = _connectCts.Token;
-        await _connectGate.WaitAsync();
+        CancellationTokenSource? oldCts;
+        var nextCts = new CancellationTokenSource();
+        CancellationToken ct;
+        lock (_connectCtsLock)
+        {
+            if (_disposed)
+            {
+                nextCts.Dispose();
+                return;
+            }
+            oldCts = _connectCts;
+            _connectCts = nextCts;
+            ct = nextCts.Token;
+        }
+        try { oldCts?.Cancel(); } catch { }
+        try { oldCts?.Dispose(); } catch { }
+        await _connectGate.WaitAsync().ConfigureAwait(false);
         try
         {
             if (!ct.IsCancellationRequested && !_disposed)
-                await OpenSessionAsync(ct, retryAvc);
+                await OpenSessionAsync(ct, retryAvc).ConfigureAwait(false);
         }
         finally
         {
@@ -579,9 +598,9 @@ public sealed class ScrcpyTabHost : HostBase
 
     private async Task OpenSessionAsync(CancellationToken ct, bool retryAvc)
     {
-
-        Dispatcher.Invoke(() =>
+        await Dispatcher.InvokeAsync(() =>
         {
+            if (_disposed || ct.IsCancellationRequested) return;
             ReleaseInput();
             Status = ProtocolHostStatus.Connecting;
             _statusOverlay.Visibility = Visibility.Visible;
@@ -616,8 +635,9 @@ public sealed class ScrcpyTabHost : HostBase
         try
         {
             ct.ThrowIfCancellationRequested();
-            if (!retryAvc) Dispatcher.Invoke(ReloadSavedProfile);
-            using var abort = ct.Register(_controller.Disconnect);
+            if (!retryAvc) await Dispatcher.InvokeAsync(ReloadSavedProfile);
+            // Offload Disconnect from ct.Cancel() so closing on the UI thread never blocks on controller _gate.
+            using var abort = ct.Register(() => _ = Task.Run(_controller.Disconnect));
             ct.ThrowIfCancellationRequested();
             if (_profile.ConnectionMode == ScrcpyConnectionMode.Usb)
             {
@@ -695,7 +715,9 @@ public sealed class ScrcpyTabHost : HostBase
                     }
                     break;
                 case ScrcpySessionState.RetryingAvc:
-                    if (_connectCts is { IsCancellationRequested: false })
+                    bool canRetry;
+                    lock (_connectCtsLock) { canRetry = !_disposed && _connectCts is { IsCancellationRequested: false }; }
+                    if (canRetry)
                         _ = ConnectInternalAsync(retryAvc: true);
                     break;
                 case ScrcpySessionState.Error:
@@ -746,16 +768,20 @@ public sealed class ScrcpyTabHost : HostBase
         var locked = false;
         try
         {
+            var rowBytes = checked(frame.Width * 4);
+            var requiredBytes = frame.Height <= 0 ? 0 : checked((frame.Height - 1) * frame.Stride + rowBytes);
+            if (frame.Width <= 0 || frame.Height <= 0 || frame.Stride < rowBytes || frame.Bgra32Buffer.Length < requiredBytes)
+                return;
+
             locked = _bitmap.TryLock(new Duration(TimeSpan.Zero));
             if (!locked)
             {
                 RetryPresentation(frame);
                 return;
             }
-            var rowBytes = frame.Width * 4;
             if (frame.Stride == rowBytes && frame.Stride == _bitmap.BackBufferStride)
             {
-                Marshal.Copy(frame.Bgra32Buffer, 0, _bitmap.BackBuffer, rowBytes * frame.Height);
+                Marshal.Copy(frame.Bgra32Buffer, 0, _bitmap.BackBuffer, checked(rowBytes * frame.Height));
             }
             else
             {
@@ -768,6 +794,10 @@ public sealed class ScrcpyTabHost : HostBase
                 }
             }
             _bitmap.AddDirtyRect(new Int32Rect(0, 0, frame.Width, frame.Height));
+        }
+        catch (Exception ex)
+        {
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
         }
         finally
         {
@@ -787,10 +817,18 @@ public sealed class ScrcpyTabHost : HostBase
 
     private async void RetryPresentation(DecodedVideoFrame frame)
     {
-        Interlocked.CompareExchange(ref _pendingFrame, frame, null);
-        if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) != 0) return;
-        await Task.Delay(12);
-        if (!_disposed) RenderLatestPendingFrame();
+        try
+        {
+            Interlocked.CompareExchange(ref _pendingFrame, frame, null);
+            if (Interlocked.CompareExchange(ref _renderScheduled, 1, 0) != 0) return;
+            await Task.Delay(12);
+            if (!_disposed) RenderLatestPendingFrame();
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref _renderScheduled, 0);
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
+        }
     }
 
     private void EnsureBitmap(int width, int height)
@@ -1150,36 +1188,43 @@ public sealed class ScrcpyTabHost : HostBase
 
     private async void OnHostDrop(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
-
-        foreach (var file in files)
+        try
         {
-            if (!File.Exists(file)) continue;
-            var name = Path.GetFileName(file);
-            try
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+
+            foreach (var file in files)
             {
-                if (name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                if (!File.Exists(file)) continue;
+                var name = Path.GetFileName(file);
+                try
                 {
-                    ShowToast($"正在安装 APK：{name}…");
-                    await using var fs = File.OpenRead(file);
-                    var res = await _controller.InstallApkAsync(fs, fs.Length);
-                    ShowToast(res.Success ? $"APK 安装成功：{name}" : $"APK 安装失败：{res.Output}");
+                    if (name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ShowToast($"正在安装 APK：{name}…");
+                        await using var fs = File.OpenRead(file);
+                        var res = await _controller.InstallApkAsync(fs, fs.Length);
+                        ShowToast(res.Success ? $"APK 安装成功：{name}" : $"APK 安装失败：{res.Output}");
+                    }
+                    else
+                    {
+                        ShowToast($"正在推送文件：{name}…");
+                        var remotePath = $"/sdcard/Download/{name}";
+                        await using var fs = File.OpenRead(file);
+                        await _controller.PushFileAsync(remotePath, fs, fs.Length);
+                        try { _controller.ScanFile(remotePath); } catch { }
+                        ShowToast($"已推送至 {remotePath}");
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    ShowToast($"正在推送文件：{name}…");
-                    var remotePath = $"/sdcard/Download/{name}";
-                    await using var fs = File.OpenRead(file);
-                    await _controller.PushFileAsync(remotePath, fs, fs.Length);
-                    try { _controller.ScanFile(remotePath); } catch { }
-                    ShowToast($"已推送至 {remotePath}");
+                    ShowToast($"传输失败：{ex.Message}");
                 }
             }
-            catch (Exception ex)
-            {
-                ShowToast($"传输失败：{ex.Message}");
-            }
+        }
+        catch (Exception ex)
+        {
+            LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
         }
     }
 

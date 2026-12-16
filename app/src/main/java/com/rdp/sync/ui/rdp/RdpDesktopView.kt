@@ -7,7 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.text.InputType
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
@@ -23,6 +25,7 @@ import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.core.view.ViewCompat
 import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.network.RdpInputDispatcher
 import kotlin.math.abs
@@ -104,6 +107,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
     private var pendingFrame = false
     private var running = false
     private var pointerMode = false
+    private var fullscreenGestureExclusion = false
     private var cursorX = 0f
     private var cursorY = 0f
     private var lastMoveEventMs = 0L
@@ -157,6 +161,32 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
     fun resetZoom() {
         viewport.reset()
         invalidate()
+    }
+
+    fun setFullscreenGestureExclusion(enabled: Boolean) {
+        if (fullscreenGestureExclusion == enabled) return
+        fullscreenGestureExclusion = enabled
+        updateSystemGestureExclusion()
+    }
+
+    private fun updateSystemGestureExclusion() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (!fullscreenGestureExclusion || width <= 0 || height <= 0) {
+            ViewCompat.setSystemGestureExclusionRects(this, emptyList())
+            return
+        }
+        // Android caps system gesture exclusion at 200dp per vertical edge.
+        // Anchor a 196dp band at the lower left/right edges where taskbar & Start/tray sit.
+        val edgeWidthPx = (40f * density).roundToInt().coerceAtMost(width / 4).coerceAtLeast(1)
+        val bandHeightPx = (196f * density).roundToInt().coerceAtMost(height).coerceAtLeast(1)
+        val top = (height - bandHeightPx).coerceAtLeast(0)
+        ViewCompat.setSystemGestureExclusionRects(
+            this,
+            listOf(
+                Rect(0, top, edgeWidthPx, height),
+                Rect((width - edgeWidthPx).coerceAtLeast(0), top, width, height)
+            )
+        )
     }
 
     fun setLogicalViewport(width: Int, height: Int) {
@@ -241,6 +271,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         super.onSizeChanged(w, h, oldw, oldh)
         cancelGesture()
         updateViewport(keepInputTargetVisible = true)
+        updateSystemGestureExclusion()
     }
 
     private fun updateViewport(keepInputTargetVisible: Boolean = false) {

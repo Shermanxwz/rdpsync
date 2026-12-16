@@ -85,6 +85,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private DateTime _lastLoginTime = DateTime.MinValue;
 
         private readonly object _rdpClientDisposeLock = new object();
+        private int _disposed = 0;
         private bool _connectQueued;
         internal string? ConnectionDiagnostic { get; private set; }
 
@@ -128,34 +129,49 @@ namespace _1RM.View.Host.ProtocolHosts
             _loginResizeTimer = new Timer(300) { Enabled = false, AutoReset = false };
             _loginResizeTimer.Elapsed += (sender, args) =>
             {
-                _loginResizeTimer.Stop();
-                try
+                if (Volatile.Read(ref _disposed) != 0 || App.ExitingFlag) return;
+                try { _loginResizeTimer.Stop(); } catch (ObjectDisposedException) { return; }
+                Execute.OnUIThread(() =>
                 {
-                    var nw = (uint)(_rdpClient?.Width ?? 0);
-                    var nh = (uint)(_rdpClient?.Height ?? 0);
-                    // tip: the control default width is 288
-                    if (_rdpClient?.DesktopWidth > nw
-                        || _rdpClient?.DesktopHeight > nh)
+                    if (Volatile.Read(ref _disposed) != 0 || App.ExitingFlag) return;
+                    try
                     {
-                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                        ReSizeRdpToControlSize();
+                        var client = _rdpClient;
+                        if (client == null || client.IsDisposed)
+                        {
+                            _lastLoginTime = DateTime.MinValue;
+                            return;
+                        }
+                        var nw = (uint)Math.Max(0, client.Width);
+                        var nh = (uint)Math.Max(0, client.Height);
+                        // tip: the control default width is 288
+                        if (client.DesktopWidth > nw
+                            || client.DesktopHeight > nh)
+                        {
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
+                            ReSizeRdpToControlSize();
+                        }
+                        else
+                        {
+                            _lastLoginTime = DateTime.MinValue;
+                        }
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        _lastLoginTime = DateTime.MinValue;
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
                     }
-                }
-                finally
-                {
-                    if (DateTime.Now < _lastLoginTime.AddMinutes(1))
+                    finally
                     {
-                        _loginResizeTimer.Start();
+                        if (Volatile.Read(ref _disposed) == 0 && !App.ExitingFlag && DateTime.Now < _lastLoginTime.AddMinutes(1))
+                        {
+                            try { _loginResizeTimer.Start(); } catch (ObjectDisposedException) { }
+                        }
+                        else
+                        {
+                            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
+                        }
                     }
-                    else
-                    {
-                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                    }
-                }
+                });
             };
 
             InitRdp(width, height);
@@ -164,32 +180,48 @@ namespace _1RM.View.Host.ProtocolHosts
 
         ~AxMsRdpClient09Host()
         {
-            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            Dispose();
+            // Never synchronously dispatch to the WPF UI thread from the CLR finalizer thread.
+            GlobalEventHelper.OnScreenResolutionChanged -= OnScreenResolutionChanged;
+            try { _resizeEndTimer?.Dispose(); } catch { }
+            try { _loginResizeTimer?.Dispose(); } catch { }
         }
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            GC.SuppressFinalize(this);
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            _resizeEndTimer?.Dispose();
-            _loginResizeTimer?.Dispose();
+            try { _resizeEndTimer?.Stop(); } catch { }
+            try { _resizeEndTimer?.Dispose(); } catch { }
+            try { _loginResizeTimer?.Stop(); } catch { }
+            try { _loginResizeTimer?.Dispose(); } catch { }
             RdpClientDispose();
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
         }
 
         private void OnScreenResolutionChanged()
         {
-            lock (_rdpClientDisposeLock)
+            if (Volatile.Read(ref _disposed) != 0 || App.ExitingFlag) return;
+            // Access the STA ActiveX control strictly on the UI thread without holding _rdpClientDisposeLock across threads.
+            Execute.OnUIThread(() =>
             {
-                // 全屏模式下客户端机器发生了屏幕分辨率改变，则将RDP还原到窗口模式（仿照 MSTSC 的逻辑）
-                if (_rdpClient?.FullScreen == true)
+                if (Volatile.Read(ref _disposed) != 0) return;
+                lock (_rdpClientDisposeLock)
                 {
-                    Execute.OnUIThread(() =>
+                    try
                     {
-                        _rdpClient.FullScreen = false;
-                    });
+                        // 全屏模式下客户端机器发生了屏幕分辨率改变，则将RDP还原到窗口模式（仿照 MSTSC 的逻辑）
+                        if (_rdpClient is { IsDisposed: false, FullScreen: true })
+                        {
+                            _rdpClient.FullScreen = false;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
+                    }
                 }
-            }
+            });
         }
 
         /// <summary>
@@ -859,6 +891,7 @@ namespace _1RM.View.Host.ProtocolHosts
         private uint _previousHeight = 0;
         private void WindowSizeChanged(object sender, SizeChangedEventArgs e)
         {
+            if (Volatile.Read(ref _disposed) != 0) return;
             if (ParentWindow?.WindowState != WindowState.Minimized
                 && _canAutoResizeByWindowSizeChanged
                 && this._rdpSettings.RdpWindowResizeMode == ERdpWindowResizeMode.AutoResize)
@@ -872,9 +905,14 @@ namespace _1RM.View.Host.ProtocolHosts
                     _previousHeight = (uint)e.NewSize.Height;
                     Execute.OnUIThreadSync(() =>
                     {
-                        _loginResizeTimer.Stop();
-                        _resizeEndTimer.Stop();
-                        _resizeEndTimer.Start();
+                        if (Volatile.Read(ref _disposed) != 0) return;
+                        try
+                        {
+                            _loginResizeTimer.Stop();
+                            _resizeEndTimer.Stop();
+                            _resizeEndTimer.Start();
+                        }
+                        catch (ObjectDisposedException) { }
                     });
                 }
             }
@@ -882,6 +920,7 @@ namespace _1RM.View.Host.ProtocolHosts
 
         private void ResizeEndTimerOnElapsed(object? sender, ElapsedEventArgs e)
         {
+            if (Volatile.Read(ref _disposed) != 0 || App.ExitingFlag) return;
             ReSizeRdpToControlSize();
         }
 
@@ -927,56 +966,73 @@ namespace _1RM.View.Host.ProtocolHosts
 
 
 
-        private static bool _isReSizeRdpToControlSizeRunning = false;
+        private int _isReSizeRdpToControlSizeRunning = 0;
         /// <summary>
         /// set remote resolution to _rdpClient size if is AutoResize
         /// if focus == false, then set size only if new size != old size
         /// </summary>
         private void ReSizeRdpToControlSize()
         {
-            if (!_flagHasConnected
-                || _rdpClient?.FullScreen != false
+            if (Volatile.Read(ref _disposed) != 0
+                || !_flagHasConnected
                 || _rdpSettings.RdpWindowResizeMode != ERdpWindowResizeMode.AutoResize) return;
 
-
-            lock (this)
+            if (Interlocked.CompareExchange(ref _isReSizeRdpToControlSizeRunning, 1, 0) != 0)
             {
-                if (_isReSizeRdpToControlSizeRunning == true)
-                {
-                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-                    return;
-                }
-                _isReSizeRdpToControlSizeRunning = true;
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
+                return;
             }
-
 
             Task.Factory.StartNew(() =>
             {
-                while (true)
+                try
                 {
-                    // Window drag and drop resize only after mouse button release, 当拖动最大化的窗口时，需检测鼠标按键释放后再调整分辨率，详见：https://github.com/1Remote/1Remote/issues/553
-                    var isPressed = false;
-                    Execute.OnUIThreadSync(() => { isPressed = Mouse.LeftButton == MouseButtonState.Pressed; });
-                    if (!isPressed)
-                        break;
+                    while (Volatile.Read(ref _disposed) == 0 && !App.ExitingFlag)
+                    {
+                        // Window drag and drop resize only after mouse button release, 当拖动最大化的窗口时，需检测鼠标按键释放后再调整分辨率，详见：https://github.com/1Remote/1Remote/issues/553
+                        var isPressed = false;
+                        try
+                        {
+                            Execute.OnUIThreadSync(() => { isPressed = Mouse.LeftButton == MouseButtonState.Pressed; });
+                        }
+                        catch
+                        {
+                            return;
+                        }
+                        if (!isPressed)
+                            break;
 #if DEBUG
-                    LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
+                        LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
 #endif
-                    Thread.Sleep(300);
-                }
+                        Thread.Sleep(300);
+                    }
 
-                var nw = (uint)(_rdpClient?.Width ?? 0);
-                var nh = (uint)(_rdpClient?.Height ?? 0);
-                // tip: the control default width is 288
-                if (_rdpClient?.DesktopWidth != nw
-                    || _rdpClient?.DesktopHeight != nh)
-                {
-                    SetRdpResolution(nw, nh, false);
-                }
+                    if (Volatile.Read(ref _disposed) != 0 || App.ExitingFlag) return;
 
-                lock (this)
+                    uint nw = 0;
+                    uint nh = 0;
+                    bool shouldResize = false;
+                    Execute.OnUIThreadSync(() =>
+                    {
+                        if (Volatile.Read(ref _disposed) != 0) return;
+                        var client = _rdpClient;
+                        if (client == null || client.IsDisposed || client.FullScreen) return;
+                        nw = (uint)Math.Max(0, client.Width);
+                        nh = (uint)Math.Max(0, client.Height);
+                        shouldResize = client.DesktopWidth != nw || client.DesktopHeight != nh;
+                    });
+                    if (shouldResize)
+                    {
+                        SetRdpResolution(nw, nh, false);
+                    }
+                }
+                catch (Exception ex)
                 {
-                    _isReSizeRdpToControlSizeRunning = false;
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Warning, ex);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _isReSizeRdpToControlSizeRunning, 0);
                 }
             });
         }
@@ -988,7 +1044,7 @@ namespace _1RM.View.Host.ProtocolHosts
         /// </summary>
         private void SetRdpResolution(uint w, uint h, bool focus = false)
         {
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0 || h <= 0 || Volatile.Read(ref _disposed) != 0 || App.ExitingFlag) return;
 
             lock (_resizeEndLocker)
             {
@@ -999,36 +1055,39 @@ namespace _1RM.View.Host.ProtocolHosts
             var newScaleFactor = _primaryScaleFactor;
             if (this._rdpSettings is { IsScaleFactorFollowSystem: false, ScaleFactorCustomValue: { } })
                 newScaleFactor = this._rdpSettings.ScaleFactorCustomValue ?? _primaryScaleFactor;
-            bool needUpdate = focus
-                         || _rdpClient?.DesktopWidth != w
-                         || _rdpClient?.DesktopHeight != h
-                         || newScaleFactor != _lastScaleFactor;
-            if (newScaleFactor != 100)
-            {
-                // in this case we allow 1pix error
-                needUpdate = focus
-                        || Math.Abs((int)(_rdpClient?.DesktopWidth ?? 0) - (int)w) > 1
-                        || Math.Abs((int)(_rdpClient?.DesktopHeight ?? 0) - (int)h) > 1
-                        || newScaleFactor != _lastScaleFactor;
-            }
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            if (needUpdate)
-                Execute.OnUIThreadSync(() =>
+            Execute.OnUIThreadSync(() =>
+            {
+                if (Volatile.Read(ref _disposed) != 0) return;
+                try
                 {
-                    try
+                    var client = _rdpClient;
+                    if (client == null || client.IsDisposed) return;
+                    bool needUpdate = focus
+                                 || client.DesktopWidth != w
+                                 || client.DesktopHeight != h
+                                 || newScaleFactor != _lastScaleFactor;
+                    if (newScaleFactor != 100)
                     {
-                        _lastScaleFactor = newScaleFactor;
-                        _rdpClient?.UpdateSessionDisplaySettings(w, h, w, h, 0, newScaleFactor, 100);
+                        // in this case we allow 1pix error
+                        needUpdate = focus
+                                || Math.Abs(client.DesktopWidth - (int)w) > 1
+                                || Math.Abs(client.DesktopHeight - (int)h) > 1
+                                || newScaleFactor != _lastScaleFactor;
                     }
-                    catch (COMException)
-                    {
-                        // ignore error code 0x8000FFFF
-                    }
-                    catch (Exception e)
-                    {
-                        LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
-                    }
-                });
+                    if (!needUpdate) return;
+                    _lastScaleFactor = newScaleFactor;
+                    client.UpdateSessionDisplaySettings(w, h, w, h, 0, newScaleFactor, 100);
+                }
+                catch (COMException)
+                {
+                    // ignore error code 0x8000FFFF
+                }
+                catch (Exception e)
+                {
+                    LocalDiagnostics.Record(LocalDiagnostics.Level.Error, e);
+                }
+            });
         }
 
         private System.Drawing.Rectangle GetScreenSizeIfRdpIsFullScreen()

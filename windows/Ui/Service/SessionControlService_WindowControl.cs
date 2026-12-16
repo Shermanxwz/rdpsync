@@ -82,15 +82,14 @@ namespace _1RM.Service
 
         public void MoveSessionToTabWindow(string connectionId)
         {
-            Debug.Assert(_connectionId2Hosts.ContainsKey(connectionId) == true);
-            var host = _connectionId2Hosts[connectionId];
+            if (!_connectionId2Hosts.TryGetValue(connectionId, out var host))
+                return;
             LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            // get tab
-            TabWindowView? tab;
 
-            lock (_dictLock)
+            // Always run window transitions on the UI thread without holding _dictLock across UI calls.
+            Execute.OnUIThreadSync(() =>
             {
-                // remove from old parent
+                TabWindowView tab;
                 if (host.ParentWindow is FullScreenWindowView full)
                 {
                     if (full.IsLoaded == false)
@@ -110,24 +109,25 @@ namespace _1RM.Service
                     full.ShowOrHide(null);
                 }
                 else
+                {
                     tab = this.GetOrCreateTabWindow("", host.ProtocolServer);
-            }
+                }
 
-
-            // assign host to tab
-            if (tab.GetViewModel().Items.All(x => x.Content != host))
-            {
-                // move
-                tab.GetViewModel().AddItem(new TabItemViewModel(host, host.ProtocolServer.DisplayName));
-            }
-            else
-            {
-                // just show
-                tab.GetViewModel().SelectedItem = tab.GetViewModel().Items.First(x => x.Content == host);
-            }
-            tab.Activate();
-            LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
-            PrintCacheCount();
+                // assign host to tab
+                if (tab.GetViewModel().Items.All(x => x.Content != host))
+                {
+                    // move
+                    tab.GetViewModel().AddItem(new TabItemViewModel(host, host.ProtocolServer.DisplayName));
+                }
+                else
+                {
+                    // just show
+                    tab.GetViewModel().SelectedItem = tab.GetViewModel().Items.First(x => x.Content == host);
+                }
+                tab.Activate();
+                LocalDiagnostics.Record(LocalDiagnostics.Level.Debug);
+                PrintCacheCount();
+            });
         }
 
 
@@ -140,56 +140,53 @@ namespace _1RM.Service
         /// <returns></returns>
         private TabWindowView GetOrCreateTabWindow(string assignTabToken, _1RM.Model.Protocol.Base.ProtocolBase device)
         {
-            TabWindowView? ret = null;
+            TabWindowView? ret = TryFindExistingTabWindow(assignTabToken);
+            if (ret != null)
+                return ret;
+
+            // Create and show TabWindowView on the UI thread OUTSIDE _dictLock, and never Thread.Sleep on the UI thread.
+            Execute.OnUIThreadSync(() =>
+            {
+                ret = TryFindExistingTabWindow(assignTabToken);
+                if (ret != null) return;
+                ret = new TabWindowView(device);
+                AddTab(ret);
+                ret.Show();
+                ret.ShowInTaskbar = true;
+                _lastTabToken = ret.Token;
+            });
+            Debug.Assert(ret != null);
+            return ret!;
+        }
+
+        private TabWindowView? TryFindExistingTabWindow(string assignTabToken)
+        {
             lock (_dictLock)
             {
-                // find existed
-                if (_token2TabWindows.ContainsKey(assignTabToken))
+                TabWindowView? candidate = null;
+                if (_token2TabWindows.TryGetValue(assignTabToken, out var assigned))
                 {
-                    ret = _token2TabWindows[assignTabToken];
+                    candidate = assigned;
                 }
                 else if (string.IsNullOrEmpty(assignTabToken))
                 {
-                    if (_token2TabWindows.ContainsKey(_lastTabToken))
+                    if (_token2TabWindows.TryGetValue(_lastTabToken, out var last))
                     {
-                        ret = _token2TabWindows[_lastTabToken];
+                        candidate = last;
                     }
                     else if (_token2TabWindows.IsEmpty == false)
                     {
-                        ret = _token2TabWindows.Last().Value;
+                        candidate = _token2TabWindows.Last().Value;
                     }
                 }
-
-                // create new
-                if (ret == null)
-                {
-                    Execute.OnUIThreadSync(() =>
-                    {
-                        ret = new TabWindowView(device);
-                        AddTab(ret);
-                        ret.Show();
-                        ret.ShowInTaskbar = true;
-                        _lastTabToken = ret.Token;
-
-                        int loopCount = 0;
-                        while (ret.IsLoaded == false)
-                        {
-                            ++loopCount;
-                            Thread.Sleep(100);
-                            if (loopCount > 50)
-                                break;
-                        }
-                    });
-                }
-                Debug.Assert(ret != null);
-                return ret!;
+                return candidate is { IsClosed: false, IsClosing: false } ? candidate : null;
             }
         }
 
         public TabWindowView? GetTabByConnectionId(string connectionId)
         {
             lock (_dictLock)
-                return _token2TabWindows.Values.FirstOrDefault(x => x.GetViewModel().Items.Any(y => y.Content.ConnectionId == connectionId));
+                return _token2TabWindows.Values.FirstOrDefault(x => x.GetViewModel().GetConnectionIdsSnapshot().Contains(connectionId));
         }
     }
 }

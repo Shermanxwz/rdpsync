@@ -290,4 +290,14 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="disconnected_banner_action">Tap to reconnect</string>
     <string name="ssh_disconnected_banner">Connection lost · Tap to reconnect</string>
     <string name="rdp_disconnected_banner">Connection lost · Tap to reconnect</string>
+    <string name="display_area_title">Display area</string>
+    <string name="display_area_normal">Normal (safe area)</string>
+    <string name="display_area_fullscreen">Full screen (edge-to-edge)</string>
+    <string name="display_area_normal_short">Normal</string>
+    <string name="display_area_fullscreen_short">Full screen</string>
+    <string name="display_area_help">Normal stays clear of the status bar, camera cutout, and bottom gesture bar so taskbar and corner buttons remain easy to tap. Full screen fills the entire display. Switches immediately without reconnecting.</string>
+    <string name="display_mode_switch_normal">Switch to normal (safe area)</string>
+    <string name="display_mode_switch_fullscreen">Switch to full screen</string>
+    <string name="scrcpy_hud_display_normal">Normal (safe area)</string>
+    <string name="scrcpy_hud_display_fullscreen">Full screen (edge-to-edge)</string>
 </resources>

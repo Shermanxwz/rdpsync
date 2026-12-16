@@ -1018,19 +1018,23 @@ public sealed class ScrcpySessionController : IDisposable
 
     private void StreamFailed(ScrcpyProtocolSession session, string error, bool videoError = false)
     {
+        ScrcpyCodecTrial.Target? retryHevcTarget = null;
         lock (_gate)
         {
             if (!ReferenceEquals(_protocol, session) || _streamCts?.IsCancellationRequested == true) return;
             if (videoError && _automaticHevc is { } selected)
-            {
-                CodecHistory.Reject(selected, Environment.TickCount64);
-                Disconnect();
-                SetState(ScrcpySessionState.RetryingAvc, null);
-                return;
-            }
-            Disconnect();
-            SetState(ScrcpySessionState.Error, error);
+                retryHevcTarget = selected;
         }
+        // Release _gate before invoking Disconnect / StateChanged callbacks to prevent lock-inversion stalls.
+        if (retryHevcTarget is { } rejected)
+        {
+            CodecHistory.Reject(rejected, Environment.TickCount64);
+            Disconnect();
+            SetState(ScrcpySessionState.RetryingAvc, null);
+            return;
+        }
+        Disconnect();
+        SetState(ScrcpySessionState.Error, error);
     }
 
     private async Task MonitorPlaybackAsync(ScrcpyProtocolSession session, MediaFoundationVideoDecoder? decoder,

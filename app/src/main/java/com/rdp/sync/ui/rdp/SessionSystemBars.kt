@@ -17,7 +17,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /** Session-only immersive ownership; leaving the screen restores its predecessor. */
 @Composable
-internal fun SessionSystemBars(fullscreen: Boolean) {
+internal fun SessionSystemBars(fullscreen: Boolean, darkBackdrop: Boolean = true) {
     val activity = LocalContext.current.activity() ?: return
     val window = activity.window
     val decor = window.decorView
@@ -29,11 +29,14 @@ internal fun SessionSystemBars(fullscreen: Boolean) {
             insets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true)
         val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window.attributes.layoutInDisplayCutoutMode else 0
         OriginalBars(visibility.first, visibility.second,
-            insets?.isVisible(WindowInsetsCompat.Type.captionBar()) ?: false, controller.systemBarsBehavior, cutoutMode)
+            insets?.isVisible(WindowInsetsCompat.Type.captionBar()) ?: false, controller.systemBarsBehavior, cutoutMode,
+            controller.isAppearanceLightStatusBars, controller.isAppearanceLightNavigationBars)
     }
     DisposableEffect(window) {
         onDispose {
             controller.systemBarsBehavior = original.behavior
+            controller.isAppearanceLightStatusBars = original.lightStatusBars
+            controller.isAppearanceLightNavigationBars = original.lightNavigationBars
             if (original.status) controller.show(WindowInsetsCompat.Type.statusBars())
             else controller.hide(WindowInsetsCompat.Type.statusBars())
             if (original.navigation) controller.show(WindowInsetsCompat.Type.navigationBars())
@@ -45,8 +48,13 @@ internal fun SessionSystemBars(fullscreen: Boolean) {
             }
         }
     }
-    DisposableEffect(window, fullscreen) {
+    DisposableEffect(window, fullscreen, darkBackdrop) {
         fun applyMode() {
+            if (darkBackdrop) {
+                // Keep system bar clock/icons crisp light on the dark session canvas even in light OS theme.
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+            }
             if (fullscreen) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     val targetCutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -77,7 +85,15 @@ internal fun SessionSystemBars(fullscreen: Boolean) {
     }
 }
 
-private data class OriginalBars(val status: Boolean, val navigation: Boolean, val caption: Boolean, val behavior: Int, val cutoutMode: Int)
+private data class OriginalBars(
+    val status: Boolean,
+    val navigation: Boolean,
+    val caption: Boolean,
+    val behavior: Int,
+    val cutoutMode: Int,
+    val lightStatusBars: Boolean,
+    val lightNavigationBars: Boolean
+)
 
 private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
