@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: MIT
 """Run the production probe on an emulator, validating actual encoded access units."""
 import base64
-import subprocess
+from hosted_device import adb, await_system
+
+await_system()
 
 jar = "/data/local/tmp/rdpsync-codec-v1.jar"
-subprocess.run(["adb", "push", "codec.jar", jar], check=True)
+adb("push", "codec.jar", jar)
 try:
     command = f"CLASSPATH={jar} app_process / com.rdpsync.probe.CodecProbe 480 800"
     seen = set()
     for flag in (" fixture", ""):
-        rows = subprocess.check_output(["adb", "shell", command + flag], timeout=12, text=True)
+        rows = adb("shell", command + flag, timeout=12)
         for line in rows.splitlines():
             if not line.startswith("RDC1 "):
                 continue
@@ -23,5 +25,9 @@ try:
             print("Sample", parts[1:7], "config and picture lengths", list(map(len, data)))
             seen.add(parts[1])
     assert "avc" in seen, "Missing real MediaCodec output"
+except Exception:
+    print(adb("logcat", "-d", "-t", "160", "-s", "MediaCodec:V", "CCodec:V", "ACodec:V",
+              "CCodecBufferChannel:V", "Codec2Client:V", "AndroidRuntime:E", "*:S")[-5000:])
+    raise
 finally:
-    subprocess.run(["adb", "shell", "rm", "-f", jar], check=True)
+    adb("shell", "rm", "-f", jar)

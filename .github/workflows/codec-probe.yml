@@ -5,6 +5,7 @@ on:
       - '.github/workflows/codec-probe.yml'
       - 'scripts/scrcpy-live/CodecProbe.java'
       - 'scripts/scrcpy-live/codec_probe.py'
+      - 'scripts/fixtures/phone-input/hosted_device.py'
       - 'scripts/fixtures/phone-input/codec_probe.py'
       - 'scripts/fixtures/phone-input/codec_vectors.py'
   workflow_dispatch:

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Actual Android input window and actual server, on a disposable hosted emulator."""
-import os
 import re
 import socket
 import struct
@@ -12,48 +11,12 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true":
-    raise SystemExit("Only run this fixture on the disposable GitHub emulator")
+from hosted_device import adb, await_system, shell
 
 
 adaptive = "--adaptive" in sys.argv
 server_file = "rdpsync-video-5.1-v1.jar" if adaptive else "server.jar"
 scid = "05486157" if adaptive else "05486156"
-
-
-def adb(*args):
-    return subprocess.check_output(["adb", "-e", *args], text=True, timeout=20).strip()
-
-
-def shell(*args):
-    return adb("shell", *args)
-
-
-def await_system():
-    # sys.boot_completed can precede the first unlocked user and package scan.
-    # Only repeat read-only readiness probes. Never repeat a failed exercise.
-    deadline = time.monotonic() + 120
-    stable_pid = None
-    stable_since = None
-    while time.monotonic() < deadline:
-        try:
-            pid = shell("pidof", "system_server")
-            if (pid.isdecimal() and shell("getprop", "sys.boot_completed") == "1" and
-                    "RUNNING_UNLOCKED" in shell("dumpsys", "user") and
-                    shell("pm", "path", "android").startswith("package:") and
-                    "/" in shell("settings", "get", "secure", "default_input_method") and
-                    "Physical size:" in shell("wm", "size")):
-                if pid != stable_pid:
-                    stable_since = time.monotonic()
-                    stable_pid = pid
-                elif time.monotonic() - stable_since >= 10:
-                    return
-            else:
-                stable_pid = None
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            stable_pid = None
-        time.sleep(1)
-    raise TimeoutError("Package, user, IME and window services did not stabilize")
 
 
 def signals():
@@ -76,16 +39,17 @@ def foreground():
 
 def expect(check, label, timeout=6):
     until = time.monotonic() + timeout
+    lines = []
     while time.monotonic() < until:
         lines = signals()
         if check(lines):
             print("PASS", label, flush=True)
-            return
+            return lines
         time.sleep(0.09)
     print(foreground())
     print([line.strip() for line in shell("dumpsys", "input_method").splitlines()
            if "mInputShown=" in line or "mCurMethodId=" in line or "mCurFocusedWindow=" in line][:6])
-    raise AssertionError(f"{label}: {signals()[-20:]}")
+    raise AssertionError(f"{label}: last in-window sample {lines[-20:]}")
 
 
 def connect(port):
@@ -196,7 +160,12 @@ def scroll_and_read(link, size, frame, dimensions):
     # Match the pause-and-scroll trace used by both runtime monitor suites.
     # Require actual content movement and new video for every full gesture.
     w, h = size
-    initial = signals().count("scrolled")
+    # Identical log entries can be coalesced by Android. Read only the most
+    # recent numbered displacement instead of counting repeated strings.
+    def position(lines):
+        return next((s for s in reversed(lines) if s.startswith("scroll=")), "")
+
+    assert not position(signals()), "Unexpected gesture before playback"
     formats = len(dimensions)
     for turn in range(4):
         frame.clear()
@@ -208,7 +177,8 @@ def scroll_and_read(link, size, frame, dimensions):
                                      w, h, 0 if action == 1 else 65535, 0, 0))
             if step < 30:
                 time.sleep(max(0, start + (step + 1) / 30 - time.monotonic()))
-        expect(lambda s: s.count("scrolled") == initial + turn + 1, f"article swipe {turn + 1}")
+        receipt = expect(lambda s: position(s).startswith(f"scroll={turn + 1} "), f"article swipe {turn + 1}")
+        print(position(receipt), flush=True)
         assert frame.wait(3) and not stopped.is_set(), "Video stalled while scrolling"
         assert len(dimensions) == formats, "Unexpected format reset during a swipe"
         time.sleep(max(0, start + 4 - time.monotonic()))
