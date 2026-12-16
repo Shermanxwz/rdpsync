@@ -182,6 +182,7 @@ def verify_xml(out, layout):
     assert sorted(phone_checks) == ['customQualityStaysOnDetailsAndKeepsExactRates',
                                     'keyboardKeepsVideoSizeAndPansOnlyCoveredTarget',
                                     'missingDeviceKeepsDetailsEditorAndSessionNavigable',
+                                    'pairedDecoderSamplesAndSoftwareExclusion',
                                     'realH264DragTapRefreshAndRotate',
                                     'sshDetailToLiveSessionSurvivesVideoPause'], phone_checks
     (out / 'verified-remote-phone.json').write_text(json.dumps({'methods': phone_checks, 'layout': layout}, indent=2))
