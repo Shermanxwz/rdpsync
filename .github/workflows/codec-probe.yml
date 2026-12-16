@@ -41,3 +41,21 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -no-snapshot -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
           script: python3 scripts/fixtures/phone-input/codec_probe.py
+  test-vectors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Generate test-only decoder fixtures
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python3 scripts/fixtures/phone-input/codec_vectors.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: codec-vectors
+          path: codec-vectors.txt
+          if-no-files-found: error
+          retention-days: 7

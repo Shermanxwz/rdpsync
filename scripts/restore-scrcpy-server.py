@@ -19,6 +19,10 @@ VIDEO_NAME = "rdpsync-video-5.1-v1.jar"
 VIDEO_SHA256 = "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3"
 VIDEO_SIZE = 221228
 
+PROBE_NAME = "rdpsync-codec-v1.jar"
+PROBE_SIZE = 5272
+PROBE_SHA256 = "c39398f787aed76b08a4ad6ca3dc3b21121464d5bc1c42309c70c189d438022f"
+
 DEFAULT_OUTPUT = Path("app/build/generated/scrcpy-assets/scrcpy/scrcpy-server.jar")
 USER_AGENT = "RdpSync-Build/1.6.0 (+https://github.com/Shermanxwz/rdpsync)"
 
@@ -81,10 +85,23 @@ def restore_video(directory: Path) -> Path:
     return path
 
 
+def restore_probe(directory: Path) -> Path:
+    path = directory / PROBE_NAME
+    if path.is_file() and path.stat().st_size == PROBE_SIZE and sha256_bytes(path.read_bytes()) == PROBE_SHA256:
+        return path
+    data = runpy.run_path(str(Path(__file__).parent / "scrcpy-live" / "codec_probe.py"))["build"]()
+    if len(data) != PROBE_SIZE or sha256_bytes(data) != PROBE_SHA256:
+        raise SystemExit(f"Unexpected SDK probe: {len(data)} bytes, sha256={sha256_bytes(data)}")
+    directory.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, data)
+    return path
+
+
 def main(argv: list[str]) -> int:
     target = Path(argv[1]) if len(argv) > 1 else DEFAULT_OUTPUT
     restore(target)
     restore_video(target.parent)
+    restore_probe(target.parent)
     return 0
 
 

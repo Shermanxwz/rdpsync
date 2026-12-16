@@ -155,6 +155,7 @@ val restoreScrcpyServer by tasks.registering(Exec::class) {
     inputs.file(scriptFile)
     inputs.dir(rootProject.file("scripts/scrcpy-live"))
     outputs.file(outputFile)
+    outputs.file(layout.buildDirectory.file("generated/scrcpy-assets/scrcpy/rdpsync-codec-v1.jar"))
     outputs.file(layout.buildDirectory.file("generated/scrcpy-assets/scrcpy/rdpsync-video-5.1-v1.jar"))
     workingDir = rootProject.projectDir
     val pythonCmd = if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3"

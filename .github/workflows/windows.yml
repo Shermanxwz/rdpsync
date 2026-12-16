@@ -100,7 +100,7 @@ jobs:
             -o "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
           Get-ChildItem "$env:RUNNER_TEMP\publish\RdpSync-win-x64"
           $scrcpyDir = Join-Path "$env:RUNNER_TEMP\publish\RdpSync-win-x64" "scrcpy"
-          foreach ($f in @("scrcpy-server.jar", "rdpsync-video-5.1-v1.jar", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "LICENSE")) {
+          foreach ($f in @("scrcpy-server.jar", "rdpsync-video-5.1-v1.jar", "rdpsync-codec-v1.jar", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "LICENSE")) {
             $fp = Join-Path $scrcpyDir $f
             if (-not (Test-Path -LiteralPath $fp -PathType Leaf)) {
               throw "Missing required scrcpy asset in publish directory: $fp"
@@ -115,6 +115,8 @@ jobs:
           }
           $videoHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "rdpsync-video-5.1-v1.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($videoHash -ne "85edc0315270b7210769a81aa8306a33067492044401a347357497c29fb591f3") { throw "Invalid live video server: $videoHash" }
+          $probeHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "rdpsync-codec-v1.jar") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($probeHash -ne "c39398f787aed76b08a4ad6ca3dc3b21121464d5bc1c42309c70c189d438022f") { throw "Invalid SDK codec probe: $probeHash" }
           $adbHash = (Get-FileHash -LiteralPath (Join-Path $scrcpyDir "adb.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($adbHash -ne "850de62ff164027a78f23f4ff3e38b1c0b697d84b3271e72f27c345aac02bb5a") {
             throw "Published adb.exe SHA-256 mismatch: $adbHash"

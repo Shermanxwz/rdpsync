@@ -55,6 +55,7 @@ ADB_ARCHIVE_FILES: dict[str, tuple[str, int, str]] = {
 
 EXPECTED_FILES: dict[str, tuple[int, str]] = {
     "scrcpy-server.jar": (SERVER_SIZE, SERVER_SHA256),
+    SERVERS["PROBE_NAME"]: (SERVERS["PROBE_SIZE"], SERVERS["PROBE_SHA256"]),
     SERVERS["VIDEO_NAME"]: (SERVERS["VIDEO_SIZE"], SERVERS["VIDEO_SHA256"]),
     "LICENSE": (LICENSE_SIZE, LICENSE_SHA256),
     **{name: (size, digest) for name, (_, size, digest) in ADB_ARCHIVE_FILES.items()},
@@ -118,6 +119,7 @@ def atomic_write(path: Path, data: bytes) -> None:
 
 
 def restore(target_dir: Path = TARGET) -> Path:
+    SERVERS["restore_probe"](target_dir)
     SERVERS["restore_video"](target_dir)
     if all_verified(target_dir):
         print(f"scrcpy v{SCRCPY_VERSION} Windows assets already verified at {target_dir}")

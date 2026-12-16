@@ -18,6 +18,11 @@ object ScrcpyServerOptions {
 
     internal data class ServerAsset(val assetPath: String, val remotePath: String, val sha256: String, val size: Long)
 
+    internal val codecProbe = ServerAsset(
+        "scrcpy/rdpsync-codec-v1.jar", "/data/local/tmp/rdpsync-codec-v1.jar",
+        "c39398f787aed76b08a4ad6ca3dc3b21121464d5bc1c42309c70c189d438022f", 5272L,
+    )
+
     private val stock = ServerAsset(ASSET_PATH, REMOTE_SERVER_PATH, SERVER_SHA256, SERVER_SIZE)
     private val adaptive = ServerAsset(
         "scrcpy/rdpsync-video-5.1-v1.jar", "/data/local/tmp/rdpsync-video-5.1-v1.jar",
