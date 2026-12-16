@@ -451,7 +451,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                 maxBatchBytes = minOf(ScrcpyControlDispatcher.MAX_BATCH_BYTES, client.peerMaxData),
                 moveMinIntervalMs = ScrcpyControlDispatcher.DEFAULT_MOVE_MIN_INTERVAL_MS,
                 externalRttProvider = { session.controlStream?.ewmaWriteRttMs ?: -1L },
-                onError = { failStream(session, it.message ?: "Control channel closed") },
+                onError = { controlClosed(session, it) },
             )
         }
 
@@ -698,6 +698,12 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
         }
     }
 
+    private fun controlClosed(session: ScrcpyProtocolSession, cause: Throwable) {
+        // A failed encoder closes all sockets. The first EOF can be on control,
+        // before the video thread has reported a single frame.
+        failStream(session, cause.message ?: "Control channel closed", videoError = lastFrameRenderedMs.get() == 0L)
+    }
+
     private fun failStream(session: ScrcpyProtocolSession, reason: String, videoError: Boolean = false) {
         if (closed.get() || protocolSession !== session) return
         scope.launch(Dispatchers.Main) {
@@ -816,7 +822,7 @@ class ScrcpySessionController(private val appContext: Context) : Closeable {
                             }
                         }
                     }
-                }.onFailure { if (isActive) failStream(session, it.message ?: "Control channel closed") }
+                }.onFailure { if (isActive) controlClosed(session, it) }
             }
         }
 

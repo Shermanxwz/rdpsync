@@ -67,25 +67,37 @@ internal object ScrcpyCodecSampler {
             }
             if (submit(clip.config, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG) < 0) return null
             val times = IntArray(clip.frames.size - 2)
+            val starts = LongArray(clip.frames.size)
+            var outputs = 0
             val info = MediaCodec.BufferInfo()
+            // Feed the next sample when the decoder needs additional input.
+            // Charge each frame from its own enqueue, including any buffering.
             for ((i, frame) in clip.frames.withIndex()) {
                 if (!idle()) return null
-                val pts = (i + 1) * 16_667L
-                val start = submit(frame, pts, if (i == 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                if (start < 0) return null
-                while (true) {
-                    if (System.nanoTime() - start > 150_000_000) return null
-                    val slot = codec.dequeueOutputBuffer(info, 100_000)
-                    if (slot == MediaCodec.INFO_TRY_AGAIN_LATER) return null
+                val last = i == clip.frames.lastIndex
+                val flags = when {
+                    i == 0 -> MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    last -> MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                    else -> 0
+                }
+                starts[i] = submit(frame, (i + 1) * 16_667L, flags)
+                if (starts[i] < 0) return null
+                val deadline = starts[i] + if (last) 500_000_000L else 16_667_000L
+                while (outputs <= i) {
+                    if (!idle()) return null
+                    val remaining = (deadline - System.nanoTime()) / 1000
+                    if (remaining <= 0) break
+                    val slot = codec.dequeueOutputBuffer(info, minOf(remaining, 100_000L))
                     if (slot < 0) continue
-                    val us = ((System.nanoTime() - start) / 1000).toInt().coerceAtLeast(1)
+                    val us = ((System.nanoTime() - starts[outputs]) / 1000).toInt().coerceAtLeast(1)
                     codec.releaseOutputBuffer(slot, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) continue
-                    if (info.presentationTimeUs != pts || info.size == 0) return null
-                    if (i >= 2) times[i - 2] = us
-                    break
+                    if (info.presentationTimeUs != (outputs + 1) * 16_667L || info.size == 0) return null
+                    if (outputs >= 2) times[outputs - 2] = us
+                    outputs++
                 }
             }
+            if (outputs != clip.frames.size) return null
             times.sort()
             return Timing(times[times.size / 2], times.last())
         } finally {

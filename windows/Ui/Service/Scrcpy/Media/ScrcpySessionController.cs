@@ -357,7 +357,7 @@ public sealed class ScrcpySessionController : IDisposable
                 peerMaxData,
                 ScrcpyControlDispatcher.DefaultMoveMinIntervalMs,
                 rttProvider);
-            _controlDispatcher.DispatchError += ex => StreamFailed(session, ex.Message);
+            _controlDispatcher.DispatchError += ex => ControlClosed(session, ex);
             // Never register a keyboard in standard mode, even if the phone supports UHID.
             if (profile.VideoSource == ScrcpyVideoSource.Display && profile.InputMode == ScrcpyInputMode.Uhid && UhidAvailable)
                 _hardwareKeys = new ScrcpyHardwareKeyboard(_controlDispatcher.EnqueueControl);
@@ -1010,6 +1010,12 @@ public sealed class ScrcpySessionController : IDisposable
         });
     }
 
+    private void ControlClosed(ScrcpyProtocolSession session, Exception cause)
+    {
+        // The control socket can see EOF first if the encoder dies before the first picture.
+        StreamFailed(session, cause.Message, videoError: Interlocked.Read(ref _lastPicture) == 0);
+    }
+
     private void StreamFailed(ScrcpyProtocolSession session, string error, bool videoError = false)
     {
         lock (_gate)
@@ -1142,7 +1148,7 @@ public sealed class ScrcpySessionController : IDisposable
                     RemoteClipboardReceived?.Invoke(clip.Text);
             }
         }
-        catch (Exception ex) { if (!ct.IsCancellationRequested) StreamFailed(session, ex.Message); }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) ControlClosed(session, ex); }
     }
 
     private AdbSyncClient EnsureSyncClient() =>

@@ -6,6 +6,7 @@ on:
       - 'scripts/scrcpy-live/CodecProbe.java'
       - 'scripts/scrcpy-live/codec_probe.py'
       - 'scripts/fixtures/phone-input/codec_probe.py'
+      - 'scripts/fixtures/phone-input/codec_vectors.py'
   workflow_dispatch:
 permissions:
   contents: read
