@@ -210,8 +210,11 @@ namespace _1RM.View
             }
         }
 
-        public bool IsReorderMode => (ActiveServerViewModel as ServerListPageViewModel)?.IsReorderMode == true;
-        public bool CanReorder => CurrentView != EnumServerViewStatus.Tree && (IoC.TryGet<ServerListPageViewModel>()?.CanReorder == true);
+        private bool _sshReorderMode;
+        public bool IsReorderMode => IsFilterSsh ? _sshReorderMode :
+            ShowRdpSection && (ActiveServerViewModel as ServerListPageViewModel)?.IsReorderMode == true;
+        public bool CanReorder => IsFilterSsh ? !IsWebDavSyncing && FilteredSshHosts.Count >= 2 :
+            ShowRdpSection && CurrentView != EnumServerViewStatus.Tree && (IoC.TryGet<ServerListPageViewModel>()?.CanReorder == true);
         public string ReorderButtonText => IsReorderMode ? "✓ 完成" : "⇅ 排序";
         public string ServerCountBadgeText => $"{(IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count) + SshHostCount + ScrcpyDeviceCount} 台设备";
         public bool IsDarkTheme => IoC.TryGet<ThemeService>()?.IsDarkTheme ?? true;
@@ -254,6 +257,10 @@ namespace _1RM.View
                     RaisePropertyChanged(nameof(ShowSshEmptyState));
                     RaisePropertyChanged(nameof(ShowScrcpySection));
                     RaisePropertyChanged(nameof(ShowScrcpyEmptyState));
+                    _sshReorderMode = false;
+                    if (ActiveServerViewModel is ServerListPageViewModel { IsReorderMode: true } list)
+                        list.IsReorderMode = false;
+                    NotifyReorderControls();
                     ActiveServerViewModel?.CalcServerVisibleAndRefresh(true);
                 }
             }
@@ -367,6 +374,8 @@ namespace _1RM.View
                 RaisePropertyChanged(nameof(ShowSshEmptyState));
                 RaisePropertyChanged(nameof(ServerCountBadgeText));
                 RaisePropertyChanged(nameof(RdpFilterLabel));
+                if (FilteredSshHosts.Count < 2) _sshReorderMode = false;
+                NotifyReorderControls();
             });
         }
 
@@ -412,11 +421,17 @@ namespace _1RM.View
             });
         }
 
-        public void NotifyReorderStateChanged()
+        private void NotifyReorderControls()
         {
             RaisePropertyChanged(nameof(IsReorderMode));
             RaisePropertyChanged(nameof(CanReorder));
             RaisePropertyChanged(nameof(ReorderButtonText));
+            if (IsFilterSsh) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+
+        public void NotifyReorderStateChanged()
+        {
+            NotifyReorderControls();
             RaisePropertyChanged(nameof(ServerCountBadgeText));
             RaisePropertyChanged(nameof(RdpFilterLabel));
             RebuildExtraProtocolTabs();
@@ -439,6 +454,8 @@ namespace _1RM.View
             {
                 if (SetAndNotifyIfChanged(ref _isWebDavSyncing, value))
                 {
+                    if (value) _sshReorderMode = false;
+                    NotifyReorderControls();
                     RaisePropertyChanged(nameof(WebDavSyncButtonText));
                 }
             }
@@ -1572,6 +1589,13 @@ namespace _1RM.View
         private RelayCommand? _cmdToggleReorderMode;
         public RelayCommand CmdToggleReorderMode => _cmdToggleReorderMode ??= new RelayCommand(_ =>
         {
+            if (IsFilterSsh)
+            {
+                _sshReorderMode = CanReorder && !_sshReorderMode;
+                NotifyReorderControls();
+                return;
+            }
+            if (!ShowRdpSection) return;
             if (CurrentView == EnumServerViewStatus.Tree)
                 CurrentView = EnumServerViewStatus.Card;
             var listVm = IoC.TryGet<ServerListPageViewModel>();
@@ -1581,6 +1605,58 @@ namespace _1RM.View
                 NotifyReorderStateChanged();
             }
         });
+
+        private RelayCommand? _cmdPinSshTop, _cmdMoveSshPrev, _cmdMoveSshNext;
+        public RelayCommand CmdPinSshTop => _cmdPinSshTop ??= SshMoveCommand(_ => 0);
+        public RelayCommand CmdMoveSshPrev => _cmdMoveSshPrev ??= SshMoveCommand(i => i - 1);
+        public RelayCommand CmdMoveSshNext => _cmdMoveSshNext ??= SshMoveCommand(i => i + 1);
+
+        private RelayCommand SshMoveCommand(Func<int, int> destination)
+        {
+            bool CanMove(object? value)
+            {
+                if (!_sshReorderMode || !IsFilterSsh || value is not SshHostCardItem item) return false;
+                int from = FilteredSshHosts.IndexOf(item);
+                int to = destination(from);
+                return from >= 0 && to != from && to >= 0 && to < FilteredSshHosts.Count;
+            }
+
+            return new RelayCommand(value =>
+            {
+                int from = FilteredSshHosts.IndexOf((SshHostCardItem)value!);
+                MoveSshHost(from, destination(from));
+            }, CanMove);
+        }
+
+        internal void DropSshHost(SshHostCardItem source, SshHostCardItem target, bool afterHalf)
+        {
+            int from = FilteredSshHosts.IndexOf(source);
+            MoveSshHost(from, CardOrder.DropIndex(from, FilteredSshHosts.IndexOf(target), afterHalf));
+        }
+
+        private void MoveSshHost(int from, int to)
+        {
+            if (!IsFilterSsh || !_sshReorderMode || !CanReorder) return;
+            try
+            {
+                var next = SshProfileOrder.MoveVisible(_allSshHosts,
+                    FilteredSshHosts.Select(item => item.Profile.Id), from, to);
+                if (next == null) return;
+                // Compare the displayed snapshot under the catalog lock. Never overwrite a concurrent edit.
+                SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).ReplaceLocalMetadata(next, _allSshHosts);
+                _allSshHosts = next;
+                ApplySshFilter();
+            }
+            catch (SshProfileMergeConflict)
+            {
+                RefreshSshHosts();
+                ShowSyncBanner("SSH 主机列表已有更新，已重新加载，请重新排序。", isError: true);
+            }
+            catch (Exception ex)
+            {
+                ShowSyncBanner($"无法保存 SSH 顺序，请稍后重试。{FormatSyncErrorMessage(ex)}", isError: true);
+            }
+        }
 
         private RelayCommand? _cmdToggleTheme;
         public RelayCommand CmdToggleTheme => _cmdToggleTheme ??= new RelayCommand(_ =>

@@ -275,32 +275,14 @@ namespace _1RM.View.ServerView
                         .ToList();
                     int removedIdx = items.IndexOf(toBeMovedProtocol);
                     int targetIdx = items.IndexOf(target);
-                    bool isNextDoor = Math.Abs(removedIdx - targetIdx) == 1;
-
-                    int append = 0;
-                    if (isNextDoor && removedIdx < targetIdx)
+                    if (removedIdx >= 0 && targetIdx >= 0 && removedIdx != targetIdx)
                     {
-                        append = 1;
-                    }
-                    else if (!isNextDoor)
-                    {
-                        // 2D Card Grid uses horizontal X split; 1D List uses vertical Y split
                         var pos = e.GetPosition(targetListBoxItem);
                         bool afterHalf = pageVm.CurrentViewInListPage == EnumServerViewStatus.Card
                             ? pos.X > targetListBoxItem.ActualWidth / 2.0
                             : pos.Y > targetListBoxItem.ActualHeight / 2.0;
-                        if (afterHalf) append = 1;
-                    }
-
-                    if (removedIdx >= 0 && targetIdx >= 0 && removedIdx != targetIdx)
-                    {
                         items.RemoveAt(removedIdx);
-                        targetIdx = items.IndexOf(target) + append;
-                        if (targetIdx >= items.Count)
-                            items.Add(toBeMovedProtocol);
-                        else
-                            items.Insert(Math.Max(0, targetIdx), toBeMovedProtocol);
-
+                        items.Insert(CardOrder.DropIndex(removedIdx, targetIdx, afterHalf), toBeMovedProtocol);
                         pageVm.CommitCustomOrder(items);
                     }
                 }

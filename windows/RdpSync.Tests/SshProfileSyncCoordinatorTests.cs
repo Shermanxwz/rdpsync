@@ -24,6 +24,32 @@ public sealed class SshProfileSyncCoordinatorTests
         new(id, name, "ssh.example.invalid", 22, "ssh-user", "", Array.Empty<string>(), "", "", 0);
 
     [TestMethod]
+    public async Task HomeReorderSurvivesReopenAndWebDavMergeWithoutOverwritingNewerEdits()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        var original = new[] { Row(Id1, "first"), Row(Id2, "second") with { SortOrder = 1 } };
+        using var server = new FakeDav((request, _) => request.Method == HttpMethod.Put
+            ? new HttpResponseMessage(HttpStatusCode.NoContent) : Document("\"v1\"", original));
+        using var http = new HttpClient(server);
+        try
+        {
+            var sync = SshProfileSyncCoordinator.ForLocalSync(
+                new SshProfileDav(Dav, "fixture", "fixture-password", http), dir.FullName);
+            await sync.ReconcileAsync(mode: SshSyncMode.Download);
+            var store = SshProfileSyncCoordinator.LocalOnly(dir.FullName);
+            var before = store.ReadLocalMetadata();
+            var next = SshProfileOrder.MoveVisible(before, before.Select(r => r.Id), 1, 0)!;
+            store.ReplaceLocalMetadata(next, before);
+            Assert.AreEqual(Id2, SshProfileSyncCoordinator.LocalOnly(dir.FullName).ReadLocalMetadata()[0].Id);
+            Assert.ThrowsException<SshProfileMergeConflict>(() => store.ReplaceLocalMetadata(before, before));
+            await sync.ReconcileAsync();
+            CollectionAssert.AreEqual(new[] { Id2, Id1 }, server.LastUploaded!.Select(r => r.Id).ToArray());
+            Assert.AreEqual(new Req(HttpMethod.Put, "\"v1\"", ""), server.Requests.Last());
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task DirectSyncFromLocalDoesNotRequireAnImportAndScopesTheAncestor()
     {
         var dir = Directory.CreateTempSubdirectory();

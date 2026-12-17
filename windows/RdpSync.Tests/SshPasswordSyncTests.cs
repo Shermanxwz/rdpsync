@@ -117,6 +117,32 @@ public sealed class SshPasswordSyncTests
     }
 
     [TestMethod]
+    public async Task ReorderingHostsKeepsPasswordsBoundToIdsAcrossWebDav()
+    {
+        using var server = new SshPasswordDavFixture();
+        using var client = new HttpClient(server);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = SshPasswordDavFixture.Open(dir, client);
+            var a = Row();
+            var b = Row() with { SortOrder = 1 };
+            var keyA = Guid.NewGuid().ToString();
+            var keyB = Guid.NewGuid().ToString();
+            store.ReplaceLocalMetadata(new[] { a }, passwordId: a.Id, newPassword: keyA);
+            store.ReplaceLocalMetadata(new[] { a, b }, passwordId: b.Id, newPassword: keyB);
+            var rows = store.ReadLocalMetadata();
+            var moved = SshProfileOrder.MoveVisible(rows, rows.Select(x => x.Id), 0, 1)!;
+            store.ReplaceLocalMetadata(moved, rows);
+            await store.SyncPasswordsAsync(SshSyncMode.Upload, moved);
+            var wire = SshDeviceDocument.Decode(server.Data!);
+            CollectionAssert.AreEqual(new[] { b.Id, a.Id }, wire.Profiles.Select(x => x.Id).ToArray());
+            Assert.IsTrue(wire.Passwords[a.Id] == keyA && wire.Passwords[b.Id] == keyB);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [TestMethod]
     public async Task ReusingADeletedHostIdCannotReadOrWriteAPassword()
     {
         using var server = new SshPasswordDavFixture();
