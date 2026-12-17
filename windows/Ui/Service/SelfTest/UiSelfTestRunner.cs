@@ -9,6 +9,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using Button = System.Windows.Controls.Button;
+using Border = System.Windows.Controls.Border;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -453,6 +455,10 @@ namespace _1RM.Service.SelfTest
                 await WaitUiSettledAsync(400);
                 Ensure(mvm.FilteredSshHosts.Count == 3, $"Expected 3 SSH cards, got {mvm.FilteredSshHosts.Count}");
                 CaptureWindowPng(mainWin, Path.Combine(fullReportDir, "10-home-ssh-cards-dark.png"));
+
+                report["stage"] = "ssh-home-reorder";
+                steps.Add(await VerifySshOrderAsync(mainWin, listVm, seededSsh, fullReportDir));
+                report["stage"] = "wave2b-ui-acceptance";
 
                 mvm.CmdToggleTheme.Execute();
                 await WaitUiSettledAsync(400);
@@ -935,6 +941,115 @@ namespace _1RM.Service.SelfTest
                 File.WriteAllText(Path.Combine(fullReportDir, "ui-acceptance-report.json"), report.ToString(Formatting.Indented), Encoding.UTF8);
                 App.Close(2);
             }
+        }
+
+        private static async Task<JObject> VerifySshOrderAsync(MainWindowView window, ServerListPageViewModel rdp,
+            SshProfileWire[] seed, string reportDir)
+        {
+            var vm = window.Vm;
+            var cards = vm.FilteredSshHosts;
+            var rdpOrder = rdp.GetOrderedRealServers().Select(r => r.Id).ToArray();
+            Button ActionButton(int index, RelayCommand command) => Visuals.FindVisualChilds<Button>(window.SshCards)
+                .Single(b => b.IsVisible && b.Command == command && b.CommandParameter == cards[index]);
+            async Task Click(Button button)
+            {
+                Ensure(button.IsVisible && button.IsEnabled, "SSH order button missing or disabled.");
+                var peer = new System.Windows.Automation.Peers.ButtonAutomationPeer(button);
+                ((System.Windows.Automation.Provider.IInvokeProvider)peer).Invoke();
+                await WaitUiSettledAsync(150);
+            }
+            void CheckOrder(params int[] expected)
+            {
+                var ids = expected.Select(i => seed[i].Id).ToArray();
+                var saved = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).ReadLocalMetadata();
+                Ensure(saved.Select(row => row.Id).SequenceEqual(ids), "SSH order did not persist.");
+                Ensure(cards.Select(card => card.Profile.Id).SequenceEqual(ids), "SSH card order differs from disk.");
+            }
+            await Click(window.BtnToggleReorder);
+            Ensure(vm.IsReorderMode && window.ReorderBanner.IsVisible && !rdp.IsReorderMode,
+                "SSH sorting must work without enabling RDP sorting.");
+            Ensure(!ActionButton(0, vm.CmdMoveSshPrev).IsEnabled && !ActionButton(2, vm.CmdMoveSshNext).IsEnabled,
+                "SSH boundary moves must be disabled.");
+            Ensure(!Visuals.FindVisualChilds<Button>(window.SshCards).Any(b => b.IsVisible &&
+                (b.Command == vm.CmdOpenSshTerminal || b.Command == vm.CmdDeleteSshHost)),
+                "SSH actions must be hidden while sorting.");
+            CaptureWindowPng(window, Path.Combine(reportDir, "10a-ssh-reorder-dark.png"));
+            await Click(ActionButton(2, vm.CmdPinSshTop));
+            CheckOrder(2, 0, 1);
+            await Click(ActionButton(0, vm.CmdMoveSshNext));
+            CheckOrder(0, 2, 1);
+            await Click(ActionButton(1, vm.CmdMoveSshPrev));
+            CheckOrder(2, 0, 1);
+
+            Border Card(int i) => Visuals.FindVisualChilds<Border>(window.SshCards)
+                .Single(b => b.Name == "SshCard" && b.DataContext == cards[i]);
+            Ensure(Card(0).AllowDrop && Card(1).AllowDrop, "SSH cards do not accept drops.");
+            bool nativeDrag = await TrySshPointerDragAsync(window, Card(0), Card(1));
+            if (!nativeDrag) vm.DropSshHost(cards[0], cards[1], false);
+            await WaitUiSettledAsync(150);
+            CheckOrder(0, 2, 1);
+            vm.MainFilterString = "10.20.";
+            await WaitUiSettledAsync(350);
+            Ensure(cards.Count == 2, "SSH search must show only two fixture hosts.");
+            await Click(ActionButton(1, vm.CmdPinSshTop));
+            await Click(window.BtnFinishReorder);
+            vm.MainFilterString = "";
+            await WaitUiSettledAsync(350);
+            vm.RefreshSshHosts();
+            await WaitUiSettledAsync(100);
+            CheckOrder(1, 2, 0);
+            Ensure(!vm.IsReorderMode && !Card(0).AllowDrop && ActionButton(0, vm.CmdOpenSshTerminal).IsEnabled,
+                "Finish must restore SSH actions.");
+            await Click(window.BtnToggleReorder);
+            vm.SelectedProtocolTab = "RDP";
+            Ensure(!vm.IsReorderMode && rdp.GetOrderedRealServers().Select(r => r.Id).SequenceEqual(rdpOrder),
+                "SSH sorting changed the RDP list.");
+            vm.SelectedProtocolTab = "SSH";
+            Ensure(!vm.IsReorderMode, "Switching tabs must finish sorting.");
+            var store = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
+            store.ReplaceLocalMetadata(seed, store.ReadLocalMetadata());
+            vm.RefreshSshHosts();
+            return new JObject { ["step"] = "10a-ssh-reorder", ["ok"] = true,
+                ["pointerDrag"] = nativeDrag ? "moved" : "drop-handler-only", ["filteredPin"] = true };
+        }
+
+        private static async Task<bool> TrySshPointerDragAsync(Window window, Border source, Border target)
+        {
+            if (!Environment.UserInteractive || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
+                return false;
+            static System.Drawing.Point Center(Border card)
+            {
+                var point = card.PointToScreen(new Point(card.ActualWidth / 2, card.ActualHeight / 2));
+                return new System.Drawing.Point((int)point.X, (int)point.Y);
+            }
+            var start = Center(source);
+            var end = Center(target);
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var previous = System.Windows.Forms.Cursor.Position;
+            if (WindowFromPoint(start) != handle || WindowFromPoint(end) != handle) return false;
+            try
+            {
+                System.Windows.Forms.Cursor.Position = start;
+                await WaitUiSettledAsync(100);
+                if (System.Windows.Forms.Cursor.Position != start || WindowFromPoint(start) != handle) return false;
+                await Task.Run(() =>
+                {
+                    mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+                    try
+                    {
+                        for (int i = 1; i <= 12; ++i)
+                        {
+                            Thread.Sleep(35);
+                            System.Windows.Forms.Cursor.Position = new System.Drawing.Point(
+                                start.X + (end.X - start.X) * i / 12, start.Y + (end.Y - start.Y) * i / 12);
+                        }
+                        Thread.Sleep(100);
+                    }
+                    finally { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+                });
+                return true;
+            }
+            finally { System.Windows.Forms.Cursor.Position = previous; }
         }
 
         private static void Ensure(bool condition, string message)

@@ -1,6 +1,8 @@
 ﻿using System.ComponentModel;
+using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using _1RM.Service;
 using _1RM.Service.Locality;
@@ -83,6 +85,82 @@ namespace _1RM.View
 
             BtnMaximize.Click += (sender, args) => this.WindowState = (this.WindowState == WindowState.Normal) ? WindowState.Maximized : WindowState.Normal;
             BtnMinimize.Click += (sender, args) => { this.WindowState = WindowState.Minimized; };
+        }
+
+        private Point _sshPressPoint;
+        private SshHostCardItem? _draggingSsh;
+        private long _lastSshScroll;
+
+        private void SshCard_OnMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is not Border { DataContext: SshHostCardItem item } card ||
+                Visuals.VisualUpwardSearch<ButtonBase>(e.OriginalSource as DependencyObject) != null) return;
+            if (!Vm.IsReorderMode)
+            {
+                if (e.ClickCount == 2)
+                {
+                    e.Handled = true;
+                    Vm.CmdOpenSshTerminal.Execute(item);
+                }
+                return;
+            }
+
+            _sshPressPoint = e.GetPosition(this);
+            e.Handled = card.CaptureMouse();
+        }
+
+        private void SshCard_OnMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is Border { IsMouseCaptured: true } card) card.ReleaseMouseCapture();
+        }
+
+        private void SshCard_OnMouseMove(object sender, MouseEventArgs e)
+        {
+            if (sender is not Border { IsMouseCaptured: true, DataContext: SshHostCardItem item } card) return;
+            if (e.LeftButton != MouseButtonState.Pressed || !Vm.IsFilterSsh || !Vm.IsReorderMode)
+            {
+                card.ReleaseMouseCapture();
+                return;
+            }
+            var delta = e.GetPosition(this) - _sshPressPoint;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+            card.ReleaseMouseCapture();
+            _draggingSsh = item;
+            try
+            {
+                // The profile stays in this window. Only a format marker crosses the OLE drag boundary.
+                DragDrop.DoDragDrop(card, new DataObject("RdpSync.SshCard", "move"), DragDropEffects.Move);
+            }
+            finally { _draggingSsh = null; }
+        }
+
+        private void SshScroll_OnPreviewDragOver(object sender, DragEventArgs e)
+        {
+            if (_draggingSsh == null || !Vm.IsFilterSsh || !Vm.IsReorderMode)
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+            var y = e.GetPosition(SshScroll).Y;
+            long now = Environment.TickCount64;
+            if (now - _lastSshScroll < 40) return;
+            if (y < 28) SshScroll.LineUp();
+            else if (y > SshScroll.ActualHeight - 28) SshScroll.LineDown();
+            else return;
+            _lastSshScroll = now;
+        }
+
+        private void SshCard_OnDrop(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+            e.Effects = DragDropEffects.None;
+            if (_draggingSsh == null || !Vm.IsReorderMode || !Vm.IsFilterSsh ||
+                sender is not Border { DataContext: SshHostCardItem target } card || target == _draggingSsh) return;
+            Vm.DropSshHost(_draggingSsh, target, e.GetPosition(card).X > card.ActualWidth / 2);
+            e.Effects = DragDropEffects.Move;
         }
 
         private Ssh.SshProfilesWindow? _sshProfiles;

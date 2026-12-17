@@ -231,15 +231,10 @@ internal partial class SshProfilesWindow : Window
     private void Move(int delta)
     {
         if (Selected is not { } row) return;
-        var next = _rows.ToArray();
-        int index = Array.FindIndex(next, x => x.Id == row.Id);
-        int visibleIndex = Hosts.SelectedIndex + delta;
-        if (visibleIndex < 0 || visibleIndex >= Hosts.Items.Count ||
-            Hosts.Items[visibleIndex] is not SshProfileWire neighbor) return;
-        int other = Array.FindIndex(next, x => x.Id == neighbor.Id);
-        if (index < 0 || other < 0) return;
-        (next[index], next[other]) = (next[other], next[index]);
-        SaveChanges(next.Select((profile, order) => profile with { SortOrder = order }).ToArray(), row.Id);
+        int from = Hosts.SelectedIndex;
+        var next = SshProfileOrder.MoveVisible(_rows, Hosts.Items.Cast<SshProfileWire>().Select(x => x.Id),
+            from, from + delta);
+        if (next != null) SaveChanges(next, row.Id);
     }
 
     private bool Confirm(string message) => MessageBox.Show(this, message, "RdpSync  ·  SSH",
