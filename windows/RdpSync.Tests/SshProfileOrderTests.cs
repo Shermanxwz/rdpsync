@@ -46,7 +46,7 @@ public sealed class SshProfileOrderTests
         var ids = rows.Select(r => r.Id).ToArray();
         foreach (var (from, to) in new[] { (-1, 0), (0, -1), (4, 5), (5, 4), (2, 2) })
             Assert.IsNull(SshProfileOrder.MoveVisible(rows, ids, from, to));
-        Assert.ThrowsException<SshProfileMergeConflict>(() => SshProfileOrder.MoveVisible(rows, ids.Reverse(), 0, 1));
+        Assert.ThrowsException<SshProfileMergeConflict>(() => SshProfileOrder.MoveVisible(rows, Enumerable.Reverse(ids), 0, 1));
     }
 
     [DataTestMethod]
