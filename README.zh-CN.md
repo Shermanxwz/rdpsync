@@ -4,15 +4,15 @@
 
 在手机或电脑上连接 **RDP 远程桌面**、打开 **SSH 终端**、通过 **SFTP** 管理文件，或控制另一台 **Android 设备**。连接资料保存在本机。需要在两端共用设备列表时，可接入自己的 HTTPS WebDAV 目录。
 
-| 平台 | 下载 v1.6.10 | 校验 |
+| 平台 | 下载 | 校验 |
 | --- | --- | --- |
-| Android 8.0 及以上 · ARM64 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
-| Windows x64 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip.sha256) |
+| Android 8.0 及以上 · ARM64 · v1.6.10 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
+| Windows x64 · v1.6.11 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
 
-**[v1.6.10 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.10)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
+**[v1.6.11 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.11)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
-- **Android**　远程桌面和远程手机默认使用「正常显示」，避开挖孔、圆角和手势区，方便点击任务栏。要利用整块屏幕，可在设备详情或会话菜单选择「铺满屏幕」。应用会记住选择。
-- **Windows**　修复打开、切换和关闭会话时的卡顿、死锁及部分崩溃。每台已保存设备仍独立记住普通窗口大小和最大化状态。
+- **Windows**　打开 SSH 页，点击顶部「排序」，即可像排列 RDP 设备一样拖动主机卡片，或使用置顶、前移、后移按钮。每次调整都会自动保存，搜索时只调整匹配的主机。
+- **Android**　继续使用 v1.6.10，无需更新。可通过 WebDAV 同步 SSH 主机顺序。
 
 ## 第一次连接
 

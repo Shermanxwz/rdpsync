@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.11 - 2026-12-18
+
+- Windows now lets you sort SSH host cards from the home screen with the same drag, move-to-top, previous and next controls as RDP.
+- Each move saves the order locally. During a search, hidden hosts stay in place. WebDAV carries the order with the SSH profiles, keeping credentials linked to the same host IDs.
+- Android remains at 1.6.10.
+
+## 1.6.10 - 2026-12-16
+
+- Android RDP and remote phone sessions use the safe display area by default and remember your full-screen preference.
+- Windows fixes hangs and crashes when opening, switching or closing sessions.
+
 ## 1.6.9 - 2026-12-16
 
 - Restore the last maximized or normal window for each saved, resizable Windows session. Minimize, F11 and tab switches preserve the separate restore size.

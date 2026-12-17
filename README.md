@@ -4,15 +4,15 @@
 
 Connect to **RDP desktops**, open **SSH terminals**, transfer files over **SFTP** or control another **Android device** from your phone or PC. Profiles live on the device. To share your list between clients, connect them to your own HTTPS WebDAV folder.
 
-| Platform | Download v1.6.10 | Verify |
+| Platform | Download | Verify |
 | --- | --- | --- |
-| Android 8.0 or later · ARM64 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
-| Windows x64 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-win-x64-portable.zip.sha256) |
+| Android 8.0 or later · ARM64 · v1.6.10 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
+| Windows x64 · v1.6.11 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
 
-**[What changed in v1.6.10](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.10)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
+**[What changed in v1.6.11](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.11)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
-- **Android**　RDP and remote phone sessions keep taskbars and corner controls clear of display cutouts, rounded corners and system gestures by default. Choose full screen in device details or the session menu to use the entire display. The app remembers your choice.
-- **Windows**　This release fixes hangs, deadlocks and crashes when opening, switching or closing sessions. Each saved device keeps its own window size and maximized state.
+- **Windows**　Select the SSH tab and choose Sort. Drag host cards or use the same move-to-top, previous and next buttons as on the RDP tab. Each move is saved automatically. During a search, only matching hosts change places.
+- **Android**　Keep using v1.6.10. You can sync SSH host order via WebDAV.
 
 ## First connection
 
