@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync.vnc
+
+import android.content.Context
+import com.rdp.sync.network.ssh.AndroidSshTransport
+import com.rdp.sync.network.ssh.LocalSshCredentialStore
+import com.rdp.sync.network.ssh.LocalSshHostPins
+import com.rdp.sync.network.ssh.LocalSshProfiles
+import com.rdp.sync.network.ssh.SshAuth
+import com.rdp.sync.network.ssh.SshEndpoint
+import com.rdp.sync.network.ssh.SshHostPins
+import java.io.IOException
+import java.util.UUID
+
+internal class VncJumpLoginRequired(val label: String) : IOException("需要 SSH 登录凭据")
+
+internal object VncTransport {
+    fun run(context: Context, profile: VncProfile, client: VncClient, temporary: String?) {
+        profile.validate()
+        if (!profile.tunneled) return client.run()
+        val jump = LocalSshProfiles(context).list().singleOrNull { it.id == profile.sshProfileId }
+            ?: throw VncProtocolError("找不到关联的 SSH 主机，请先同步 SSH 列表")
+        val auth = temporary?.let { SshAuth.Password(it.toByteArray()) }
+            ?: LocalSshCredentialStore(context).load(UUID.fromString(jump.id)) ?: throw VncJumpLoginRequired(jump.name)
+        tunnel(profile, client, SshEndpoint.of(jump.host, jump.port), jump.username, auth, LocalSshHostPins(context))
+    }
+
+    internal fun tunnel(profile: VncProfile, client: VncClient, endpoint: SshEndpoint, username: String,
+                        auth: SshAuth, pins: SshHostPins) {
+        val connection = try { AndroidSshTransport(pins).connect(endpoint, username, auth) }
+        finally {
+            when (auth) {
+                is SshAuth.Password -> auth.bytes.fill(0)
+                is SshAuth.PrivateKey -> { auth.encoded.fill(0); auth.passphrase?.fill(0) }
+            }
+        }
+        connection.use {
+            it.openLocalPortForward(profile.host, profile.port).use { port -> client.run(port.localHost, port.localPort) }
+        }
+    }
+}

@@ -100,6 +100,21 @@ public sealed class NativeSshSession : IDisposable
             throw new ArgumentException("A verified SSH host key pin is required.", nameof(fingerprint));
     }
 
+    // A loopback listener is scoped to this verified SSH session. No PTY or remote command is opened.
+    internal ForwardedPortLocal OpenLocalPortForward(string target, int port)
+    {
+        if (port is < 1 or > 65535 || Uri.CheckHostName(target) == UriHostNameType.Unknown)
+            throw new ArgumentException("Invalid forwarding endpoint");
+        var forward = new ForwardedPortLocal("127.0.0.1", 0, target, (uint)port);
+        try
+        {
+            _client.AddForwardedPort(forward);
+            forward.Start();
+            return forward;
+        }
+        catch { forward.Dispose(); throw; }
+    }
+
     public ShellStream OpenTerminal(uint columns, uint rows)
     {
         if (columns is < 1 or > 500 || rows is < 1 or > 300)
