@@ -355,6 +355,9 @@ public final class VncLoopbackPeer implements AutoCloseable {
         for (int mask : new int[]{1,0,2,0,4,0,8,0,16,0,32,0,64,0})
             check(in.readUnsignedByte() == 5 && in.readUnsignedByte() == mask &&
                 in.readUnsignedShort() == 7 && in.readUnsignedShort() == 23, "pointer clipping");
+        for (int[] event : new int[][]{{1,1,2}, {1,6,20}, {0,6,20}, {4,3,4}, {0,3,4}})
+            check(in.readUnsignedByte() == 5 && in.readUnsignedByte() == event[0] &&
+                in.readUnsignedShort() == event[1] && in.readUnsignedShort() == event[2], "drag and secondary click");
         out.writeByte(150);
         request(in, 150, true, 8, 24);
         out.writeInt(1); rect(out, 0, 0, 1, 1, 0); out.writeInt(0x33221100);

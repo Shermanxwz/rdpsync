@@ -3,7 +3,9 @@ package com.rdp.sync.vnc
 
 import com.rdp.sync.network.ssh.*
 import com.rdp.sync.security.CertificateTrustStore
+import com.rdp.sync.ui.vnc.VncInput
 import com.rdp.sync.ui.vnc.VncScanCodes
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -57,9 +59,7 @@ class VncProtocolLoopbackTest {
                     client.sendClipboard("ignored")
                     client.viewOnly = false
                     client.sendClipboard("回传🍎\n")
-                    client.text("中🍎")
-                    client.chord(VncKeys.CTRL, 'c'.code)
-                    for (mask in listOf(1, 0, 2, 0, 4, 0, 8, 0, 16, 0, 32, 0, 64, 0)) client.pointer(90, 80, mask)
+                    gestures(client)
                 }
             } else {
                 assertEquals(2, frame.width)
@@ -83,6 +83,32 @@ class VncProtocolLoopbackTest {
         }
         assertEquals(if (mode == "frames") 4 else 1, frames)
         if (mode == "frames") assertEquals(listOf("é", "剪贴板🍎\n"), clips)
+    }
+
+    private fun gestures(client: VncClient) = runBlocking {
+        // Exercise the actual desktop input queue, including RDP to RFB button ordering.
+        val input = VncInput(client, mac = false).dispatcher
+        try {
+            input.enqueueText("中🍎")
+            input.enqueueShortcut(0x1d, 0x2e)
+            for (button in listOf(1, 3, 2)) input.enqueuePointerClick(90, 80, button)
+            for (delta in listOf(120, -120)) {
+                input.enqueueWheel(90, 80, delta)
+                input.awaitIdle()
+            }
+            for (delta in listOf(-120, 120)) {
+                input.enqueueHWheel(90, 80, delta)
+                input.awaitIdle()
+            }
+            fun touch(type: Int, x: Int, y: Int, time: Long) =
+                input.enqueueDirectTouch(1, type, x, y, x.toFloat(), y.toFloat(), time, 2f)
+            touch(0, 1, 2, 10)
+            touch(1, 6, 20, 50)
+            touch(2, 6, 20, 60)
+            touch(0, 3, 4, 100)
+            touch(2, 3, 4, 720)
+            input.awaitIdle()
+        } finally { input.shutdownAndJoin() }
     }
 
     private fun checkPixels(pixels: IntArray) {

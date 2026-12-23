@@ -102,6 +102,11 @@ public sealed class VncProtocolLoopbackTests
                 client.Text("中🍎");
                 client.Chord(VncKeys.Ctrl, 'c');
                 foreach (var mask in new[] { 1, 0, 2, 0, 4, 0, 8, 0, 16, 0, 32, 0, 64, 0 }) client.Pointer(90, 80, mask);
+                client.Pointer(1, 2, 1);
+                client.Pointer(6, 20, 1);
+                client.Pointer(6, 20, 0);
+                client.Pointer(3, 4, 4);
+                client.Pointer(3, 4, 0);
             }
             else
             {
