@@ -8,7 +8,7 @@ import java.io.InputStream
 import java.util.zip.Inflater
 
 internal fun interface RfbImageDecoder {
-    fun decode(data: ByteArray, png: Boolean, width: Int, height: Int): IntArray
+    fun decodeInto(data: ByteArray, png: Boolean, frame: VncFrame, x: Int, y: Int, width: Int, height: Int)
 }
 
 internal fun pixelCount(w: Int, h: Int): Int {
@@ -224,9 +224,7 @@ internal class RfbDecoder(private val image: RfbImageDecoder) : Closeable {
             8 -> f.fill(x, y, w, h, src.tightColor())
             9, 10 -> {
                 val data = ByteArray(src.compactLength().also { require(it > 0) }).also(src::readFully)
-                val pixels = image.decode(data, kind == 10, w, h)
-                require(pixels.size == w * h)
-                for (i in 0 until h) pixels.copyInto(f.pixels, (y + i) * f.width + x, i * w, (i + 1) * w)
+                image.decodeInto(data, kind == 10, f, x, y, w, h)
             }
             in 0..7 -> {
                 val filter = if (kind and 4 != 0) src.readUnsignedByte() else 0
@@ -236,26 +234,35 @@ internal class RfbDecoder(private val image: RfbImageDecoder) : Closeable {
                 val bytes = h * when (colors) { 0 -> 3 * w; 2 -> (w + 7) / 8; else -> w }
                 fun basic(input: DataInputStream) {
                     if (colors != 0) indexed(input, f, x, y, w, h, colors, if (colors == 2) 1 else 8)
-                    else for (r in 0 until h) for (c in 0 until w) {
-                        val i = (y + r) * f.width + x + c
-                        val sample = input.tightColor()
-                        if (filter == 0) f.pixels[i] = sample
-                        else {
-                            val left = if (c > 0) f.pixels[i - 1] else 0
-                            val up = if (r > 0) f.pixels[i - f.width] else 0
-                            val corner = if (c > 0 && r > 0) f.pixels[i - f.width - 1] else 0
-                            fun channel(shift: Int): Int {
-                                fun Int.component() = (this ushr shift) and 255
-                                val prediction = (left.component() + up.component() - corner.component()).coerceIn(0, 255)
-                                return (sample.component() + prediction) and 255
-                            }
-                            f.pixels[i] = rgb(channel(16), channel(8), channel(0))
-                        }
-                    }
+                    else tightRgb(input, f, x, y, w, h, filter == 2)
                 }
                 if (bytes < 12) basic(src) else compressed(src, src.compactLength(), kind and 3, ::basic)
             }
             else -> throw VncProtocolError("无效 Tight 编码")
+        }
+    }
+
+    private fun tightRgb(input: DataInputStream, f: VncFrame, x: Int, y: Int, w: Int, h: Int, gradient: Boolean) {
+        for (r in 0 until h) {
+            input.readFully(scan, 0, 3 * w)
+            var i = (y + r) * f.width + x
+            for (c in 0 until w) {
+                val p = c * 3
+                val sample = rgb(scan[p].toInt() and 255, scan[p + 1].toInt() and 255, scan[p + 2].toInt() and 255)
+                if (!gradient) f.pixels[i] = sample
+                else {
+                    val left = if (c > 0) f.pixels[i - 1] else 0
+                    val up = if (r > 0) f.pixels[i - f.width] else 0
+                    val corner = if (c > 0 && r > 0) f.pixels[i - f.width - 1] else 0
+                    fun channel(shift: Int): Int {
+                        fun Int.component() = (this ushr shift) and 255
+                        val prediction = (left.component() + up.component() - corner.component()).coerceIn(0, 255)
+                        return (sample.component() + prediction) and 255
+                    }
+                    f.pixels[i] = rgb(channel(16), channel(8), channel(0))
+                }
+                ++i
+            }
         }
     }
 }

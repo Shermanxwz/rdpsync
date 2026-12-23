@@ -23,9 +23,10 @@ class VncProtocolLoopbackTest {
         override fun read(key: String) = entries[key]
         override fun write(key: String, value: String): Boolean { entries[key] = value; return true }
     }), profile)
-    private val image = RfbImageDecoder { data, png, w, h ->
+    private val image = RfbImageDecoder { data, png, frame, x, y, w, h ->
         assertEquals(png, data[0] == 0x89.toByte())
-        VncLoopbackPeer.pixels(data, w, h)
+        val pixels = VncLoopbackPeer.pixels(data, w, h)
+        for (row in 0 until h) pixels.copyInto(frame.pixels, (y + row) * frame.width + x, row * w, (row + 1) * w)
     }
 
     private fun peer(mode: String, run: (VncLoopbackPeer) -> Unit) {

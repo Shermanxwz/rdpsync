@@ -3,7 +3,9 @@ package com.rdp.sync
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.onNodeWithTag
+import com.rdp.sync.vnc.AndroidVncImage
 import com.rdp.sync.vnc.LocalVncProfiles
+import com.rdp.sync.vnc.VncFrame
 import com.rdp.sync.vnc.VncProfile
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -117,6 +119,14 @@ class AppNavigationTest {
                         for (png in listOf(false, true)) {
                             val bytes = ByteArrayOutputStream()
                             check(bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, bytes))
+                            val frame = VncFrame(13, 11)
+                            AndroidVncImage.decodeInto(bytes.toByteArray(), png, frame, 3, 1, 8, 8)
+                            frame.pixels.forEachIndexed { index, pixel ->
+                                if (index % 13 in 3..10 && index / 13 in 1..8) {
+                                    check(pixel ushr 24 == 255)
+                                    if (png) check(pixel == 0xff112233.toInt())
+                                } else check(pixel == 0)
+                            }
                             output.writeInt(1); output.writeInt(0); output.writeShort(8); output.writeShort(8)
                             output.writeInt(if (png) -260 else 7); output.writeByte(if (png) 0xa0 else 0x90)
                             val size = bytes.size()

@@ -217,17 +217,20 @@ internal sealed class RfbDecoder(IRfbSurface frame) : IDisposable
         {
             var pixels = frame.Pixels;
             for (int r = 0; r < h; ++r)
-            for (int c = 0; c < w; ++c)
             {
-                int i = (y + r) * frame.Width + x + c;
-                int sample = TightColor(data);
-                if (filter == 0) pixels[i] = sample;
-                else
+                data.Stream.ReadExactly(_scan.AsSpan(0, 3 * w));
+                int i = (y + r) * frame.Width + x;
+                for (int c = 0, p = 0; c < w; ++c, p += 3, ++i)
                 {
-                    int left = c > 0 ? pixels[i - 1] : 0, up = r > 0 ? pixels[i - frame.Width] : 0;
-                    int corner = c > 0 && r > 0 ? pixels[i - frame.Width - 1] : 0;
-                    pixels[i] = Rgb(Channel(sample, left, up, corner, 16), Channel(sample, left, up, corner, 8),
-                        Channel(sample, left, up, corner, 0));
+                    int sample = Rgb(_scan[p], _scan[p + 1], _scan[p + 2]);
+                    if (filter == 0) pixels[i] = sample;
+                    else
+                    {
+                        int left = c > 0 ? pixels[i - 1] : 0, up = r > 0 ? pixels[i - frame.Width] : 0;
+                        int corner = c > 0 && r > 0 ? pixels[i - frame.Width - 1] : 0;
+                        pixels[i] = Rgb(Channel(sample, left, up, corner, 16), Channel(sample, left, up, corner, 8),
+                            Channel(sample, left, up, corner, 0));
+                    }
                 }
             }
         }
