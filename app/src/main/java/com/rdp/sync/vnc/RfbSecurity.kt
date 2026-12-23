@@ -19,7 +19,11 @@ import javax.net.ssl.X509TrustManager
 
 internal class VncLogin(val username: String, val password: String?)
 internal class VncLoginRequired(val usernameRequired: Boolean) : IOException("需要 VNC 登录凭据")
-internal class VncProtocolError(message: String, val reason: Reason = Reason.PROTOCOL) : IOException(message) {
+internal class VncProtocolError(
+    message: String,
+    val reason: Reason = Reason.PROTOCOL,
+    val serverReason: String? = null,
+) : IOException(if (serverReason == null) message else "$message\n$serverReason") {
     enum class Reason { PROTOCOL, LOGIN, TLS, MISSING_SSH, APPLE_FIELD }
 }
 internal interface VncCertificateVerifier {
@@ -51,6 +55,9 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
         output.writeBytes("RFB 003.00$minor\n")
         val type = if (minor == 3) input.readInt() else {
             val types = List(input.readUnsignedByte()) { input.readUnsignedByte() }
+            if (types.isEmpty() && minor == 8) {
+                throw VncProtocolError("服务器拒绝连接", serverReason = readReason(socket))
+            }
             val order = if (login.username.isEmpty() && 2 in types) listOf(19, 2, 30, 1) else listOf(19, 30, 2, 1)
             order.firstOrNull { it in types } ?: throw VncProtocolError("没有可用的 VNC 认证方式")
         }
@@ -64,9 +71,31 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
             19 -> vencrypt(socket)
             else -> throw VncProtocolError("服务器拒绝连接或不支持此认证方式")
         }
-        if ((type != 1 || minor == 8) && input.readInt() != 0) throw VncProtocolError("VNC 认证失败，请核对登录信息", VncProtocolError.Reason.LOGIN)
+        if ((type != 1 || minor == 8) && input.readInt() != 0) {
+            throw VncProtocolError("VNC 认证失败，请核对登录信息", VncProtocolError.Reason.LOGIN,
+                if (minor == 8) readReason(transport) else null)
+        }
         output.writeByte(1) // Shared ClientInit
         return transport
+    }
+
+    // RFC 6143 §7.1.2–3. A missing diagnostic must never hide the original rejection.
+    private fun readReason(socket: Socket): String? {
+        val text = try {
+            socket.soTimeout = 1_500
+            val length = input.readInt()
+            if (length !in 1..1024) return null
+            ByteArray(length).also(input::readFully).decodeToString()
+        } catch (_: IOException) { return null }
+
+        // Treat the peer's text as untrusted, including echoed login fields and bidi controls.
+        val spaces = Regex("""[\p{Cc}\p{Cf}\p{Z}]+""")
+        fun clean(value: String) = spaces.replace(value, " ").trim()
+        var safe = clean(text)
+        val credentials = listOfNotNull(login.password, login.username, profile.username)
+            .map(::clean).filter { it.isNotEmpty() }.sortedByDescending { it.length }
+        for (value in credentials) safe = safe.replace(value, "…", ignoreCase = true)
+        return safe.take(200).trimEnd { it == ' ' || it.isHighSurrogate() }.ifEmpty { null }
     }
 
     private fun password(username: Boolean): String {

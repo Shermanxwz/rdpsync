@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using static _1RM.Service.Vnc.RfbWire;
 
 namespace _1RM.Service.Vnc;
@@ -47,6 +48,7 @@ internal sealed class RfbSecurity(VncProfile profile, VncLogin login, IVncCertif
         else
         {
             var offered = wire.Bytes(wire.Byte());
+            if (offered.Length == 0 && minor == 8) throw Rejected(wire, "服务器拒绝连接。");
             byte[] order = login.Username.Length == 0 && offered.Contains((byte)2) ? [19, 2, 30, 1] : [19, 30, 2, 1];
             type = order.FirstOrDefault(b => offered.Contains(b));
         }
@@ -60,9 +62,36 @@ internal sealed class RfbSecurity(VncProfile profile, VncLogin login, IVncCertif
             case 19: wire = VeNCrypt(wire); break;
             default: throw new AuthenticationException("没有可用的 VNC 认证方式。");
         }
-        if ((type != 1 || minor == 8) && wire.I32() != 0) throw new AuthenticationException("VNC 认证失败，请核对登录信息。");
+        if ((type != 1 || minor == 8) && wire.I32() != 0)
+        {
+            const string failed = "VNC 认证失败，请核对登录信息。";
+            throw minor == 8 ? Rejected(wire, failed) : new AuthenticationException(failed);
+        }
         wire.Put(1);
         return wire.Stream;
+    }
+
+    // RFC 6143 §7.1.2–3. A missing diagnostic must never hide the original rejection.
+    private AuthenticationException Rejected(RfbWire wire, string message)
+    {
+        string text;
+        try
+        {
+            if (wire.Stream.CanTimeout) wire.Stream.ReadTimeout = 1_500;
+            int length = wire.I32();
+            if (length is < 1 or > 1024) return new AuthenticationException(message);
+            text = Encoding.UTF8.GetString(wire.Bytes(length, 1024));
+        }
+        catch (IOException) { return new AuthenticationException(message); }
+
+        // Never show raw peer text or echoed login fields in the disconnect notice.
+        static string Clean(string value) => Regex.Replace(value, @"[\p{Cc}\p{Cf}\p{Z}]+", " ").Trim();
+        var safe = Clean(text);
+        var credentials = new[] { login.Password ?? "", login.Username, profile.Username }
+            .Select(Clean).Where(value => value.Length > 0).OrderByDescending(value => value.Length);
+        foreach (var value in credentials) safe = safe.Replace(value, "…", StringComparison.OrdinalIgnoreCase);
+        if (safe.Length > 200) safe = safe[..(char.IsHighSurrogate(safe[199]) ? 199 : 200)].TrimEnd();
+        return new AuthenticationException(safe.Length == 0 ? message : $"{message}\n服务器消息 · {safe}");
     }
 
     private string Password(bool user) =>

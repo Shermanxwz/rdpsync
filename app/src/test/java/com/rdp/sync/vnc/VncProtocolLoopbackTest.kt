@@ -44,7 +44,7 @@ class VncProtocolLoopbackTest {
                 else profile.copy(port = peer.port)
         var frames = 0
         val clips = mutableListOf<String>()
-        val login = VncLogin(if (mode in setOf("apple", "tls")) "测试" else "", peer.secret)
+        val login = VncLogin(if (mode in setOf("apple", "tls") || mode.startsWith("reject")) "测试" else "", peer.secret)
         lateinit var client: VncClient
         client = VncClient(p, login, pins, image, { frame, stats ->
             frames++
@@ -147,6 +147,29 @@ class VncProtocolLoopbackTest {
             if (y == 22) {
                 for (shift in listOf(0, 8, 16)) assertTrue(abs(((pixels[i] ushr shift) and 255) - ((expected ushr shift) and 255)) <= 4)
             } else assertEquals("pixel $x,$y", expected, pixels[i])
+        }
+    }
+
+    private fun rejection(mode: String, expected: String?) = peer(mode) { server ->
+        val error = assertThrows(VncProtocolError::class.java) { connect(server, mode) }
+        val category = if (mode.startsWith("rejectLogin")) VncProtocolError.Reason.LOGIN else VncProtocolError.Reason.PROTOCOL
+        assertEquals(category, error.reason)
+        val message = checkNotNull(error.message)
+        assertFalse(message.contains(server.secret) || message.contains("测试"))
+        assertEquals(expected, error.serverReason)
+        if (expected != null) assertTrue(message.endsWith(expected))
+    }
+
+    @Test(timeout = 40_000) fun rfb38ReportsSanitizedRejectionsAndKeepsLoginRetry() {
+        rejection("rejectTypes", "Too many authentication failures")
+        rejection("rejectLogin", "登录被拒绝 … … �")
+        rejection("rejectLoginLimit", "x".repeat(199))
+        rejection("rejectLogin37", null)
+    }
+
+    @Test(timeout = 40_000) fun incompleteOrOversizedReasonsKeepOriginalFailure() {
+        for (phase in listOf("rejectTypes", "rejectLogin")) {
+            for (suffix in listOf("Eof", "Truncated", "Empty", "Oversize", "Negative")) rejection(phase + suffix, null)
         }
     }
 

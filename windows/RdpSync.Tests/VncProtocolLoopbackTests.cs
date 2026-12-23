@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -78,7 +79,8 @@ public sealed class VncProtocolLoopbackTests
         var profile = _profile with { Port = peer.Port };
         if (mode == "ios") profile = profile with { TargetOs = "ios", ClipboardSync = false };
         var verifier = new VncCertificatePins(_dir.FullName, _profile);
-        var login = new VncLogin(mode == "apple" || mode == "tls" ? "测试" : "", peer.Secret);
+        var useUsername = mode is "apple" or "tls" || mode.StartsWith("reject", StringComparison.Ordinal);
+        var login = new VncLogin(useUsername ? "测试" : "", peer.Secret);
         var surface = new Surface();
         var clips = new List<string>();
         int frames = 0;
@@ -163,6 +165,31 @@ public sealed class VncProtocolLoopbackTests
         }
     }
 
+    private Task Rejection(string mode, string? expected) => WithPeer(mode, async peer =>
+    {
+        var error = await Assert.ThrowsExceptionAsync<AuthenticationException>(() => Connect(peer, mode));
+        var headline = mode.StartsWith("rejectLogin", StringComparison.Ordinal) ? "VNC 认证失败，请核对登录信息。" : "服务器拒绝连接。";
+        Assert.IsFalse(error.Message.Contains(peer.Secret) || error.Message.Contains("测试"));
+        Assert.AreEqual(expected == null ? headline : $"{headline}\n服务器消息 · {expected}", error.Message);
+    });
+
+    [TestMethod, Timeout(60000)]
+    public async Task Rfb38ReportsSanitizedRejectionsAndKeepsLoginRetry()
+    {
+        await Rejection("rejectTypes", "Too many authentication failures");
+        await Rejection("rejectLogin", "登录被拒绝 … … �");
+        await Rejection("rejectLoginLimit", new string('x', 199));
+        await Rejection("rejectLogin37", null);
+    }
+
+    [TestMethod, Timeout(60000)]
+    public async Task IncompleteOrOversizedReasonsKeepOriginalFailure()
+    {
+        foreach (var phase in new[] { "rejectTypes", "rejectLogin" })
+            foreach (var suffix in new[] { "Eof", "Truncated", "Empty", "Oversize", "Negative" })
+                await Rejection(phase + suffix, null);
+    }
+
     [TestMethod, Timeout(150000)]
     public async Task NoneClassicAppleAndSsh()
     {
@@ -186,11 +213,11 @@ public sealed class VncProtocolLoopbackTests
             Assert.IsNull(prompt.Previous);
             Assert.AreEqual(peer.Fingerprint, prompt.Presented);
             pins.Approve(prompt);
-            Assert.ThrowsException<System.Security.Authentication.AuthenticationException>(() => pins.Approve(prompt));
+            Assert.ThrowsException<AuthenticationException>(() => pins.Approve(prompt));
             for (int i = 0; i < 6; i++) await Connect(peer, "tls");
         });
         await WithPeer("downgrade", peer =>
-            Assert.ThrowsExceptionAsync<System.Security.Authentication.AuthenticationException>(() => Connect(peer, "downgrade")));
+            Assert.ThrowsExceptionAsync<AuthenticationException>(() => Connect(peer, "downgrade")));
         await WithPeer("changed", async peer =>
         {
             var prompt = await Assert.ThrowsExceptionAsync<VncPinRequired>(() => Connect(peer, "tls"));
@@ -207,7 +234,7 @@ public sealed class VncProtocolLoopbackTests
             await Connect(peer, "noLeaf");
             Assert.Fail("Accepted a TLS peer without a certificate.");
         }
-        catch (System.Security.Authentication.AuthenticationException error) { Assert.IsFalse(error is VncPinRequired); }
+        catch (AuthenticationException error) { Assert.IsFalse(error is VncPinRequired); }
         catch (IOException) { /* Schannel may close the connection on a fatal TLS alert. */ }
         Assert.IsFalse(new VncCertificatePins(_dir.FullName, _profile).Pinned);
     });
@@ -216,7 +243,7 @@ public sealed class VncProtocolLoopbackTests
     public async Task RejectUnencryptedPlainAndMapPhysicalKeys()
     {
         await WithPeer("plain", peer =>
-            Assert.ThrowsExceptionAsync<System.Security.Authentication.AuthenticationException>(() => Connect(peer, "plain")));
+            Assert.ThrowsExceptionAsync<AuthenticationException>(() => Connect(peer, "plain")));
         for (int i = 0; i < 12; ++i)
             Assert.AreEqual(0xffbe + i, VncTabHost.KeySymbol((Key)((int)Key.F1 + i), ModifierKeys.None, false));
         Assert.AreEqual(VncKeys.Super, VncTabHost.KeySymbol(Key.LWin, ModifierKeys.Windows, false));

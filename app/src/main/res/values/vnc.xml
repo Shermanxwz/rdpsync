@@ -61,6 +61,8 @@
     <string name="vnc_power">Lock / power</string>
     <string name="vnc_paste">Paste</string>
     <string name="vnc_send">Send</string>
+    <string name="vnc_server_rejected">The server refused the connection.</string>
+    <string name="vnc_server_reason">Server message · %1$s</string>
     <string name="vnc_login_failed">Authentication failed. Check the credentials.</string>
     <string name="vnc_tls_failed">TLS required or unsupported. Check the certificate and security type.</string>
     <string name="vnc_protocol_failed">Unsupported or invalid RFB message.</string>

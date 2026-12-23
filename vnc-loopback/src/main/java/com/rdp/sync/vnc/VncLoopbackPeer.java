@@ -119,11 +119,15 @@ public final class VncLoopbackPeer implements AutoCloseable {
             socket.setTcpNoDelay(true);
             var in = new DataInputStream(socket.getInputStream());
             var out = new DataOutputStream(socket.getOutputStream());
-            String minor = switch (mode) { case "none33" -> "003"; case "none37" -> "007";
+            String minor = switch (mode) { case "none33" -> "003"; case "none37", "rejectLogin37" -> "007";
                 case "apple", "classic" -> "889"; default -> "008"; };
             out.writeBytes("RFB 003." + minor + "\n");
             String wanted = "RFB 003." + (minor.equals("889") ? "008" : minor) + "\n";
             check(new String(read(in, 12), StandardCharsets.US_ASCII).equals(wanted), "version");
+            if (mode.startsWith("reject")) {
+                rejectConnection(in, out);
+                return;
+            }
             int type = switch (mode) { case "apple" -> 30; case "classic", "short", "ssh" -> 2;
                 case "tls", "changed", "plain", "noLeaf" -> 19; default -> 1; };
             if (mode.equals("none33")) out.writeInt(1);
@@ -210,6 +214,40 @@ public final class VncLoopbackPeer implements AutoCloseable {
                     in.readUnsignedByte() == 0xe9 && in.readUnsignedByte() == 10, "Latin-1 clipboard fallback");
             }
         }
+    }
+
+    private void rejectConnection(DataInputStream in, DataOutputStream out) throws Exception {
+        boolean login = mode.startsWith("rejectLogin");
+        if (login) {
+            out.writeByte(1); out.writeByte(2);
+            check(in.readUnsignedByte() == 2, "rejected login security");
+            classic(in, out);
+        }
+        // Send the status and optional diagnostic together, even if the client immediately closes.
+        var reply = new DataOutputStream(new BufferedOutputStream(out));
+        if (login) reply.writeInt(1); else reply.writeByte(0);
+        rejectionReason(reply, login);
+        reply.flush();
+    }
+
+    private void rejectionReason(DataOutputStream out, boolean login) throws IOException {
+        if (mode.endsWith("Eof")) return;
+        if (mode.endsWith("Truncated")) { out.writeInt(8); out.writeByte(42); return; }
+        if (mode.endsWith("Oversize")) { out.writeInt(1025); out.write("Z".repeat(1025).getBytes(StandardCharsets.US_ASCII)); return; }
+        if (mode.endsWith("Negative")) { out.writeInt(-1); return; }
+        if (mode.endsWith("Empty")) { out.writeInt(0); return; }
+        var data = new ByteArrayOutputStream();
+        if (mode.endsWith("Limit")) {
+            // The 200th UTF-16 code unit starts a surrogate pair. Do not split it.
+            data.writeBytes(("x".repeat(199) + "🍎" + "y".repeat(821)).getBytes(StandardCharsets.UTF_8));
+        } else if (login) {
+            data.writeBytes(("  登录被拒绝\u202e" + USER + "   " + secret + "\t").getBytes(StandardCharsets.UTF_8));
+            data.write(0xff);
+        } else {
+            data.writeBytes(" Too  many\r\n authentication\tfailures\0".getBytes(StandardCharsets.UTF_8));
+        }
+        out.writeInt(data.size());
+        data.writeTo(out);
     }
 
     private void classic(DataInputStream in, DataOutputStream out) throws Exception {

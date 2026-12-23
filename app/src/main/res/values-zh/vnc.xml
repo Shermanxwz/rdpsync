@@ -61,6 +61,8 @@
     <string name="vnc_power">锁屏 / 电源</string>
     <string name="vnc_paste">粘贴</string>
     <string name="vnc_send">发送</string>
+    <string name="vnc_server_rejected">服务器拒绝连接。</string>
+    <string name="vnc_server_reason">服务器消息 · %1$s</string>
     <string name="vnc_login_failed">认证失败，请核对登录信息。</string>
     <string name="vnc_tls_failed">请核对 TLS 证书和服务器安全类型，已拒绝不安全的降级。</string>
     <string name="vnc_protocol_failed">RFB 消息无效或不支持此协议。</string>

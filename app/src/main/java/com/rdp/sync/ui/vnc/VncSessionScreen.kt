@@ -181,11 +181,17 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                     it.setFullscreenGestureExclusion(fullscreen)
                 })
                 if (!connected) Surface(shape = MaterialTheme.shapes.large) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(profile.name, style = MaterialTheme.typography.titleLarge)
                         if (failure == null) LinearProgressIndicator()
                         Text(stringResource(status(failure)))
-                        val reason = (failure as? VncProtocolError)?.reason
+                        val protocolError = failure as? VncProtocolError
+                        protocolError?.serverReason?.let { detail ->
+                            Text(stringResource(R.string.vnc_server_reason, detail), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val reason = protocolError?.reason
                         if (reason == VncProtocolError.Reason.LOGIN || reason == VncProtocolError.Reason.APPLE_FIELD) {
                             TextButton(onClick = { options.password = null; options.attempt++ }) {
                                 Text(stringResource(R.string.vnc_login))
@@ -288,7 +294,7 @@ private fun status(error: Throwable?) = when (error) {
         VncProtocolError.Reason.LOGIN -> R.string.vnc_login_failed
         VncProtocolError.Reason.APPLE_FIELD -> R.string.vnc_apple_field
         VncProtocolError.Reason.TLS -> R.string.vnc_tls_failed
-        VncProtocolError.Reason.PROTOCOL -> R.string.vnc_protocol_failed
+        VncProtocolError.Reason.PROTOCOL -> if (error.serverReason != null) R.string.vnc_server_rejected else R.string.vnc_protocol_failed
     }
     else -> R.string.vnc_disconnected
 }
