@@ -4,6 +4,7 @@ package com.rdp.sync.vnc
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.charset.CharacterCodingException
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.InflaterInputStream
 
@@ -41,7 +42,12 @@ internal class RfbClipboard(
 
     @Synchronized fun read(payload: ByteArray, extended: Boolean, enabled: Boolean, writable: Boolean) {
         if (!extended) {
-            if (enabled) { pending = null; receive(payload.toString(Charsets.ISO_8859_1)) }
+            if (enabled) {
+                val text = try { payload.decodeToString(throwOnInvalidSequence = true) }
+                catch (_: CharacterCodingException) { payload.toString(Charsets.ISO_8859_1) }
+                pending = null
+                receive(text)
+            }
             return
         }
         val input = DataInputStream(payload.inputStream())

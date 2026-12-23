@@ -82,7 +82,7 @@ class VncProtocolLoopbackTest {
             catch (ex: SocketException) { if (frames == 0) throw ex }
         }
         assertEquals(if (mode == "frames") 4 else 1, frames)
-        if (mode == "frames") assertEquals(listOf("é", "剪贴板🍎\n"), clips)
+        if (mode == "frames") assertEquals(listOf("中文", "é", "剪贴板🍎\n"), clips)
     }
 
     private fun gestures(client: VncClient) = runBlocking {
@@ -184,6 +184,17 @@ class VncProtocolLoopbackTest {
             assertEquals(0xff010203.toInt(), frame.pixels[41 * 100 + 33])
         }
         assertEquals(listOf(listOf(0, 0, 100, 75), listOf(31, 41, 3, 2)), published)
+    }
+
+    @Test fun classicClipboardPrefersValidUtf8AndFallsBackForTheWholeMessage() {
+        val received = mutableListOf<String>()
+        val clipboard = RfbClipboard({ _, _ -> fail("Unexpected reply") }) { received += it }
+        fun read(data: ByteArray, enabled: Boolean = true) = clipboard.read(data, false, enabled, true)
+        read("屏幕🍎".toByteArray())
+        read(byteArrayOf(0xe9.toByte()))
+        read(byteArrayOf(0xc3.toByte(), 0xa9.toByte(), 0xe9.toByte()))
+        read("ignored".toByteArray(), enabled = false)
+        assertEquals(listOf("屏幕🍎", "é", "Ã©é"), received)
     }
 
     @Test fun tightSingleColorUsesPackedPaddedRowsAndRejectsIndexOne() {

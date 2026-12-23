@@ -131,7 +131,7 @@ public sealed class VncProtocolLoopbackTests
             catch (IOException e) when (frames > 0 && e.InnerException is SocketException) { }
         }
         Assert.AreEqual(mode == "frames" ? 4 : 1, frames);
-        if (mode == "frames") CollectionAssert.AreEqual(new[] { "é", "剪贴板🍎\n" }, clips);
+        if (mode == "frames") CollectionAssert.AreEqual(new[] { "中文", "é", "剪贴板🍎\n" }, clips);
     }
 
     private static void CheckPixels(int[] pixels)
@@ -196,6 +196,18 @@ public sealed class VncProtocolLoopbackTests
         Assert.AreEqual(VncKeys.Delete, VncTabHost.KeySymbol(Key.Delete, ModifierKeys.None, false));
         Assert.AreEqual(0xff51, VncTabHost.KeySymbol(Key.Left, ModifierKeys.None, false));
         Assert.AreEqual(0xe9, VncKeys.Symbol(0xe9));
+    }
+
+    [TestMethod]
+    public void ClassicClipboardPrefersValidUtf8AndFallsBackForTheWholeMessage()
+    {
+        var received = new List<string>();
+        var clipboard = new RfbClipboard((_, _) => Assert.Fail("Unexpected reply"), received.Add);
+        clipboard.Read(Encoding.UTF8.GetBytes("屏幕🍎"), false, true, true);
+        clipboard.Read([0xe9], false, true, true);
+        clipboard.Read([0xc3, 0xa9, 0xe9], false, true, true);
+        clipboard.Read(Encoding.UTF8.GetBytes("ignored"), false, false, true);
+        CollectionAssert.AreEqual(new[] { "屏幕🍎", "é", "Ã©é" }, received);
     }
 
     [TestMethod]

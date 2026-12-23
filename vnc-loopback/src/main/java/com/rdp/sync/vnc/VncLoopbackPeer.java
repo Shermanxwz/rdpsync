@@ -326,6 +326,8 @@ public final class VncLoopbackPeer implements AutoCloseable {
         return read(in, length - 4);
     }
     private static void clipboard(DataInputStream in, DataOutputStream out) throws Exception {
+        var utf8 = "中文".getBytes(StandardCharsets.UTF_8);
+        out.writeInt(3 << 24); out.writeInt(utf8.length); out.write(utf8);
         out.writeInt(3 << 24); out.writeInt(1); out.writeByte(0xe9);
         cut(out, 0x1f000001, new byte[]{0,16,0,0});
         check(cut(in, 0x1f000001).length == 4, "clipboard capabilities");

@@ -82,7 +82,7 @@ The default mapping follows the [RFB VeNCrypt extension](https://github.com/rfbp
 
 Both modes require a TLS leaf certificate. Verify its SHA-256 fingerprint independently before accepting it. Changes require explicit review. A pinned endpoint cannot silently downgrade to another security type. Anonymous TLS without a certificate and standard unencrypted Plain (256) are unsupported. Trust applies to the configured endpoint even when the tunnel uses a temporary local port.
 
-Extended Clipboard carries UTF-8 text when negotiated. Legacy CutText falls back to Latin-1. Clipboard text is capped at 1 MiB. Read-only mode blocks outbound input and clipboard writes. The [TrollVNC input mapping](https://github.com/owngoal-dev/TrollVNC#key-input-mapping) uses the right button for Home and the middle button for power.
+Extended Clipboard carries UTF-8 text when negotiated. For classic ServerCutText, both clients try strict UTF-8 first and decode the entire message as ISO-8859-1 (Latin-1) if the byte sequence is invalid. Classic ClientCutText still sends Latin-1. Clipboard text is capped at 1 MiB. Read-only mode blocks outbound input and clipboard writes. The [TrollVNC input mapping](https://github.com/owngoal-dev/TrollVNC#key-input-mapping) uses the right button for Home and the middle button for power.
 
 ## Verification
 

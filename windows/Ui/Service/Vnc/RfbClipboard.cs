@@ -11,6 +11,7 @@ internal sealed class RfbClipboard(Action<int, byte[]> send, Action<string> rece
 {
     internal const int Limit = 1_048_576;
     private const int Text = 1, Caps = 1 << 24, Request = 1 << 25, Peek = 1 << 26, Notify = 1 << 27, Provide = 1 << 28;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly object _gate = new();
     private int _actions, _max;
     private byte[]? _pending;
@@ -52,7 +53,14 @@ internal sealed class RfbClipboard(Action<int, byte[]> send, Action<string> rece
         {
             if (!extended)
             {
-                if (enabled) { _pending = null; receive(Encoding.Latin1.GetString(payload)); }
+                if (enabled)
+                {
+                    string value;
+                    try { value = StrictUtf8.GetString(payload); }
+                    catch (DecoderFallbackException) { value = Encoding.Latin1.GetString(payload); }
+                    _pending = null;
+                    receive(value);
+                }
                 return;
             }
             using var buffer = new MemoryStream(payload, false);
@@ -82,7 +90,7 @@ internal sealed class RfbClipboard(Action<int, byte[]> send, Action<string> rece
                         var data = input.Bytes(input.I32(), Limit);
                         Require(data.Length > 0 && data[^1] == 0);
                         _pending = null;
-                        receive(new UTF8Encoding(false, true).GetString(data, 0, data.Length - 1).Replace("\r\n", "\n"));
+                        receive(StrictUtf8.GetString(data, 0, data.Length - 1).Replace("\r\n", "\n"));
                     }
                     break;
             }
