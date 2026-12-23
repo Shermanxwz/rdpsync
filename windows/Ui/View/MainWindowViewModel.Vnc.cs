@@ -106,7 +106,7 @@ public partial class MainWindowViewModel
         catch (Exception)
         {
             _allVncHosts = [];
-            ShowSyncBanner("无法读取本机 VNC 设备，请检查当前 Windows 用户与数据目录。", true);
+            ShowSyncBanner("无法读取本机 VNC 设备，请检查当前 Windows 用户与数据目录。", true, vnc: true);
         }
         ApplyVncFilter();
     }
@@ -237,7 +237,7 @@ public partial class MainWindowViewModel
         RefreshVncHosts();
         _vncStatus = $"VNC 同步完成 · {_allVncHosts.Count} 台" + (include ? " · 含密码" : "");
         RaisePropertyChanged(nameof(WebDavStatusSummary));
-        ShowSyncBanner(_vncStatus, false);
+        ShowSyncBanner(_vncStatus, false, vnc: true);
         return new DeviceSyncResult(_vncStatus, _allVncHosts.Count);
     }
 }

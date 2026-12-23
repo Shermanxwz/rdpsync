@@ -40,6 +40,7 @@ public static partial class UiSelfTestRunner
         var secret = Guid.NewGuid().ToString("N");
         var cards = vm.FilteredVncHosts;
         var originalBadge = vm.ServerCountBadgeText;
+        var originalBanner = vm.SyncBannerText;
         var originalSsh = vm.FilteredSshHosts.Select(p => p.Profile.Id).ToArray();
         void Order(params int[] wanted)
         {
@@ -60,7 +61,7 @@ public static partial class UiSelfTestRunner
         {
             Ensure(store.Read().Profiles.Count == 0, "VNC acceptance needs a fresh data directory.");
             await Invoke(window.BtnFilterVnc);
-            Ensure(vm.IsFilterVnc && vm.ShowVncEmptyState && !vm.ShowRdpSection && !vm.IncludeVncPasswords,
+            Ensure(vm.IsFilterVnc && vm.ShowVncEmptyState && !vm.ShowRdpSection && !vm.IncludeVncPasswords && !vm.HasSyncBanner,
                 "VNC should start empty and metadata-only.");
             store.Edit(s => s.Update(seed).Upsert(seed[1], secret));
             vm.RefreshVncHosts();
@@ -131,7 +132,8 @@ public static partial class UiSelfTestRunner
                 original.SequenceEqual(other.Select(f => dav.ReadFile(dir + f))), "VNC WebDAV file isolation.");
             vm.IncludeVncPasswords = true;
             await Invoke(window.BtnFilterSsh);
-            Ensure(!vm.IncludeVncPasswords && originalSsh.SequenceEqual(vm.FilteredSshHosts.Select(p => p.Profile.Id)),
+            Ensure(!vm.IncludeVncPasswords && vm.SyncBannerText == originalBanner &&
+                originalSsh.SequenceEqual(vm.FilteredSshHosts.Select(p => p.Profile.Id)),
                 "VNC sync consent or sort order leaked into SSH.");
             return new JObject { ["step"] = "vnc-cards", ["ok"] = true, ["isolatedUpload"] = true,
                 ["saveAndCancel"] = true, ["filteredPin"] = true, ["pointerDrag"] = drag ? "moved" : "drop-handler-only" };

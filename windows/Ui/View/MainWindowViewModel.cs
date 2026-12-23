@@ -266,6 +266,7 @@ namespace _1RM.View
                     _vncReorderMode = false;
                     IncludeVncPasswords = false;
                     RaisePropertyChanged(nameof(IsFilterVnc));
+                    NotifySyncBanner();
                     RaisePropertyChanged(nameof(ShowVncEmptyState));
                     RaisePropertyChanged(nameof(CardCommands));
                     RaisePropertyChanged(nameof(WebDavFileSummary));
@@ -518,26 +519,17 @@ namespace _1RM.View
             IsWebDavDialogError = false;
         }
 
-        private string _syncBannerText = string.Empty;
-        public string SyncBannerText
-        {
-            get => _syncBannerText;
-            set
-            {
-                if (SetAndNotifyIfChanged(ref _syncBannerText, value))
-                {
-                    RaisePropertyChanged(nameof(HasSyncBanner));
-                }
-            }
-        }
+        private (string Text, bool Error) _sharedBanner = (string.Empty, false);
+        private (string Text, bool Error) _vncBanner = (string.Empty, false);
+        public string SyncBannerText => IsFilterVnc ? _vncBanner.Text : _sharedBanner.Text;
+        public bool HasSyncBanner => !string.IsNullOrWhiteSpace(SyncBannerText);
+        public bool IsSyncBannerError => IsFilterVnc ? _vncBanner.Error : _sharedBanner.Error;
 
-        public bool HasSyncBanner => !string.IsNullOrWhiteSpace(_syncBannerText);
-
-        private bool _isSyncBannerError = false;
-        public bool IsSyncBannerError
+        private void NotifySyncBanner()
         {
-            get => _isSyncBannerError;
-            set => SetAndNotifyIfChanged(ref _isSyncBannerError, value);
+            RaisePropertyChanged(nameof(IsSyncBannerError));
+            RaisePropertyChanged(nameof(SyncBannerText));
+            RaisePropertyChanged(nameof(HasSyncBanner));
         }
 
         private bool _isWebDavDialogOpen = false;
@@ -724,9 +716,10 @@ namespace _1RM.View
 
             if (IsWebDavSyncing || IsWebDavDialogOpen) return null;
             IsWebDavSyncing = true;
+            var syncVnc = IsFilterVnc;
             try
             {
-                if (IsFilterVnc) return await RunVncSyncAsync(direction);
+                if (syncVnc) return await RunVncSyncAsync(direction);
                 var target = ConfigurationService.WebDav;
                 var url = WebDavSyncService.NormalizeCollectionUrl(target.Url);
                 var user = target.UserName;
@@ -804,12 +797,12 @@ namespace _1RM.View
                 RefreshScrcpyDevices();
                 RaisePropertyChanged(nameof(WebDavStatusSummary));
                 NotifyReorderStateChanged();
-                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: partialFailure);
+                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: partialFailure, vnc: false);
                 return result;
             }
             catch (Exception ex)
             {
-                ShowSyncBanner(FormatSyncErrorMessage(ex), isError: true);
+                ShowSyncBanner(FormatSyncErrorMessage(ex), isError: true, vnc: syncVnc);
                 return null;
             }
             finally
@@ -818,12 +811,15 @@ namespace _1RM.View
             }
         }
 
-        public void ShowSyncBanner(string text, bool isError)
+        public void ShowSyncBanner(string text, bool isError, bool? vnc = null)
         {
             Execute.OnUIThread(() =>
             {
-                IsSyncBannerError = isError;
-                SyncBannerText = text;
+                // A background sync may complete while another protocol tab is visible.
+                var targetVnc = vnc ?? IsFilterVnc;
+                if (targetVnc) _vncBanner = (text, isError);
+                else _sharedBanner = (text, isError);
+                if (targetVnc == IsFilterVnc) NotifySyncBanner();
             });
         }
 
@@ -1763,7 +1759,7 @@ namespace _1RM.View
         private RelayCommand? _cmdDismissSyncBanner;
         public RelayCommand CmdDismissSyncBanner => _cmdDismissSyncBanner ??= new RelayCommand(_ =>
         {
-            SyncBannerText = string.Empty;
+            ShowSyncBanner(string.Empty, false);
         });
 
         private RelayCommand? _cmdFilterAll;
