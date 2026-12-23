@@ -17,8 +17,10 @@ internal class VncFrames : DesktopFrameSource {
     @Synchronized fun publish(frame: VncFrame) {
         val target = bitmap?.takeIf { it.width == frame.width && it.height == frame.height }
             ?: Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888).also { bitmap = it }
-        target.setPixels(frame.pixels, 0, frame.width, 0, 0, frame.width, frame.height)
-        updated = true
+        frame.consumeChanges { x, y, w, h ->
+            target.setPixels(frame.pixels, y * frame.width + x, frame.width, x, y, w, h)
+            updated = true
+        }
     }
 
     @Synchronized override fun poll(): Bitmap? {

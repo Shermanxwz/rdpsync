@@ -18,6 +18,29 @@ internal fun pixelCount(w: Int, h: Int): Int {
 
 internal class VncFrame(val width: Int, val height: Int) {
     val pixels = IntArray(pixelCount(width, height))
+    // A new (or rotated) desktop needs a full publish. Subsequent updates need
+    // only the bounding box of their decoded rectangles, including CopyRect.
+    private var left = 0
+    private var top = 0
+    private var right = width
+    private var bottom = height
+
+    fun changed(x: Int, y: Int, w: Int, h: Int) {
+        left = minOf(left, x)
+        top = minOf(top, y)
+        right = maxOf(right, x + w)
+        bottom = maxOf(bottom, y + h)
+    }
+
+    fun consumeChanges(copy: (x: Int, y: Int, w: Int, h: Int) -> Unit) {
+        if (right <= left || bottom <= top) return
+        copy(left, top, right - left, bottom - top)
+        left = width
+        top = height
+        right = 0
+        bottom = 0
+    }
+
     fun checkRect(x: Int, y: Int, w: Int, h: Int) {
         require(w > 0 && h > 0 && x >= 0 && y >= 0 && x <= width - w && y <= height - h)
     }
@@ -92,6 +115,7 @@ internal class RfbDecoder(private val image: RfbImageDecoder) : Closeable {
             7, -260 -> tight(src, frame, x, y, w, h)
             else -> throw VncProtocolError("不支持的 RFB 编码 $encoding")
         }
+        frame.changed(x, y, w, h)
     }
 
     private fun raw(src: DataInputStream, frame: VncFrame, x: Int, y: Int, w: Int, h: Int, bpp: Int = 4) {

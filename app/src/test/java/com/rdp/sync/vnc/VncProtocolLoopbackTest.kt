@@ -140,6 +140,25 @@ class VncProtocolLoopbackTest {
         assertEquals(0xe9, VncKeys.symbol(0xe9))
     }
 
+    @Test fun incrementalPublicationCombinesOnlyChangedDestinations() {
+        val frame = VncFrame(100, 75)
+        val published = mutableListOf<List<Int>>()
+        fun publish() = frame.consumeChanges { x, y, w, h -> published.add(listOf(x, y, w, h)) }
+        publish()
+        RfbDecoder(image).use { decoder ->
+            fun rect(x: Int, y: Int, encoding: Int, vararg bytes: Int) {
+                val stream = DataInputStream(ByteArrayInputStream(ByteArray(bytes.size) { bytes[it].toByte() }))
+                decoder.decode(stream, frame, x, y, 1, 1, encoding)
+            }
+            rect(31, 42, 0, 3, 2, 1, 0)
+            rect(33, 41, 1, 0, 31, 0, 42)
+            publish()
+            publish()
+            assertEquals(0xff010203.toInt(), frame.pixels[41 * 100 + 33])
+        }
+        assertEquals(listOf(listOf(0, 0, 100, 75), listOf(31, 41, 3, 2)), published)
+    }
+
     @Test fun malformedRectanglesAndInflationAreBounded() {
         val frame = VncFrame(2, 1)
         assertThrows(IllegalArgumentException::class.java) { VncFrame(65535, 65535) }
