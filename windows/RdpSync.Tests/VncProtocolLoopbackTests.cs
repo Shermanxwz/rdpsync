@@ -199,6 +199,21 @@ public sealed class VncProtocolLoopbackTests
     }
 
     [TestMethod]
+    public void TightSingleColorUsesPackedPaddedRowsAndRejectsIndexOne()
+    {
+        var frame = new Surface();
+        frame.Resize(9, 2);
+        using var decoder = new RfbDecoder(frame);
+        // Two bytes per row. Padding bits may be set and must not carry into the next row.
+        var input = new RfbWire(new MemoryStream([0x40, 1, 0, 1, 2, 3, 0, 0x7f, 0, 0x7f, 42]));
+        decoder.Decode(input, 0, 0, 9, 2, 7);
+        Assert.IsTrue(Array.TrueForAll(frame.Buffer, pixel => pixel == unchecked((int)0xff010203)));
+        Assert.AreEqual(42, input.Byte());
+        var invalid = new RfbWire(new MemoryStream([0x40, 1, 0, 1, 2, 3, 0, 0x80]));
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(invalid, 0, 0, 9, 1, 7));
+    }
+
+    [TestMethod]
     public void MalformedRectanglesAndInflationAreBounded()
     {
         var frame = new Surface();

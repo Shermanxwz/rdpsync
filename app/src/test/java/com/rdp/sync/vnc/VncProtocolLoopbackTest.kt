@@ -186,6 +186,19 @@ class VncProtocolLoopbackTest {
         assertEquals(listOf(listOf(0, 0, 100, 75), listOf(31, 41, 3, 2)), published)
     }
 
+    @Test fun tightSingleColorUsesPackedPaddedRowsAndRejectsIndexOne() {
+        val frame = VncFrame(9, 2)
+        RfbDecoder(image).use { decoder ->
+            // Two bytes per row. Padding bits may be set and must not carry into the next row.
+            val input = DataInputStream(byteArrayOf(0x40, 1, 0, 1, 2, 3, 0, 0x7f, 0, 0x7f, 42).inputStream())
+            decoder.decode(input, frame, 0, 0, 9, 2, 7)
+            assertArrayEquals(IntArray(18) { 0xff010203.toInt() }, frame.pixels)
+            assertEquals(42, input.readUnsignedByte())
+            val invalid = DataInputStream(byteArrayOf(0x40, 1, 0, 1, 2, 3, 0, 0x80.toByte()).inputStream())
+            assertThrows(IllegalArgumentException::class.java) { decoder.decode(invalid, frame, 0, 0, 9, 1, 7) }
+        }
+    }
+
     @Test fun malformedRectanglesAndInflationAreBounded() {
         val frame = VncFrame(2, 1)
         assertThrows(IllegalArgumentException::class.java) { VncFrame(65535, 65535) }

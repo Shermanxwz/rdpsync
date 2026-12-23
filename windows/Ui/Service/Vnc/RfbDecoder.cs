@@ -209,10 +209,11 @@ internal sealed class RfbDecoder(IRfbSurface frame) : IDisposable
         Require(filter <= 2);
         int colors = filter == 1 ? src.Byte() + 1 : 0;
         for (int i = 0; i < colors; ++i) _palette[i] = TightColor(src);
-        int bytes = h * (colors == 0 ? w * 3 : colors == 2 ? (w + 7) / 8 : w);
+        int bits = colors == 0 ? 24 : colors <= 2 ? 1 : 8;
+        int bytes = h * ((w * bits + 7) / 8);
         var stream = _streams[kind & 3];
         var data = bytes < 12 ? src : stream.Begin(src, CompactLength(src));
-        if (colors > 0) Indexed(data, x, y, w, h, colors, colors == 2 ? 1 : 8);
+        if (colors > 0) Indexed(data, x, y, w, h, colors, bits);
         else
         {
             var pixels = frame.Pixels;

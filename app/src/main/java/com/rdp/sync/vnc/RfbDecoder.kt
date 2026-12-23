@@ -231,9 +231,10 @@ internal class RfbDecoder(private val image: RfbImageDecoder) : Closeable {
                 require(filter in 0..2)
                 val colors = if (filter == 1) src.readUnsignedByte() + 1 else 0
                 repeat(colors) { palette[it] = src.tightColor() }
-                val bytes = h * when (colors) { 0 -> 3 * w; 2 -> (w + 7) / 8; else -> w }
+                val bits = when { colors == 0 -> 24; colors <= 2 -> 1; else -> 8 }
+                val bytes = h * ((w * bits + 7) / 8)
                 fun basic(input: DataInputStream) {
-                    if (colors != 0) indexed(input, f, x, y, w, h, colors, if (colors == 2) 1 else 8)
+                    if (colors != 0) indexed(input, f, x, y, w, h, colors, bits)
                     else tightRgb(input, f, x, y, w, h, filter == 2)
                 }
                 if (bytes < 12) basic(src) else compressed(src, src.compactLength(), kind and 3, ::basic)

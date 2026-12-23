@@ -310,7 +310,8 @@ public final class VncLoopbackPeer implements AutoCloseable {
                 compact(out, buffer.toByteArray());
             }
             rect(out, 0, 23, 1, 1, 7); out.writeByte(0); out.write(RGB);
-            rect(out, 1, 23, 7, 1, 7); out.writeByte(0x80); out.write(RGB);
+            rect(out, 1, 23, 7, 1, 7); out.writeByte(0x40); out.writeByte(1); out.writeByte(0);
+            out.write(RGB); out.writeByte(1); // Seven zero indices and a nonzero padding bit.
             rect(out, 0, 0, 0, 0, -224);
         } finally { for (var def : streams) def.end(); }
     }
