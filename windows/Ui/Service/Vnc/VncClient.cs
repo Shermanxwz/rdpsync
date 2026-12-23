@@ -10,7 +10,7 @@ using static _1RM.Service.Vnc.RfbWire;
 namespace _1RM.Service.Vnc;
 
 internal sealed record VncStats(string Security, string Encoding, int Width, int Height, int Fps, long? Rtt,
-    string Preset, VncTier Tier, VncResize Resize)
+    string Preset, VncTier Tier, VncResize Resize, bool HasFrame)
 {
     internal string Quality => (Preset == "auto" ? "自动 · " : "") +
         (Tier switch { VncTier.High => "高清", VncTier.Low => "省流", _ => "均衡" });
@@ -197,7 +197,7 @@ internal sealed class VncClient : IDisposable
                             start = now;
                         }
                         stats = new VncStats(_security.Name, _encoding, _frame.Width, _frame.Height, fps, _rtt,
-                            _quality.Preset, _quality.Tier, _display.Resize);
+                            _quality.Preset, _quality.Tier, _display.Resize, DeliveredFrame);
                     }
                     _onFrame(stats);
                     break;

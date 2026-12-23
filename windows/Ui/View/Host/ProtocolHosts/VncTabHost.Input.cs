@@ -59,6 +59,7 @@ public sealed partial class VncTabHost
         _canvas.MouseMove += (_, e) =>
         {
             var pos = e.GetPosition(_canvas);
+            UpdateCursor(pos);
             if (_drag is Point last)
             {
                 _panX += pos.X - last.X;
@@ -82,7 +83,12 @@ public sealed partial class VncTabHost
         {
             DetachWindow();
             _window = Window.GetWindow(this);
-            if (_window != null) _window.Deactivated += WindowDeactivated;
+            if (_window != null)
+            {
+                _window.Deactivated += WindowDeactivated;
+                _window.Activated += WindowActivated;
+            }
+            ScheduleViewport();
             _source = PresentationSource.FromVisual(this) as HwndSource;
             _source?.AddHook(HorizontalWheel);
             if (Status == ProtocolHostStatus.Connected) { RefreshToolbar(); FocusOnMe(); }
@@ -90,11 +96,17 @@ public sealed partial class VncTabHost
         Unloaded += (_, _) => { ReleaseInput(); DetachWindow(); };
     }
 
-    private void WindowDeactivated(object? sender, EventArgs e) => ReleaseInput();
+    private void WindowDeactivated(object? sender, EventArgs e) { ReleaseInput(); HideCursor(); }
+    private void WindowActivated(object? sender, EventArgs e) => UpdateCursor();
 
     private void DetachWindow()
     {
-        if (_window != null) _window.Deactivated -= WindowDeactivated;
+        if (_window != null)
+        {
+            _window.Deactivated -= WindowDeactivated;
+            _window.Activated -= WindowActivated;
+        }
+        HideCursor();
         if (_source is { IsDisposed: false }) _source.RemoveHook(HorizontalWheel);
         _source = null;
         _window = null;
@@ -119,8 +131,11 @@ public sealed partial class VncTabHost
 
     private void UpdateGeometry()
     {
-        _canvas.Cursor = _panning ? Cursors.Hand : Cursors.Arrow;
-        if (Frame is not { } frame || _canvas.ActualWidth <= 0 || _canvas.ActualHeight <= 0) return;
+        if (Frame is not { } frame || _canvas.ActualWidth <= 0 || _canvas.ActualHeight <= 0)
+        {
+            HideCursor();
+            return;
+        }
         double width = _canvas.ActualWidth, height = _canvas.ActualHeight;
         double x = width / frame.PixelWidth, y = height / frame.PixelHeight;
         double scale = _zoom * (_scale switch
@@ -136,6 +151,7 @@ public sealed partial class VncTabHost
         _panY = Math.Clamp(_panY, -dy, dy);
         Canvas.SetLeft(_screen, (width - _screen.Width) / 2 + _panX);
         Canvas.SetTop(_screen, (height - _screen.Height) / 2 + _panY);
+        UpdateCursor();
     }
 
     private void Zoom(Point pos, int delta)

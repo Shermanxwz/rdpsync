@@ -11,7 +11,8 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class VncStats(val security: String, val encoding: String, val width: Int, val height: Int,
-                             val fps: Int, val rtt: Long?, val preset: String, val tier: VncTier, val resize: VncResize) {
+                             val fps: Int, val rtt: Long?, val preset: String, val tier: VncTier, val resize: VncResize,
+                             val hasFrame: Boolean) {
     val metrics get() = "${width}×$height · $fps FPS · RTT ${rtt?.let { "$it ms" } ?: "—"} · $encoding"
     override fun toString() = "$security · $metrics · $preset (${tier.preset})"
 }
@@ -173,7 +174,7 @@ internal class VncClient(
                         start = now
                         frames = 0
                     }
-                    VncStats(security, lastEncoding, frame.width, frame.height, fps, rtt, quality.preset, quality.tier, display.resize)
+                    VncStats(security, lastEncoding, frame.width, frame.height, fps, rtt, quality.preset, quality.tier, display.resize, deliveredFrame)
                 }
                 onFrame(frame, stats)
             }

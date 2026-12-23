@@ -58,6 +58,8 @@ public sealed partial class VncTabHost : HostBase, IDisposable
 
     private readonly VncCertificatePins _pins;
     private Attempt? _current;
+    private readonly VncRecovery _recovery = new();
+    private DispatcherTimer? _retryTimer;
     private string _username;
     private string? _password;
     private bool _disposed;
@@ -94,6 +96,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         Content = root;
         RenderOptions.SetBitmapScalingMode(_screen, BitmapScalingMode.Linear);
         _canvas.Children.Add(_screen);
+        InitializeDisplay();
         root.Children.Add(_canvas);
         ConnectInput(root);
         EnableFiles();
@@ -107,7 +110,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         BuildToolbar();
         _hide.Tick += (_, _) =>
         {
-            if (_toolbar.IsMouseOver || _shortcutMenu?.IsOpen == true) return;
+            if (_toolbar.IsMouseOver || _shortcutMenu?.IsOpen == true || _displayMenu?.IsOpen == true) return;
             _hide.Stop();
             _toolbar.Visibility = Visibility.Collapsed;
         };
@@ -119,9 +122,14 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) _sequence = ClipboardSequence();
-            else ReleaseInput();
+            else
+            {
+                ReleaseInput();
+                HideCursor();
+                Enqueue(c => c.SetViewport(0, 0, false));
+            }
+            ScheduleViewport();
         };
-        _canvas.SizeChanged += (_, _) => UpdateGeometry();
         Status = ProtocolHostStatus.Initialized;
     }
 
@@ -134,7 +142,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
 
     public override void Conn()
     {
-        if (_disposed || _current != null) return;
+        if (_disposed || _current != null || _retryTimer != null) return;
         var owner = ParentWindow ?? Window.GetWindow(this) ?? Application.Current.MainWindow;
         if (owner != null) _ = ConnectAsync(owner);
     }
@@ -164,17 +172,24 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         _notice.Children.Clear();
     }
 
-    private void StopSession()
+    private void StopSession(bool retrying = false)
     {
+        _retryTimer?.Stop();
+        _retryTimer = null;
+        _viewportTimer.Stop();
+        _hide.Stop();
+        if (!retrying) _recovery.Reset();
         var attempt = _current;
         _current = null;
         if (_shortcutMenu != null) _shortcutMenu.IsOpen = false;
+        if (_displayMenu != null) _displayMenu.IsOpen = false;
         attempt?.Stop.Cancel();
         _clipboard.Stop();
         ReleaseInput();
-        _screen.Source = null;
+        SetRemoteCursor(null);
+        if (!retrying) _screen.Source = null;
         _stats = null;
-        Status = ProtocolHostStatus.Disconnected;
+        Status = retrying ? ProtocolHostStatus.WaitingForReconnect : ProtocolHostStatus.Disconnected;
     }
 
     private void Enqueue(Action<VncClient> action)
@@ -199,17 +214,27 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         var surface = new VncBitmapSurface(Dispatcher, bitmap =>
         {
             if (_current != attempt) return;
+            var firstFrame = Frame == null;
             _screen.Source = bitmap;
-            ResetZoom();
+            if (firstFrame) ResetZoom();
+            else UpdateGeometry();
         });
         var login = new VncLogin(_username, _password);
-        using var client = new VncClient(Profile, login, _pins, surface,
+        using var client = new VncClient(Profile with { QualityPreset = _quality }, login, _pins, surface,
             stats => Dispatcher.InvokeAsync(() =>
             {
                 if (_current != attempt) return;
-                _stats = stats;
+                if (stats.HasFrame) _recovery.Delivered();
+                if (_stats != stats)
+                {
+                    _stats = stats;
+                    RefreshTelemetry();
+                    if (stats.Resize == VncResize.Refused) _viewportTimer.Stop();
+                }
                 if (Status == ProtocolHostStatus.Connected) return;
                 Status = ProtocolHostStatus.Connected;
+                ScheduleViewport();
+                UpdateCursor();
                 _notice.Children.Clear();
                 _overlay.Visibility = Visibility.Collapsed;
                 _sequence = ClipboardSequence();
@@ -219,10 +244,14 @@ public sealed partial class VncTabHost : HostBase, IDisposable
             }), text => Dispatcher.InvokeAsync(() =>
             {
                 if (_current == attempt && _sync && Active) ReceiveClipboard(text);
+            }), cursor => Dispatcher.InvokeAsync(() =>
+            {
+                if (_current == attempt) SetRemoteCursor(cursor);
             }))
             { ViewOnly = _viewOnly, ClipboardSync = _sync };
 
         // All writes are ordered on a worker. A stalled socket must never block the Dispatcher.
+        Exception? writeFailure = null;
         var sender = Task.Run(async () =>
         {
             try
@@ -234,7 +263,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
                 }
             }
             catch (Exception) when (ct.IsCancellationRequested) { }
-            catch (Exception) { client.Dispose(); }
+            catch (Exception ex) { writeFailure = ex; client.Dispose(); }
         });
         Exception failure;
         try
@@ -249,12 +278,43 @@ public sealed partial class VncTabHost : HostBase, IDisposable
             attempt.Input.Writer.TryComplete();
             await sender;
         }
-        if (_current != attempt) return;
-        StopSession();
-        ShowFailure(failure);
+        if (_current != attempt || _disposed) return;
+        failure = writeFailure ?? failure;
+        if (client.DeliveredFrame) _recovery.Delivered();
+        var retry = _recovery.Next(failure);
+        StopSession(retrying: retry != null);
+        if (retry != null) ShowRetry(retry);
+        else ShowFailure(failure);
     }
 
-    private void Notice(string headline, string detail)
+    private void ShowRetry(VncRecovery.Retry retry)
+    {
+        var detail = Notice("正在重连 · " + Profile.Name, "");
+        var seconds = retry.Seconds;
+        void Countdown() => detail.Text = $"第 {retry.Attempt}/5 次 · {seconds} 秒后重试";
+        Countdown();
+        var timer = _retryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        void Now()
+        {
+            if (_retryTimer != timer) return;
+            timer.Stop();
+            _retryTimer = null;
+            Conn();
+        }
+        timer.Tick += (_, _) => { if (--seconds <= 0) Now(); else Countdown(); };
+        var actions = new WrapPanel();
+        _notice.Children.Add(actions);
+        AddAction(actions, "立即重连", Now);
+        AddAction(actions, "取消", () =>
+        {
+            if (_retryTimer != timer) return;
+            StopSession();
+            ShowFailure(new OperationCanceledException());
+        });
+        timer.Start();
+    }
+
+    private TextBlock Notice(string headline, string detail)
     {
         _toolbar.Visibility = Visibility.Collapsed;
         _notice.Children.Clear();
@@ -263,12 +323,14 @@ public sealed partial class VncTabHost : HostBase, IDisposable
             Text = headline, FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
             Foreground = Brushes.White
         });
-        _notice.Children.Add(new TextBlock
+        var body = new TextBlock
         {
             Text = detail, Foreground = Brushes.LightSteelBlue, TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 10, 0, 12), LineHeight = 21,
-        });
+        };
+        _notice.Children.Add(body);
         _overlay.Visibility = Visibility.Visible;
+        return body;
     }
 
     private void ShowFailure(Exception failure)

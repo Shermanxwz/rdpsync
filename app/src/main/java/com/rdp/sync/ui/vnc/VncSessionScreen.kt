@@ -124,7 +124,12 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                     previous.height != stats.height || previous.encoding != stats.encoding && previous.encoding == "—") {
                     last = now
                     published = stats
-                    scope.launch { info = stats }
+                    scope.launch {
+                        if (failure == null) {
+                            if (stats.hasFrame) options.recovery.delivered()
+                            info = stats
+                        }
+                    }
                 }
             }, onClipboard = { value ->
                 scope.launch(Dispatchers.Main.immediate) {
@@ -175,12 +180,13 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
         }
     }
     val metrics = info?.let { stats ->
-        val tier = stringResource(when (stats.tier) {
+        val selected = if (stats.preset == options.quality) stats.tier else VncQuality(options.quality).tier
+        val tier = stringResource(when (selected) {
             VncTier.HIGH -> R.string.vnc_high
             VncTier.LOW -> R.string.vnc_low
             VncTier.BALANCED -> R.string.vnc_balanced
         })
-        val mode = if (stats.preset == "auto") stringResource(R.string.vnc_auto) + " · " else ""
+        val mode = if (options.quality == "auto") stringResource(R.string.vnc_auto) + " · " else ""
         "${stats.metrics} · $mode$tier"
     }
     BackHandler { if (ime) desktop.hideKeyboard() else onExit() }

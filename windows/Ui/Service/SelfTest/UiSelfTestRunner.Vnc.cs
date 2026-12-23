@@ -69,6 +69,13 @@ public static partial class UiSelfTestRunner
             Ensure(cards.Count == 3 && window.VncCards.IsVisible && !window.SshCards.IsVisible &&
                 vm.ServerCountBadgeText != originalBadge && vm.VncFilterLabel == "VNC (3)" &&
                 Action(1, vm.CmdConnectVncHost).IsEnabled, "Missing VNC home cards or device counts.");
+            Ensure(!cards[0].HasSftp && cards[1].HasSftp && !cards[2].HasSftp &&
+                Action(1, vm.CmdOpenSshSftp).IsEnabled && VncTransport.ResolveJump(cards[1].Profile).Host.Id == jump.Id,
+                "SFTP must use the tunnel's local SSH identity.");
+            using (var tunnel = new VncTabHost(seed[1]))
+            {
+                Ensure(tunnel.AllowDrop && tunnel.Profile.Tunneled, "Tunneled VNC must accept file drops.");
+            }
             CaptureWindowPng(window, Path.Combine(output, "28-vnc-cards.png"));
             await Invoke(window.BtnToggleReorder);
             Ensure(vm.IsReorderMode && window.ReorderBanner.IsVisible && Card(0).AllowDrop &&
@@ -136,7 +143,7 @@ public static partial class UiSelfTestRunner
                 originalSsh.SequenceEqual(vm.FilteredSshHosts.Select(p => p.Profile.Id)),
                 "VNC sync consent or sort order leaked into SSH.");
             return new JObject { ["step"] = "vnc-cards", ["ok"] = true, ["isolatedUpload"] = true,
-                ["saveAndCancel"] = true, ["filteredPin"] = true, ["pointerDrag"] = drag ? "moved" : "drop-handler-only" };
+                ["saveAndCancel"] = true, ["filteredPin"] = true, ["sftpLinked"] = true, ["pointerDrag"] = drag ? "moved" : "drop-handler-only" };
         }
         finally
         {
@@ -149,7 +156,8 @@ public static partial class UiSelfTestRunner
 
     // A desktop-sized real socket exercises the WPF back buffer, rotation, tab switching and input.
     // Full protocol conformance is checked independently by VncProtocolLoopbackTests.
-    private static void DesktopPeer(TcpClient socket, TaskCompletionSource received, CancellationToken ct)
+    private static void DesktopPeer(TcpClient socket, TaskCompletionSource received,
+        Task disconnect, CancellationToken ct)
     {
         using var connection = socket;
         using var close = ct.Register(connection.Dispose);
@@ -165,10 +173,13 @@ public static partial class UiSelfTestRunner
         Ensure(wire.Byte() == 1, "RFB shared flag.");
         wire.Put16(256); wire.Put16(144);
         stream.Write(new byte[20]);
-        wire.Bytes(22); wire.Bytes(wire.U16() * 4);
+        wire.Bytes(22);
+        int[] Encodings() => Enumerable.Range(0, wire.U16()).Select(_ => wire.I32()).ToArray();
+        var initial = Encodings();
+        Ensure(initial.Contains(-239) && initial.Contains(-308), "Cursor and desktop size negotiation.");
         Ensure(wire.U16() == 0x300, "First RFB request must be non-incremental.");
         wire.Bytes(8);
-        wire.Put32(2);
+        wire.Put32(3);
         wire.Put32(0); wire.Put16(144); wire.Put16(256); wire.Put32(-308);
         wire.Put32(1 << 24); wire.Put32(1); wire.Put32(0); wire.Put16(144); wire.Put16(256); wire.Put32(0);
         wire.Put32(0); wire.Put16(144); wire.Put16(256); wire.Put32(0);
@@ -182,19 +193,55 @@ public static partial class UiSelfTestRunner
                 image[offset + 2] = (byte)(25 + (x / 24 * 26));
             }
         stream.Write(image);
+        wire.Put16(1); wire.Put16(0); wire.Put16(2); wire.Put16(2); wire.Put32(-239);
+        stream.Write(new byte[] { 1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0, 0x80, 0x40 });
         Ensure(wire.U16() == 0x300 && wire.I32() == 0 && wire.U16() == 144 && wire.U16() == 256, "Rotation request.");
         int[] expected = [0x01004e2d, 0x01004e2d, 0xffe3, 0xffe9, 0xffff, 0xffff, 0xffe9, 0xffe3];
         int n = 0;
-        while (n < expected.Length)
+        bool resized = false, high = false;
+        int updates = 0;
+        while (n < expected.Length || updates < 2 || !resized || !high)
         {
             int type = wire.Byte();
             if (type == 5) { wire.Bytes(5); continue; }
+            if (type == 251)
+            {
+                Ensure(!resized && wire.Byte() == 0, "Repeated viewport request.");
+                int w = wire.U16(), h = wire.U16();
+                Ensure(w is >= 320 and <= 4096 && h is >= 320 and <= 4096 && w % 2 == 0 && h % 2 == 0 &&
+                    wire.U16() == 256 && wire.I32() == 1 && wire.I32() == 0 &&
+                    wire.U16() == w && wire.U16() == h && wire.I32() == 0, "Viewport request bounds or screen ID.");
+                resized = true;
+                wire.Put32(1); wire.Put16(1); wire.Put16(1); wire.Put16(w); wire.Put16(h); wire.Put32(-308); wire.Put32(0);
+                continue;
+            }
+            if (type == 3)
+            {
+                Ensure((resized || high) && wire.Byte() == 1 && wire.I32() == 0 && wire.U16() == 144 && wire.U16() == 256,
+                    "A refusal must preserve the frame.");
+                ++updates;
+                continue;
+            }
+            if (type == 2)
+            {
+                Ensure(wire.Byte() == 0, "Invalid live quality header.");
+                var hints = Encodings();
+                Ensure(hints.Contains(-24) && hints.Contains(-253) && hints.Contains(-239), "Live quality hints.");
+                high = true;
+                wire.Put32(0);
+                continue;
+            }
             Ensure(type == 4 && wire.Byte() == (n is 0 or 2 or 3 or 4 ? 1 : 0) &&
                 wire.U16() == 0 && wire.I32() == expected[n], $"Unexpected VNC input event {n}.");
             n++;
         }
         received.TrySetResult();
-        ct.WaitHandle.WaitOne();
+        disconnect.Wait(ct);
+        while (stream.DataAvailable)
+        {
+            Ensure(wire.Byte() == 5, "Unexpected message after remote resize rejection.");
+            wire.Bytes(5);
+        }
     }
 
     private static async Task VerifyVncWindowAsync(string output, JObject report, Func<TabWindowView, int, int, Task> resize,
@@ -205,9 +252,10 @@ public static partial class UiSelfTestRunner
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = stop.Token;
         var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disconnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var peer = Task.Run(async () =>
         {
-            try { DesktopPeer(await listener.AcceptTcpClientAsync(ct), received, ct); }
+            try { DesktopPeer(await listener.AcceptTcpClientAsync(ct), received, disconnect.Task, ct); }
             catch (Exception ex) { received.TrySetException(ex); throw; }
         }, ct);
         var p = new VncProfile { Name = "VNC · Portrait display", Host = "127.0.0.1", Port = ((IPEndPoint)listener.LocalEndpoint).Port };
@@ -239,7 +287,25 @@ public static partial class UiSelfTestRunner
             editor.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, commit)
                 { RoutedEvent = TextCompositionManager.PreviewTextInputEvent });
             first.SendCtrlAltDel();
-            await received.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            var pointer = Visuals.FindVisualChilds<Image>(first).Single(i => !i.IsHitTestVisible &&
+                i.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: 2, PixelHeight: 2 });
+            var pointerBytes = new byte[16];
+            ((System.Windows.Media.Imaging.BitmapSource)pointer.Source).CopyPixels(pointerBytes, 8, 0);
+            Ensure(pointerBytes.SequenceEqual(new byte[] { 1, 2, 3, 255, 0, 0, 0, 0, 0, 0, 0, 0, 10, 11, 12, 255 }),
+                "Wrong WPF cursor pixels or alpha.");
+            var display = Visuals.FindVisualChilds<Button>(first).Single(btn =>
+                System.Windows.Automation.AutomationProperties.GetName(btn) == "画质与分辨率");
+            display.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUiSettledAsync(100);
+            var menu = display.ContextMenu!;
+            var high = menu.Items.OfType<MenuItem>().Single(i => i.Header?.ToString() == "高清");
+            high.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.IsOpen = false;
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (int i = 0; i < 20 && first.Diagnostics is not { Tier: VncTier.High, Resize: VncResize.Refused }; i++)
+                await WaitUiSettledAsync(70);
+            Ensure(!first.AllowDrop && first.Diagnostics is { Tier: VncTier.High, Resize: VncResize.Refused } &&
+                display.ToolTip?.ToString()?.Contains("高清") == true, "Quality or viewport feedback missing.");
             await resize(win, 388, 572);
             check(win, 388, 572);
             checkHeader(win);
@@ -273,12 +339,35 @@ public static partial class UiSelfTestRunner
             Ensure(first.Status == ProtocolHostStatus.Connected &&
                 new LocalityService().SessionWindowSize(key, new Size(1920, 1080), false) == new Size(388, 572),
                 "VNC session did not survive narrow tab switching.");
+            // The actual file browser opens a separate verified connection only on Conn().
+            var jump = new SshProfileWire(Guid.NewGuid().ToString("D"), "Files", "localhost", 22, "fixture", "", [], "", "", 0);
+            using var files = new NativeSftpTabHost(jump, _ => throw new InvalidOperationException());
+            var fileTab = new TabItemViewModel(files, files.ProtocolServer.DisplayName);
+            model.AddItem(fileTab, first.ConnectionId);
+            Ensure(model.Items.IndexOf(fileTab) == model.Items.IndexOf(tab) + 1 && model.SelectedItem == fileTab &&
+                first.Status == ProtocolHostStatus.Connected, "SFTP tab must open alongside the live desktop.");
+            model.SelectedItem = tab;
+            model.Items.Remove(fileTab);
+            await WaitUiSettledAsync(150);
+            disconnect.TrySetResult();
+            await peer;
+            for (int i = 0; i < 40 && first.Status == ProtocolHostStatus.Connected; i++) await Task.Delay(20);
+            Ensure(first.Status == ProtocolHostStatus.WaitingForReconnect && first.Frame != null, "Missing VNC retry card.");
+            await WaitUiSettledAsync(70);
+            var cancel = Visuals.FindVisualChilds<Button>(first).Single(btn => btn.Content?.ToString() == "取消");
+            cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Ensure(first.Status == ProtocolHostStatus.Disconnected, "Cancel did not stop auto reconnect.");
+            report["vncCursor"] = true;
+            report["vncLiveDisplay"] = true;
+            report["vncReconnect"] = true;
+            report["vncSftpTab"] = true;
             report["vncNative"] = true;
             report["vncIme"] = true;
             report["vncWindowRestore"] = true;
         }
         finally
         {
+            disconnect.TrySetResult();
             stop.Cancel();
             model.Items.Clear();
             win.Close();

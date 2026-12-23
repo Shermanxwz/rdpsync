@@ -6,12 +6,69 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using _1RM.Service;
+using _1RM.Service.Vnc;
 using static _1RM.View.Host.ProtocolHosts.SessionToolbar;
 
 namespace _1RM.View.Host.ProtocolHosts;
 
 public sealed partial class VncTabHost
 {
+    private ContextMenu? _displayMenu;
+    private Button? _infoButton;
+    private Button? _displayButton;
+
+    private void RefreshTelemetry()
+    {
+        var stats = _stats;
+        if (stats != null && stats.Preset != _quality)
+            stats = stats with { Preset = _quality, Tier = new VncQuality(_quality).Tier };
+        if (_infoButton != null) _infoButton.ToolTip = stats?.ToString() ?? "连接信息";
+        if (_displayButton != null)
+            _displayButton.ToolTip = "画质与分辨率" + (stats == null ? "" : " · " + stats.Quality);
+    }
+
+    private void DisplayMenu(StackPanel items)
+    {
+        var menu = _displayMenu = new ContextMenu { Placement = PlacementMode.Left };
+        _displayButton = MakeToolBtn("\uE7F4", "画质与分辨率", () => menu.IsOpen = true);
+        _displayButton.Focusable = false;
+        _displayButton.ContextMenu = menu;
+        items.Children.Add(_displayButton);
+        menu.PlacementTarget = _displayButton;
+        menu.Opened += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var (preset, title) in new[] { ("auto", "自动"), ("high", "高清"), ("balanced", "均衡"), ("low", "省流") })
+            {
+                var item = new MenuItem { Header = title, IsCheckable = true, IsChecked = _quality == preset,
+                    MinWidth = 158, Padding = new Thickness(8, 6, 12, 6) };
+                item.Click += (_, _) =>
+                {
+                    _quality = preset;
+                    RefreshTelemetry();
+                    Enqueue(c => c.SetQualityPreset(preset));
+                };
+                menu.Items.Add(item);
+            }
+            if (Profile.TargetOs == "ios") return;
+            menu.Items.Add(new Separator());
+            var resize = new MenuItem
+            {
+                Header = _stats?.Resize == VncResize.Refused ? "自适应远端分辨率 · 已被远端拒绝" : "自适应远端分辨率",
+                IsCheckable = true, IsChecked = _resize && CanResizeRemote, IsEnabled = CanResizeRemote,
+                Padding = new Thickness(8, 6, 12, 6)
+            };
+            resize.Click += (_, _) =>
+            {
+                _resize = resize.IsChecked;
+                if (!_resize) Enqueue(c => c.SetViewport(0, 0, false));
+                ScheduleViewport();
+            };
+            menu.Items.Add(resize);
+        };
+        menu.Closed += (_, _) => { if (_current != null) { FocusOnMe(); RevealToolbar(); } };
+    }
+
     private void BuildToolbar()
     {
         var items = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
@@ -47,6 +104,7 @@ public sealed partial class VncTabHost
             ResetZoom();
             RefreshToolbar();
         });
+        DisplayMenu(items);
         Tool("\uE7C9", _panning ? "退出平移" : "拖动平移", () =>
         {
             _panning = !_panning;
@@ -58,6 +116,8 @@ public sealed partial class VncTabHost
             ReleaseInput();
             bool value = _viewOnly = !_viewOnly;
             Enqueue(c => c.ViewOnly = value);
+            ScheduleViewport();
+            UpdateCursor();
             RefreshToolbar();
         }, _viewOnly);
         items.Children.Add(MakeToolDivider());
@@ -103,10 +163,11 @@ public sealed partial class VncTabHost
             if (ParentWindow is FullScreenWindowView) svc.MoveSessionToTabWindow(ConnectionId);
             else svc.MoveSessionToFullScreen(ConnectionId);
         });
-        Tool("\uE946", "连接信息", () => MessageBox.Show(Window.GetWindow(this),
+        _infoButton = Tool("\uE946", "连接信息", () => MessageBox.Show(Window.GetWindow(this),
             $"{Profile.Name} · {(Profile.Tunneled ? "SSH 隧道" : "TCP")}\n{Profile.Address}\n{_stats}\n\nCtrl + 滚轮缩放，Shift + 滚轮横向滚动。\n指针移到右边缘可唤出工具栏。",
             "VNC", MessageBoxButton.OK, MessageBoxImage.Information));
         Tool("\uE72C", "重新连接", ReConn);
+        RefreshTelemetry();
     }
 
     private Grid FrostedPanel(StackPanel items)
