@@ -146,7 +146,7 @@ public class WindowsSshFixture {
         try (var listing = Files.list(root)) {
             require(listing.count() == 1 && Files.readString(sample).equals("hello"), "SFTP read-only home");
         }
-        System.out.println("Verified two logins, terminal size, resize, input and unchanged SFTP fixture.");
+        System.out.println("Verified three logins (terminal, SFTP, VNC files), terminal resize and input, and unchanged SFTP contents.");
     }
 
     private static String adb(String... args) throws Exception {
