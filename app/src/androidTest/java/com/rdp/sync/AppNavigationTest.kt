@@ -16,6 +16,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
@@ -33,14 +34,19 @@ import com.rdp.sync.database.DeviceDatabase
 import com.rdp.sync.repository.DeviceRepository
 import com.rdp.sync.ui.MainActivity
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class AppNavigationTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    // Resume profile loads and edits on the UI test clock. An unconfined IO
+    // completion can otherwise run a second measure pass during layout.
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
 
     private fun button(label: Int) = compose.onNodeWithContentDescription(compose.activity.getString(label))
 
