@@ -11,6 +11,14 @@ class VncSyncTest {
     private val row = VncProfile(name = "显示 🔑", host = "example.invalid", tags = listOf("测试", "\\\""))
     private val secret = UUID.randomUUID().toString()
 
+    @Test fun endpointAuthorityUsesOneHostAndASeparatePort() {
+        for (host in listOf("localhost", "host-1.invalid.", "127.0.0.1", "::1"))
+            row.copy(host = host).validate()
+        for (host in listOf(".invalid", "-host", "bad..invalid", "abc:5900", "localhost:5900", "127.0.0.1:5900",
+            "[::1]", ":::", "a".repeat(64) + ".invalid"))
+            assertThrows(IllegalArgumentException::class.java) { row.copy(host = host).validate() }
+    }
+
     @Test fun strictSchemaSizeAndSecrets() {
         val wire = VncProfileCodec.encode(listOf(row))
         assertEquals(row, VncProfileCodec.decode(wire).single())

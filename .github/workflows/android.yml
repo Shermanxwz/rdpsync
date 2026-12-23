@@ -119,7 +119,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           folder = pathlib.Path("app/build/test-results/testDebugUnitTest")
-          for suite, minimum in [("CrossClientLoopbackTest", 2), ("VncProtocolLoopbackTest", 6), ("VncSyncTest", 3)]:
+          for suite, minimum in [("CrossClientLoopbackTest", 2), ("VncProtocolLoopbackTest", 6), ("VncSyncTest", 4)]:
               report, = folder.glob(f"TEST-*.{suite}.xml")
               cases = ET.parse(report).findall(".//testcase")
               if len(cases) < minimum or any(len(case) for case in cases):

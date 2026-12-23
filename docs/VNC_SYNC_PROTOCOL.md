@@ -28,7 +28,7 @@ All 16 members are required. The following table gives their canonical order. Ch
 | `id` | Unique UUID |
 | `name` | Nonblank string, up to 128 |
 | `connectionMode` | `direct` or `ssh_tunnel` |
-| `host` | 1–253 ASCII letters, digits, dots, colons or hyphens. Use bare IPv6 without brackets. A tunnel resolves this host from the SSH server. |
+| `host` | IPv4, bare IPv6 or a DNS name up to 253 ASCII characters. Each DNS label has 1–63 letters, digits or internal hyphens. A final dot is allowed. Keep the port separate. A tunnel resolves the target from the SSH server. |
 | `port` | Integer 1–65535 |
 | `sshProfileId` | JSON null for direct connections, SSH profile UUID for a tunnel |
 | `username` | String up to 128. Empty selects password-only login when available. |

@@ -14,8 +14,10 @@ internal class VncPinRequired(val pending: PendingCertificateTrust) : IOExceptio
 
 internal class VncCertificatePins(private val store: CertificateTrustStore, profile: VncProfile) : VncCertificateVerifier {
     // Keep the complete UUID and SSH route in the authority. A forwarded ephemeral port is never a pin key.
-    private val endpoint = checkNotNull(CertificateEndpoint.of(0, profile.host, profile.port,
-        "${profile.id}.${profile.sshProfileId ?: "direct"}.vnc.invalid"))
+    private val endpoint by lazy {
+        requireNotNull(CertificateEndpoint.of(0, profile.host, profile.port,
+            "${profile.id}.${profile.sshProfileId ?: "direct"}.vnc.invalid"))
+    }
     private val nonce = UUID.randomUUID().toString()
     override val pinned get() = store.fingerprint(endpoint) != null
 

@@ -14,6 +14,16 @@ public sealed class VncProfileCodecTests
     private static VncProfile Sample() => new() { Name = "屏幕 🍎", Host = "fixture.invalid", Tags = ["一", "two"] };
 
     [TestMethod]
+    public void EndpointAuthorityUsesOneHostAndASeparatePort()
+    {
+        foreach (var host in new[] { "localhost", "host-1.invalid.", "127.0.0.1", "::1" })
+            (Sample() with { Host = host }).Validate();
+        foreach (var host in new[] { ".invalid", "-host", "bad..invalid", "abc:5900", "localhost:5900",
+            "127.0.0.1:5900", "[::1]", ":::", new string('a', 64) + ".invalid" })
+            Assert.ThrowsException<FormatException>(() => (Sample() with { Host = host }).Validate());
+    }
+
+    [TestMethod]
     public void CanonicalStrictDocumentsAndLimits()
     {
         var row = Sample();

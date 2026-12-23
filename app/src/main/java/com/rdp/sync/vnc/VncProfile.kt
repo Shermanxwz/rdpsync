@@ -4,6 +4,7 @@ package com.rdp.sync.vnc
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import java.net.URI
 import java.util.UUID
 
 data class VncProfile(
@@ -34,7 +35,7 @@ data class VncProfile(
         require(uuid.matches(id) && name.isNotBlank() && text(name, 128))
         require(connectionMode in setOf("direct", "ssh_tunnel"))
         require(if (tunneled) sshProfileId != null && uuid.matches(sshProfileId) else sshProfileId == null)
-        require(hostname.matches(host) && port in 1..65535 && text(username, 128))
+        require(validHost(host) && port in 1..65535 && text(username, 128))
         require(targetOs in setOf("generic", "ios", "macos", "linux"))
         require(scaleMode in setOf("fit", "fill", "original"))
         require(qualityPreset in setOf("auto", "balanced", "high", "low"))
@@ -44,7 +45,14 @@ data class VncProfile(
 
     companion object {
         internal val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-        private val hostname = Regex("[A-Za-z0-9:.-]{1,253}")
+        private val label = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+        private val ipv6 = Regex("[A-Fa-f0-9:.]+")
+        // Validate the authority before the session creates its pin scope. Never resolve a tunnel target locally.
+        private fun validHost(host: String): Boolean {
+            if (host.length !in 1..253) return false
+            if (':' in host) return ipv6.matches(host) && runCatching { URI("rfb://[$host]").host != null }.getOrDefault(false)
+            return host.removeSuffix(".").split('.').all(label::matches)
+        }
         val order = compareBy<VncProfile>({ it.sortOrder }, { it.id })
     }
 }
