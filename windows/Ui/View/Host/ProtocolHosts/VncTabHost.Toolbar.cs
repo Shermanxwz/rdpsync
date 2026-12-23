@@ -68,6 +68,7 @@ public sealed partial class VncTabHost
             Enqueue(c => c.ClipboardSync = value);
             RefreshToolbar();
         }, _sync);
+        if (Profile.Tunneled) Tool("\uE8B7", "文件传输 (SFTP)", OpenFiles);
         if (!_viewOnly)
         {
             Tool("\uE8C8", "发送剪贴板", () => SendClipboard(false));

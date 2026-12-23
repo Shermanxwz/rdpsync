@@ -96,6 +96,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         _canvas.Children.Add(_screen);
         root.Children.Add(_canvas);
         ConnectInput(root);
+        EnableFiles();
         _overlay.Child = new ScrollViewer { Content = _notice, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         _overlay.Background = new SolidColorBrush(Color.FromArgb(246, 17, 25, 37));
         _overlay.CornerRadius = new CornerRadius(16);

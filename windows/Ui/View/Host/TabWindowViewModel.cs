@@ -268,14 +268,16 @@ namespace _1RM.View.Host
             return removed;
         }
 
-        public void AddItem(TabItemViewModel newItem)
+        public void AddItem(TabItemViewModel newItem, string? afterConnectionId = null)
         {
             if (Items.Any(x => x.Content?.ConnectionId == newItem.Content.ConnectionId))
             {
                 SelectedItem = Items.First(x => x.Content.ConnectionId == newItem.Content.ConnectionId);
                 return;
             }
-            Items.Add(newItem);
+            var anchor = afterConnectionId == null ? null : GetItem(afterConnectionId);
+            if (anchor == null) Items.Add(newItem);
+            else Items.Insert(Items.IndexOf(anchor) + 1, newItem);
             newItem.Content.SetParentWindow(View);
             SelectedItem = newItem;
         }

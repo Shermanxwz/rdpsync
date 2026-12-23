@@ -187,7 +187,8 @@ namespace _1RM.Service
             return tab?.Token ?? "";
         }
 
-        public string OpenCustomHostInTab(HostBase host, string displayTitle, string assignTabToken = "")
+        public string OpenCustomHostInTab(HostBase host, string displayTitle, string assignTabToken = "",
+            string? afterConnectionId = null)
         {
             TabWindowView? tab = null;
             Execute.OnUIThreadSync(() =>
@@ -201,7 +202,7 @@ namespace _1RM.Service
 
                     host.OnClosed += OnRequestCloseConnection;
                     host.OnFullScreen2Window += this.MoveSessionToTabWindow;
-                    tab.GetViewModel().AddItem(new TabItemViewModel(host, displayTitle));
+                    tab.GetViewModel().AddItem(new TabItemViewModel(host, displayTitle), afterConnectionId);
                     _connectionId2Hosts.TryAdd(host.ConnectionId, host);
                     host.Conn();
                     tab.RestoreIfMinimized();

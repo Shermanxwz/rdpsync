@@ -10,6 +10,7 @@ using _1RM.Service;
 using _1RM.Service.Locality;
 using _1RM.Service.Vnc;
 using _1RM.View.Host.ProtocolHosts;
+using _1RM.View.Ssh;
 
 namespace _1RM.View.Vnc;
 
@@ -40,6 +41,18 @@ internal static class VncSessionLauncher
         var copy = (VNC)source.Clone();
         copy.DecryptToConnectLevel();
         return new VncTabHost(row, string.IsNullOrEmpty(copy.Password) ? null : copy.Password, source);
+    }
+
+    internal static string? OpenFiles(Window owner, VncProfile profile, string tabToken = "", string? after = null)
+    {
+        try
+        {
+            var (jump, credentials) = VncTransport.ResolveJump(profile);
+            SshSessionWindows.Open(owner, jump, credentials, listing: true, tabToken: tabToken, afterConnectionId: after);
+            return null;
+        }
+        catch (InvalidDataException) { return "找不到关联的 SSH 主机，请先同步 SSH 列表。"; }
+        catch (Exception) { return "无法读取 SSH 主机，请检查本地 SSH 配置。"; }
     }
 
     internal static string Open(Window owner, VncProfile row, VNC? legacy = null, string tab = "")

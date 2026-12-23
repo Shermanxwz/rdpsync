@@ -27,7 +27,7 @@ public sealed class VncHostCardItem(VncProfile profile, VNC? legacy = null)
         (Profile.ViewOnly ? " · 只读" : "") + (Legacy != null ? " · 旧版本机设备" : "");
     public string BadgeText => Profile.OsLabel;
     public string IconText => "VNC";
-    public bool HasSftp => false;
+    public bool HasSftp => Profile.Tunneled && Legacy == null;
     public bool Sortable => Legacy == null;
 }
 

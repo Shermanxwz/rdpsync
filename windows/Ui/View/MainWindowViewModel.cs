@@ -1920,6 +1920,12 @@ namespace _1RM.View
         private RelayCommand? _cmdOpenSshSftp;
         public RelayCommand CmdOpenSshSftp => _cmdOpenSshSftp ??= new RelayCommand(o =>
         {
+            if (o is VncHostCardItem { HasSftp: true } vnc && View is Window parent)
+            {
+                var message = Vnc.VncSessionLauncher.OpenFiles(parent, vnc.Profile);
+                if (message != null) ShowSyncBanner(message, true, vnc: true);
+                return;
+            }
             if (o is not SshHostCardItem item || this.View is not Window owner) return;
             var scope = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).Scope;
             var creds = new SshDeviceCredentials(SshSessionWindows.Root, scope, item.Profile);
