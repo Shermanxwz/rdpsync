@@ -86,6 +86,9 @@ internal fun VncListScreen(settings: WebDavSettings, onSettings: () -> Unit, onB
         applyRows { store.snapshot().profiles }
         onPauseOrDispose { }
     }
+    val sshHosts = rememberVncSshHosts(rows.any { it.tunneled })
+    var files by remember { mutableStateOf<VncProfile?>(null) }
+    files?.let { VncFiles(it) { files = null } }
     val visible = rows.filter { p ->
         query.isBlank() || (listOf(p.name, p.address, p.username, p.group, p.osLabel, p.targetOs) + p.tags)
             .any { it.contains(query.trim(), ignoreCase = true) }
@@ -162,6 +165,11 @@ internal fun VncListScreen(settings: WebDavSettings, onSettings: () -> Unit, onB
                                     Icon(Icons.Default.MoreVert, stringResource(R.string.vnc_more))
                                 }
                                 DropdownMenu(expanded, { expanded = false }) {
+                                    if (row.linkedHost(sshHosts) != null) DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.vnc_files)) },
+                                        leadingIcon = { Icon(Icons.Default.Folder, null) },
+                                        modifier = Modifier.testTag("vnc_files_" + row.id),
+                                        onClick = { expanded = false; files = row })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.edit)) }, onClick = {
                                         expanded = false; navigate("vnc_edit/${row.id}")
                                     })
@@ -220,6 +228,9 @@ internal fun VncDetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit,
     var row by remember(id) { mutableStateOf<VncProfile?>(null) }
     var error by remember(id) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val sshHosts = rememberVncSshHosts(row?.tunneled == true)
+    var files by remember(id) { mutableStateOf(false) }
+    if (files) row?.let { VncFiles(it) { files = false } }
     LifecycleResumeEffect(id) {
         val job = scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { LocalVncProfiles(context).snapshot().profiles.find { it.id == id } } }
@@ -247,6 +258,12 @@ internal fun VncDetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit,
                     if (!p.tunneled) ProductNotice(stringResource(R.string.vnc_insecure))
                     Button(onClick = onConnect, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
                         Text(stringResource(R.string.vnc_connect))
+                    }
+                    if (p.linkedHost(sshHosts) != null) OutlinedButton(onClick = { files = true },
+                        modifier = Modifier.testTag("vnc_detail_files").fillMaxWidth().heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Folder, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.vnc_files))
                     }
                 }
             }

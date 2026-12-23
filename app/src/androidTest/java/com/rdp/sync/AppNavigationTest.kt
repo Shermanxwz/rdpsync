@@ -47,7 +47,7 @@ class AppNavigationTest {
         val store = LocalVncProfiles(compose.activity.applicationContext)
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { listener ->
             listener.soTimeout = 30_000
-            val row = VncProfile(name = "Screen-" + UUID.randomUUID(), host = "127.0.0.1", port = listener.localPort)
+            val row = VncProfile(name = "Screen-" + UUID.randomUUID(), host = "127.0.0.1", port = listener.localPort, inputMode = "trackpad")
             val secret = UUID.randomUUID().toString()
             store.edit(store.snapshot().profiles) { it.upsert(row, secret) }
             try {
@@ -65,7 +65,8 @@ class AppNavigationTest {
                         check(input.readUnsignedByte() == 1)
                         output.writeShort(8); output.writeShort(8); output.write(ByteArray(20))
                         input.readFully(ByteArray(22))
-                        input.readFully(ByteArray(input.readUnsignedShort() * 4))
+                        val encodings = List(input.readUnsignedShort()) { input.readInt() }
+                        check(-239 in encodings && -308 in encodings)
                         input.readFully(ByteArray(10))
                         val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
                         bitmap.eraseColor(0xff112233.toInt())
@@ -91,6 +92,39 @@ class AppNavigationTest {
                             input.readFully(ByteArray(8))
                         }
                         bitmap.recycle()
+                        // Advertise resize only after the image checks. Send a cursor with its own mask.
+                        output.writeInt(2)
+                        output.writeInt(0); output.writeShort(8); output.writeShort(8); output.writeInt(-308)
+                        output.writeInt(1 shl 24); output.writeInt(42); output.writeInt(0)
+                        output.writeShort(8); output.writeShort(8); output.writeInt(17)
+                        output.writeInt(0); output.writeShort(1); output.writeShort(1); output.writeInt(-239)
+                        output.writeInt(-1); output.writeByte(128)
+                        var requested = false
+                        var resized = false
+                        repeat(2) {
+                            when (input.readUnsignedShort()) {
+                                0x0301 -> { input.readFully(ByteArray(8)); requested = true }
+                                0xfb00 -> {
+                                    val w = input.readUnsignedShort()
+                                    val h = input.readUnsignedShort()
+                                    check(w in 320..4096 && h in 320..4096 && w % 2 == 0 && h % 2 == 0)
+                                    check(input.readUnsignedShort() == 256 && input.readInt() == 42 && input.readInt() == 0)
+                                    check(input.readUnsignedShort() == w && input.readUnsignedShort() == h && input.readInt() == 17)
+                                    resized = true
+                                }
+                                else -> error("Unexpected viewport message")
+                            }
+                        }
+                        check(requested && resized)
+                    }
+                    // A real EOF must reconnect once. A server rejection on the next connection must stop retries.
+                    listener.accept().use { socket ->
+                        socket.soTimeout = 15_000
+                        val output = DataOutputStream(socket.getOutputStream())
+                        output.writeBytes("RFB 003.008\n")
+                        DataInputStream(socket.getInputStream()).readFully(ByteArray(12))
+                        val reason = "Session ended".toByteArray()
+                        output.writeByte(0); output.writeInt(reason.size); output.write(reason)
                     }
                 }
                 button(R.string.vnc_hosts).performClick()
@@ -103,6 +137,10 @@ class AppNavigationTest {
                 // A blocking Future.get here freezes the Android test clock before connect.
                 compose.waitUntil(35_000) { accepted.isDone }
                 accepted.get(1, TimeUnit.SECONDS)
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("Session ended", substring = true).fetchSemanticsNodes().size == 1
+                }
+                compose.onNodeWithTag("vnc_retry").assertDoesNotExist()
                 val activity = compose.activity
                 compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
                 button(R.string.edit).assertIsDisplayed()

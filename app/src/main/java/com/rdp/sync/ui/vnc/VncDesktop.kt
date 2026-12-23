@@ -3,7 +3,9 @@ package com.rdp.sync.ui.vnc
 
 import android.graphics.Bitmap
 import com.rdp.sync.network.RdpInputDispatcher
+import com.rdp.sync.ui.rdp.DesktopCursor
 import com.rdp.sync.ui.rdp.DesktopFrameSource
+import com.rdp.sync.vnc.VncCursor
 import com.rdp.sync.vnc.VncClient
 import com.rdp.sync.vnc.VncFrame
 import com.rdp.sync.vnc.VncKeys
@@ -13,6 +15,16 @@ import kotlin.math.abs
 internal class VncFrames : DesktopFrameSource {
     private var bitmap: Bitmap? = null
     private var updated = false
+    @Volatile private var shape: DesktopCursor? = null
+
+    override fun cursor() = shape
+
+    @Synchronized fun publishCursor(cursor: VncCursor?) {
+        shape = if (cursor == null) DesktopCursor(null) else DesktopCursor(
+            Bitmap.createBitmap(cursor.argbPixels, cursor.width, cursor.height, Bitmap.Config.ARGB_8888),
+            cursor.hotX, cursor.hotY)
+        updated = true
+    }
 
     @Synchronized fun publish(frame: VncFrame) {
         val target = bitmap?.takeIf { it.width == frame.width && it.height == frame.height }

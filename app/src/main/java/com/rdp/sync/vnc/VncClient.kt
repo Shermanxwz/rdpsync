@@ -29,6 +29,8 @@ internal class VncClient(
 ) : Closeable {
     private val socket = Socket()
     private val closed = AtomicBoolean()
+    @Volatile var writeFailure: java.io.IOException? = null
+        private set
     private var output: DataOutputStream? = null
     private val writeLock = Any()
     private val display = VncDisplay(profile.targetOs)
@@ -99,7 +101,14 @@ internal class VncClient(
     }
 
     private fun send(action: DataOutputStream.() -> Unit) = synchronized(writeLock) {
-        if (!closed.get()) output?.let { action(it); it.flush() }
+        if (!closed.get()) try {
+            output?.let { action(it); it.flush() }
+        } catch (e: java.io.IOException) {
+            // Wake a reader blocked on a dead connection even when the input dispatcher catches the write error.
+            writeFailure = e
+            close()
+            throw e
+        }
     }
 
     private fun setup() = send {

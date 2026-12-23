@@ -31,11 +31,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun VncToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+internal fun VncToggle(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
+        Switch(checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -47,6 +47,13 @@ private fun Options(value: String, choices: List<Pair<String, String>>, enabled:
             FilterChip(selected = value == key, onClick = { select(key) }, enabled = enabled, label = { Text(title) })
         }
     }
+}
+
+@Composable
+internal fun QualityOptions(value: String, select: (String) -> Unit) {
+    SectionHeading(stringResource(R.string.vnc_quality))
+    Options(value, listOf("auto" to stringResource(R.string.vnc_auto), "high" to stringResource(R.string.vnc_high),
+        "balanced" to stringResource(R.string.vnc_balanced), "low" to stringResource(R.string.vnc_low)), select = select)
 }
 
 @Composable
@@ -184,10 +191,7 @@ internal fun VncEditScreen(profileId: String?, onBack: () -> Unit) {
                 }
                 HorizontalDivider()
                 ScaleOptions(draft.scaleMode) { draft = draft.copy(scaleMode = it) }
-                SectionHeading(stringResource(R.string.vnc_quality))
-                Options(draft.qualityPreset, listOf("auto" to stringResource(R.string.vnc_auto),
-                    "balanced" to stringResource(R.string.vnc_balanced), "high" to stringResource(R.string.vnc_high),
-                    "low" to stringResource(R.string.vnc_low))) { draft = draft.copy(qualityPreset = it) }
+                QualityOptions(draft.qualityPreset) { draft = draft.copy(qualityPreset = it) }
                 SectionHeading(stringResource(R.string.vnc_input))
                 Options(draft.inputMode, listOf("touch" to stringResource(R.string.direct_touch),
                     "trackpad" to stringResource(R.string.trackpad))) { draft = draft.copy(inputMode = it) }

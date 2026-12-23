@@ -89,8 +89,6 @@ import com.rdp.sync.network.ssh.HostPinRequired
 import com.rdp.sync.network.ssh.LocalSshCredentialStore
 import com.rdp.sync.network.ssh.LocalSshHostPins
 import com.rdp.sync.network.ssh.LocalSshProfiles
-import com.rdp.sync.network.ssh.SavedSftpDirectoryReader
-import com.rdp.sync.network.ssh.SftpBrowseFailed
 import com.rdp.sync.network.ssh.SshAuth
 import com.rdp.sync.network.ssh.SshDavConfirmationTarget
 import com.rdp.sync.network.ssh.SshDavConflict
@@ -98,7 +96,6 @@ import com.rdp.sync.network.ssh.SshDavReadOnly
 import com.rdp.sync.network.ssh.SshDavSettingsChanged
 import com.rdp.sync.network.ssh.SshManualSyncResult
 import com.rdp.sync.manager.SyncDirection
-import com.rdp.sync.network.ssh.SftpPath
 import com.rdp.sync.network.ssh.SshPasswordFileMissing
 import com.rdp.sync.network.ssh.SshKeyAlreadySaved
 import com.rdp.sync.network.ssh.SshCredentialUnavailable
@@ -160,7 +157,6 @@ internal fun SshProfilesScreen(
     var credentialTarget by remember { mutableStateOf<SshProfileWire?>(null) }
     var pin by remember { mutableStateOf<HostKeyRequest?>(null) }
     var credentialResume by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var sftpStart by remember { mutableStateOf(SftpPath.Root) }
     var sftpProfile by remember { mutableStateOf<SshProfileWire?>(null) }
     var terminalProfile by remember { mutableStateOf<SshProfileWire?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
@@ -363,7 +359,7 @@ internal fun SshProfilesScreen(
                         onMoveUp = { move(index - 1) }, onMoveDown = { move(index + 1) }, onPinTop = { move(0) },
                         onClick = { terminalProfile = host }, modifier = Modifier.testTag("ssh_connect_" + host.id),
                         actions = {
-                            IconButton(onClick = { sftpStart = SftpPath.Root; sftpProfile = host }, enabled = !busy,
+                            IconButton(onClick = { sftpProfile = host }, enabled = !busy,
                                 modifier = Modifier.testTag("ssh_sftp_open_" + host.id)) {
                                 Icon(Icons.Default.Folder, stringResource(R.string.sftp_open_preview))
                             }
@@ -471,7 +467,6 @@ internal fun SshProfilesScreen(
                 }
             },
             onOpenSftp = {
-                sftpStart = SftpPath.Root
                 sftpProfile = profile
             },
             onReconnect = {
@@ -487,64 +482,7 @@ internal fun SshProfilesScreen(
     }
 
     sftpProfile?.let { profile ->
-        val reader = remember(secrets, transport) { SavedSftpDirectoryReader(secrets, transport) }
-        suspend fun verifyProfile() {
-            if (profile !in withContext(Dispatchers.IO) { repo.list() }) throw SftpBrowseFailed()
-        }
-        val actions = remember(profile, reader) {
-            SftpActions(
-                list = { path ->
-                    verifyProfile()
-                    reader.list(profile, path)
-                },
-                readText = { dir, name ->
-                    verifyProfile()
-                    reader.readTextFile(profile, dir, name)
-                },
-                writeText = { dir, name, content ->
-                    verifyProfile()
-                    reader.writeTextFile(profile, dir, name, content)
-                },
-                download = { dir, name, out ->
-                    verifyProfile()
-                    reader.downloadFile(profile, dir, name, out)
-                },
-                upload = { dir, name, input ->
-                    verifyProfile()
-                    reader.uploadFile(profile, dir, name, input)
-                },
-                createFolder = { dir, name ->
-                    verifyProfile()
-                    reader.createDirectory(profile, dir, name)
-                },
-                rename = { dir, oldName, newName ->
-                    verifyProfile()
-                    reader.renameItem(profile, dir, oldName, newName)
-                },
-                chmod = { dir, name, mode ->
-                    verifyProfile()
-                    reader.chmodItem(profile, dir, name, mode)
-                },
-                delete = { dir, name ->
-                    verifyProfile()
-                    reader.deleteItem(profile, dir, name, recursive = true)
-                },
-            )
-        }
-        SecureSftpDirectoryDialog(
-            host = profile,
-            actions = actions,
-            initialPath = sftpStart,
-            onPinRequired = { challenge, path ->
-                sftpProfile = null
-                pin = HostKeyRequest(challenge) { sftpStart = path; sftpProfile = profile }
-            },
-            onCredentialRequired = {
-                sftpProfile = null
-                showCredentials(profile) { sftpProfile = profile }
-            },
-            onClose = { sftpStart = SftpPath.Root; sftpProfile = null },
-        )
+        SavedSftpDialog(profile) { sftpProfile = null }
     }
 
     deleteTarget?.let { host ->
@@ -722,7 +660,7 @@ private fun HostEditor(source: SshProfileWire?, onDismiss: () -> Unit, onSave: (
 }
 
 @Composable
-private fun CredentialEditor(
+internal fun CredentialEditor(
     target: SshProfileWire,
     connecting: Boolean,
     onDismiss: () -> Unit,
@@ -861,7 +799,7 @@ private fun CredentialEditor(
     }
 }
 
-private fun SshAuth.clearCredential() {
+internal fun SshAuth.clearCredential() {
     when (this) {
         is SshAuth.Password -> bytes.fill(0)
         is SshAuth.PrivateKey -> { encoded.fill(0); passphrase?.fill(0) }

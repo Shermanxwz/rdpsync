@@ -69,4 +69,9 @@
     <string name="vnc_host_missing">The linked SSH host is missing. Sync the SSH list first.</string>
     <string name="vnc_apple_field">Apple ARD accepts up to 63 UTF-8 bytes for each login field.</string>
     <string name="vnc_review_pin">Compare the SHA-256 fingerprint over a trusted channel. Cancel if you cannot verify it.</string>
+    <string name="vnc_files">Files (SFTP)</string>
+    <string name="vnc_resize">Match remote resolution to window</string>
+    <string name="vnc_refused">The server declined resizing. No more requests will be sent this session.</string>
+    <string name="vnc_retry_in">Reconnecting · %1$d/5 · in %2$d s</string>
+    <string name="vnc_retry_now">Reconnect now</string>
 </resources>

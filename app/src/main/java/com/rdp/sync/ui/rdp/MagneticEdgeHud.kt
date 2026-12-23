@@ -151,6 +151,8 @@ internal fun MagneticEdgeHud(
     protocolLabel: String? = null,
     quickKeys: List<Pair<String, () -> Unit>>? = null,
     showSharedDrive: Boolean = true,
+    onFiles: (() -> Unit)? = null,
+    metrics: String? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -359,6 +361,9 @@ internal fun MagneticEdgeHud(
                             }
                         }
 
+                        if (metrics != null) Text(metrics, color = Color(0xFFB8D9F7),
+                            style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth())
+
                         // Tier 2: Symmetrical Bento Grid (1 full-width primary + 2x2 equal-height balanced tiles)
                         HudBentoTile(
                             icon = Icons.Default.Keyboard,
@@ -450,6 +455,9 @@ internal fun MagneticEdgeHud(
                         }
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
                             expanded = false; onSettings()
+                        }
+                        if (onFiles != null) HudActionRow(Icons.Default.Folder, context.getString(R.string.vnc_files), true) {
+                            expanded = false; onFiles()
                         }
                         if (showSharedDrive) HudActionRow(Icons.Default.FolderShared, context.getString(R.string.drive_status_title), true) {
                             expanded = false; onSharedDrive()

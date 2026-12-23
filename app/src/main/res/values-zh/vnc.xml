@@ -69,4 +69,9 @@
     <string name="vnc_host_missing">关联的 SSH 主机不存在，请先同步 SSH 列表。</string>
     <string name="vnc_apple_field">Apple ARD 的用户名与密码各限 63 个 UTF-8 字节。</string>
     <string name="vnc_review_pin">请通过可信渠道核对 SHA-256 指纹。无法确认时请取消连接。</string>
+    <string name="vnc_files">文件传输 (SFTP)</string>
+    <string name="vnc_resize">自适应远端分辨率</string>
+    <string name="vnc_refused">远端拒绝调整分辨率，本次会话已停止请求。</string>
+    <string name="vnc_retry_in">正在重连 · 第 %1$d/5 次 · %2$d 秒后</string>
+    <string name="vnc_retry_now">立即重连</string>
 </resources>

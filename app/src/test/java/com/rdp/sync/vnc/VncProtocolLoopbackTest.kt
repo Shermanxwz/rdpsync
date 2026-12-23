@@ -4,6 +4,7 @@ package com.rdp.sync.vnc
 import com.rdp.sync.network.ssh.*
 import com.rdp.sync.security.CertificateTrustStore
 import com.rdp.sync.ui.vnc.VncInput
+import com.rdp.sync.ui.vnc.VncClipboardGuard
 import com.rdp.sync.ui.vnc.VncScanCodes
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -445,5 +446,19 @@ class VncProtocolLoopbackTest {
         assertNull(p.linkedHost(listOf(other)))
         assertNull(p.linkedHost(listOf(host, host)))
         assertNull(profile.copy(sshProfileId = host.id).linkedHost(listOf(host)))
+    }
+
+    @Test fun foregroundClipboardPublishesChangesOnceAndRejectsOversizedText() {
+        val guard = VncClipboardGuard()
+        assertNull(guard.local(null))
+        assertNull(guard.local(""))
+        assertEquals("初始", guard.local("初始"))
+        assertNull(guard.local("初始"))
+        guard.remote("远端")
+        repeat(3) { assertNull(guard.local("远端")) }
+        assertEquals("新内容", guard.local("新内容"))
+        assertNull(guard.local("界".repeat(CLIPBOARD_LIMIT / 3 + 1)))
+        assertNull(guard.local("\n".repeat(CLIPBOARD_LIMIT / 2)))
+        assertNull(guard.local("新内容"))
     }
 }

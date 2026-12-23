@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +54,18 @@ internal fun VncSessionScreen(profileId: String, onExit: () -> Unit) {
 
 private class SessionOptions(profile: VncProfile, saved: String?) {
     var attempt by mutableIntStateOf(0)
+        private set
+    val recovery = VncRecovery()
+    val clipboard = VncClipboardGuard()
+    var quality by mutableStateOf(profile.qualityPreset)
+    var resize by mutableStateOf(profile.autoResizeDefault)
+    var files by mutableStateOf(false)
+
+    fun reconnect(automatic: Boolean = false) {
+        if (!automatic) recovery.reset()
+        attempt++
+    }
+
     var user by mutableStateOf(profile.username)
     var password by mutableStateOf(saved)
     var jumpPassword by mutableStateOf<String?>(null)
@@ -76,6 +89,8 @@ private fun VncSession(profile: VncProfile, saved: String?, onExit: () -> Unit) 
             preferences.edit().putBoolean("fullscreen", fullscreen).apply()
         }, onExit)
     }
+    // A separate dialog keeps both the browser and its transfers alive across RFB retries.
+    if (options.files) VncFiles(profile) { options.files = false }
 }
 
 @Composable
@@ -95,34 +110,36 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
     var localSize by remember { mutableStateOf(IntSize.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
-    var remoteText by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf<VncRecovery.Retry?>(null) }
     val client = remember {
         var last = 0L
-        VncClient(profile, VncLogin(options.user, options.password), pins, AndroidVncImage,
+        var published: VncStats? = null
+        VncClient(profile.copy(qualityPreset = options.quality), VncLogin(options.user, options.password), pins, AndroidVncImage,
             onFrame = { frame, stats ->
                 frames.publish(frame)
                 val now = System.nanoTime()
-                if (last == 0L || now - last > 300_000_000L) {
+                val previous = published
+                if (previous == null || now - last > 300_000_000L || previous.resize != stats.resize ||
+                    previous.tier != stats.tier || previous.preset != stats.preset || previous.width != stats.width ||
+                    previous.height != stats.height || previous.encoding != stats.encoding && previous.encoding == "—") {
                     last = now
+                    published = stats
                     scope.launch { info = stats }
                 }
             }, onClipboard = { value ->
                 scope.launch(Dispatchers.Main.immediate) {
-                    if (options.sync && host.hasWindowFocus()) {
-                        remoteText = value
+                    if (options.sync && failure == null && host.hasWindowFocus() && value != options.clipboard.lastSyncedText) {
+                        options.clipboard.remote(value)
                         runCatching { clipboard?.setPrimaryClip(ClipData.newPlainText("VNC", value)) }
                     }
                 }
-            }).apply { viewOnly = options.readonly; clipboardSync = options.sync }
+            }, onCursor = frames::publishCursor).apply { viewOnly = options.readonly; clipboardSync = options.sync }
     }
     val input = remember { VncInput(client, profile.targetOs == "macos").dispatcher }
     val desktop = remember { RdpDesktopView(context, input, frames) }
     val connected = info != null && failure == null
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    fun localText(): String? = runCatching {
-        clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-    }.getOrNull()?.takeIf { it.length <= CLIPBOARD_LIMIT }
-    fun copyToServer() { localText()?.let { input.enqueueAction { client.sendClipboard(it) } } }
+    fun copyToServer() { clipboard.vncText()?.let { input.enqueueAction { client.sendClipboard(it) } } }
     DisposableEffect(client) {
         onDispose {
             desktop.hideKeyboard()
@@ -130,21 +147,41 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
             client.close()
         }
     }
-    DisposableEffect(connected, options.sync, options.readonly) {
-        val listener = ClipboardManager.OnPrimaryClipChangedListener {
-            if (connected && options.sync && !options.readonly && host.hasWindowFocus()) {
-                val value = localText()
-                if (value != null && value != remoteText) input.enqueueAction { client.sendClipboard(value) }
-                remoteText = null
-            }
+    SyncVncClipboard(clipboard, connected && options.sync && !options.readonly, options.clipboard) { text ->
+        input.enqueueAction {
+            if (client.clipboardSync && !client.viewOnly && options.clipboard.lastSyncedText == text) client.sendClipboard(text)
         }
-        if (connected && options.sync && !options.readonly) clipboard?.addPrimaryClipChangedListener(listener)
-        onDispose { clipboard?.removePrimaryClipChangedListener(listener) }
+    }
+    val resizeAllowed = options.resize && !options.readonly && profile.targetOs != "ios" && info?.resize != VncResize.REFUSED
+    LaunchedEffect(connected, viewport, resizeAllowed) {
+        if (!connected) return@LaunchedEffect
+        val size = viewport
+        if (resizeAllowed) delay(350)
+        input.enqueueAction { client.setViewport(size.width, size.height, resizeAllowed) }
     }
     LaunchedEffect(client) {
-        try { withContext(Dispatchers.IO) { client.use { VncTransport.run(context, profile, it, options.jumpPassword) } } }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { failure = e }
+        try {
+            withContext(Dispatchers.IO) { client.use { VncTransport.run(context, profile, it, options.jumpPassword) } }
+            throw (client.writeFailure ?: java.io.EOFException())
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            ensureActive()
+            desktop.hideKeyboard()
+            if (client.deliveredFrame) options.recovery.delivered()
+            val error = client.writeFailure ?: e
+            failure = error
+            retry = options.recovery.next(error)
+            if (retry != null) { showInfo = false; sendText = false }
+        }
+    }
+    val metrics = info?.let { stats ->
+        val tier = stringResource(when (stats.tier) {
+            VncTier.HIGH -> R.string.vnc_high
+            VncTier.LOW -> R.string.vnc_low
+            VncTier.BALANCED -> R.string.vnc_balanced
+        })
+        val mode = if (stats.preset == "auto") stringResource(R.string.vnc_auto) + " · " else ""
+        "${stats.metrics} · $mode$tier"
     }
     BackHandler { if (ime) desktop.hideKeyboard() else onExit() }
     val quick = buildList<Pair<String, () -> Unit>> {
@@ -156,7 +193,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                 add("Home" to { input.enqueuePointerClick(0, 0, 2) })
                 add(stringResource(R.string.vnc_power) to { input.enqueuePointerClick(0, 0, 3) })
                 add(stringResource(R.string.vnc_paste) to {
-                    val text = localText()
+                    val text = clipboard.vncText()
                     if (text != null) input.enqueueAction { client.pasteOnIos(text) }
                 })
             }
@@ -180,7 +217,11 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                     it.setScaleMode(options.scale)
                     it.setFullscreenGestureExclusion(fullscreen)
                 })
-                if (!connected) Surface(shape = MaterialTheme.shapes.large) {
+                val pending = retry
+                if (pending != null) {
+                    VncRetryCard(pending, now = { if (retry == pending) { retry = null; options.reconnect(automatic = true) } },
+                        cancel = { retry = null; options.recovery.reset() })
+                } else if (!connected) Surface(shape = MaterialTheme.shapes.large) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(profile.name, style = MaterialTheme.typography.titleLarge)
@@ -193,7 +234,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                         }
                         val reason = protocolError?.reason
                         if (reason == VncProtocolError.Reason.LOGIN || reason == VncProtocolError.Reason.APPLE_FIELD) {
-                            TextButton(onClick = { options.password = null; options.attempt++ }) {
+                            TextButton(onClick = { options.password = null; options.reconnect() }) {
                                 Text(stringResource(R.string.vnc_login))
                             }
                         }
@@ -205,7 +246,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                         Row {
                             TextButton(onExit) { Text(stringResource(R.string.back)) }
                             TextButton({ showInfo = true }) { Text(stringResource(R.string.settings)) }
-                            if (failure != null) TextButton({ options.attempt++ }) { Text(stringResource(R.string.vnc_reconnect)) }
+                            if (failure != null) TextButton({ options.reconnect() }) { Text(stringResource(R.string.vnc_reconnect)) }
                         }
                     }
                 }
@@ -220,13 +261,25 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                 onPointerMode = { options.pointer = !options.pointer }, onSettings = { showInfo = true },
                 onPaste = { if (!options.readonly) sendText = true }, onResetZoom = desktop::resetZoom, onExit = onExit,
                 onRotateScreen = rotate, onToggleFullscreen = toggleFullscreen, protocolLabel = "VNC · " + profile.osName(),
-                quickKeys = quick, showSharedDrive = false)
+                quickKeys = quick, showSharedDrive = false, metrics = if (connected) metrics else null,
+                onFiles = if (profile.tunneled) ({ options.files = true }) else null)
         })
     if (showInfo) AlertDialog(onDismissRequest = { showInfo = false }, title = { Text(stringResource(R.string.vnc_info)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(profile.address)
-                Text(info?.toString() ?: stringResource(status(failure)))
+                Text(if (connected) "${info?.security} · $metrics" else stringResource(status(failure)))
+                QualityOptions(options.quality) { preset ->
+                    options.quality = preset
+                    if (connected) input.enqueueAction { client.setQualityPreset(preset) }
+                }
+                if (profile.targetOs != "ios") {
+                    val refused = info?.resize == VncResize.REFUSED
+                    VncToggle(stringResource(R.string.vnc_resize), resizeAllowed, enabled = !options.readonly && !refused) {
+                        options.resize = it
+                    }
+                    if (refused) Text(stringResource(R.string.vnc_refused), style = MaterialTheme.typography.bodySmall)
+                }
                 ScaleOptions(options.scale) { options.scale = it }
                 VncToggle(stringResource(R.string.vnc_readonly), options.readonly) { value ->
                     if (value) { desktop.hideKeyboard(); input.releasePressedInputs() }
@@ -241,7 +294,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                     Text(stringResource(R.string.vnc_clip_send))
                 }
             }
-        }, confirmButton = { TextButton(onClick = { options.attempt++ }) { Text(stringResource(R.string.vnc_reconnect)) } },
+        }, confirmButton = { TextButton(onClick = { options.reconnect() }) { Text(stringResource(R.string.vnc_reconnect)) } },
         dismissButton = { TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.done)) } })
     if (sendText) {
         var text by remember { mutableStateOf("") }
@@ -255,7 +308,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
         reviewing = true
         scope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { commit() }.getOrDefault(false) }
-            if (ok) options.attempt++ else failure = VncProtocolError("Trust failed")
+            if (ok) options.reconnect() else failure = VncProtocolError("Trust failed")
             reviewing = false
         }
     }
@@ -282,6 +335,26 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                 dismissButton = { TextButton(onExit) { Text(stringResource(R.string.cancel)) } })
         }
         is VncLoginRequired, is VncJumpLoginRequired -> LoginDialog(error, options, onExit)
+    }
+}
+
+@Composable
+private fun VncRetryCard(retry: VncRecovery.Retry, now: () -> Unit, cancel: () -> Unit) {
+    var remaining by remember(retry) { mutableIntStateOf(retry.seconds) }
+    val reconnect by rememberUpdatedState(now)
+    LaunchedEffect(retry) {
+        while (remaining > 0) { delay(1000); remaining-- }
+        reconnect()
+    }
+    Surface(modifier = Modifier.padding(16.dp).testTag("vnc_retry"), shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.vnc_retry_in, retry.attempt, remaining), style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = now) { Text(stringResource(R.string.vnc_retry_now)) }
+                TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
+            }
+        }
     }
 }
 
@@ -318,7 +391,7 @@ private fun LoginDialog(error: Throwable, options: SessionOptions, onExit: () ->
         onClick = {
             if (error is VncJumpLoginRequired) options.jumpPassword = password
             else { options.user = username; options.password = password }
-            options.attempt++
+            options.reconnect()
         }) { Text(stringResource(R.string.vnc_connect)) } },
         dismissButton = { TextButton(onExit) { Text(stringResource(R.string.cancel)) } })
 }

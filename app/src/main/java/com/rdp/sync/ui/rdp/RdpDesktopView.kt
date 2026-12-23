@@ -36,7 +36,11 @@ import kotlin.math.roundToInt
 /** Alternative desktop sources share the same gesture, IME, viewport and frame pacing logic. */
 fun interface DesktopFrameSource {
     fun poll(): Bitmap?
+    // No shape means use the local arrow. A shape with a null image explicitly hides it.
+    fun cursor(): DesktopCursor? = null
 }
+
+class DesktopCursor(val bitmap: Bitmap?, val hotX: Int = 0, val hotY: Int = 0)
 
 /**
  * 120Hz LTPO-ready desktop surface with zero-latency vector cursor, ballistic sub-pixel
@@ -101,6 +105,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher,
         strokeWidth = 2f * density
     }
     private val cursorPath = Path()
+    private val cursorBounds = RectF()
 
     private var bitmap: Bitmap? = null
     private var logicalViewportWidth = 0
@@ -357,11 +362,20 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher,
         else synchronized(source) { canvas.drawBitmap(frame, null, destination, bitmapPaint) }
 
         if (pointerMode) {
-            drawVectorArrowCursor(
-                canvas,
-                viewport.left + cursorX * viewport.scale,
-                viewport.top + cursorY * viewport.scale
-            )
+            val scale = viewport.scale
+            val tipX = viewport.left + cursorX * scale
+            val tipY = viewport.top + cursorY * scale
+            val shape = source?.cursor()
+            if (shape == null) drawVectorArrowCursor(canvas, tipX, tipY)
+            else shape.bitmap?.let { image ->
+                val left = tipX - shape.hotX * scale
+                val top = tipY - shape.hotY * scale
+                cursorBounds.set(left, top, left + image.width * scale, top + image.height * scale)
+                val state = canvas.save()
+                canvas.clipRect(destination)
+                canvas.drawBitmap(image, null, cursorBounds, bitmapPaint)
+                canvas.restoreToCount(state)
+            }
         }
 
         if (rippleStartNanos != 0L) {
