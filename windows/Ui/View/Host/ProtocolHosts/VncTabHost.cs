@@ -244,8 +244,9 @@ public sealed partial class VncTabHost : HostBase, IDisposable
             }), text => Dispatcher.InvokeAsync(() =>
             {
                 if (_current == attempt && _sync && Active) ReceiveClipboard(text);
-            }), cursor => Dispatcher.InvokeAsync(() =>
+            }), cursor => Dispatcher.Invoke(() =>
             {
+                // Bound cursor-only updates to one decoded image waiting for the UI.
                 if (_current == attempt) SetRemoteCursor(cursor);
             }))
             { ViewOnly = _viewOnly, ClipboardSync = _sync };

@@ -17,11 +17,13 @@ public sealed partial class VncTabHost
     private Button? _infoButton;
     private Button? _displayButton;
 
+    private VncStats? EffectiveStats => _stats is { } stats && stats.Preset != _quality
+        ? stats with { Preset = _quality, Tier = new VncQuality(_quality).Tier }
+        : _stats;
+
     private void RefreshTelemetry()
     {
-        var stats = _stats;
-        if (stats != null && stats.Preset != _quality)
-            stats = stats with { Preset = _quality, Tier = new VncQuality(_quality).Tier };
+        var stats = EffectiveStats;
         if (_infoButton != null) _infoButton.ToolTip = stats?.ToString() ?? "连接信息";
         if (_displayButton != null)
             _displayButton.ToolTip = "画质与分辨率" + (stats == null ? "" : " · " + stats.Quality);
@@ -164,7 +166,7 @@ public sealed partial class VncTabHost
             else svc.MoveSessionToFullScreen(ConnectionId);
         });
         _infoButton = Tool("\uE946", "连接信息", () => MessageBox.Show(Window.GetWindow(this),
-            $"{Profile.Name} · {(Profile.Tunneled ? "SSH 隧道" : "TCP")}\n{Profile.Address}\n{_stats}\n\nCtrl + 滚轮缩放，Shift + 滚轮横向滚动。\n指针移到右边缘可唤出工具栏。",
+            $"{Profile.Name} · {(Profile.Tunneled ? "SSH 隧道" : "TCP")}\n{Profile.Address}\n{EffectiveStats}\n\nCtrl + 滚轮缩放，Shift + 滚轮横向滚动。\n指针移到右边缘可唤出工具栏。",
             "VNC", MessageBoxButton.OK, MessageBoxImage.Information));
         Tool("\uE72C", "重新连接", ReConn);
         RefreshTelemetry();

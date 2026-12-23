@@ -53,7 +53,9 @@ class VncProtocolLoopbackTest {
                 assertEquals(24, frame.height)
                 checkPixels(frame.pixels)
                 if (frames == 1) {
+                    assertEquals(VncResize.AVAILABLE, stats.resize)
                     client.viewOnly = true
+                    client.setViewport(1024, 768, true)
                     client.key(VncKeys.RETURN, true)
                     client.text("ignored")
                     client.pointer(0, 0, 1)
@@ -71,6 +73,12 @@ class VncProtocolLoopbackTest {
                 if (frames == 4) assertNotNull(stats.rtt)
             }
         }, { clips.add(it) })
+        if (mode == "frames") {
+            // Disable the pending resize before the first server layout. Any 251 would break the wire sequence.
+            client.setViewport(1024, 768, true)
+            client.viewOnly = true
+            client.viewOnly = false
+        }
         client.use {
             try {
                 if (mode == "ssh") {

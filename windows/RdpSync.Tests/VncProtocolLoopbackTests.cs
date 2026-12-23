@@ -94,7 +94,9 @@ public sealed class VncProtocolLoopbackTests
                 Assert.AreEqual(24, stats.Height);
                 CheckPixels(surface.Buffer);
                 if (frames != 1) return;
+                Assert.AreEqual(VncResize.Available, stats.Resize);
                 client.ViewOnly = true;
+                client.SetViewport(1024, 768, true);
                 client.Key(VncKeys.Return, true);
                 client.Text("ignored");
                 client.Pointer(0, 0, 1);
@@ -131,6 +133,13 @@ public sealed class VncProtocolLoopbackTests
                 if (frames == 4) Assert.IsNotNull(stats.Rtt);
             }
         }, clips.Add);
+        if (mode == "frames")
+        {
+            // Disable the pending resize before the first server layout. Any 251 would break the wire sequence.
+            client.SetViewport(1024, 768, true);
+            client.ViewOnly = true;
+            client.ViewOnly = false;
+        }
         using (client)
         {
             try
