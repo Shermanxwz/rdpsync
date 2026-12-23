@@ -8,16 +8,14 @@ Connect to **RDP and VNC desktops**, open **SSH terminals**, transfer files over
 
 | Platform | Download | Verify |
 | --- | --- | --- |
-| Android 8.0 or later · ARM64 · v1.6.10 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
-| Windows x64 · v1.6.11 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
+| Android 8.0 or later · ARM64 · v1.7.0 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk.sha256) |
+| Windows x64 · v1.7.0 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip.sha256) |
 
-### v1.7.0 preview for Android and Windows
+**[What changed in v1.7.0](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.0)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
-The new **VNC** tab connects natively to TrollVNC on iPhone, Mac Screen Sharing, and VNC servers on Linux and Windows. WebDAV syncs the device list and its order. Password sync is a separate opt-in.
-
-- Switch quality during a session or let the client adjust it to latency and frame rate. Generic and Linux profiles request a matching remote resolution by default. The remote cursor scales with the desktop.
-- Open **SFTP** on the SSH host from a tunneled session. Dropping files on a Windows VNC tab opens the file manager. Select files there to start an upload.
-- With clipboard sync enabled, Android sends newly copied text when you return to the app. If the connection drops after displaying a frame, the client retries up to five times. You can retry immediately or cancel.
+- **Native VNC tab (Android & Windows)**　Connect natively to TrollVNC on iPhone, Mac Screen Sharing (Apple ARD / Classic), and VNC servers on Linux and Windows (including certificate-pinned VeNCrypt and SSH tunneling), with WebDAV sync for profiles, ordering and opt-in passwords.
+- **Dynamic display, quality & cursor**　Switch quality live or use RTT/FPS automatic quality; generic and Linux profiles request matching remote resolution (`SetDesktopSize`) by default; remote cursor shapes scale with the desktop.
+- **SFTP, clipboard & recovery**　Open **SFTP** directly from tunneled VNC cards and sessions (drag files onto a Windows VNC tab to open the file manager); UTF-8 clipboard with Android foreground resume sync and iPhone paste; up to five automatic retries after transient network drops.
 
 [Changelog](CHANGELOG.md) · [Published releases](https://github.com/Shermanxwz/rdpsync/releases)
 

@@ -8,16 +8,14 @@
 
 | 平台 | 下载 | 校验 |
 | --- | --- | --- |
-| Android 8.0 及以上 · ARM64 · v1.6.10 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
-| Windows x64 · v1.6.11 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
+| Android 8.0 及以上 · ARM64 · v1.7.0 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk.sha256) |
+| Windows x64 · v1.7.0 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip.sha256) |
 
-### v1.7.0 预览 · Android 和 Windows
+**[v1.7.0 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.0)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
-新增独立的 **VNC** 页，原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享及 Linux 和 Windows 的 VNC 服务。两端可以通过 WebDAV 同步设备和排序。密码同步需要单独开启。
-
-- 在会话中切换画质，或让客户端根据延迟和帧率自动调整。通用和 Linux 预设默认按窗口请求远端分辨率。远端光标跟随桌面缩放。
-- 隧道会话可直接打开跳板机的 **SFTP** 文件管理器。Windows 拖入文件只打开管理器，上传需另行选择文件。
-- 启用剪贴板同步后，Android 回到前台会同步新复制的文字。已显示画面的连接因网络中断时最多重试五次，可立即重连或取消。
+- **双端独立原生 VNC 页**　原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享（Apple ARD / Classic）及 Linux / Windows 的 VNC 服务（支持证书固定 VeNCrypt 与 SSH 隧道），支持 WebDAV 跨端同步配置、排序与按需显式密码同步。
+- **动态分辨率、自适应画质与光标**　会话内可热切换画质或按延迟与帧率自动调档；通用与 Linux 预设默认按窗口请求远端分辨率（`SetDesktopSize`）；远端光标形态随桌面缩放同步显示。
+- **原生 SFTP 融合、剪贴板与断线重连**　隧道会话与卡片一键打开跳板机 **SFTP** 文件管理器（Windows 拖入文件可快速打开管理器）；支持 UTF-8 剪贴板、Android 前台恢复同步与 iPhone 中文粘贴；已出画会话遇网络抖动最多自动重试五次。
 
 [更新记录](CHANGELOG.md) · [已发布版本](https://github.com/Shermanxwz/rdpsync/releases)
 

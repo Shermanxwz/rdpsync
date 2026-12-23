@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 · Android and Windows · Unreleased
+## 1.7.0 - 2026-12-23
 
 - Added native VNC for iPhone, macOS, Linux and Windows with Apple ARD, Classic VNC, pinned VeNCrypt and SSH forwarding. Separate schema 1 WebDAV documents sync ordered profiles and optional passwords.
 - Tunneled sessions open the SSH host’s verified SFTP browser. Windows supports an adjacent file tab and drag-to-open.
