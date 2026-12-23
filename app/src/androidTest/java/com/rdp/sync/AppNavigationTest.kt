@@ -13,13 +13,17 @@ import java.net.ServerSocket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.rdp.sync.data.Device
@@ -40,6 +44,49 @@ class AppNavigationTest {
 
     private fun backAction(label: Int) =
         requireNotNull(button(label).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+    @Test fun vncCardOrderSearchAndEdit() {
+        val store = LocalVncProfiles(compose.activity.applicationContext)
+        val first = VncProfile(name = "First screen", host = "127.0.0.1")
+        val next = VncProfile(name = "Second screen", host = "127.0.0.1", port = 5901,
+            targetOs = "ios", tags = listOf("lab,west", "rotation"))
+        val secret = UUID.randomUUID().toString()
+        store.edit(store.snapshot().profiles) { it.upsert(first, null).upsert(next, secret) }
+        fun awaitText(name: String) = compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(name).fetchSemanticsNodes().size == 1
+        }
+        try {
+            button(R.string.vnc_hosts).performClick()
+            awaitText(next.name)
+            button(R.string.reorder_devices).performClick()
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.reorder_pin_top, next.name)).performClick()
+            compose.waitUntil(10_000) {
+                SemanticsProperties.Disabled !in button(R.string.reorder_done).fetchSemanticsNode().config
+            }
+            check(store.snapshot().profiles.first().id == next.id)
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.reorder_move_up, next.name)).assertIsNotEnabled()
+            button(R.string.reorder_done).performClick()
+            button(R.string.vnc_search).performClick()
+            compose.onNodeWithTag("vnc_query").performTextReplacement("ROTATION")
+            compose.onNodeWithTag("vnc_card_" + first.id).assertDoesNotExist()
+            compose.onNodeWithTag("vnc_card_" + next.id).performClick()
+            awaitText(compose.activity.getString(R.string.vnc_connect))
+            button(R.string.edit).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("vnc_name").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithTag("vnc_host").assertIsNotEnabled()
+            compose.onNodeWithTag("vnc_name").performTextReplacement("Updated screen")
+            compose.onNodeWithTag("vnc_save").performClick()
+            awaitText(compose.activity.getString(R.string.vnc_connect))
+            awaitText("Updated screen")
+            val state = store.snapshot()
+            check(state.profiles.first() == next.copy(name = "Updated screen", sortOrder = 0))
+            check(state.passwords[next.id] == secret)
+        } finally {
+            store.edit(store.snapshot().profiles) { state ->
+                state.update(state.profiles.filterNot { it.id == first.id || it.id == next.id })
+            }
+        }
+    }
 
     @Test fun vncCatalogNavigationAndNativeTightImages() {
         val store = LocalVncProfiles(compose.activity.applicationContext)

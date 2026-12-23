@@ -121,7 +121,7 @@ internal fun VncListScreen(settings: WebDavSettings, onSettings: () -> Unit, onB
             LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize().testTag("vnc_list"),
                 contentPadding = PaddingValues(if (compact) 16.dp else 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    if (search) OutlinedTextField(query, { query = it.take(128) }, Modifier.fillMaxWidth(),
+                    if (search) OutlinedTextField(query, { query = it.take(128) }, Modifier.fillMaxWidth().testTag("vnc_query"),
                         label = { Text(stringResource(R.string.vnc_search)) }, singleLine = true)
                     else if (rows.isNotEmpty()) Text(if (reorder) stringResource(R.string.reorder_hint)
                         else stringResource(R.string.profiles_count, rows.size), color = MaterialTheme.colorScheme.onSurfaceVariant)

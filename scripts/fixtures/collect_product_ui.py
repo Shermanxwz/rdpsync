@@ -175,7 +175,7 @@ def verify_xml(out, layout):
                 assert case.get('classname') == CLASS
                 assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
-    assert navigation == {'vncCatalogNavigationAndNativeTightImages',
+    assert navigation == {'vncCatalogNavigationAndNativeTightImages', 'vncCardOrderSearchAndEdit',
                           'repeatedSshBackKeepsHomeUsable',
                           'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
                           'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
