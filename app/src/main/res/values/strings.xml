@@ -10,6 +10,7 @@
     <string name="delete">Delete</string>
     <string name="close">Close</string>
     <string name="done">Done</string>
+    <string name="protocol_phone">Phone</string>
     <string name="profiles_title">Your desktops</string>
     <string name="profiles_subtitle">A familiar workspace, wherever you are.</string>
     <string name="profiles_section">Saved connections</string>

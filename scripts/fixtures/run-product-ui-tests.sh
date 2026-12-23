@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 LAYOUT=${1:?phone or expanded required}
 case "$LAYOUT" in
-  phone) SIZE=960x1920; DENSITY=480; METHODS=(englishLight englishDark chineseLight chineseDark narrowLargeText); LIVE_UBUNTU_BACKEND=gnome ;;
+  phone) SIZE=960x1920; DENSITY=480; METHODS=(englishLight englishDark chineseLight chineseDark narrowLargeText
+    homeEnglishLight homeEnglishDark homeChineseLight homeChineseDark); LIVE_UBUNTU_BACKEND=gnome ;;
   expanded) SIZE=1280x1920; DENSITY=320; METHODS=(expandedWidth); LIVE_UBUNTU_BACKEND=xrdp ;;
   *) exit 2 ;;
 esac

@@ -40,7 +40,8 @@ def state_tag_for(suffix):
 
 def methods_for(layout):
     return ['expandedWidth'] if layout == 'expanded' else [
-        'englishLight', 'englishDark', 'chineseLight', 'chineseDark', 'narrowLargeText']
+        'englishLight', 'englishDark', 'chineseLight', 'chineseDark', 'narrowLargeText',
+        'homeEnglishLight', 'homeEnglishDark', 'homeChineseLight', 'homeChineseDark']
 
 
 def prefix_for(method, spec):
@@ -77,7 +78,7 @@ def validate(value, method, spec, commit, started):
 
 class UiCollector(Collector):
     def pull_ui(self, filename):
-        assert re.fullmatch(r'(en|zh)-(light|dark)-(320|600)dp-(1\.0|1\.5)x(?:-[A-Za-z0-9_.-]+)?\.(json|png)', filename)
+        assert re.fullmatch(r'(en|zh)-(light|dark)-(320|600)dp-(1\.0|1\.3|1\.5)x(?:-[A-Za-z0-9_.-]+)?\.(json|png)', filename)
         remote = f'/sdcard/Download/{DIRECTORY}/{filename}'
         mtime, size = map(int, self.read(['shell', 'stat', '-c', '%Y:%s', remote]).strip().split(b':'))
         assert mtime >= self.started and 0 < size <= 16 * 1024 * 1024

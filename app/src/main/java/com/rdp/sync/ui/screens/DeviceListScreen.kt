@@ -1,6 +1,10 @@
 package com.rdp.sync.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -16,8 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.ConnectedTv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,43 +73,33 @@ fun DeviceListScreen(
         if (!text.isNullOrBlank() && !showSettings) { snackbar.showSnackbar(UiMessages.text(context, text)); onMessageShown() }
     }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        TopAppBar(title = {
-            Text(
-                text = stringResource(R.string.app_name),
-                maxLines = 1,
-                softWrap = false,
-                style = if (narrowTopBar) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp) else MaterialTheme.typography.titleLarge,
-            )
-        }, actions = {
-            onVncHosts?.let { openVnc ->
-                IconButton(onClick = openVnc, modifier = Modifier.size(40.dp).testTag("open_vnc")) {
-                    Icon(Icons.Outlined.ConnectedTv, stringResource(R.string.vnc_hosts), modifier = Modifier.size(22.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            TopAppBar(title = {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = if (narrowTopBar) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp) else MaterialTheme.typography.titleLarge,
+                )
+            }, actions = {
+                if (uiState.devices.size >= 2) {
+                    IconButton(onClick = { reorderMode = !reorderMode }, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert,
+                            stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
-            }
-            onScrcpyHosts?.let { openScrcpy ->
-                IconButton(onClick = openScrcpy, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Outlined.Smartphone, stringResource(R.string.scrcpy_hosts_title), modifier = Modifier.size(22.dp))
+                ProfileSyncMenu(uiState.webDavSettingsLoaded, uiState.isSyncing, Modifier.size(48.dp)) { pendingSync = it }
+                IconButton(enabled = uiState.webDavSettingsLoaded, onClick = { showSettings = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Settings, stringResource(R.string.settings), modifier = Modifier.size(22.dp))
                 }
+            })
+            if (onSshHosts != null || onVncHosts != null || onScrcpyHosts != null) {
+                ProtocolStrip(onSshHosts, onVncHosts, onScrcpyHosts)
             }
-            onSshHosts?.let { openSsh ->
-                IconButton(onClick = openSsh, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Terminal, stringResource(R.string.ssh_hosts_title), modifier = Modifier.size(22.dp))
-                }
-            }
-            if (uiState.devices.size >= 2) {
-                IconButton(onClick = { reorderMode = !reorderMode }, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert,
-                        stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            ProfileSyncMenu(uiState.webDavSettingsLoaded, uiState.isSyncing) { pendingSync = it }
-            IconButton(enabled = uiState.webDavSettingsLoaded, onClick = { showSettings = true }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Default.Settings, stringResource(R.string.settings), modifier = Modifier.size(22.dp))
-            }
-        })
+        }
     }, bottomBar = {
         // Reserve the action's measured height rather than overlaying a profile's
         // credential warning. Text scaling and navigation insets remain intact.
@@ -176,13 +168,55 @@ fun DeviceListScreen(
 }
 
 @Composable
-internal fun ProfileSyncMenu(enabled: Boolean, busy: Boolean, onSelect: (SyncDirection) -> Unit) {
+private fun ProtocolStrip(onSsh: (() -> Unit)?, onVnc: (() -> Unit)?, onPhone: (() -> Unit)?) {
+    val count = 1 + listOfNotNull(onSsh, onVnc, onPhone).size
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().background(colors.surface)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(MaterialTheme.shapes.extraLarge).background(colors.surfaceContainerHigh)) {
+            // Share the available width. Larger text can grow the row and scroll instead of clipping.
+            val tab = Modifier.widthIn(min = maxWidth / count).heightIn(min = 48.dp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
+                ProtocolTab("RDP", "RDP", tab, selected = true) {}
+                onSsh?.let { ProtocolTab("SSH", stringResource(R.string.ssh_hosts_title), tab, open = it) }
+                onVnc?.let {
+                    val label = stringResource(R.string.vnc_hosts)
+                    ProtocolTab(label, label, tab.testTag("open_vnc"), open = it)
+                }
+                onPhone?.let {
+                    ProtocolTab(stringResource(R.string.protocol_phone), stringResource(R.string.scrcpy_hosts_title), tab, open = it)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProtocolTab(label: String, description: String, modifier: Modifier, selected: Boolean = false, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Tab(
+        selected = selected, onClick = open,
+        modifier = modifier.clip(MaterialTheme.shapes.extraLarge)
+            .background(if (selected) colors.primary else colors.surfaceContainerHigh)
+            .semantics { contentDescription = description },
+        selectedContentColor = colors.onPrimary, unselectedContentColor = colors.onSurfaceVariant,
+    ) {
+        Text(label, Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge,
+            maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+internal fun ProfileSyncMenu(enabled: Boolean, busy: Boolean, modifier: Modifier = Modifier.size(40.dp),
+                             onSelect: (SyncDirection) -> Unit) {
     val syncDescription = stringResource(R.string.sync)
     val syncingDescription = stringResource(R.string.sync_in_progress)
     var showSyncMenu by remember { mutableStateOf(false) }
     Box {
         IconButton(enabled = enabled && !busy, onClick = { showSyncMenu = true },
-            modifier = Modifier.size(40.dp).semantics { contentDescription = syncDescription; if (busy) stateDescription = syncingDescription }) {
+            modifier = modifier.semantics { contentDescription = syncDescription; if (busy) stateDescription = syncingDescription }) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             else Icon(Icons.Default.CloudSync, null, modifier = Modifier.size(22.dp))
         }

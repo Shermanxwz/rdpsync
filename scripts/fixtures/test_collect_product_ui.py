@@ -30,12 +30,20 @@ class UiCollectorTest(unittest.TestCase):
     def check(self, value, method='englishLight'):
         return validate(value, method, PLAN['methods'][method], COMMIT, 1000)
 
-    def test_exact_six_methods_and_finite_plan(self):
+    def test_exact_methods_and_finite_plan(self):
         methods = methods_for('phone') + methods_for('expanded')
         self.assertEqual(set(methods), set(PLAN['methods']))
-        self.assertEqual(sum(len(x['suffixes']) for x in PLAN['methods'].values()), 98)
+        self.assertEqual(sum(len(x['suffixes']) for x in PLAN['methods'].values()), 110)
+        homes = set()
         for method in methods:
-            self.assertIn('scrcpy-add', PLAN['methods'][method]['suffixes'])
+            spec = PLAN['methods'][method]
+            if method.startswith('home'):
+                self.assertEqual(set(spec['suffixes']), {'empty', 'loading', 'profiles'})
+                self.assertEqual((spec['actual_width_dp'], spec['font_scale']), (320, 1.3))
+                homes.add((spec['locale'], spec['dark']))
+            else:
+                self.assertIn('scrcpy-add', spec['suffixes'])
+        self.assertEqual(homes, {(lang, dark) for lang in ('en', 'zh') for dark in (True, False)})
         for method in methods: self.check(ledger(method), method)
 
     def test_wrong_source_and_old_package_fail(self):
