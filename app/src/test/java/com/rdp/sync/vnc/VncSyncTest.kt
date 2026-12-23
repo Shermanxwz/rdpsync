@@ -6,8 +6,10 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 class VncSyncTest {
+    private fun MockWebServer.request() = checkNotNull(takeRequest(5, TimeUnit.SECONDS))
     private val row = VncProfile(name = "显示 🔑", host = "example.invalid", tags = listOf("测试", "\\\""))
     private val secret = UUID.randomUUID().toString()
 
@@ -59,9 +61,9 @@ class VncSyncTest {
             web.enqueue(MockResponse().setResponseCode(204))
             val merged = merge(initial)
             assertEquals("Peer", merged.profiles.single { it.id == row.id }.name)
-            web.takeRequest()
-            web.takeRequest()
-            val put = web.takeRequest()
+            web.request()
+            web.request()
+            val put = web.request()
             assertEquals("\"one\"", put.getHeader("If-Match"))
             assertFalse(secret in put.body.readUtf8())
             get(row.copy(name = "Other"), another)
@@ -85,6 +87,45 @@ class VncSyncTest {
             web.enqueue(MockResponse().setResponseCode(302).setHeader("Location", web.url("/else")))
             assertThrows(VncDavFailure::class.java) { dav.load() }
             assertEquals(3, web.requestCount)
+        }
+    }
+
+    @Test fun credentialMergeIsIndependentAndConflictsCannotCommit() {
+        MockWebServer().use { web ->
+            val dav = VncProfileDav(web.url("/").toString(), "fixture", UUID.randomUUID().toString())
+            val rotated = UUID.randomUUID().toString()
+            val updated = row.copy(name = "Renamed")
+            var commits = 0
+            fun sync(state: VncState) =
+                VncSyncCoordinator.reconcile(state, dav, VncSyncMode.MERGE, true) { { commits++ } }
+            fun offer(profile: VncProfile?, value: String?) {
+                val doc = VncDeviceDocument(listOfNotNull(profile), if (value == null) emptyMap() else mapOf(row.id to value))
+                web.enqueue(MockResponse().setHeader("ETag", "\"current\"").setBody(doc.encode()))
+            }
+            offer(row, secret)
+            val initial = sync(VncState())
+            check(initial.passwords[row.id] == secret)
+            offer(row, rotated)
+            web.enqueue(MockResponse().setResponseCode(204))
+            val merged = sync(initial.upsert(updated, null))
+            check(merged.passwords[row.id] == rotated)
+            assertEquals(updated, merged.profiles.single())
+            repeat(2) { assertEquals("/" + VncDeviceDocument.FILE_NAME, web.request().path) }
+            val put = web.request()
+            assertEquals("PUT", put.method)
+            assertEquals("\"current\"", put.getHeader("If-Match"))
+            val uploaded = VncDeviceDocument.decode(put.body.readUtf8())
+            check(uploaded.passwords[row.id] == rotated && uploaded.profiles.single() == updated)
+            val local = merged.upsert(updated, UUID.randomUUID().toString())
+            offer(updated, UUID.randomUUID().toString())
+            assertThrows(VncDavConflict::class.java) { sync(local) }
+            offer(null, null)
+            assertThrows(VncDavConflict::class.java) { sync(local) }
+            assertEquals(2, commits)
+            assertEquals(5, web.requestCount)
+            offer(updated, null)
+            assertTrue(sync(merged).passwords.isEmpty())
+            assertEquals(3, commits)
         }
     }
 }

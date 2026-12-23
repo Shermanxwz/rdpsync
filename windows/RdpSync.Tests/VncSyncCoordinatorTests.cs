@@ -66,6 +66,45 @@ public sealed class VncSyncCoordinatorTests
     }
 
     [TestMethod]
+    public async Task CredentialMergeIsIndependentAndConflictsCannotCommit()
+    {
+        using var peer = new Peer();
+        using var http = new HttpClient(peer);
+        var dav = new VncProfileDav("https://example.invalid/", "fixture", Guid.NewGuid().ToString(), http);
+        var row = new VncProfile { Host = "localhost", Name = "Screen" };
+        var updated = row with { Name = "Renamed" };
+        var secret = Guid.NewGuid().ToString();
+        var rotated = Guid.NewGuid().ToString();
+        int commits = 0;
+        void Offer(VncProfile? profile, string? value)
+        {
+            var map = new Dictionary<string, string>();
+            if (value != null) map.Add(row.Id, value);
+            peer.Responses.Enqueue(new VncDeviceDocument(profile == null ? [] : [profile], map).Encode());
+        }
+        Task<VncState> Sync(VncState state) =>
+            VncSyncCoordinator.ReconcileAsync(state, dav, VncSyncMode.Merge, true, _ => () => commits++);
+        Offer(row, secret);
+        var initial = await Sync(new VncState());
+        Assert.IsTrue(initial.Passwords[row.Id] == secret);
+        Offer(row, rotated);
+        var merged = await Sync(initial.Upsert(updated, null));
+        Assert.IsTrue(merged.Passwords[row.Id] == rotated && merged.Profiles.Single().Name == updated.Name);
+        var uploaded = VncDeviceDocument.Decode(peer.Body!);
+        Assert.IsTrue(uploaded.Passwords[row.Id] == rotated && uploaded.Profiles.Single().Name == updated.Name);
+        var local = merged.Upsert(updated, Guid.NewGuid().ToString());
+        Offer(updated, Guid.NewGuid().ToString());
+        await Assert.ThrowsExceptionAsync<WebDavSyncException>(() => Sync(local));
+        Offer(null, null);
+        await Assert.ThrowsExceptionAsync<WebDavSyncException>(() => Sync(local));
+        Assert.AreEqual(2, commits);
+        Offer(updated, null);
+        Assert.AreEqual(0, (await Sync(merged)).Passwords.Count);
+        Assert.AreEqual(3, commits);
+        Assert.AreEqual(1, peer.Puts);
+    }
+
+    [TestMethod]
     public async Task WeakEtagGuardsPasswordOnlyChangesBeforePut()
     {
         using var peer = new Peer { Weak = true };
