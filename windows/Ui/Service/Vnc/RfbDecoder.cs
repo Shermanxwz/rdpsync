@@ -9,6 +9,8 @@ using static _1RM.Service.Vnc.RfbWire;
 
 namespace _1RM.Service.Vnc;
 
+internal sealed record VncCursor(int Width, int Height, int HotX, int HotY, int[] ArgbPixels);
+
 internal interface IRfbSurface
 {
     int Width { get; }
@@ -45,6 +47,24 @@ internal sealed class RfbDecoder(IRfbSurface frame) : IDisposable
         int b = src.Byte(), g = src.Byte(), r = src.Byte();
         if (padding) src.Byte();
         return Rgb(r, g, b);
+    }
+
+    // Cursor coordinates are hotspot offsets, independent of the desktop bounds.
+    internal VncCursor? Cursor(RfbWire src, int x, int y, int w, int h)
+    {
+        Require(w is >= 0 and <= 256 && h is >= 0 and <= 256);
+        if (w == 0 || h == 0) return null;
+        Require(x >= 0 && x < w && y >= 0 && y < h);
+        var pixels = new int[w * h];
+        for (int i = 0; i < pixels.Length; ++i) pixels[i] = Bgr(src, true);
+        int stride = (w + 7) / 8;
+        for (int row = 0; row < h; ++row)
+        {
+            src.Stream.ReadExactly(_scan.AsSpan(0, stride));
+            for (int col = 0; col < w; ++col)
+                if ((_scan[col / 8] & (0x80 >> (col % 8))) == 0) pixels[row * w + col] = 0;
+        }
+        return new VncCursor(w, h, x, y, pixels);
     }
 
     private void Fill(int x, int y, int w, int h, int color)

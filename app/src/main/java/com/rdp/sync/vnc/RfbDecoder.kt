@@ -7,6 +7,8 @@ import java.io.DataInputStream
 import java.io.InputStream
 import java.util.zip.Inflater
 
+internal class VncCursor(val width: Int, val height: Int, val hotX: Int, val hotY: Int, val argbPixels: IntArray)
+
 internal fun interface RfbImageDecoder {
     fun decodeInto(data: ByteArray, png: Boolean, frame: VncFrame, x: Int, y: Int, width: Int, height: Int)
 }
@@ -94,6 +96,22 @@ internal class RfbDecoder(private val image: RfbImageDecoder) : Closeable {
         val r = readUnsignedByte()
         if (padding) readUnsignedByte()
         return rgb(r, g, b)
+    }
+
+    // Cursor coordinates are hotspot offsets, independent of the desktop bounds.
+    fun cursor(src: DataInputStream, x: Int, y: Int, w: Int, h: Int): VncCursor? {
+        require(w in 0..256 && h in 0..256)
+        if (w == 0 || h == 0) return null
+        require(x in 0 until w && y in 0 until h)
+        val pixels = IntArray(w * h) { src.bgr(padding = true) }
+        val stride = (w + 7) / 8
+        repeat(h) { row ->
+            src.readFully(scan, 0, stride)
+            for (col in 0 until w) {
+                if (scan[col / 8].toInt() and (0x80 ushr (col % 8)) == 0) pixels[row * w + col] = 0
+            }
+        }
+        return VncCursor(w, h, x, y, pixels)
     }
 
     fun decode(src: DataInputStream, frame: VncFrame, x: Int, y: Int, w: Int, h: Int, encoding: Int) {

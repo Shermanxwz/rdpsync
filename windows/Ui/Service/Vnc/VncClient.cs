@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -10,9 +9,12 @@ using static _1RM.Service.Vnc.RfbWire;
 
 namespace _1RM.Service.Vnc;
 
-internal sealed record VncStats(string Security, string Encoding, int Width, int Height, int Fps, long? Rtt)
+internal sealed record VncStats(string Security, string Encoding, int Width, int Height, int Fps, long? Rtt,
+    string Preset, VncTier Tier, VncResize Resize)
 {
-    public override string ToString() => $"{Security} · {Encoding} · {Width}×{Height} · {Fps} FPS · RTT {(Rtt is long r ? r + " ms" : "—")}";
+    internal string Quality => (Preset == "auto" ? "自动 · " : "") +
+        (Tier switch { VncTier.High => "高清", VncTier.Low => "省流", _ => "均衡" });
+    public override string ToString() => $"{Security} · {Width}×{Height} · {Fps} FPS · RTT {(Rtt is long r ? r + " ms" : "—")} · {Encoding} · {Quality}";
 }
 
 internal sealed class VncClient : IDisposable
@@ -22,22 +24,32 @@ internal sealed class VncClient : IDisposable
     private readonly RfbSecurity _security;
     private readonly RfbClipboard _clipboard;
     private readonly Action<VncStats> _onFrame;
+    private readonly Action<VncCursor?>? _onCursor;
+    private readonly Func<long> _clock;
+    private readonly VncDisplay _display;
+    private readonly VncQuality _quality;
     private readonly TcpClient _socket = new();
     private readonly object _writeLock = new();
     private RfbWire? _output;
     private RfbWire _src = null!;
     private volatile bool _closed, _viewOnly, _clipboardSync;
     private bool _continuous, _triedContinuous, _fence;
-    private long _lastPing;
+    private long? _lastPing;
+    private bool _awaitingPong, _pixelsUpdated;
+    internal bool DeliveredFrame { get; private set; }
     private long? _rtt;
     private string _encoding = "—";
 
     internal VncClient(VncProfile profile, VncLogin login, IVncCertificateVerifier verifier, IRfbSurface frame,
-        Action<VncStats> onFrame, Action<string> onClipboard)
+        Action<VncStats> onFrame, Action<string> onClipboard, Action<VncCursor?>? onCursor = null, Func<long>? clock = null)
     {
         _profile = profile;
         _frame = frame;
         _onFrame = onFrame;
+        _onCursor = onCursor;
+        _clock = clock ?? (() => Environment.TickCount64);
+        _quality = new VncQuality(profile.QualityPreset);
+        _display = new VncDisplay(profile.TargetOs);
         _security = new RfbSecurity(profile, login, verifier);
         _viewOnly = profile.ViewOnly;
         _clipboardSync = profile.ClipboardSync;
@@ -50,7 +62,17 @@ internal sealed class VncClient : IDisposable
         }), onClipboard);
     }
 
-    internal bool ViewOnly { get => _viewOnly; set { _viewOnly = value; if (value) _clipboard.Clear(); } }
+    internal bool ViewOnly
+    {
+        get => _viewOnly;
+        set
+        {
+            _viewOnly = value;
+            if (!value) return;
+            lock (_writeLock) _display.Viewport(0, 0, false);
+            _clipboard.Clear();
+        }
+    }
     internal bool ClipboardSync { get => _clipboardSync; set { _clipboardSync = value; if (!value) _clipboard.Clear(); } }
     public void Dispose()
     {
@@ -101,14 +123,36 @@ internal sealed class VncClient : IDisposable
     {
         w.Put32(0);
         w.Stream.Write([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]);
-        var (quality, level) = _profile.QualityPreset switch
-        {
-            "high" => (9, 2), "balanced" => (6, 5), "low" => (3, 8), _ => _profile.Tunneled ? (6, 6) : (8, 3)
-        };
-        int[] encodings = [1, 7, 16, 6, 5, 0, -260, -308, -223, -224, -312, -313, quality - 32, level - 256, unchecked((int)0xc0a1e5ce)];
+        Encodings(w);
+    });
+
+    private void Encodings(RfbWire w)
+    {
+        var (quality, level) = _quality.Hints;
+        int[] encodings = [1, 7, 16, 6, 5, 0, -260, -308, -223, -224, -239, -312, -313, quality - 32, level - 256, unchecked((int)0xc0a1e5ce)];
         w.Put(2); w.Put(0); w.Put16(encodings.Length);
         foreach (var e in encodings) w.Put32(e);
-    });
+    }
+
+    internal void SetQualityPreset(string preset)
+    {
+        lock (_writeLock)
+            if (_quality.Select(preset, _clock())) Send(Encodings);
+    }
+
+    internal void SetViewport(int width, int height, bool enabled)
+    {
+        lock (_writeLock)
+        {
+            _display.Viewport(width, height, enabled && !ViewOnly);
+            ResizeIfNeeded();
+        }
+    }
+
+    private void ResizeIfNeeded()
+    {
+        if (!ViewOnly) Send(w => _display.SendIfNeeded(w, _frame.Width, _frame.Height));
+    }
 
     private void Request(bool incremental, bool enable = false) => Send(w =>
     {
@@ -118,7 +162,7 @@ internal sealed class VncClient : IDisposable
 
     private void Loop(RfbDecoder decoder)
     {
-        var timer = Stopwatch.StartNew();
+        long start = _clock();
         int frames = 0, fps = 0;
         while (!_closed)
         {
@@ -128,22 +172,30 @@ internal sealed class VncClient : IDisposable
                     var resized = Update(decoder);
                     if (!_continuous || resized) Request(!resized);
                     if (resized && _continuous) Request(false, true);
-                    var now = Environment.TickCount64;
-                    if (_fence && now - _lastPing >= 2000)
+                    var now = _clock();
+                    if (_fence && (_lastPing == null || now - _lastPing >= (_awaitingPong ? 8000 : 2000)))
                     {
                         _lastPing = now;
+                        _awaitingPong = true;
                         var ping = new byte[8];
                         BinaryPrimitives.WriteInt64BigEndian(ping, now);
                         SendFence(int.MinValue, ping);
                     }
-                    ++frames;
-                    if (timer.ElapsedMilliseconds >= 1000)
+                    if (_pixelsUpdated) { DeliveredFrame = true; ++frames; }
+                    VncStats stats;
+                    lock (_writeLock)
                     {
-                        fps = (int)(frames * 1000L / timer.ElapsedMilliseconds);
-                        frames = 0;
-                        timer.Restart();
+                        if (now - start >= 1000)
+                        {
+                            fps = (int)(frames * 1000L / (now - start));
+                            if (frames > 0 && _quality.Observe(now, fps, _rtt)) Send(Encodings);
+                            frames = 0;
+                            start = now;
+                        }
+                        stats = new VncStats(_security.Name, _encoding, _frame.Width, _frame.Height, fps, _rtt,
+                            _quality.Preset, _quality.Tier, _display.Resize);
                     }
-                    _onFrame(new VncStats(_security.Name, _encoding, _frame.Width, _frame.Height, fps, _rtt));
+                    _onFrame(stats);
                     break;
                 case 1: _src.Bytes(3); _src.Bytes(_src.U16() * 6); break;
                 case 2: break;
@@ -163,8 +215,11 @@ internal sealed class VncClient : IDisposable
                     var data = _src.Bytes(_src.Byte(), 64);
                     _fence = true;
                     if (flags < 0) SendFence(flags & 3, data);
-                    else if (data.Length == 8 && BinaryPrimitives.ReadInt64BigEndian(data) == _lastPing)
-                        _rtt = Environment.TickCount64 - _lastPing;
+                    else if (_awaitingPong && data.Length == 8 && BinaryPrimitives.ReadInt64BigEndian(data) == _lastPing)
+                    {
+                        _rtt = Math.Max(0, _clock() - _lastPing.GetValueOrDefault());
+                        _awaitingPong = false;
+                    }
                     break;
                 default: throw new InvalidDataException("服务器发送了未知的 RFB 消息。");
             }
@@ -181,6 +236,9 @@ internal sealed class VncClient : IDisposable
         _src.Byte();
         int count = _src.U16();
         bool resized = false, complete = false, locked = false;
+        bool layoutChanged = false, cursorChanged = false;
+        VncCursor? cursor = null;
+        _pixelsUpdated = false;
         long volume = 0;
         try
         {
@@ -192,8 +250,9 @@ internal sealed class VncClient : IDisposable
                 {
                     if (encoding == -308)
                     {
-                        int screens = _src.Byte();
-                        _src.Bytes(3 + 16 * screens);
+                        var screens = VncDisplay.ReadScreens(_src);
+                        lock (_writeLock) _display.Announce(x, y, screens);
+                        layoutChanged = true;
                         if (x == 1 && y != 0) continue;
                     }
                     if (w != _frame.Width || h != _frame.Height)
@@ -207,15 +266,24 @@ internal sealed class VncClient : IDisposable
                     continue;
                 }
                 Require((volume += (long)w * h) <= 67_108_864);
+                if (encoding == -239)
+                {
+                    cursor = decoder.Cursor(_src, x, y, w, h);
+                    cursorChanged = true;
+                    continue;
+                }
                 if (!locked) { _frame.Begin(); locked = true; }
                 decoder.Decode(_src, x, y, w, h, encoding);
+                _pixelsUpdated = true;
                 _frame.Changed(x, y, w, h);
                 _encoding = encoding switch { 0 => "Raw", 1 => "CopyRect", 5 => "Hextile", 6 => "Zlib", 16 => "ZRLE", _ => "Tight" };
             }
             complete = true;
-            return resized;
         }
         finally { if (locked) _frame.End(complete); }
+        if (layoutChanged) lock (_writeLock) ResizeIfNeeded();
+        if (cursorChanged) _onCursor?.Invoke(cursor);
+        return resized;
     }
 
     private static void KeyEvent(RfbWire w, int symbol, bool down)

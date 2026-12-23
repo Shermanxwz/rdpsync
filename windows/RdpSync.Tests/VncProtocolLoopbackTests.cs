@@ -294,4 +294,139 @@ public sealed class VncProtocolLoopbackTests
         Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(Input(127, 0, 0, 0), 0, 0, 1, 1, 16));
         Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(Input(0x40, 3), 0, 0, 1, 1, 7));
     }
+
+    private Task Live(string mode, Action<VncClient, int, Surface, VncStats> frame,
+        Action<VncClient>? before = null, Action<VncCursor?>? cursor = null) => WithPeer(mode, peer =>
+    {
+        var p = _profile with { Port = peer.Port };
+        var surface = new Surface();
+        int n = 0;
+        long now = 0;
+        VncClient client = null!;
+        client = new VncClient(p, new VncLogin("", null), new VncCertificatePins(_dir.FullName, p), surface, stats =>
+        {
+            frame(client, ++n, surface, stats);
+            now = (n % 20 == 1 ? n + 1 : n) * 100L;
+        }, _ => { }, cursor, () => now);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using (client)
+        {
+            before?.Invoke(client);
+            if (mode == "cursorLimit") Assert.ThrowsException<InvalidDataException>(() => client.Run(p.Host, p.Port, cts.Token));
+            else Assert.ThrowsException<EndOfStreamException>(() => client.Run(p.Host, p.Port, cts.Token));
+        }
+        Assert.AreEqual(mode switch { "quality" => 41, "resize" => 4, "cursor" => 2, _ => 0 }, n);
+        Assert.AreEqual(mode is "cursor" or "quality", client.DeliveredFrame);
+        return Task.CompletedTask;
+    });
+
+    [TestMethod] public Task ResizeCoalescesUsesAcknowledgedScreenAndStopsOnRefusal() =>
+        Live("resize", (c, n, surface, stats) =>
+        {
+            Assert.AreEqual(n == 1 ? 2 : 800, surface.Width);
+            Assert.AreEqual(n == 1 ? 1 : 602, surface.Height);
+            Assert.AreEqual(n < 3 ? VncResize.Available : VncResize.Refused, stats.Resize);
+            if (n == 1)
+            {
+                c.SetViewport(960, 640, true);
+                c.SetViewport(1001, 777, true);
+            }
+            if (n >= 3) c.SetViewport(1200, 900, true);
+            if (n == 4) c.Chord(VncKeys.Esc);
+        }, c => c.SetViewport(801, 603, true));
+
+    [TestMethod] public void ResizeRequiresPermissionLayoutAndMeaningfulChange()
+    {
+        VncScreen[] screens = [new(33, 0, 0, 400, 600, 42), new(34, 400, 0, 400, 600, 0)];
+        foreach (var os in new[] { "generic", "linux", "macos", "ios" })
+        {
+            Assert.AreEqual(os is "generic" or "linux", VncDisplay.DefaultEnabled(os));
+            var display = new VncDisplay(os);
+            using var bytes = new MemoryStream();
+            var wire = new RfbWire(bytes);
+            void Update(int width, int height, bool enabled)
+            {
+                display.Viewport(width, height, enabled);
+                display.SendIfNeeded(wire, 800, 600);
+            }
+            Update(4097, 123, true);
+            display.Announce(0, 0, screens);
+            Assert.AreEqual(screens[1], display.Screens[1]);
+            Update(4097, 123, false);
+            Update(815, 614, true);
+            Update(800, 600, true);
+            Assert.AreEqual(0L, bytes.Length);
+            Update(4097, 123, true);
+            display.Announce(1, 0, screens);
+            Update(4097, 123, true);
+            Assert.AreEqual(os == "ios" ? 0L : 24L, bytes.Length);
+            if (os == "ios") continue;
+            bytes.Position = 0;
+            Assert.AreEqual(0xfb00, wire.U16());
+            Assert.AreEqual(4096, wire.U16());
+            Assert.AreEqual(320, wire.U16());
+        }
+    }
+
+    [TestMethod] public Task QualitySwitchesInPlaceThenAdaptsToMeasuredFence() =>
+        Live("quality", (c, n, _, stats) =>
+        {
+            if (n == 1) foreach (var value in new[] { "high", "high", "low", "balanced", "auto" }) c.SetQualityPreset(value);
+            Assert.AreEqual("auto", stats.Preset);
+            Assert.AreEqual(n < 41 ? VncTier.Balanced : VncTier.Low, stats.Tier);
+            if (n == 41)
+            {
+                Assert.AreEqual(200L, stats.Rtt);
+                Assert.AreEqual(10, stats.Fps);
+                c.Chord(VncKeys.Esc);
+            }
+        });
+
+    [TestMethod] public void QualityRequiresStableVotesAndCooldown()
+    {
+        var q = new VncQuality("auto");
+        Assert.IsFalse(q.Observe(1000, 60, null));
+        Assert.IsFalse(q.Observe(2000, 15, 45));
+        Assert.IsTrue(q.Observe(3000, 12, 40));
+        Assert.AreEqual(VncTier.High, q.Tier);
+        Assert.IsFalse(q.Observe(4000, 15, 131));
+        Assert.IsFalse(q.Observe(5000, 15, 130));
+        Assert.IsFalse(q.Observe(6000, 15, 46));
+        Assert.IsTrue(q.Observe(7000, 15, 65));
+        Assert.AreEqual(VncTier.Balanced, q.Tier);
+        Assert.IsFalse(q.Observe(8000, 2, 22));
+        Assert.IsTrue(q.Observe(11000, 1, null));
+        Assert.AreEqual(VncTier.Low, q.Tier);
+        Assert.IsTrue(q.Select("high", 12000));
+        Assert.IsFalse(q.Observe(18000, 1, 300));
+        Assert.IsFalse(q.Observe(19000, 1, 300));
+        Assert.AreEqual(VncTier.High, q.Tier);
+    }
+
+    [TestMethod] public async Task CursorUsesHotspotMaskAndHideWithoutModifyingDesktop()
+    {
+        var shapes = new List<VncCursor?>();
+        await Live("cursor", (_, _, surface, stats) =>
+        {
+            Assert.AreEqual("Raw", stats.Encoding);
+            CollectionAssert.AreEqual(new[] { unchecked((int)0xff010203), unchecked((int)0xff040506) }, surface.Buffer);
+        }, cursor: shapes.Add);
+        Assert.AreEqual(2, shapes.Count);
+        var cursor = shapes[0]!;
+        Assert.AreEqual((9, 2, 8, 1), (cursor.Width, cursor.Height, cursor.HotX, cursor.HotY));
+        var expected = new int[18];
+        expected[0] = expected[8] = expected[10] = unchecked((int)0xff112233);
+        CollectionAssert.AreEqual(expected, cursor.ArgbPixels);
+        Assert.IsNull(shapes[1]);
+    }
+
+    [TestMethod] public async Task CursorRejectsOversizeAndInvalidHotspotBeforeReadingPixels()
+    {
+        await Live("cursorLimit", (_, _, _, _) => Assert.Fail());
+        using var decoder = new RfbDecoder(new Surface());
+        var wire = new RfbWire(Stream.Null);
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Cursor(wire, 0, 0, 1, 257));
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Cursor(wire, 1, 0, 1, 1));
+        Assert.IsNull(decoder.Cursor(wire, 0, 0, 12, 0));
+    }
 }

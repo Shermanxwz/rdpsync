@@ -183,14 +183,17 @@ public final class VncLoopbackPeer implements AutoCloseable {
             out.writeShort(2); out.writeShort(1); out.write(new byte[16]); out.writeInt(0);
             check(in.readInt() == 0, "pixel header");
             check(Arrays.equals(read(in, 16), new byte[]{32,24,0,1,0,-1,0,-1,0,-1,16,8,0,0,0,0}), "pixel format");
-            check(in.readUnsignedShort() == 512, "encodings");
-            var encodings = new HashSet<Integer>();
-            for (int i = in.readUnsignedShort(); i > 0; --i) encodings.add(in.readInt());
-            check(encodings.containsAll(List.of(0,1,5,6,7,16,-260,-308,-223,-224,-312,-313,0xc0a1e5ce)), "advertised encodings");
-            check(encodings.stream().anyMatch(i -> i >= -32 && i <= -23) &&
-                encodings.stream().anyMatch(i -> i >= -256 && i <= -247), "quality and compression hints");
+            encodings(in, 6, 5);
             request(in, 3, false, 2, 1);
             if (mode.equals("frames")) { frames(in, out); return; }
+            if (mode.equals("resize")) { resize(in, out); return; }
+            if (mode.equals("quality")) { quality(in, out); return; }
+            if (mode.equals("cursor")) { cursor(in, out); return; }
+            if (mode.equals("cursorLimit")) {
+                out.writeInt(1); rect(out, 0, 0, 257, 1, -239);
+                check(in.read() == -1, "oversized cursor");
+                return;
+            }
             if (mode.equals("ios")) {
                 // TrollVNC supports Provide but not Notify. The client must send the text immediately.
                 cut(out, 0x17000001, new byte[4]);
@@ -285,6 +288,80 @@ public final class VncLoopbackPeer implements AutoCloseable {
         var bytes = secret.getBytes(StandardCharsets.UTF_8);
         System.arraycopy(bytes, 0, expected, 64, bytes.length);
         check(MessageDigest.isEqual(expected, plain), "Apple credential block");
+    }
+
+    private static void encodings(DataInputStream in, int quality, int level) throws IOException {
+        check(in.readUnsignedShort() == 512, "SetEncodings");
+        var ids = new HashSet<Integer>();
+        for (int i = in.readUnsignedShort(); i > 0; --i) ids.add(in.readInt());
+        check(ids.containsAll(List.of(0,1,5,6,7,16,-260,-308,-223,-224,-239,-312,-313,0xc0a1e5ce)), "encodings");
+        check(ids.contains(quality - 32) && ids.contains(level - 256), "quality and compression hints");
+    }
+
+    private static void layout(DataOutputStream out, int reason, int status, int w, int h, int id) throws IOException {
+        out.writeInt(1);
+        rect(out, reason, status, w, h, -308);
+        int count = status != 0 ? 0 : w == 2 ? 2 : 1;
+        out.writeInt(count << 24);
+        for (int i = 0; i < count; ++i) {
+            out.writeInt(id + i); out.writeShort(i); out.writeShort(0);
+            out.writeShort(w / count); out.writeShort(h); out.writeInt(0x80000020 | i);
+        }
+    }
+
+    private static void expectResize(DataInputStream in, int w, int h, int id) throws IOException {
+        check(in.readUnsignedShort() == 0xfb00 && in.readUnsignedShort() == w && in.readUnsignedShort() == h
+            && in.readUnsignedShort() == 256 && in.readInt() == id && in.readInt() == 0
+            && in.readUnsignedShort() == w && in.readUnsignedShort() == h && in.readInt() == 0x80000020, "SetDesktopSize");
+    }
+
+    private static void resize(DataInputStream in, DataOutputStream out) throws IOException {
+        layout(out, 0, 0, 2, 1, 0x81234567);
+        expectResize(in, 800, 602, 0x81234567);
+        request(in, 3, true, 2, 1);
+        // Coalesce two viewport changes while awaiting the first result. Reuse the new screen ID.
+        layout(out, 1, 0, 800, 602, 73);
+        expectResize(in, 1000, 776, 73);
+        request(in, 3, false, 800, 602);
+        layout(out, 1, 1, 1000, 776, 73);
+        request(in, 3, true, 800, 602);
+        layout(out, 0, 0, 800, 602, 74);
+        request(in, 3, true, 800, 602);
+        key(in, 0xff1b, true);
+        key(in, 0xff1b, false);
+    }
+
+    private static void cursor(DataInputStream in, DataOutputStream out) throws IOException {
+        out.writeInt(2);
+        rect(out, 0, 0, 2, 1, 0); out.writeInt(0x03020100); out.writeInt(0x06050400);
+        rect(out, 8, 1, 9, 2, -239);
+        for (int i = 0; i < 18; ++i) out.writeInt(0x332211ee);
+        out.writeInt(0x80ff407f); // Row padding is deliberately nonzero.
+        request(in, 3, true, 2, 1);
+        out.writeInt(1); rect(out, 0, 0, 0, 0, -239);
+        request(in, 3, true, 2, 1);
+    }
+
+    private static void quality(DataInputStream in, DataOutputStream out) throws IOException {
+        out.writeInt(248 << 24); out.writeInt(0x80000001); out.writeByte(0);
+        check(in.readInt() == (248 << 24) && in.readInt() == 1 && in.readUnsignedByte() == 0, "Fence support");
+        // Both clients use a deterministic monotonic clock. The server echoes actual Fence probes.
+        for (int i = 1; i <= 41; ++i) {
+            out.writeInt(1); rect(out, 0, 0, 1, 1, 0); out.writeInt(0x03020100);
+            request(in, 3, true, 2, 1);
+            if (i % 20 == 1) {
+                check(in.readInt() == (248 << 24) && in.readInt() == Integer.MIN_VALUE && in.readUnsignedByte() == 8,
+                    "quality ping");
+                long stamp = in.readLong();
+                check(stamp == (i - 1) * 100L, "ping interval");
+                out.writeInt(248 << 24); out.writeInt(0); out.writeByte(8); out.writeLong(stamp);
+            }
+            if (i == 1) {
+                encodings(in, 8, 3); encodings(in, 3, 8); encodings(in, 6, 5); encodings(in, 6, 5);
+            }
+        }
+        encodings(in, 3, 8);
+        key(in, 0xff1b, true); key(in, 0xff1b, false);
     }
 
     private static void request(DataInputStream in, int type, boolean flag, int w, int h) throws IOException {

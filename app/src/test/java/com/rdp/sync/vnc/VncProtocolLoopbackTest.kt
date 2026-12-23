@@ -277,4 +277,123 @@ class VncProtocolLoopbackTest {
             assertThrows(IllegalArgumentException::class.java) { decoder.decode(input(0x40, 3), frame, 0, 0, 1, 1, 7) }
         }
     }
+
+    private fun live(
+        mode: String, before: (VncClient) -> Unit = {}, cursor: (VncCursor?) -> Unit = {},
+        frame: (VncClient, Int, VncFrame, VncStats) -> Unit,
+    ) = peer(mode) { server ->
+        var n = 0
+        var now = 0L
+        lateinit var client: VncClient
+        client = VncClient(profile.copy(port = server.port), VncLogin("", null), pins, image, { pixels, stats ->
+            frame(client, ++n, pixels, stats)
+            now = (if (n % 20 == 1) n + 1 else n) * 100L
+        }, {}, cursor, { now })
+        client.use {
+            before(client)
+            if (mode == "cursorLimit") assertThrows(IllegalArgumentException::class.java) { client.run() }
+            else assertThrows(EOFException::class.java) { client.run() }
+        }
+        assertEquals(when (mode) { "quality" -> 41; "resize" -> 4; "cursor" -> 2; else -> 0 }, n)
+        assertEquals(mode == "cursor" || mode == "quality", client.deliveredFrame)
+    }
+
+    @Test(timeout = 40_000) fun resizeCoalescesUsesAcknowledgedScreenAndStopsOnRefusal() =
+        live("resize", before = { it.setViewport(801, 603, true) }) { c, n, pixels, stats ->
+            assertEquals(if (n == 1) 2 else 800, pixels.width)
+            assertEquals(if (n == 1) 1 else 602, pixels.height)
+            assertEquals(if (n < 3) VncResize.AVAILABLE else VncResize.REFUSED, stats.resize)
+            if (n == 1) {
+                c.setViewport(960, 640, true)
+                c.setViewport(1001, 777, true)
+            }
+            if (n >= 3) c.setViewport(1200, 900, true)
+            if (n == 4) c.chord(VncKeys.ESC)
+        }
+
+    @Test fun resizeRequiresPermissionLayoutAndMeaningfulChange() {
+        val screens = listOf(VncScreen(33, 0, 0, 400, 600, 42), VncScreen(34, 400, 0, 400, 600, 0))
+        val bytes = java.io.ByteArrayOutputStream()
+        val out = java.io.DataOutputStream(bytes)
+        for (os in listOf("generic", "linux", "macos", "ios")) {
+            assertEquals(os == "generic" || os == "linux", profile.copy(targetOs = os).autoResizeDefault)
+            val d = VncDisplay(os)
+            fun update(w: Int, h: Int, enabled: Boolean) {
+                d.viewport(w, h, enabled)
+                d.sendIfNeeded(out, 800, 600)
+            }
+            update(4097, 123, true)
+            d.announce(0, 0, screens)
+            assertEquals(screens, d.screens)
+            update(4097, 123, false)
+            update(815, 614, true)
+            update(800, 600, true)
+            assertEquals(0, bytes.size())
+            update(4097, 123, true)
+            d.announce(1, 0, screens)
+            update(4097, 123, true)
+            assertEquals(if (os == "ios") 0 else 24, bytes.size())
+            if (os != "ios") DataInputStream(bytes.toByteArray().inputStream()).use {
+                assertEquals(0xfb00, it.readUnsignedShort())
+                assertEquals(4096, it.readUnsignedShort())
+                assertEquals(320, it.readUnsignedShort())
+            }
+            bytes.reset()
+        }
+    }
+
+    @Test(timeout = 40_000) fun qualitySwitchesInPlaceThenAdaptsToMeasuredFence() =
+        live("quality") { c, n, _, stats ->
+            if (n == 1) listOf("high", "high", "low", "balanced", "auto").forEach(c::setQualityPreset)
+            assertEquals("auto", stats.preset)
+            assertEquals(if (n < 41) VncTier.BALANCED else VncTier.LOW, stats.tier)
+            if (n == 41) {
+                assertEquals(200L, stats.rtt)
+                assertEquals(10, stats.fps)
+                c.chord(VncKeys.ESC)
+            }
+        }
+
+    @Test fun qualityRequiresStableVotesAndCooldown() {
+        val q = VncQuality("auto")
+        assertFalse(q.observe(1000, 60, null))
+        assertFalse(q.observe(2000, 15, 45))
+        assertTrue(q.observe(3000, 12, 40))
+        assertEquals(VncTier.HIGH, q.tier)
+        assertFalse(q.observe(4000, 15, 131))
+        assertFalse(q.observe(5000, 15, 130))
+        assertFalse(q.observe(6000, 15, 46))
+        assertTrue(q.observe(7000, 15, 65))
+        assertEquals(VncTier.BALANCED, q.tier)
+        assertFalse(q.observe(8000, 2, 22))
+        assertTrue(q.observe(11000, 1, null))
+        assertEquals(VncTier.LOW, q.tier)
+        assertTrue(q.select("high", 12000))
+        assertFalse(q.observe(18000, 1, 300))
+        assertFalse(q.observe(19000, 1, 300))
+        assertEquals(VncTier.HIGH, q.tier)
+    }
+
+    @Test(timeout = 40_000) fun cursorUsesHotspotMaskAndHideWithoutModifyingDesktop() {
+        val shapes = mutableListOf<VncCursor?>()
+        live("cursor", cursor = { shapes.add(it) }) { _, _, pixels, stats ->
+            assertEquals("Raw", stats.encoding)
+            assertArrayEquals(intArrayOf(0xff010203.toInt(), 0xff040506.toInt()), pixels.pixels)
+        }
+        assertEquals(2, shapes.size)
+        val cursor = checkNotNull(shapes.first())
+        assertEquals(listOf(9, 2, 8, 1), listOf(cursor.width, cursor.height, cursor.hotX, cursor.hotY))
+        assertArrayEquals(IntArray(18) { if (it in listOf(0, 8, 10)) 0xff112233.toInt() else 0 }, cursor.argbPixels)
+        assertNull(shapes.last())
+    }
+
+    @Test(timeout = 40_000) fun cursorRejectsOversizeAndInvalidHotspotBeforeReadingPixels() {
+        live("cursorLimit") { _, _, _, _ -> fail() }
+        RfbDecoder(image).use {
+            val src = DataInputStream(ByteArrayInputStream(byteArrayOf()))
+            assertThrows(IllegalArgumentException::class.java) { it.cursor(src, 0, 0, 1, 257) }
+            assertThrows(IllegalArgumentException::class.java) { it.cursor(src, 1, 0, 1, 1) }
+            assertNull(it.cursor(src, 0, 0, 12, 0))
+        }
+    }
 }

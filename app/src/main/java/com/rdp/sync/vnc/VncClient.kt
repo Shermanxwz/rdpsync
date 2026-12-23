@@ -11,8 +11,9 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class VncStats(val security: String, val encoding: String, val width: Int, val height: Int,
-                             val fps: Int, val rtt: Long?) {
-    override fun toString() = "$security · $encoding · ${width}×$height · $fps FPS · RTT ${rtt?.let { "$it ms" } ?: "—"}"
+                             val fps: Int, val rtt: Long?, val preset: String, val tier: VncTier, val resize: VncResize) {
+    val metrics get() = "${width}×$height · $fps FPS · RTT ${rtt?.let { "$it ms" } ?: "—"} · $encoding"
+    override fun toString() = "$security · $metrics · $preset (${tier.preset})"
 }
 
 /** One instance per connection. Exactly one reader and serialized output from the input worker and protocol loop. */
@@ -23,23 +24,37 @@ internal class VncClient(
     private val image: RfbImageDecoder,
     private val onFrame: (VncFrame, VncStats) -> Unit,
     onClipboard: (String) -> Unit,
+    private val onCursor: (VncCursor?) -> Unit = {},
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : Closeable {
     private val socket = Socket()
     private val closed = AtomicBoolean()
     private var output: DataOutputStream? = null
     private val writeLock = Any()
+    private val display = VncDisplay(profile.targetOs)
+    private val quality = VncQuality(profile.qualityPreset)
     private lateinit var src: DataInputStream
     @Volatile private var current: VncFrame? = null
     @Volatile var viewOnly = profile.viewOnly
-        set(value) { field = value; if (value) clipboard.clear() }
+        set(value) {
+            field = value
+            if (value) {
+                synchronized(writeLock) { display.viewport(0, 0, false) }
+                clipboard.clear()
+            }
+        }
     @Volatile var clipboardSync = profile.clipboardSync
         set(value) { field = value; if (!value) clipboard.clear() }
     private var continuous = false
     private var triedContinuous = false
-    private var lastPing = 0L
+    private var lastPing: Long? = null
+    private var awaitingPong = false
     private var fence = false
     private var rtt: Long? = null
     private var lastEncoding = "—"
+    private var pixelsUpdated = false
+    @Volatile var deliveredFrame = false
+        private set
     private val clipboard = RfbClipboard({ flags, data ->
         send {
             writeByte(6); writeByte(0); writeShort(0)
@@ -90,16 +105,28 @@ internal class VncClient(
     private fun setup() = send {
         writeInt(0)
         write(byteArrayOf(32, 24, 0, 1, 0, -1, 0, -1, 0, -1, 16, 8, 0, 0, 0, 0))
-        val (quality, level) = when (profile.qualityPreset) {
-            "high" -> 9 to 2
-            "balanced" -> 6 to 5
-            "low" -> 3 to 8
-            else -> if (profile.tunneled) 6 to 6 else 8 to 3
-        }
-        val encodings = intArrayOf(1, 7, 16, 6, 5, 0, -260, -308, -223, -224, -312, -313,
-            quality - 32, level - 256, 0xc0a1e5ce.toInt())
+        encodings()
+    }
+
+    private fun DataOutputStream.encodings() {
+        val encodings = intArrayOf(1, 7, 16, 6, 5, 0, -260, -308, -223, -224, -239, -312, -313,
+            quality.tier.jpeg - 32, quality.tier.compression - 256, 0xc0a1e5ce.toInt())
         writeByte(2); writeByte(0); writeShort(encodings.size)
         encodings.forEach(::writeInt)
+    }
+
+    fun setQualityPreset(preset: String) {
+        synchronized(writeLock) { if (quality.select(preset, clock())) send { encodings() } }
+    }
+
+    fun setViewport(width: Int, height: Int, enabled: Boolean) = synchronized(writeLock) {
+        display.viewport(width, height, enabled && !viewOnly)
+        resizeIfNeeded()
+    }
+
+    private fun resizeIfNeeded() {
+        val frame = current ?: return
+        if (!viewOnly) send { display.sendIfNeeded(this, frame.width, frame.height) }
     }
 
     private fun request(incremental: Boolean, enable: Boolean = false) = send {
@@ -110,7 +137,7 @@ internal class VncClient(
     }
 
     private fun loop(decoder: RfbDecoder, security: String) {
-        var start = System.nanoTime()
+        var start = clock()
         var frames = 0
         var fps = 0
         while (!closed.get()) when (src.readUnsignedByte()) {
@@ -118,19 +145,28 @@ internal class VncClient(
                 val resized = update(decoder)
                 if (!continuous || resized) request(!resized)
                 if (resized && continuous) request(false, true)
-                val now = System.nanoTime()
-                if (fence && now - lastPing >= 2_000_000_000L) {
+                val now = clock()
+                val elapsed = lastPing?.let { now - it } ?: Long.MAX_VALUE
+                if (fence && elapsed >= (if (awaitingPong) 8000 else 2000)) {
                     lastPing = now
+                    awaitingPong = true
                     send { writeByte(248); writeByte(0); writeShort(0); writeInt(Int.MIN_VALUE); writeByte(8); writeLong(now) }
                 }
-                frames++
-                if (now - start >= 1_000_000_000L) {
-                    fps = (frames * 1_000_000_000L / (now - start)).toInt()
-                    start = now
-                    frames = 0
+                if (pixelsUpdated) {
+                    deliveredFrame = true
+                    frames++
                 }
                 val frame = checkNotNull(current)
-                onFrame(frame, VncStats(security, lastEncoding, frame.width, frame.height, fps, rtt))
+                val stats = synchronized(writeLock) {
+                    if (now - start >= 1000) {
+                        fps = (frames * 1000L / (now - start)).toInt()
+                        if (frames > 0 && quality.observe(now, fps, rtt)) send { encodings() }
+                        start = now
+                        frames = 0
+                    }
+                    VncStats(security, lastEncoding, frame.width, frame.height, fps, rtt, quality.preset, quality.tier, display.resize)
+                }
+                onFrame(frame, stats)
             }
             1 -> { src.bytes(3); src.bytes(src.readUnsignedShort() * 6) }
             2 -> Unit
@@ -157,8 +193,9 @@ internal class VncClient(
                 if (flags < 0) send {
                     writeByte(248); writeByte(0); writeShort(0); writeInt(flags and 3)
                     writeByte(bytes.size); write(bytes)
-                } else if (bytes.size == 8 && DataInputStream(bytes.inputStream()).readLong() == lastPing) {
-                    rtt = (System.nanoTime() - lastPing) / 1_000_000
+                } else if (awaitingPong && bytes.size == 8 && DataInputStream(bytes.inputStream()).readLong() == lastPing) {
+                    rtt = (clock() - checkNotNull(lastPing)).coerceAtLeast(0)
+                    awaitingPong = false
                 }
             }
             else -> throw VncProtocolError("服务器发送了未知的 RFB 消息")
@@ -169,6 +206,10 @@ internal class VncClient(
         src.readUnsignedByte()
         val count = src.readUnsignedShort()
         var resized = false
+        pixelsUpdated = false
+        var layoutChanged = false
+        var cursorChanged = false
+        var cursor: VncCursor? = null
         var volume = 0L
         for (i in 0 until count) {
             val x = src.readUnsignedShort()
@@ -180,8 +221,9 @@ internal class VncClient(
             val frame = checkNotNull(current)
             if (encoding == -223 || encoding == -308) {
                 if (encoding == -308) {
-                    val screens = src.readUnsignedByte()
-                    src.bytes(3 + 16 * screens)
+                    val screens = VncDisplay.readScreens(src)
+                    synchronized(writeLock) { display.announce(x, y, screens) }
+                    layoutChanged = true
                     if (x == 1 && y != 0) continue
                 }
                 if (w != frame.width || h != frame.height) {
@@ -194,9 +236,17 @@ internal class VncClient(
             }
             volume += w.toLong() * h
             require(volume <= 67_108_864)
+            if (encoding == -239) {
+                cursor = decoder.cursor(src, x, y, w, h)
+                cursorChanged = true
+                continue
+            }
             decoder.decode(src, frame, x, y, w, h, encoding)
+            pixelsUpdated = true
             lastEncoding = when (encoding) { 0 -> "Raw"; 1 -> "CopyRect"; 5 -> "Hextile"; 6 -> "Zlib"; 16 -> "ZRLE"; else -> "Tight" }
         }
+        if (layoutChanged) synchronized(writeLock) { resizeIfNeeded() }
+        if (cursorChanged) onCursor(cursor)
         return resized
     }
 
