@@ -20,6 +20,7 @@ using _1RM.Service.Scrcpy;
 using _1RM.Service.Scrcpy.Adb;
 using _1RM.Service.Scrcpy.Media;
 using _1RM.View.Scrcpy;
+using static _1RM.View.Host.ProtocolHosts.SessionToolbar;
 
 namespace _1RM.View.Host.ProtocolHosts;
 
@@ -1267,49 +1268,6 @@ public sealed class ScrcpyTabHost : HostBase
         _toastTimer.Stop();
         _toastTimer.Start();
     }
-
-    private static Button MakeToolBtn(string glyph, string tooltip, Action onClick)
-    {
-        var btn = new Button
-        {
-            Content = glyph,
-            ToolTip = tooltip,
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            Width = 34,
-            Height = 32,
-            Margin = new Thickness(0, 2, 0, 2),
-            FontSize = 14,
-            Background = Brushes.Transparent,
-            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0")),
-            BorderThickness = new Thickness(0),
-            Cursor = Cursors.Hand,
-        };
-        var tpl = new ControlTemplate(typeof(Button));
-        var bdFactory = new FrameworkElementFactory(typeof(Border));
-        bdFactory.Name = "Bd";
-        bdFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
-        bdFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
-        var cpFactory = new FrameworkElementFactory(typeof(ContentPresenter));
-        cpFactory.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        cpFactory.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        bdFactory.AppendChild(cpFactory);
-        tpl.VisualTree = bdFactory;
-        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#263447")), "Bd"));
-        tpl.Triggers.Add(hover);
-        btn.Template = tpl;
-        System.Windows.Automation.AutomationProperties.SetName(btn, tooltip);
-        btn.Click += (_, _) => onClick();
-        return btn;
-    }
-
-    private static Border MakeToolDivider() => new()
-    {
-        Height = 1,
-        Width = 22,
-        Margin = new Thickness(0, 4, 0, 4),
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2B384A")),
-    };
 
     private static int GetAndroidMetaState()
     {

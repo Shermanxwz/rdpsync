@@ -69,6 +69,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
     private readonly StackPanel _notice = new() { MaxWidth = 450, Margin = new Thickness(22) };
     private readonly Border _overlay = new();
     private readonly Border _toolbar = new();
+    private ContextMenu? _shortcutMenu;
     private readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _clipboard = new() { Interval = TimeSpan.FromMilliseconds(450) };
     public VncProfile Profile { get; }
@@ -105,7 +106,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         BuildToolbar();
         _hide.Tick += (_, _) =>
         {
-            if (_toolbar.IsMouseOver) return;
+            if (_toolbar.IsMouseOver || _shortcutMenu?.IsOpen == true) return;
             _hide.Stop();
             _toolbar.Visibility = Visibility.Collapsed;
         };
@@ -166,6 +167,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
     {
         var attempt = _current;
         _current = null;
+        if (_shortcutMenu != null) _shortcutMenu.IsOpen = false;
         attempt?.Stop.Cancel();
         _clipboard.Stop();
         ReleaseInput();
@@ -349,64 +351,6 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         _toolbar.Visibility = Visibility.Visible;
         _hide.Stop();
         _hide.Start();
-    }
-
-    private void BuildToolbar()
-    {
-        var items = new StackPanel();
-        _toolbar.HorizontalAlignment = HorizontalAlignment.Right;
-        _toolbar.VerticalAlignment = VerticalAlignment.Center;
-        _toolbar.Background = new SolidColorBrush(Color.FromArgb(229, 16, 24, 34));
-        _toolbar.BorderBrush = new SolidColorBrush(Color.FromArgb(64, 180, 215, 250));
-        _toolbar.BorderThickness = new Thickness(1);
-        _toolbar.CornerRadius = new CornerRadius(15);
-        _toolbar.Margin = new Thickness(8);
-        _toolbar.Padding = new Thickness(5);
-        _toolbar.Visibility = Visibility.Collapsed;
-        _toolbar.Child = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = items, Focusable = false
-        };
-        void Tool(string name, Action action) => AddAction(items, name, () => { action(); FocusOnMe(); });
-        string scale = _scale switch { "fit" => "适应", "fill" => "铺满", _ => "1:1" };
-        Tool("缩放 · " + scale, () =>
-        {
-            _scale = _scale switch { "fit" => "fill", "fill" => "original", _ => "fit" };
-            ResetZoom();
-            RefreshToolbar();
-        });
-        Tool(_panning ? "退出平移" : "拖动平移", () => { _panning = !_panning; UpdateGeometry(); RefreshToolbar(); });
-        Tool(_viewOnly ? "只读 · 开" : "只读 · 关", () =>
-        {
-            ReleaseInput();
-            bool value = _viewOnly = !_viewOnly;
-            Enqueue(c => c.ViewOnly = value);
-            RefreshToolbar();
-        });
-        Tool(_sync ? "剪贴板 · 开" : "剪贴板 · 关", () =>
-        {
-            bool value = _sync = !_sync;
-            _sequence = ClipboardSequence();
-            Enqueue(c => c.ClipboardSync = value);
-            RefreshToolbar();
-        });
-        if (!_viewOnly)
-        {
-            Tool("发送剪贴板", () => SendClipboard(false));
-            foreach (var (title, action) in Shortcuts()) Tool(title, action);
-        }
-        Tool(ParentWindow is FullScreenWindowView ? "退出全屏" : "进入全屏", () =>
-        {
-            var svc = IoC.Get<SessionControlService>();
-            if (ParentWindow is FullScreenWindowView) svc.MoveSessionToTabWindow(ConnectionId);
-            else svc.MoveSessionToFullScreen(ConnectionId);
-        });
-        Tool("连接信息", () => MessageBox.Show(Window.GetWindow(this),
-            $"{Profile.Name} · {(Profile.Tunneled ? "SSH 隧道" : "TCP")}\n{Profile.Address}\n{_stats}\n\nCtrl + 滚轮缩放，Shift + 滚轮横向滚动。\n指针移到右边缘可唤出工具栏。",
-            "VNC", MessageBoxButton.OK, MessageBoxImage.Information));
-        Tool("重新连接", ReConn);
     }
 
     private void RefreshToolbar()
