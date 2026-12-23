@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -99,18 +100,34 @@ class ProductUiInstrumentedTest {
     }
 
     private fun checkHome(label: (Int) -> String, withProfiles: Boolean) {
-        fun singleLine(text: String) {
+        fun singleLine(text: String): Rect {
             val node = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
                 val layouts = mutableListOf<TextLayoutResult>()
                 assertTrue(getLayout(layouts))
-                assertEquals(1, layouts.single().lineCount)
-                assertFalse("Clipped text: $text", layouts.single().hasVisualOverflow)
+                val layout = layouts.single()
+                assertEquals(1, layout.lineCount)
+                assertEquals(text.length, layout.getLineEnd(0, visibleEnd = true))
+                assertFalse(layout.isLineEllipsized(0))
+                // Compare the complete line to the visible node. The semantics paragraph can
+                // span the parent's available width even when the label wraps its content.
+                val width = layout.getLineRight(0) - layout.getLineLeft(0)
+                val height = layout.getLineBottom(0) - layout.getLineTop(0)
+                assertTrue("Clipped $text ($width × $height in $bounds)",
+                    width <= bounds.width + 1 && height <= bounds.height + 1)
             }
-            val bounds = node.fetchSemanticsNode()
-            assertTrue("Partially hidden text: $text", bounds.boundsInRoot.width >= bounds.size.width - 1)
+            return bounds
         }
-        singleLine(label(R.string.app_name))
+        val appTitle = singleLine(label(R.string.app_name))
+        val actions = listOfNotNull(R.string.reorder_devices.takeIf { withProfiles }, R.string.sync, R.string.settings)
+        var actionEdge = appTitle.right
+        for (action in actions) {
+            val bounds = compose.onNodeWithContentDescription(label(action)).assertIsDisplayed()
+                .assertHasClickAction().assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+            assertTrue("Header overlap with ${label(action)}", bounds.left >= actionEdge)
+            actionEdge = bounds.right
+        }
         val tabs = listOf("RDP" to "RDP", "SSH" to label(R.string.ssh_hosts_title),
             "VNC" to label(R.string.vnc_hosts), label(R.string.protocol_phone) to label(R.string.scrcpy_hosts_title))
         var right = 0f
@@ -122,11 +139,10 @@ class ProductUiInstrumentedTest {
             val bounds = tab.fetchSemanticsNode().boundsInRoot
             assertTrue("Protocol order or overlap: $title", bounds.left >= right - 1)
             right = bounds.right
-            singleLine(title)
+            val labelBounds = singleLine(title)
+            assertTrue("Label outside protocol tab: $title", bounds.contains(labelBounds.center) &&
+                labelBounds.left >= bounds.left && labelBounds.right <= bounds.right)
         }
-        if (withProfiles) compose.onNodeWithContentDescription(label(R.string.reorder_devices)).assertIsDisplayed()
-        compose.onNodeWithContentDescription(label(R.string.sync)).assertIsDisplayed()
-        compose.onNodeWithContentDescription(label(R.string.settings)).assertIsDisplayed()
     }
 
     private fun matrix(language: String, dark: Boolean, fontScale: Float, constrainedWidth: Int? = null,

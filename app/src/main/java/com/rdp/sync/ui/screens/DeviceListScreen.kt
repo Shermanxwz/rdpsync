@@ -203,7 +203,7 @@ private fun ProtocolTab(label: String, description: String, modifier: Modifier, 
             .semantics { contentDescription = description },
         selectedContentColor = colors.onPrimary, unselectedContentColor = colors.onSurfaceVariant,
     ) {
-        Text(label, Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge,
+        Text(label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelLarge,
             maxLines = 1, softWrap = false)
     }
 }
