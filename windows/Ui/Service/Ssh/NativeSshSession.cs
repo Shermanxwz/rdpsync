@@ -7,6 +7,9 @@ using Renci.SshNet;
 
 namespace _1RM.Service.Ssh;
 
+// Do not retain server-provided error text. Unknown SSH failures must not cause a login retry.
+internal sealed class SshLoginFailed() : IOException("SSH connection failed") { }
+
 public sealed class SshFingerprintRequired : Exception
 {
     public string Presented { get; }
@@ -84,12 +87,15 @@ public sealed class NativeSshSession : IDisposable
             return client;
         }
         catch (OperationCanceledException) { client.Dispose(); throw; }
-        catch
+        catch (Exception ex)
         {
             client.Dispose();
             if (Volatile.Read(ref rejected) is string presented) throw new SshFingerprintRequired(presented, expectedFingerprint);
             // Do not surface server-controlled exception messages or auth contents to logs/UI.
-            throw new IOException("SSH connection failed");
+            if (ex is System.Net.Sockets.SocketException or Renci.SshNet.Common.SshOperationTimeoutException
+                or IOException { InnerException: System.Net.Sockets.SocketException })
+                throw new IOException("SSH transport unavailable");
+            throw new SshLoginFailed();
         }
     }
 

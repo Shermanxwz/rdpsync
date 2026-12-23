@@ -85,7 +85,11 @@ internal sealed class VncClient : IDisposable
         using var cancel = ct.Register(Dispose);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        _socket.ConnectAsync(host, port, timeout.Token).AsTask().GetAwaiter().GetResult();
+        try { _socket.ConnectAsync(host, port, timeout.Token).AsTask().GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException("VNC 连接超时。");
+        }
         _socket.NoDelay = true;
         _socket.ReceiveTimeout = 20_000;
         _socket.SendTimeout = 15_000;

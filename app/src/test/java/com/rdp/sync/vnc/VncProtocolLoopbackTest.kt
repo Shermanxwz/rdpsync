@@ -182,7 +182,9 @@ class VncProtocolLoopbackTest {
 
     @Test(timeout = 120_000) fun tlsApprovalPinningAndChangedLeafRejection() {
         peer("tls") { server ->
-            val prompt = assertThrows(VncPinRequired::class.java) { connect(server, "tls") }.pending
+            val pinRequired = assertThrows(VncPinRequired::class.java) { connect(server, "tls") }
+            assertNull(VncRecovery().apply { delivered() }.next(pinRequired))
+            val prompt = pinRequired.pending
             assertFalse(prompt.changed)
             assertEquals(server.fingerprint, prompt.challenge.fingerprint)
             assertTrue(pins.approve(prompt))
@@ -395,5 +397,53 @@ class VncProtocolLoopbackTest {
             assertThrows(IllegalArgumentException::class.java) { it.cursor(src, 1, 0, 1, 1) }
             assertNull(it.cursor(src, 0, 0, 12, 0))
         }
+    }
+
+    @Test fun onlyEstablishedTransportFailuresRetryAndRealFramesResetBudget() {
+        val recovery = VncRecovery()
+        assertNull(recovery.next(EOFException()))
+        recovery.delivered()
+        for ((index, seconds) in listOf(1, 2, 4, 8, 12).withIndex()) {
+            val error = when (index) {
+                0 -> EOFException()
+                1 -> SocketException()
+                2 -> java.net.SocketTimeoutException()
+                3 -> java.net.UnknownHostException()
+                else -> java.io.IOException()
+            }
+            assertEquals(VncRecovery.Retry(index + 1, seconds), recovery.next(error))
+        }
+        assertNull(recovery.next(EOFException()))
+        recovery.delivered()
+        assertEquals(1, recovery.next(EOFException())?.attempt)
+        recovery.delivered()
+        assertEquals(1, recovery.next(EOFException())?.attempt)
+        assertNull(recovery.next(SocketException(), cancelled = true))
+        assertNull(recovery.next(SocketException()))
+    }
+
+    @Test fun recoveryNeverRetriesTrustAuthProtocolOrCancellationEvenWhenWrapped() {
+        val prompt = HostPinRequired(HostPinPrompt(SshEndpoint.of(profile.host), "new", "old"))
+        val failures = listOf(VncLoginRequired(false), VncJumpLoginRequired("Jump"), VncJumpFailed("Jump"),
+            prompt, javax.net.ssl.SSLException("TLS"), SshCredentialUnavailable(), java.security.cert.CertificateException(),
+            java.util.concurrent.CancellationException(), java.util.zip.ZipException()) +
+            VncProtocolError.Reason.entries.map { VncProtocolError("Rejected", it) }
+        for (failure in failures) {
+            val recovery = VncRecovery()
+            recovery.delivered()
+            assertNull(recovery.next(failure))
+            recovery.delivered()
+            assertNull(recovery.next(java.io.IOException(failure)))
+        }
+    }
+
+    @Test fun tunnelAndFilesResolveOnlyOneLinkedSshIdentity() {
+        val host = SshProfileWire(UUID.randomUUID().toString(), "Jump", profile.host, 22, "fixture", "", emptyList(), "", "", 0)
+        val other = host.copy(id = UUID.randomUUID().toString())
+        val p = profile.copy(connectionMode = "ssh_tunnel", sshProfileId = host.id)
+        assertSame(host, p.linkedHost(listOf(other, host)))
+        assertNull(p.linkedHost(listOf(other)))
+        assertNull(p.linkedHost(listOf(host, host)))
+        assertNull(profile.copy(sshProfileId = host.id).linkedHost(listOf(host)))
     }
 }

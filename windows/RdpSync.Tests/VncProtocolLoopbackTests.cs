@@ -429,4 +429,51 @@ public sealed class VncProtocolLoopbackTests
         Assert.ThrowsException<InvalidDataException>(() => decoder.Cursor(wire, 1, 0, 1, 1));
         Assert.IsNull(decoder.Cursor(wire, 0, 0, 12, 0));
     }
+
+    [TestMethod] public void OnlyEstablishedTransportFailuresRetryAndRealFramesResetBudget()
+    {
+        var recovery = new VncRecovery();
+        Assert.IsNull(recovery.Next(new EndOfStreamException()));
+        recovery.Delivered();
+        int[] seconds = [1, 2, 4, 8, 12];
+        Exception[] errors = [new EndOfStreamException(), new SocketException(), new TimeoutException(),
+            new Renci.SshNet.Common.SshConnectionException("Closed"), new IOException()];
+        for (int i = 0; i < seconds.Length; ++i)
+            Assert.AreEqual(new VncRecovery.Retry(i + 1, seconds[i]), recovery.Next(errors[i]));
+        Assert.IsNull(recovery.Next(new EndOfStreamException()));
+        recovery.Delivered();
+        Assert.AreEqual(1, recovery.Next(new EndOfStreamException())!.Attempt);
+        recovery.Delivered();
+        Assert.AreEqual(1, recovery.Next(new EndOfStreamException())!.Attempt);
+        Assert.IsNull(recovery.Next(new SocketException(), cancelled: true));
+        Assert.IsNull(recovery.Next(new SocketException()));
+    }
+
+    [TestMethod] public void RecoveryNeverRetriesTrustAuthProtocolOrCancellationEvenWhenWrapped()
+    {
+        Exception[] failures = [new VncLoginRequired(false), new VncPinRequired("fixture", null, "new"),
+            new SshFingerprintRequired("new", "old"), new SshHostTrustException("Declined"), new SshLoginFailed(),
+            new AuthenticationException(), new Renci.SshNet.Common.SshAuthenticationException("Rejected"),
+            new InvalidDataException(), new OperationCanceledException(), new ObjectDisposedException("session")];
+        foreach (var failure in failures)
+        {
+            var recovery = new VncRecovery();
+            recovery.Delivered();
+            Assert.IsNull(recovery.Next(failure));
+            recovery.Delivered();
+            Assert.IsNull(recovery.Next(new IOException("Closed", failure)));
+        }
+    }
+
+    [TestMethod] public void TunnelAndFilesResolveOnlyOneLinkedSshIdentity()
+    {
+        var host = new _1RM.Service.Sync.SshProfileWire(Guid.NewGuid().ToString("D"), "Jump", _profile.Host, 22,
+            "fixture", "", [], "", "", 0);
+        var other = host with { Id = Guid.NewGuid().ToString("D") };
+        var p = _profile with { ConnectionMode = "ssh_tunnel", SshProfileId = host.Id };
+        Assert.AreSame(host, VncTransport.LinkedHost(p, [other, host]));
+        Assert.IsNull(VncTransport.LinkedHost(p, [other]));
+        Assert.IsNull(VncTransport.LinkedHost(p, [host, host]));
+        Assert.IsNull(VncTransport.LinkedHost(_profile with { SshProfileId = host.Id }, [host]));
+    }
 }
