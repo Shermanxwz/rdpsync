@@ -167,7 +167,10 @@ internal fun VncEditScreen(profileId: String?, onBack: () -> Unit) {
                 OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text(stringResource(R.string.port)) }, enabled = adding, singleLine = true)
-                if (adding) Options(port, listOf("5900" to "5900 · Mac/Linux", "5901" to "5901 · iPhone TrollVNC")) { port = it }
+                if (adding) Options(port, listOf("5900" to "5900 · Mac/Linux", "5901" to "5901 · iPhone TrollVNC")) {
+                    port = it
+                    if (it == "5901") draft = draft.copy(targetOs = "ios")
+                }
                 if (!draft.tunneled) ProductNotice(stringResource(R.string.vnc_insecure))
                 OutlinedTextField(draft.username, { draft = draft.copy(username = it) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.vnc_user)) }, enabled = adding, singleLine = true)

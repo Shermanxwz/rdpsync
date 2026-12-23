@@ -57,6 +57,8 @@
     <string name="vnc_alternate">Alternate VeNCrypt IDs (reconnect)</string>
     <string name="vnc_login">Sign in to VNC</string>
     <string name="vnc_login_ssh">SSH login · %1$s</string>
+    <string name="vnc_ssh_failed">Could not open the SSH tunnel. Check the jump host and SSH login.</string>
+    <string name="vnc_retry_ssh">Use a session-only SSH password</string>
     <string name="vnc_power">Lock / power</string>
     <string name="vnc_paste">Paste</string>
     <string name="vnc_send">Send</string>

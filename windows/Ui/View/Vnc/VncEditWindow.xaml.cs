@@ -92,12 +92,14 @@ public partial class VncEditWindow : Window
                 throw new FormatException("请输入 1 到 65535 之间的端口。");
             if (_existing == null && ssh && Jump.SelectedIndex < 0) throw new FormatException("请先选择 SSH 跳板主机。");
             var original = _existing ?? new VncProfile();
+            string host = Host.Text.Trim();
+            if (host.StartsWith('[') && host.EndsWith(']')) host = host[1..^1];
             var p = original with
             {
                 Name = DeviceName.Text.Trim(),
                 ConnectionMode = ssh ? "ssh_tunnel" : "direct",
                 SshProfileId = ssh ? original.SshProfileId ?? _jumps[Jump.SelectedIndex].Id : null,
-                Host = Host.Text.Trim(), Port = port, Username = _existing?.Username ?? User.Text.Trim(),
+                Host = host, Port = port, Username = _existing?.Username ?? User.Text.Trim(),
                 TargetOs = Systems[Target.SelectedIndex], QualityPreset = Qualities[Quality.SelectedIndex],
                 ScaleMode = Scales[Scale.SelectedIndex], InputMode = Inputs[Input.SelectedIndex],
                 ViewOnly = ReadOnlyMode.IsChecked == true, ClipboardSync = SyncClipboard.IsChecked == true,

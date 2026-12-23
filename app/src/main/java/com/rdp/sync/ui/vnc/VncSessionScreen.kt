@@ -189,6 +189,11 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                                 Text(stringResource(R.string.vnc_login))
                             }
                         }
+                        (failure as? VncJumpFailed)?.let { ssh ->
+                            TextButton(onClick = { failure = VncJumpLoginRequired(ssh.label) }) {
+                                Text(stringResource(R.string.vnc_retry_ssh))
+                            }
+                        }
                         Row {
                             TextButton(onExit) { Text(stringResource(R.string.back)) }
                             TextButton({ showInfo = true }) { Text(stringResource(R.string.settings)) }
@@ -275,7 +280,8 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
 
 private fun status(error: Throwable?) = when (error) {
     null -> R.string.vnc_connecting
-    is SSLException -> R.string.vnc_tls_failed
+    is VncJumpFailed -> R.string.vnc_ssh_failed
+    is SSLException, is java.security.cert.CertificateException -> R.string.vnc_tls_failed
     is VncProtocolError -> when (error.reason) {
         VncProtocolError.Reason.MISSING_SSH -> R.string.vnc_host_missing
         VncProtocolError.Reason.LOGIN -> R.string.vnc_login_failed

@@ -300,6 +300,9 @@ public sealed partial class VncTabHost : HostBase, IDisposable
                 password.Clear();
                 ReConn();
             });
+            submit.IsEnabled = false;
+            password.PasswordChanged += (_, _) =>
+                submit.IsEnabled = System.Text.Encoding.UTF8.GetByteCount(password.Password) is >= 1 and <= 4096;
             submit.IsDefault = true;
             if (required.UsernameRequired && user.Text.Length == 0) user.Focus(); else password.Focus();
         }
