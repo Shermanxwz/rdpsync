@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
-      - 'app/src/test/java/com/rdp/sync/vnc/VncLoopbackPeer.java'
+      - 'vnc-loopback/**'
       - 'scripts/scrcpy-live/**'
       - 'scripts/restore-scrcpy-server.py'
       - '.github/workflows/windows.yml'
@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
-      - 'app/src/test/java/com/rdp/sync/vnc/VncLoopbackPeer.java'
+      - 'vnc-loopback/**'
       - 'scripts/scrcpy-live/**'
       - 'scripts/restore-scrcpy-server.py'
       - '.github/workflows/windows.yml'
@@ -94,7 +94,7 @@ jobs:
         run: |
           $classes = Join-Path $env:RUNNER_TEMP 'vnc-peer'
           $jars = Join-Path $env:RUNNER_TEMP 'rdpsync-ssh-jars/*'
-          javac -encoding UTF-8 -cp $jars -d $classes app/src/test/java/com/rdp/sync/vnc/VncLoopbackPeer.java
+          javac -encoding UTF-8 -cp $jars -d $classes vnc-loopback/src/main/java/com/rdp/sync/vnc/VncLoopbackPeer.java
           if ($LASTEXITCODE -ne 0) { throw 'VNC fixture compilation failed' }
           "RDPSYNC_VNC_PEER=$classes;$jars" >> $env:GITHUB_ENV
 
