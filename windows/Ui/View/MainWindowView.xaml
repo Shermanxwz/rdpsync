@@ -1090,11 +1090,6 @@
                                 <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding NewDeviceExtra2, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
 
-                            <StackPanel Visibility="{Binding ShowVncFields, Converter={StaticResource ConverterBool2Visible}}">
-                                <TextBlock Margin="0,12,0,5" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource RsTextSecondaryBrush}" Text="VNC 客户端路径（选填，留空自动检测 TightVNC / RealVNC / TigerVNC）" />
-                                <TextBox Style="{StaticResource RsInputTextBoxStyle}" Text="{Binding NewDeviceExtra1, UpdateSourceTrigger=PropertyChanged}" />
-                            </StackPanel>
-
                             <!-- Expandable Connection, Display & Sharing Options (RDP / RemoteApp / SSH) -->
                             <Border Margin="0,14,0,0" CornerRadius="12" Background="{DynamicResource RsSurfaceHighBrush}"
                                     BorderBrush="{DynamicResource RsBorderBrush}" BorderThickness="1"

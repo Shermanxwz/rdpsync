@@ -1071,7 +1071,7 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(NewDeviceIconText)); RaisePropertyChanged(nameof(SshPasswordHint));
             RaisePropertyChanged(nameof(ShowNetworkFields)); RaisePropertyChanged(nameof(ShowAuthFields));
             RaisePropertyChanged(nameof(ShowRemoteAppField)); RaisePropertyChanged(nameof(ShowSerialFields));
-            RaisePropertyChanged(nameof(ShowLocalAppFields)); RaisePropertyChanged(nameof(ShowVncFields));
+            RaisePropertyChanged(nameof(ShowLocalAppFields));
             RaisePropertyChanged(nameof(ShowRdpSharingOptions)); RaisePropertyChanged(nameof(ShowRdpDisplayModeOptions));
             RaisePropertyChanged(nameof(ShowSshKeyField)); RaisePropertyChanged(nameof(ShowDeviceAdvancedSection));
             RaisePropertyChanged(nameof(DeviceAdvancedSummary));
@@ -1237,7 +1237,7 @@ namespace _1RM.View
             "APP" => "内置本地程序集成 · 自动生成 APP 分栏",
             "Telnet" => "内置终端引擎 · 原生 TCP 交互式终端",
             "Serial" => "内置串口终端 · 原生 COM 串口通信",
-            "VNC" => "本地 VNC 客户端启动 · 自动检测或自定义客户端路径",
+            "VNC" => "内置 VNC 会话 · 旧版数据库设备仅保存在本机",
             _ => "保存后自动按协议类型归类展示"
         };
         public bool ShowNetworkFields => NewDeviceProtocol is not ("Serial" or "APP");
@@ -1245,7 +1245,6 @@ namespace _1RM.View
         public bool ShowRemoteAppField => string.Equals(NewDeviceProtocol, "RemoteApp", StringComparison.OrdinalIgnoreCase);
         public bool ShowSerialFields => string.Equals(NewDeviceProtocol, "Serial", StringComparison.OrdinalIgnoreCase);
         public bool ShowLocalAppFields => string.Equals(NewDeviceProtocol, "APP", StringComparison.OrdinalIgnoreCase);
-        public bool ShowVncFields => string.Equals(NewDeviceProtocol, "VNC", StringComparison.OrdinalIgnoreCase);
 
         private string _newDeviceExtra1 = string.Empty;
         public string NewDeviceExtra1 { get => _newDeviceExtra1; set => SetAndNotifyIfChanged(ref _newDeviceExtra1, value); }
@@ -1292,7 +1291,7 @@ namespace _1RM.View
             SshEditPort = server is Serial ser ? (ser.BitRate ?? "9600") : server is ProtocolBaseWithAddressPort ap2 ? (ap2.Port ?? string.Empty) : string.Empty;
             SshEditUsername = server is ProtocolBaseWithAddressPortUserPwd up ? (up.UserName ?? string.Empty) : string.Empty;
             SshEditPassword = string.Empty;
-            NewDeviceExtra1 = server switch { RdpApp ra => ra.RemoteApplicationName ?? string.Empty, Serial s1 => s1.SerialPort ?? "COM1", LocalApp la => la.ExePath ?? string.Empty, VNC vnc => vnc.ViewerPath ?? string.Empty, _ => string.Empty };
+            NewDeviceExtra1 = server switch { RdpApp ra => ra.RemoteApplicationName ?? string.Empty, Serial s1 => s1.SerialPort ?? "COM1", LocalApp la => la.ExePath ?? string.Empty, _ => string.Empty };
             NewDeviceExtra2 = server switch { RdpApp ra2 => ra2.RemoteApplicationProgram ?? string.Empty, LocalApp la2 => la2.GetArguments(false) ?? string.Empty, _ => string.Empty };
             IsDeviceAdvancedExpanded = false;
             if (server is RDP rdpEdit)
@@ -1530,10 +1529,6 @@ namespace _1RM.View
                         rdpApp.EnableRedirectCameras = RdpOptEnableCameras;
                         rdpApp.EnableSmartCardsAndWinHello = RdpOptEnableSmartCards;
                         rdpApp.EnablePorts = RdpOptEnablePorts;
-                    }
-                    if (target is VNC vnc)
-                    {
-                        vnc.ViewerPath = (NewDeviceExtra1 ?? string.Empty).Trim();
                     }
                 }
                 if (isUpdating)

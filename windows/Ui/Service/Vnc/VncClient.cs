@@ -209,6 +209,7 @@ internal sealed class VncClient : IDisposable
                 Require((volume += (long)w * h) <= 67_108_864);
                 if (!locked) { _frame.Begin(); locked = true; }
                 decoder.Decode(_src, x, y, w, h, encoding);
+                _frame.Changed(x, y, w, h);
                 _encoding = encoding switch { 0 => "Raw", 1 => "CopyRect", 5 => "Hextile", 6 => "Zlib", 16 => "ZRLE", _ => "Tight" };
             }
             complete = true;

@@ -16,6 +16,7 @@ internal interface IRfbSurface
     Span<int> Pixels { get; }
     void Resize(int width, int height);
     void Begin();
+    void Changed(int x, int y, int w, int h) { }
     void End(bool publish);
 }
 

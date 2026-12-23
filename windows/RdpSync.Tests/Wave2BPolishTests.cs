@@ -25,18 +25,16 @@ public sealed class Wave2BPolishTests
     }
 
     [TestMethod]
-    public void VncViewerPath_ResolvesConfiguredFileWhenPresent()
+    public void LegacyVnc_UsesStableNativeHostIdentityBoundToEndpoint()
     {
-        var tmp = Path.GetTempFileName();
-        try
-        {
-            var vnc = new VNC { ViewerPath = tmp };
-            Assert.AreEqual(tmp, VNC.ResolveViewerExecutable(vnc.ViewerPath));
-        }
-        finally
-        {
-            if (File.Exists(tmp)) File.Delete(tmp);
-        }
+        var vnc = new VNC { Id = Guid.NewGuid().ToString("D"), DisplayName = "VNC", Address = "localhost" };
+        var profile = _1RM.View.Vnc.VncSessionLauncher.FromLegacy(vnc);
+        profile.Validate();
+        Assert.AreEqual(5900, profile.Port);
+        Assert.AreEqual(profile.Id, _1RM.View.Vnc.VncSessionLauncher.FromLegacy(vnc).Id);
+        vnc.Port = "5901";
+        Assert.AreNotEqual(profile.Id, _1RM.View.Vnc.VncSessionLauncher.FromLegacy(vnc).Id);
+        Assert.IsTrue(typeof(HostBase).IsAssignableFrom(typeof(VncTabHost)));
     }
 
     [TestMethod]

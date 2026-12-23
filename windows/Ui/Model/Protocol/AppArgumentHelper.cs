@@ -583,128 +583,6 @@ public static class AppArgumentHelper
         return null;
     }
 
-    private static LocalApp? GetUltraVNC(string path)
-    {
-        if (path.IndexOf("vncviewer.exe", StringComparison.OrdinalIgnoreCase) >= 0
-            || path.IndexOf("uvnc", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            // ExePath = @"C:\Program Files (x86)\uvnc\vncviewer.exe",
-            // Arguments = @"%1RM_HOSTNAME%:%1RM_PORT% -password %1RM_PASSWORD%",
-            // RunWithHosting = false,
-            var argumentList = new List<AppArgument>
-            {
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "Host",
-                    Key = "",
-                    IsNullable = false,
-                    Description = "The host name or IP address to connect to.",
-                    Value = ProtocolBaseWithAddressPort.MACRO_HOST_NAME,
-                    AddBlankAfterKey = false,
-                    AddBlankAfterValue = false,
-                },
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "Port",
-                    Key = ":",
-                    IsNullable = false,
-                    Description = "The port number to connect to.",
-                    Value = ProtocolBaseWithAddressPort.MACRO_PORT,
-                    AddBlankAfterKey = false,
-                    AddBlankAfterValue = true,
-                },
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "Password",
-                    Key = "-password",
-                    IsNullable = true,
-                    Description = "The password to use for authentication.",
-                    Value = ProtocolBaseWithAddressPortUserPwd.MACRO_PASSWORD,
-                    AddBlankAfterValue = true,
-                    AddBlankAfterKey = true,
-                },
-            };
-            var app = new LocalApp()
-            {
-                DisplayName = "UltraVNC",
-                AppProtocolDisplayName = "VNC",
-                RunWithHosting = false,
-                ArgumentList = new ObservableCollection<AppArgument>(argumentList),
-            };
-            return app;
-        }
-        return null;
-    }
-
-    private static LocalApp? GetTightVNC(string path)
-    {
-        if (path.IndexOf("tvnviewer.exe", StringComparison.OrdinalIgnoreCase) >= 0
-            || path.IndexOf("TightVNC", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            // ExePath = @"C:\Program Files\TightVNC\tvnviewer.exe",
-            // Arguments = @"%1RM_HOSTNAME%::%1RM_PORT% -password=%1RM_PASSWORD% -scale=auto",
-            // RunWithHosting = true,
-            var argumentList = new List<AppArgument>
-            {
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "Host",
-                    Key = "",
-                    IsNullable = false,
-                    Description = "The host name or IP address to connect to.",
-                    Value = ProtocolBaseWithAddressPort.MACRO_HOST_NAME,
-                    AddBlankAfterKey = false,
-                    AddBlankAfterValue = false,
-                },
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "Port",
-                    Key = "::",
-                    IsNullable = false,
-                    Description = "The port number to connect to.",
-                    Value = ProtocolBaseWithAddressPort.MACRO_PORT,
-                    AddBlankAfterKey = false,
-                    AddBlankAfterValue = true,
-                },
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "Password",
-                    Key = "-password=",
-                    IsNullable = true,
-                    Description = "The password to use for authentication.",
-                    Value = ProtocolBaseWithAddressPortUserPwd.MACRO_PASSWORD,
-                    AddBlankAfterValue = true,
-                    AddBlankAfterKey = false,
-                },
-                new AppArgument()
-                {
-                    Type = AppArgumentType.Const,
-                    Name = "others",
-                    Key = "",
-                    IsNullable = true,
-                    Value = "-scale=auto",
-                    AddBlankAfterValue = true,
-                    AddBlankAfterKey = false,
-                },
-            };
-            var app = new LocalApp()
-            {
-                DisplayName = "TightVNC",
-                AppProtocolDisplayName = "VNC",
-                RunWithHosting = true,
-                ArgumentList = new ObservableCollection<AppArgument>(argumentList),
-            };
-            return app;
-        }
-        return null;
-    }
-
     public static LocalApp? GetPresetArgumentList(string exePath)
     {
         exePath = exePath.ToLower();
@@ -714,8 +592,6 @@ public static class AppArgumentHelper
                ?? GetFreeRdp(exePath)
                ?? GetWinScp(exePath)
                ?? GetFilezilla(exePath)
-               ?? GetTightVNC(exePath)
-               ?? GetUltraVNC(exePath)
                ?? GetNoMachine(exePath)
                ?? null;
     }

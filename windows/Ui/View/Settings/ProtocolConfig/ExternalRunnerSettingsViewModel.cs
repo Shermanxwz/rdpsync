@@ -125,34 +125,6 @@ public class ExternalRunnerSettingsViewModel : IDisposable
 
 
 
-            if (string.IsNullOrEmpty(ExternalRunner.Arguments)
-                && ExternalRunner.OwnerProtocolName == VNC.ProtocolName
-                && name.IndexOf("VpxClient", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                ExternalRunner.Arguments = @"-s %1RM_HOSTNAME% -u %1RM_USERNAME% -p %1RM_PASSWORD%";
-                ExternalRunner.RunWithHosting = true;
-            }
-
-
-            if (string.IsNullOrEmpty(ExternalRunner.Arguments)
-                && ExternalRunner.OwnerProtocolName == VNC.ProtocolName
-                && name.IndexOf("tvnviewer", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                ExternalRunner.Arguments = @"%1RM_HOSTNAME%::%1RM_PORT% -password=%1RM_PASSWORD% -scale=auto";
-                ExternalRunner.RunWithHosting = true;
-            }
-
-
-
-            if (string.IsNullOrEmpty(ExternalRunner.Arguments)
-                && ExternalRunner.OwnerProtocolName == VNC.ProtocolName
-                && (name.IndexOf("vncviewer", StringComparison.OrdinalIgnoreCase) >= 0
-                    || name.IndexOf("uvnc", StringComparison.OrdinalIgnoreCase) >= 0
-                ))
-            {
-                ExternalRunner.Arguments = @"%1RM_HOSTNAME%:%1RM_PORT% -password=%1RM_PASSWORD%";
-                ExternalRunner.RunWithHosting = false;
-            }
         }
     }
 
