@@ -187,7 +187,8 @@ namespace _1RM.Service
             return tab?.Token ?? "";
         }
 
-        public string OpenCustomHostInTab(HostBase host, string displayTitle, string assignTabToken = "")
+        public string OpenCustomHostInTab(HostBase host, string displayTitle, string assignTabToken = "",
+            string? afterConnectionId = null)
         {
             TabWindowView? tab = null;
             Execute.OnUIThreadSync(() =>
@@ -201,7 +202,7 @@ namespace _1RM.Service
 
                     host.OnClosed += OnRequestCloseConnection;
                     host.OnFullScreen2Window += this.MoveSessionToTabWindow;
-                    tab.GetViewModel().AddItem(new TabItemViewModel(host, displayTitle));
+                    tab.GetViewModel().AddItem(new TabItemViewModel(host, displayTitle), afterConnectionId);
                     _connectionId2Hosts.TryAdd(host.ConnectionId, host);
                     host.Conn();
                     tab.RestoreIfMinimized();
@@ -238,37 +239,11 @@ namespace _1RM.Service
                 return string.Empty;
             }
 
-            // Launch VNC via configured ViewerPath or auto-detected local VNC client.
-            if (protocol is VNC vncProfile && string.IsNullOrEmpty(assignRunnerName))
+            if (protocol is VNC vnc)
             {
-                var viewerExe = VNC.ResolveViewerExecutable(vncProfile.ViewerPath);
-                if (string.IsNullOrEmpty(viewerExe))
-                {
-                    MessageBoxHelper.ErrorAlert("未检测到本机 VNC 客户端（TightVNC / RealVNC / TigerVNC）。请点击卡片编辑按钮填写 VNC 客户端路径后重试。");
-                    return string.Empty;
-                }
-                try
-                {
-                    var host = (vncProfile.Address ?? string.Empty).Trim();
-                    var port = string.IsNullOrWhiteSpace(vncProfile.Port) ? "5900" : vncProfile.Port.Trim();
-                    var proc = new Process
-                    {
-                        StartInfo = new ProcessStartInfo
-                        {
-                            FileName = viewerExe,
-                            Arguments = $"{host}::{port}",
-                            UseShellExecute = true
-                        }
-                    };
-                    AddUnHostingWatch(proc, vncProfile);
-                    proc.EnableRaisingEvents = true;
-                    proc.Start();
-                }
-                catch (Exception ex)
-                {
-                    MessageBoxHelper.ErrorAlert($"启动 VNC 客户端失败：{ex.Message}");
-                }
-                return string.Empty;
+                return await Application.Current.Dispatcher.InvokeAsync(() =>
+                    _1RM.View.Vnc.VncSessionLauncher.Open(Application.Current.MainWindow,
+                        _1RM.View.Vnc.VncSessionLauncher.FromLegacy(vnc), vnc, assignTabToken));
             }
 
             #region prepare

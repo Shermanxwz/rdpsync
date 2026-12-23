@@ -10,7 +10,8 @@ import sys
 PRIVATE_FILE = re.compile(
     rb"(?i)(?:^|/)(?:\.env(?:\.(?!example$|sample$|template$)[^/]*)?|"
     rb"(?:id_(?:rsa|dsa|ecdsa|ed25519)|known_hosts|authorized_keys|local\.properties)|"
-    rb"rdpsync_(?:profiles|devices|ssh_profiles|ssh_devices|scrcpy_profiles|scrcpy_devices)\.json|"
+    rb"rdpsync_(?:profiles|devices|ssh_profiles|ssh_devices|scrcpy_profiles|scrcpy_devices|vnc_profiles|vnc_devices)\.json|"
+    rb"vnc-catalog\.bin[^/]*|vnc-certificates\.xml[^/]*|vnc-pins/.+|"
     rb"[^/]+\.(?:ppk|p12|pfx|key|keystore|jks|kdbx|rdp|rdg|ovpn|(?:sqlite3?|db)(?:-(?:wal|shm|journal))?))$"
 )
 RULES = {

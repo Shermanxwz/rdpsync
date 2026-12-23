@@ -209,12 +209,15 @@ class AndroidSshTransport(private val pins: SshHostPins) {
             runCatching { client.removeAllIdentity() }
             trust.prompt?.let { throw HostPinRequired(it) }
             // Server-supplied messages and auth details are not suitable for persistent logs/UI.
-            throw SshConnectionFailed()
+            val transport = generateSequence<Throwable>(ex) { it.cause }.take(8).any {
+                it is java.net.SocketException || it is java.net.SocketTimeoutException || it is java.net.UnknownHostException
+            }
+            throw SshConnectionFailed(transport)
         }
     }
 }
 
-class SshConnectionFailed : Exception("SSH connection failed")
+class SshConnectionFailed(val transport: Boolean = false) : Exception("SSH connection failed")
 
 class SshConnection internal constructor(private val client: JSch, private val session: Session) : Closeable {
     fun openShell(columns: Int, rows: Int, terminalType: String = "vt100"): SshPty {

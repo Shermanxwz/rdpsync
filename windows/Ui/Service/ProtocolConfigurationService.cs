@@ -208,23 +208,6 @@ namespace _1RM.Service
             if (c.Runners.Count == 0 || c.Runners.All(x => x is InternalDefaultRunner))
             {
                 c.Runners ??= new List<Runner>();
-                if (VNC.ProtocolName == protocolName)
-                {
-                    if (c.Runners.All(x => x.Name != "UltraVNC"))
-                        c.Runners.Add(new ExternalRunner("UltraVNC", protocolName)
-                        {
-                            ExePath = @"C:\Program Files (x86)\uvnc\vncviewer.exe",
-                            Arguments = @"%1RM_HOSTNAME%:%1RM_PORT%",
-                            RunWithHosting = false,
-                        });
-                    if (c.Runners.All(x => x.Name != "TightVNC"))
-                        c.Runners.Add(new ExternalRunner("TightVNC", protocolName)
-                        {
-                            ExePath = @"C:\Program Files\TightVNC\tvnviewer.exe",
-                            Arguments = @"%1RM_HOSTNAME%::%1RM_PORT% -scale=auto",
-                            RunWithHosting = true,
-                        });
-                }
                 if (SFTP.ProtocolName == protocolName)
                 {
                     if (c.Runners.All(x => x.Name != "WinSCP"))

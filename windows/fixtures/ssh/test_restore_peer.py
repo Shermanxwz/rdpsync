@@ -38,10 +38,14 @@ class RestorePeerTests(unittest.TestCase):
                 peer.install(Path(root))
 
     def test_android_and_desktop_use_the_same_ssh_library(self):
-        source = Path(__file__).resolve().parents[3] / "app" / "build.gradle.kts"
+        root = Path(__file__).resolve().parents[3]
+        app = (root / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+        fixture = (root / "vnc-loopback" / "build.gradle.kts").read_text(encoding="utf-8")
         versions = {path.split("/")[-2] for path in peer.ARTIFACTS if path.startswith("org/apache/sshd/")}
         self.assertEqual(len(versions), 1)
-        self.assertIn(f'org.apache.sshd:sshd-sftp:{versions.pop()}"', source.read_text(encoding="utf-8"))
+        self.assertIn('testImplementation(project(":vnc-loopback"))', app)
+        self.assertNotIn('org.apache.sshd:', app)
+        self.assertIn(f'api("org.apache.sshd:sshd-sftp:{versions.pop()}")', fixture)
 
 
 if __name__ == "__main__":

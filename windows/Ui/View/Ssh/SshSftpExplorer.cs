@@ -224,32 +224,39 @@ internal static class SshSftpExplorer
 
     internal static void Show(Window window, VerifiedNativeSsh native)
     {
-        var cancel = new CancellationTokenSource();
-        SftpClient? client = null;
-        var currentDir = ".";
-        var homeDir = ".";
-        window.SetResourceReference(Control.BackgroundProperty, "RsBackgroundBrush");
-        window.SetResourceReference(Control.ForegroundProperty, "RsTextPrimaryBrush");
-        window.Closed += (_, _) =>
-        {
-            cancel.Cancel();
-            try { client?.Dispose(); } catch { }
-            cancel.Dispose();
-        };
-        var loading = new TextBlock { Text = "SFTP  ·  正在建立加密连接并读取目录…", Margin = new Thickness(20), FontSize = 15 };
-        loading.SetResourceReference(TextBlock.ForegroundProperty, "RsTextPrimaryBrush");
-        window.Content = loading;
-        window.ContentRendered += Start;
+        var lifetime = new CancellationTokenSource();
+        window.Closed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
+        window.Loaded += Start;
         window.Show();
 
-        async void Start(object? sender, EventArgs args)
+        async void Start(object sender, RoutedEventArgs args)
         {
-            window.ContentRendered -= Start;
+            window.Loaded -= Start;
+            await AttachAsync(window, window, native, lifetime.Token);
+        }
+    }
+
+    // A tab can be hidden without ending its session. Only its own lifetime may disconnect it.
+    internal static async Task<bool> AttachAsync(Window window, ContentControl target, VerifiedNativeSsh native,
+        CancellationToken ct)
+    {
+        var currentDir = ".";
+        var homeDir = ".";
+        target.SetResourceReference(Control.BackgroundProperty, "RsBackgroundBrush");
+        target.SetResourceReference(Control.ForegroundProperty, "RsTextPrimaryBrush");
+        var loading = new TextBlock { Text = "SFTP  ·  正在建立加密连接并读取目录…", Margin = new Thickness(20), FontSize = 15 };
+        loading.SetResourceReference(TextBlock.ForegroundProperty, "RsTextPrimaryBrush");
+        target.Content = loading;
+        return await StartAsync();
+
+        async Task<bool> StartAsync()
+        {
             try
             {
-                client = await native.OpenSftpClientAsync(cancel.Token);
-                if (cancel.Token.IsCancellationRequested || !window.IsVisible) { client.Dispose(); return; }
-                homeDir = await Task.Run(() => client.WorkingDirectory, cancel.Token);
+                var client = await native.OpenSftpClientAsync(ct);
+                ct.Register(() => { try { client.Dispose(); } catch { } });
+                ct.ThrowIfCancellationRequested();
+                homeDir = await Task.Run(() => client.WorkingDirectory, ct);
                 currentDir = homeDir;
 
                 var root = new DockPanel { Margin = new Thickness(14) };
@@ -277,7 +284,7 @@ internal static class SshSftpExplorer
                                 items.Add(new RowItem(f.Name, f.FullName, f.IsDirectory, f.IsSymbolicLink, f.Length, type, size, sym, oct, f.LastWriteTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
                             }
                             return items.OrderByDescending(i => i.IsDirectory).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
-                        }, cancel.Token);
+                        }, ct);
                         currentDir = path;
                         pathBox.Text = currentDir;
                         list.ItemsSource = rows;
@@ -304,7 +311,7 @@ internal static class SshSftpExplorer
                         status.Text = $"正在递归下载目录 {item.Name} …";
                         try
                         {
-                            await Task.Run(() => DownloadRemoteDirectoryRecursive(client, item.FullName, destDir, cancel.Token), cancel.Token);
+                            await Task.Run(() => DownloadRemoteDirectoryRecursive(client, item.FullName, destDir, ct), ct);
                             status.Text = $"已递归下载目录到：{destDir}";
                         }
                         catch (Exception ex) { status.Text = $"目录下载失败：{ex.Message}"; }
@@ -315,7 +322,7 @@ internal static class SshSftpExplorer
                     status.Text = $"正在下载 {item.Name} …";
                     try
                     {
-                        await Task.Run(() => { using var fs = File.Create(dlg.FileName); client.DownloadFile(item.FullName, fs); }, cancel.Token);
+                        await Task.Run(() => { using var fs = File.Create(dlg.FileName); client.DownloadFile(item.FullName, fs); }, ct);
                         status.Text = $"已下载到：{dlg.FileName}";
                     }
                     catch (Exception ex) { status.Text = $"下载失败：{ex.Message}"; }
@@ -328,7 +335,7 @@ internal static class SshSftpExplorer
                     status.Text = $"正在读取 {item.Name} …";
                     try
                     {
-                        var text = await Task.Run(() => client.ReadAllText(item.FullName, Encoding.UTF8), cancel.Token);
+                        var text = await Task.Run(() => client.ReadAllText(item.FullName, Encoding.UTF8), ct);
                         var edWin = new Window { Owner = window, Title = $"编辑  ·  {item.FullName}", Width = 800, Height = 580, WindowStartupLocation = WindowStartupLocation.CenterOwner };
                         edWin.SetResourceReference(Control.BackgroundProperty, "RsBackgroundBrush");
                         edWin.SetResourceReference(Control.ForegroundProperty, "RsTextPrimaryBrush");
@@ -350,7 +357,7 @@ internal static class SshSftpExplorer
                             var content = tb.Text;
                             try
                             {
-                                await Task.Run(() => client.WriteAllText(item.FullName, content, new UTF8Encoding(false)), cancel.Token);
+                                await Task.Run(() => client.WriteAllText(item.FullName, content, new UTF8Encoding(false)), ct);
                                 saved = true;
                                 edWin.Close();
                             }
@@ -382,7 +389,7 @@ internal static class SshSftpExplorer
                     try
                     {
                         var mode = Convert.ToInt16(input.Trim(), 8);
-                        await Task.Run(() => client.ChangePermissions(item.FullName, mode), cancel.Token);
+                        await Task.Run(() => client.ChangePermissions(item.FullName, mode), ct);
                         await LoadDirAsync(currentDir);
                         status.Text = $"已修改 {item.Name} 权限为 {input.Trim()}";
                     }
@@ -398,7 +405,7 @@ internal static class SshSftpExplorer
                     status.Text = $"正在上传 {Path.GetFileName(dlg.FileName)} …";
                     try
                     {
-                        await Task.Run(() => { using var fs = File.OpenRead(dlg.FileName); client.UploadFile(fs, remote, true); }, cancel.Token);
+                        await Task.Run(() => { using var fs = File.OpenRead(dlg.FileName); client.UploadFile(fs, remote, true); }, ct);
                         await LoadDirAsync(currentDir);
                         status.Text = $"已上传：{Path.GetFileName(dlg.FileName)}";
                     }
@@ -410,7 +417,7 @@ internal static class SshSftpExplorer
                     if (client == null) return;
                     var name = PromptText(window, "新建目录", "请输入新目录名称：", "");
                     if (string.IsNullOrWhiteSpace(name)) return;
-                    try { await Task.Run(() => client.CreateDirectory(CombineRemote(currentDir, name.Trim())), cancel.Token); await LoadDirAsync(currentDir); }
+                    try { await Task.Run(() => client.CreateDirectory(CombineRemote(currentDir, name.Trim())), ct); await LoadDirAsync(currentDir); }
                     catch (Exception ex) { status.Text = $"新建失败：{ex.Message}"; }
                 }
 
@@ -419,7 +426,7 @@ internal static class SshSftpExplorer
                     if (client == null || list.SelectedItem is not RowItem item) return;
                     var nextName = PromptText(window, "重命名", "请输入新名称：", item.Name);
                     if (string.IsNullOrWhiteSpace(nextName) || nextName.Trim() == item.Name) return;
-                    try { await Task.Run(() => client.RenameFile(item.FullName, CombineRemote(currentDir, nextName.Trim())), cancel.Token); await LoadDirAsync(currentDir); }
+                    try { await Task.Run(() => client.RenameFile(item.FullName, CombineRemote(currentDir, nextName.Trim())), ct); await LoadDirAsync(currentDir); }
                     catch (Exception ex) { status.Text = $"重命名失败：{ex.Message}"; }
                 }
 
@@ -437,7 +444,7 @@ internal static class SshSftpExplorer
                         {
                             if (item.IsDirectory && !item.IsLink) DeleteRemoteRecursive(client, item.FullName);
                             else client.DeleteFile(item.FullName);
-                        }, cancel.Token);
+                        }, ct);
                         await LoadDirAsync(currentDir);
                     }
                     catch (Exception ex) { status.Text = $"删除失败：{ex.Message}"; }
@@ -502,13 +509,15 @@ internal static class SshSftpExplorer
 
                 DockPanel.SetDock(topBar, Dock.Top); DockPanel.SetDock(bottomBar, Dock.Bottom);
                 root.Children.Add(topBar); root.Children.Add(bottomBar); root.Children.Add(list);
-                window.Content = root;
+                ct.ThrowIfCancellationRequested();
+                target.Content = root;
 
                 await LoadDirAsync(homeDir);
+                return !ct.IsCancellationRequested;
             }
             catch (Exception failure)
             {
-                if (window.IsVisible)
+                if (!ct.IsCancellationRequested)
                 {
                     var err = new TextBlock
                     {
@@ -522,8 +531,9 @@ internal static class SshSftpExplorer
                         Margin = new Thickness(20), FontSize = 15, TextWrapping = TextWrapping.Wrap
                     };
                     err.SetResourceReference(TextBlock.ForegroundProperty, "RsTextPrimaryBrush");
-                    window.Content = err;
+                    target.Content = err;
                 }
+                return false;
             }
         }
     }

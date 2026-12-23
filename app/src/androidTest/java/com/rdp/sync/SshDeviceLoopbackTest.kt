@@ -7,12 +7,15 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.rdp.sync.network.ssh.*
 import com.rdp.sync.ui.screens.SshHostKeyDialog
+import com.rdp.sync.ui.vnc.VncFiles
+import com.rdp.sync.vnc.VncProfile
 import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -40,10 +43,13 @@ internal fun fixturePort(name: String): Int =
 class SshDeviceLoopbackTest {
     @get:Rule val compose = createComposeRule()
 
+    private val desktop = mutableStateOf<VncProfile?>(null)
+
     private fun reviewKey(prompt: HostPinPrompt) {
         val shown = mutableStateOf<HostPinPrompt?>(prompt)
         val approved = mutableListOf<HostPinPrompt>()
         compose.setContent {
+            desktop.value?.let { VncFiles(it) { desktop.value = null } }
             shown.value?.let { current ->
                 SshHostKeyDialog(current, busy = false, onCancel = { shown.value = null }) {
                     approved.add(current)
@@ -126,6 +132,22 @@ class SshDeviceLoopbackTest {
                 assertEquals("roundtrip.txt", file.name)
                 assertFalse(file.link || file.folder)
                 assertEquals(5L, file.byteSize)
+
+                // The VNC action must open a third, independent verified connection using the saved login.
+                val profiles = LocalSshProfiles(context)
+                profiles.update(profiles.list()) { it.saveRow(profile) }
+                try {
+                    compose.runOnIdle {
+                        desktop.value = VncProfile(name = "Screen", host = endpoint.host,
+                            connectionMode = "ssh_tunnel", sshProfileId = profile.id)
+                    }
+                    compose.waitUntil(15_000) { compose.onAllNodesWithText(file.name).fetchSemanticsNodes().size == 1 }
+                    compose.onNodeWithTag("sftp_close_preview").performClick()
+                    compose.waitForIdle()
+                    assertNull(desktop.value)
+                } finally {
+                    profiles.update(profiles.list()) { it.removeRow(profile.id) }
+                }
             } finally {
                 login.fill(0)
                 secrets.forget(profileId)

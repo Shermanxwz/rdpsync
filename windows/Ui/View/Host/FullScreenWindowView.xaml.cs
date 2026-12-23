@@ -134,6 +134,8 @@ namespace _1RM.View.Host
                     ("远程文件管理", () => scrcpyHost.OpenFileExplorer()),
                 }
                 : null;
+            if (host is VncTabHost vnc)
+                extraActions = vnc.Shortcuts();
             _orb = new FullscreenFloatingOrbWindow(
                 this,
                 onExitFullscreen: onExit,

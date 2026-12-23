@@ -56,6 +56,7 @@ namespace _1RM.View
         All,
         Rdp,
         Ssh,
+        Vnc,
         Scrcpy,
     }
 
@@ -114,6 +115,10 @@ namespace _1RM.View
     {
         internal SshProfileWire Profile { get; }
         public string DisplayName => string.IsNullOrWhiteSpace(Profile.Name) ? Profile.Host : Profile.Name;
+        public string IconText => ">_";
+        public string BadgeText => "SSH · SFTP";
+        public bool HasSftp => true;
+        public bool Sortable => true;
         public string ProtocolSpecText => $"SSH · {Profile.Port}";
         public string EndpointText => $"{Profile.Username}@{Profile.Host}:{Profile.Port}";
         public IReadOnlyList<string> Tags => Profile.Tags;
@@ -135,7 +140,7 @@ namespace _1RM.View
         public ProtocolTabItem(string protocol, int count, bool isSelected) { Protocol = protocol; Count = count; _isSelected = isSelected; }
     }
 
-    public class MainWindowViewModel : MaskLayerContainerScreenBase
+    public partial class MainWindowViewModel : MaskLayerContainerScreenBase
     {
         public DataSourceService SourceService { get; }
         public ConfigurationService ConfigurationService { get; }
@@ -211,12 +216,13 @@ namespace _1RM.View
         }
 
         private bool _sshReorderMode;
-        public bool IsReorderMode => IsFilterSsh ? _sshReorderMode :
+        public bool IsReorderMode => IsFilterVnc ? _vncReorderMode : IsFilterSsh ? _sshReorderMode :
             ShowRdpSection && (ActiveServerViewModel as ServerListPageViewModel)?.IsReorderMode == true;
-        public bool CanReorder => IsFilterSsh ? !IsWebDavSyncing && FilteredSshHosts.Count >= 2 :
+        public bool CanReorder => IsFilterVnc ? !IsWebDavSyncing && FilteredVncHosts.Count(c => c.Sortable) >= 2 :
+            IsFilterSsh ? !IsWebDavSyncing && FilteredSshHosts.Count >= 2 :
             ShowRdpSection && CurrentView != EnumServerViewStatus.Tree && (IoC.TryGet<ServerListPageViewModel>()?.CanReorder == true);
         public string ReorderButtonText => IsReorderMode ? "✓ 完成" : "⇅ 排序";
-        public string ServerCountBadgeText => $"{(IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count) + SshHostCount + ScrcpyDeviceCount} 台设备";
+        public string ServerCountBadgeText => $"{(IoC.TryGet<ServerListPageViewModel>()?.RealServerCount ?? _appData.VmItemList.Count) + SshHostCount + ScrcpyDeviceCount + _allVncHosts.Count} 台设备";
         public bool IsDarkTheme => IoC.TryGet<ThemeService>()?.IsDarkTheme ?? true;
         public string ThemeButtonText => IsDarkTheme ? "☀" : "☾";
 
@@ -241,7 +247,7 @@ namespace _1RM.View
                 var next = string.IsNullOrWhiteSpace(value) ? "RDP" : value.Trim();
                 if (SetAndNotifyIfChanged(ref _selectedProtocolTab, next))
                 {
-                    _protocolFilter = string.Equals(next, "SSH", StringComparison.OrdinalIgnoreCase)
+                    _protocolFilter = IsFilterVnc ? EnumProtocolFilter.Vnc : string.Equals(next, "SSH", StringComparison.OrdinalIgnoreCase)
                         ? EnumProtocolFilter.Ssh
                         : string.Equals(next, "SCRCPY", StringComparison.OrdinalIgnoreCase)
                             ? EnumProtocolFilter.Scrcpy
@@ -257,6 +263,14 @@ namespace _1RM.View
                     RaisePropertyChanged(nameof(ShowSshEmptyState));
                     RaisePropertyChanged(nameof(ShowScrcpySection));
                     RaisePropertyChanged(nameof(ShowScrcpyEmptyState));
+                    _vncReorderMode = false;
+                    IncludeVncPasswords = false;
+                    RaisePropertyChanged(nameof(IsFilterVnc));
+                    NotifySyncBanner();
+                    RaisePropertyChanged(nameof(ShowVncEmptyState));
+                    RaisePropertyChanged(nameof(CardCommands));
+                    RaisePropertyChanged(nameof(WebDavFileSummary));
+                    RaisePropertyChanged(nameof(WebDavStatusSummary));
                     _sshReorderMode = false;
                     if (ActiveServerViewModel is ServerListPageViewModel { IsReorderMode: true } list)
                         list.IsReorderMode = false;
@@ -272,6 +286,7 @@ namespace _1RM.View
             set => SelectedProtocolTab = value switch
             {
                 EnumProtocolFilter.Ssh => "SSH",
+                EnumProtocolFilter.Vnc => "VNC",
                 EnumProtocolFilter.Scrcpy => "SCRCPY",
                 _ => "RDP",
             };
@@ -288,7 +303,7 @@ namespace _1RM.View
         public string ScrcpyFilterLabel => ScrcpyDeviceCount > 0 ? $"远程手机 ({ScrcpyDeviceCount})" : "远程手机";
         public bool HasSshHosts => FilteredSshHosts.Count > 0;
         public bool HasScrcpyDevices => FilteredScrcpyDevices.Count > 0;
-        public bool ShowRdpSection => !IsFilterSsh && !IsFilterScrcpy;
+        public bool ShowRdpSection => !IsFilterSsh && !IsFilterScrcpy && !IsFilterVnc;
         public bool ShowSshSection => IsFilterSsh;
         public bool ShowSshEmptyState => IsFilterSsh && !HasSshHosts;
         public bool ShowScrcpySection => IsFilterScrcpy;
@@ -296,7 +311,7 @@ namespace _1RM.View
         public void RebuildExtraProtocolTabs()
         {
             var groups = _appData.VmItemList
-                .Where(x => !string.IsNullOrWhiteSpace(x.Server.Protocol) && !string.Equals(x.Server.Protocol, "RDP", StringComparison.OrdinalIgnoreCase) && !string.Equals(x.Server.Protocol, "SSH", StringComparison.OrdinalIgnoreCase))
+                .Where(x => x.Server is not VNC && !string.IsNullOrWhiteSpace(x.Server.Protocol) && !string.Equals(x.Server.Protocol, "RDP", StringComparison.OrdinalIgnoreCase) && !string.Equals(x.Server.Protocol, "SSH", StringComparison.OrdinalIgnoreCase))
                 .GroupBy(x => x.Server.Protocol, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new ProtocolTabItem(g.Key, g.Count(), string.Equals(g.Key, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase)))
@@ -305,7 +320,8 @@ namespace _1RM.View
             {
                 ExtraProtocolTabs.Clear();
                 foreach (var tab in groups) ExtraProtocolTabs.Add(tab);
-                if (!IsFilterRdp && !IsFilterSsh && !IsFilterScrcpy && !groups.Any(t => string.Equals(t.Protocol, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase))) SelectedProtocolTab = "RDP";
+                ApplyVncFilter();
+                if (!IsFilterRdp && !IsFilterSsh && !IsFilterScrcpy && !IsFilterVnc && !groups.Any(t => string.Equals(t.Protocol, SelectedProtocolTab, StringComparison.OrdinalIgnoreCase))) SelectedProtocolTab = "RDP";
                 RaisePropertyChanged(nameof(RdpHostCount));
                 RaisePropertyChanged(nameof(RdpFilterLabel));
                 RaisePropertyChanged(nameof(ServerCountBadgeText));
@@ -330,6 +346,13 @@ namespace _1RM.View
                     var command = kind == "SSH" ? CmdOpenSshTerminal : CmdOpenSshSftp;
                     yield return new RecentSession($"{kind} · {item.DisplayName}", used, () => command.Execute(item));
                 }
+            }
+            foreach (var profile in _allVncHosts)
+            {
+                var used = LocalityConnectRecorder.LastProfileUse("VNC", profile.Id);
+                if (used == DateTime.MinValue) continue;
+                var item = new VncHostCardItem(profile);
+                yield return new RecentSession($"VNC · {item.DisplayName}", used, () => CmdConnectVncHost.Execute(item));
             }
             foreach (var profile in _allScrcpyDevices)
             {
@@ -426,7 +449,7 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(IsReorderMode));
             RaisePropertyChanged(nameof(CanReorder));
             RaisePropertyChanged(nameof(ReorderButtonText));
-            if (IsFilterSsh) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+            if (IsFilterSsh || IsFilterVnc) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
 
         public void NotifyReorderStateChanged()
@@ -454,7 +477,7 @@ namespace _1RM.View
             {
                 if (SetAndNotifyIfChanged(ref _isWebDavSyncing, value))
                 {
-                    if (value) _sshReorderMode = false;
+                    if (value) _sshReorderMode = _vncReorderMode = false;
                     NotifyReorderControls();
                     RaisePropertyChanged(nameof(WebDavSyncButtonText));
                 }
@@ -463,11 +486,13 @@ namespace _1RM.View
 
         public string WebDavSyncButtonText => IsWebDavSyncing ? "同步中…" : "☁ WebDAV";
         public bool IsWebDavConfigured => ConfigurationService.WebDav.IsConfigured;
-        public string WebDavStatusSummary => string.IsNullOrWhiteSpace(ConfigurationService.WebDav.LastSyncSummary)
+        public string WebDavStatusSummary => IsFilterVnc ? _vncStatus : string.IsNullOrWhiteSpace(ConfigurationService.WebDav.LastSyncSummary)
             ? (IsWebDavConfigured ? $"已连接：{ConfigurationService.WebDav.Url}" : "尚未配置 WebDAV 服务器")
             : ConfigurationService.WebDav.LastSyncSummary;
 
-        public string WebDavFileSummary => ConfigurationService.WebDav.IncludePasswords
+        public string WebDavFileSummary => IsFilterVnc
+            ? (IncludeVncPasswords ? "VNC · 含明文密码，上传前需确认" : "仅同步 VNC 配置，不含密码")
+            : ConfigurationService.WebDav.IncludePasswords
             ? "含明文密码 · 上传前需确认"
             : "仅同步 RDP 配置";
 
@@ -494,26 +519,17 @@ namespace _1RM.View
             IsWebDavDialogError = false;
         }
 
-        private string _syncBannerText = string.Empty;
-        public string SyncBannerText
-        {
-            get => _syncBannerText;
-            set
-            {
-                if (SetAndNotifyIfChanged(ref _syncBannerText, value))
-                {
-                    RaisePropertyChanged(nameof(HasSyncBanner));
-                }
-            }
-        }
+        private (string Text, bool Error) _sharedBanner = (string.Empty, false);
+        private (string Text, bool Error) _vncBanner = (string.Empty, false);
+        public string SyncBannerText => IsFilterVnc ? _vncBanner.Text : _sharedBanner.Text;
+        public bool HasSyncBanner => !string.IsNullOrWhiteSpace(SyncBannerText);
+        public bool IsSyncBannerError => IsFilterVnc ? _vncBanner.Error : _sharedBanner.Error;
 
-        public bool HasSyncBanner => !string.IsNullOrWhiteSpace(_syncBannerText);
-
-        private bool _isSyncBannerError = false;
-        public bool IsSyncBannerError
+        private void NotifySyncBanner()
         {
-            get => _isSyncBannerError;
-            set => SetAndNotifyIfChanged(ref _isSyncBannerError, value);
+            RaisePropertyChanged(nameof(IsSyncBannerError));
+            RaisePropertyChanged(nameof(SyncBannerText));
+            RaisePropertyChanged(nameof(HasSyncBanner));
         }
 
         private bool _isWebDavDialogOpen = false;
@@ -700,8 +716,10 @@ namespace _1RM.View
 
             if (IsWebDavSyncing || IsWebDavDialogOpen) return null;
             IsWebDavSyncing = true;
+            var syncVnc = IsFilterVnc;
             try
             {
+                if (syncVnc) return await RunVncSyncAsync(direction);
                 var target = ConfigurationService.WebDav;
                 var url = WebDavSyncService.NormalizeCollectionUrl(target.Url);
                 var user = target.UserName;
@@ -779,12 +797,12 @@ namespace _1RM.View
                 RefreshScrcpyDevices();
                 RaisePropertyChanged(nameof(WebDavStatusSummary));
                 NotifyReorderStateChanged();
-                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: partialFailure);
+                ShowSyncBanner(result.Message + sshNote + scrcpyNote, isError: partialFailure, vnc: false);
                 return result;
             }
             catch (Exception ex)
             {
-                ShowSyncBanner(FormatSyncErrorMessage(ex), isError: true);
+                ShowSyncBanner(FormatSyncErrorMessage(ex), isError: true, vnc: syncVnc);
                 return null;
             }
             finally
@@ -793,12 +811,15 @@ namespace _1RM.View
             }
         }
 
-        public void ShowSyncBanner(string text, bool isError)
+        public void ShowSyncBanner(string text, bool isError, bool? vnc = null)
         {
             Execute.OnUIThread(() =>
             {
-                IsSyncBannerError = isError;
-                SyncBannerText = text;
+                // A background sync may complete while another protocol tab is visible.
+                var targetVnc = vnc ?? IsFilterVnc;
+                if (targetVnc) _vncBanner = (text, isError);
+                else _sharedBanner = (text, isError);
+                if (targetVnc == IsFilterVnc) NotifySyncBanner();
             });
         }
 
@@ -935,6 +956,14 @@ namespace _1RM.View
 
             GlobalEventHelper.OnRequestGoToServerEditPage += (serverToEdit, _) =>
             {
+                if (serverToEdit is VncProtocolAdapter vnc)
+                {
+                    ShowMe(isForceActivate: true);
+                    SelectedProtocolTab = "VNC";
+                    if (vnc.Legacy != null) OpenEditProtocolDialog(vnc.Legacy);
+                    else OpenVncEditor(vnc.Id);
+                    return;
+                }
                 // A phone tab carries an adapter, not an RDP database record. It can
                 // outlive an edit, WebDAV refresh or deletion of its backing profile.
                 if (serverToEdit is ScrcpyProtocolAdapter phone)
@@ -982,6 +1011,7 @@ namespace _1RM.View
 
             RefreshSshHosts();
             RefreshScrcpyDevices();
+            RefreshVncHosts();
             RebuildExtraProtocolTabs();
             OnMainWindowViewLoaded?.Invoke();
         }
@@ -1017,6 +1047,7 @@ namespace _1RM.View
         public RelayCommand CmdAddNewServer => _cmdAddNewServer ??= new RelayCommand(_ =>
         {
             ShowList(false);
+            if (IsFilterVnc) { OpenVncEditor(null); return; }
             if (IsFilterScrcpy)
             {
                 OpenScrcpyEditorDialog(null);
@@ -1038,7 +1069,15 @@ namespace _1RM.View
         public RelayCommand CmdSelectNewDeviceProtocol => _cmdSelectNewDeviceProtocol ??= new RelayCommand(o =>
         {
             if (o is string proto && !string.IsNullOrWhiteSpace(proto) && !IsEditExisting)
-                NewDeviceProtocol = proto;
+            {
+                if (proto == "VNC")
+                {
+                    IsSshDialogOpen = false;
+                    ProtocolFilter = EnumProtocolFilter.Vnc;
+                    OpenVncEditor(null);
+                }
+                else NewDeviceProtocol = proto;
+            }
         });
 
         private string _newDeviceProtocol = "RDP";
@@ -1071,7 +1110,7 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(NewDeviceIconText)); RaisePropertyChanged(nameof(SshPasswordHint));
             RaisePropertyChanged(nameof(ShowNetworkFields)); RaisePropertyChanged(nameof(ShowAuthFields));
             RaisePropertyChanged(nameof(ShowRemoteAppField)); RaisePropertyChanged(nameof(ShowSerialFields));
-            RaisePropertyChanged(nameof(ShowLocalAppFields)); RaisePropertyChanged(nameof(ShowVncFields));
+            RaisePropertyChanged(nameof(ShowLocalAppFields));
             RaisePropertyChanged(nameof(ShowRdpSharingOptions)); RaisePropertyChanged(nameof(ShowRdpDisplayModeOptions));
             RaisePropertyChanged(nameof(ShowSshKeyField)); RaisePropertyChanged(nameof(ShowDeviceAdvancedSection));
             RaisePropertyChanged(nameof(DeviceAdvancedSummary));
@@ -1237,7 +1276,7 @@ namespace _1RM.View
             "APP" => "内置本地程序集成 · 自动生成 APP 分栏",
             "Telnet" => "内置终端引擎 · 原生 TCP 交互式终端",
             "Serial" => "内置串口终端 · 原生 COM 串口通信",
-            "VNC" => "本地 VNC 客户端启动 · 自动检测或自定义客户端路径",
+            "VNC" => "内置 VNC 会话 · 旧版数据库设备仅保存在本机",
             _ => "保存后自动按协议类型归类展示"
         };
         public bool ShowNetworkFields => NewDeviceProtocol is not ("Serial" or "APP");
@@ -1245,7 +1284,6 @@ namespace _1RM.View
         public bool ShowRemoteAppField => string.Equals(NewDeviceProtocol, "RemoteApp", StringComparison.OrdinalIgnoreCase);
         public bool ShowSerialFields => string.Equals(NewDeviceProtocol, "Serial", StringComparison.OrdinalIgnoreCase);
         public bool ShowLocalAppFields => string.Equals(NewDeviceProtocol, "APP", StringComparison.OrdinalIgnoreCase);
-        public bool ShowVncFields => string.Equals(NewDeviceProtocol, "VNC", StringComparison.OrdinalIgnoreCase);
 
         private string _newDeviceExtra1 = string.Empty;
         public string NewDeviceExtra1 { get => _newDeviceExtra1; set => SetAndNotifyIfChanged(ref _newDeviceExtra1, value); }
@@ -1292,7 +1330,7 @@ namespace _1RM.View
             SshEditPort = server is Serial ser ? (ser.BitRate ?? "9600") : server is ProtocolBaseWithAddressPort ap2 ? (ap2.Port ?? string.Empty) : string.Empty;
             SshEditUsername = server is ProtocolBaseWithAddressPortUserPwd up ? (up.UserName ?? string.Empty) : string.Empty;
             SshEditPassword = string.Empty;
-            NewDeviceExtra1 = server switch { RdpApp ra => ra.RemoteApplicationName ?? string.Empty, Serial s1 => s1.SerialPort ?? "COM1", LocalApp la => la.ExePath ?? string.Empty, VNC vnc => vnc.ViewerPath ?? string.Empty, _ => string.Empty };
+            NewDeviceExtra1 = server switch { RdpApp ra => ra.RemoteApplicationName ?? string.Empty, Serial s1 => s1.SerialPort ?? "COM1", LocalApp la => la.ExePath ?? string.Empty, _ => string.Empty };
             NewDeviceExtra2 = server switch { RdpApp ra2 => ra2.RemoteApplicationProgram ?? string.Empty, LocalApp la2 => la2.GetArguments(false) ?? string.Empty, _ => string.Empty };
             IsDeviceAdvancedExpanded = false;
             if (server is RDP rdpEdit)
@@ -1531,10 +1569,6 @@ namespace _1RM.View
                         rdpApp.EnableSmartCardsAndWinHello = RdpOptEnableSmartCards;
                         rdpApp.EnablePorts = RdpOptEnablePorts;
                     }
-                    if (target is VNC vnc)
-                    {
-                        vnc.ViewerPath = (NewDeviceExtra1 ?? string.Empty).Trim();
-                    }
                 }
                 if (isUpdating)
                 {
@@ -1589,6 +1623,12 @@ namespace _1RM.View
         private RelayCommand? _cmdToggleReorderMode;
         public RelayCommand CmdToggleReorderMode => _cmdToggleReorderMode ??= new RelayCommand(_ =>
         {
+            if (IsFilterVnc)
+            {
+                _vncReorderMode = CanReorder && !_vncReorderMode;
+                NotifyReorderControls();
+                return;
+            }
             if (IsFilterSsh)
             {
                 _sshReorderMode = CanReorder && !_sshReorderMode;
@@ -1719,7 +1759,7 @@ namespace _1RM.View
         private RelayCommand? _cmdDismissSyncBanner;
         public RelayCommand CmdDismissSyncBanner => _cmdDismissSyncBanner ??= new RelayCommand(_ =>
         {
-            SyncBannerText = string.Empty;
+            ShowSyncBanner(string.Empty, false);
         });
 
         private RelayCommand? _cmdFilterAll;
@@ -1880,6 +1920,12 @@ namespace _1RM.View
         private RelayCommand? _cmdOpenSshSftp;
         public RelayCommand CmdOpenSshSftp => _cmdOpenSshSftp ??= new RelayCommand(o =>
         {
+            if (o is VncHostCardItem { HasSftp: true } vnc && View is Window parent)
+            {
+                var message = Vnc.VncSessionLauncher.OpenFiles(parent, vnc.Profile);
+                if (message != null) ShowSyncBanner(message, true, vnc: true);
+                return;
+            }
             if (o is not SshHostCardItem item || this.View is not Window owner) return;
             var scope = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).Scope;
             var creds = new SshDeviceCredentials(SshSessionWindows.Root, scope, item.Profile);
@@ -2044,6 +2090,7 @@ namespace _1RM.View
                         if (_mainFilterString != MainFilterString) return;
                         ActiveServerViewModel?.CalcServerVisibleAndRefresh();
                         ApplySshFilter();
+                        ApplyVncFilter();
                         ApplyScrcpyFilter();
                     });
                 }

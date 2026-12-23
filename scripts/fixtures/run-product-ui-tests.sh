@@ -5,14 +5,15 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 LAYOUT=${1:?phone or expanded required}
 case "$LAYOUT" in
-  phone) SIZE=960x1920; DENSITY=480; METHODS=(englishLight englishDark chineseLight chineseDark narrowLargeText); LIVE_UBUNTU_BACKEND=gnome ;;
+  phone) SIZE=960x1920; DENSITY=480; METHODS=(englishLight englishDark chineseLight chineseDark narrowLargeText
+    homeEnglishLight homeEnglishDark homeChineseLight homeChineseDark); LIVE_UBUNTU_BACKEND=gnome ;;
   expanded) SIZE=1280x1920; DENSITY=320; METHODS=(expandedWidth); LIVE_UBUNTU_BACKEND=xrdp ;;
   *) exit 2 ;;
 esac
 OUT="build/product-ui-evidence/$LAYOUT"
 mkdir -p "$OUT"
 git rev-parse HEAD >"$OUT/source-commit.txt"
-sha256sum app/src/androidTest/java/com/rdp/sync/{ProductUiInstrumentedTest,AppNavigationTest,SshProfilesUiTest,SshDeviceLoopbackTest,RemotePhonePlaybackTest,HostedPhonePeer}.kt app/src/androidTest/java/com/rdp/sync/RemoteTouchTarget.java scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
+sha256sum app/src/androidTest/java/com/rdp/sync/{ProductUiInstrumentedTest,AppNavigationTest,VncProfilesUiTest,VncClipboardUiTest,SshProfilesUiTest,SshDeviceLoopbackTest,RemotePhonePlaybackTest,HostedPhonePeer}.kt app/src/androidTest/java/com/rdp/sync/RemoteTouchTarget.java scripts/fixtures/product-ui-capture-plan.json >"$OUT/ui-source.sha256"
 export ANDROID_SERIAL=emulator-5554
 adb_owned() { timeout 10 adb -s "$ANDROID_SERIAL" "$@"; }
 timeout 10 adb devices >"$OUT/adb-devices-before.txt"
@@ -94,11 +95,12 @@ RDPSYNC_PHONE_FORWARD_PORT=$(adb_owned forward tcp:0 tcp:27185 | tr -d '\r')
 [[ "$RDPSYNC_PHONE_FORWARD_PORT" =~ ^[0-9]+$ ]]
 export RDPSYNC_PHONE_FORWARD_PORT
 for method in "${METHODS[@]}"; do FILTER+="${FILTER:+,}com.rdp.sync.ProductUiInstrumentedTest#$method"; done
-FILTER+=",com.rdp.sync.AppNavigationTest,com.rdp.sync.RemotePhonePlaybackTest"
+FILTER+=",com.rdp.sync.AppNavigationTest,com.rdp.sync.VncProfilesUiTest,com.rdp.sync.VncClipboardUiTest,com.rdp.sync.RemotePhonePlaybackTest"
 FILTER+=",com.rdp.sync.SshProfilesUiTest#localMetadataPersistsWhenReopeningItsRoute"
 FILTER+=",com.rdp.sync.SshDeviceLoopbackTest#verifiedTerminalAndSftpWithDeviceKeystore"
 java --class-path "$RUNNER_TEMP/rdpsync-ssh-jars/*" windows/fixtures/ssh/WindowsSshFixture.java --emulator \
   ./gradlew --no-daemon -PnativeAbis=x86_64 -Pandroid.testInstrumentationRunnerArguments.disposableSsh=true -Pandroid.testInstrumentationRunnerArguments.disposableRemotePhone=true \
+  -Pandroid.testInstrumentationRunnerArguments.disposableClipboard=true \
   -Pandroid.testInstrumentationRunnerArguments.phoneServerPort="$phone_forward" \
   -Pandroid.testInstrumentationRunnerArguments.phoneForwardPort="$RDPSYNC_PHONE_FORWARD_PORT" \
   -Pandroid.testInstrumentationRunnerArguments.class="$FILTER" \

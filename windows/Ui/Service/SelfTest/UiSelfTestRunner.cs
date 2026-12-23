@@ -39,7 +39,7 @@ namespace _1RM.Service.SelfTest
     /// Disposable GUI, WebDAV, RDP and SSH acceptance runner.
     /// Activated strictly when --ui-self-test &lt;report_dir&gt; is passed on the CLI.
     /// </summary>
-    public static class UiSelfTestRunner
+    public static partial class UiSelfTestRunner
     {
         public static async Task RunAsync(string reportDir)
         {
@@ -458,6 +458,8 @@ namespace _1RM.Service.SelfTest
 
                 report["stage"] = "ssh-home-reorder";
                 steps.Add(await VerifySshOrderAsync(mainWin, listVm, seededSsh, fullReportDir));
+                report["stage"] = "vnc-home";
+                steps.Add(await VerifyVncCardsAsync(mainWin, webDavServer, seededSsh[0], fullReportDir));
                 report["stage"] = "wave2b-ui-acceptance";
 
                 mvm.CmdToggleTheme.Execute();
@@ -984,7 +986,7 @@ namespace _1RM.Service.SelfTest
             Border Card(int i) => Visuals.FindVisualChilds<Border>(window.SshCards)
                 .Single(b => b.Name == "SshCard" && b.DataContext == cards[i]);
             Ensure(Card(0).AllowDrop && Card(1).AllowDrop, "SSH cards do not accept drops.");
-            bool nativeDrag = await TrySshPointerDragAsync(window, Card(0), Card(1));
+            bool nativeDrag = await TryCardPointerDragAsync(window, Card(0), Card(1));
             if (!nativeDrag) vm.DropSshHost(cards[0], cards[1], false);
             await WaitUiSettledAsync(150);
             CheckOrder(0, 2, 1);
@@ -1013,7 +1015,7 @@ namespace _1RM.Service.SelfTest
                 ["pointerDrag"] = nativeDrag ? "moved" : "drop-handler-only", ["filteredPin"] = true };
         }
 
-        private static async Task<bool> TrySshPointerDragAsync(Window window, Border source, Border target)
+        private static async Task<bool> TryCardPointerDragAsync(Window window, Border source, Border target)
         {
             if (!Environment.UserInteractive || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
                 return false;
@@ -1302,6 +1304,8 @@ namespace _1RM.Service.SelfTest
             {
                 Release(restored, hostA, hostB);
             }
+            report["stage"] = "vnc-native-window";
+            await VerifyVncWindowAsync(output, report, Resize, Check, CheckHeader);
         }
 
         private static async Task<JObject> ExercisePhoneAsync(ScrcpyProfile phone, string output,

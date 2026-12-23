@@ -33,13 +33,23 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Alternative desktop sources share the same gesture, IME, viewport and frame pacing logic. */
+fun interface DesktopFrameSource {
+    fun poll(): Bitmap?
+    // No shape means use the local arrow. A shape with a null image explicitly hides it.
+    fun cursor(): DesktopCursor? = null
+}
+
+class DesktopCursor(val bitmap: Bitmap?, val hotX: Int = 0, val hotY: Int = 0)
+
 /**
  * 120Hz LTPO-ready desktop surface with zero-latency vector cursor, ballistic sub-pixel
  * trackpad acceleration, double-tap-and-drag, density-normalized two-finger scroll/right-click,
  * and full Chinese IME composition.
  */
 @SuppressLint("ViewConstructor")
-class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : View(context), Choreographer.FrameCallback {
+class RdpDesktopView(context: Context, private val input: RdpInputDispatcher,
+    private val source: DesktopFrameSource? = null) : View(context), Choreographer.FrameCallback {
     data class ImeDiagnostic(
         val connection: Long,
         val operation: String,
@@ -95,6 +105,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         strokeWidth = 2f * density
     }
     private val cursorPath = Path()
+    private val cursorBounds = RectF()
 
     private var bitmap: Bitmap? = null
     private var logicalViewportWidth = 0
@@ -155,6 +166,15 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         cancelGesture()
         pointerMode = enabled
         contentDescription = if (enabled) "远程桌面，触控板模式" else "远程桌面，直接触摸模式"
+        invalidate()
+    }
+
+    private var scaleMode = "fit"
+    fun setScaleMode(mode: String) {
+        if (mode == scaleMode) return
+        scaleMode = mode
+        viewport.reset()
+        updateViewport()
         invalidate()
     }
 
@@ -278,7 +298,15 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         val frame = bitmap ?: return
         val fitWidth = logicalViewportWidth.takeIf { it > 0 } ?: width
         val fitHeight = logicalViewportHeight.takeIf { it > 0 } ?: height
-        viewport.update(width, height, frame.width, frame.height, fitWidth, fitHeight)
+        when (scaleMode) {
+            "original" -> viewport.update(width, height, frame.width, frame.height, frame.width, frame.height)
+            "fill" -> {
+                val scale = maxOf(fitWidth.toFloat() / frame.width, fitHeight.toFloat() / frame.height)
+                viewport.update(width, height, frame.width, frame.height,
+                    (frame.width * scale).roundToInt(), (frame.height * scale).roundToInt())
+            }
+            else -> viewport.update(width, height, frame.width, frame.height, fitWidth, fitHeight)
+        }
         if (keepInputTargetVisible && (height < fitHeight || width < fitWidth)) {
             (lastInputTarget ?: ViewportTransform.Point(cursorX, cursorY))
                 .let { viewport.ensureVisible(it, 16f * density, 56f * density) }
@@ -290,25 +318,25 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
         if (isShown && windowVisibility == VISIBLE &&
-            framePacer.shouldPoll(frameTimeNanos, RdpConnector.targetFrameRate(), panelMaxFps)
+            framePacer.shouldPoll(frameTimeNanos, if (source == null) RdpConnector.targetFrameRate() else 60, panelMaxFps)
         ) {
             val started = System.nanoTime()
-            val frame = RdpConnector.pollFrameBitmap()
+            val frame = if (source != null) source.poll() else RdpConnector.pollFrameBitmap()?.bitmap
             if (frame != null) {
                 pendingCopyNanos = System.nanoTime() - started
                 pendingFrame = true
                 val previous = bitmap
                 if (previous == null) {
-                    cursorX = frame.bitmap.width / 2f
-                    cursorY = frame.bitmap.height / 2f
+                    cursorX = frame.width / 2f
+                    cursorY = frame.height / 2f
                 }
                 val resized = previous != null &&
-                    (previous.width != frame.bitmap.width || previous.height != frame.bitmap.height)
+                    (previous.width != frame.width || previous.height != frame.height)
                 if (resized) {
                     cancelGesture()
                     viewport.reset()
                 }
-                bitmap = frame.bitmap
+                bitmap = frame
                 updateViewport(keepInputTargetVisible = resized)
                 invalidate()
             } else if (rippleStartNanos != 0L) {
@@ -330,14 +358,24 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         )
         // Razor-sharp integer pixels at 1:1 scale; smooth bilinear filtering when zoomed/fit-scaled.
         bitmapPaint.isFilterBitmap = abs(viewport.scale - 1f) > 0.01f
-        RdpConnector.withFrameLock { canvas.drawBitmap(frame, null, destination, bitmapPaint) }
+        if (source == null) RdpConnector.withFrameLock { canvas.drawBitmap(frame, null, destination, bitmapPaint) }
+        else synchronized(source) { canvas.drawBitmap(frame, null, destination, bitmapPaint) }
 
         if (pointerMode) {
-            drawVectorArrowCursor(
-                canvas,
-                viewport.left + cursorX * viewport.scale,
-                viewport.top + cursorY * viewport.scale
-            )
+            val scale = viewport.scale
+            val tipX = viewport.left + cursorX * scale
+            val tipY = viewport.top + cursorY * scale
+            val shape = source?.cursor()
+            if (shape == null) drawVectorArrowCursor(canvas, tipX, tipY)
+            else shape.bitmap?.let { image ->
+                val left = tipX - shape.hotX * scale
+                val top = tipY - shape.hotY * scale
+                cursorBounds.set(left, top, left + image.width * scale, top + image.height * scale)
+                val state = canvas.save()
+                canvas.clipRect(destination)
+                canvas.drawBitmap(image, null, cursorBounds, bitmapPaint)
+                canvas.restoreToCount(state)
+            }
         }
 
         if (rippleStartNanos != 0L) {
@@ -353,7 +391,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         }
 
         if (pendingFrame) {
-            RdpConnector.recordRenderedFrame(pendingCopyNanos, System.nanoTime() - started)
+            if (source == null) RdpConnector.recordRenderedFrame(pendingCopyNanos, System.nanoTime() - started)
             pendingFrame = false
         }
     }

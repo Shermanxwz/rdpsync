@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -22,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
@@ -86,6 +88,10 @@ class ProductUiInstrumentedTest {
     @Test fun englishDark() = matrix("en", true, 1f)
     @Test fun chineseLight() = matrix("zh", false, 1f)
     @Test fun chineseDark() = matrix("zh", true, 1f)
+    @Test fun homeEnglishLight() = matrix("en", false, 1.3f, 320, "homeEnglishLight")
+    @Test fun homeEnglishDark() = matrix("en", true, 1.3f, 320, "homeEnglishDark")
+    @Test fun homeChineseLight() = matrix("zh", false, 1.3f, 320, "homeChineseLight")
+    @Test fun homeChineseDark() = matrix("zh", true, 1.3f, 320, "homeChineseDark")
     @Test fun narrowLargeText() = matrix("en", false, 1.5f, 320)
     @Test fun expandedWidth() {
         val actual = instrumentation.targetContext.resources.configuration.screenWidthDp
@@ -93,7 +99,54 @@ class ProductUiInstrumentedTest {
         matrix("zh", false, 1.5f, 600)
     }
 
-    private fun matrix(language: String, dark: Boolean, fontScale: Float, constrainedWidth: Int? = null) {
+    private fun checkHome(label: (Int) -> String, withProfiles: Boolean) {
+        fun singleLine(text: String): Rect {
+            val node = compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                assertTrue(getLayout(layouts))
+                val layout = layouts.single()
+                assertEquals(1, layout.lineCount)
+                assertEquals(text.length, layout.getLineEnd(0, visibleEnd = true))
+                assertFalse(layout.isLineEllipsized(0))
+                // Compare the complete line to the visible node. The semantics paragraph can
+                // span the parent's available width even when the label wraps its content.
+                val width = layout.getLineRight(0) - layout.getLineLeft(0)
+                val height = layout.getLineBottom(0) - layout.getLineTop(0)
+                assertTrue("Clipped $text ($width × $height in $bounds)",
+                    width <= bounds.width + 1 && height <= bounds.height + 1)
+            }
+            return bounds
+        }
+        val appTitle = singleLine(label(R.string.app_name))
+        val actions = listOfNotNull(R.string.reorder_devices.takeIf { withProfiles }, R.string.sync, R.string.settings)
+        var actionEdge = appTitle.right
+        for (action in actions) {
+            val bounds = compose.onNodeWithContentDescription(label(action)).assertIsDisplayed()
+                .assertHasClickAction().assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+            assertTrue("Header overlap with ${label(action)}", bounds.left >= actionEdge)
+            actionEdge = bounds.right
+        }
+        val tabs = listOf("RDP" to "RDP", "SSH" to label(R.string.ssh_hosts_title),
+            "VNC" to label(R.string.vnc_hosts), label(R.string.protocol_phone) to label(R.string.scrcpy_hosts_title))
+        var right = 0f
+        for ((title, description) in tabs) {
+            val tab = compose.onNodeWithContentDescription(description)
+                .assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp)
+            if (title == "RDP") tab.assertIsSelected() else tab.assertIsNotSelected()
+            if (title == "VNC") tab.assert(hasTestTag("open_vnc"))
+            val bounds = tab.fetchSemanticsNode().boundsInRoot
+            assertTrue("Protocol order or overlap: $title", bounds.left >= right - 1)
+            right = bounds.right
+            val labelBounds = singleLine(title)
+            assertTrue("Label outside protocol tab: $title", bounds.contains(labelBounds.center) &&
+                labelBounds.left >= bounds.left && labelBounds.right <= bounds.right)
+        }
+    }
+
+    private fun matrix(language: String, dark: Boolean, fontScale: Float, constrainedWidth: Int? = null,
+                       homeMethod: String? = null) {
         val base = compose.activity
         val originalResourcesConfiguration = Configuration(base.resources.configuration)
         val config = Configuration(base.resources.configuration).apply {
@@ -198,6 +251,7 @@ class ProductUiInstrumentedTest {
         val prefix = "$language-${if (dark) "dark" else "light"}-${constrainedWidth ?: config.screenWidthDp}dp-${fontScale}x"
         activePrefix = prefix
         capturePlan = when {
+            homeMethod != null -> setOf("profiles", "empty", "loading")
             constrainedWidth == 320 -> setOf("profiles", "editor-validation", "error", "save-busy-action", "settings-options", "session-menu-open", "session-menu-shortcuts", "locked", "drive-stop-confirmation", "plaintext-warning", "previous-fingerprint", "scrcpy-add", "scrcpy-edit", "scrcpy-detail")
             constrainedWidth == 600 -> setOf("profiles", "editor", "detail", "settings-options", "changed", "session-menu-open", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
             language == "en" && !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "plaintext-warning", "trust", "changed", "drive_off", "drive_requested", "drive_accepted", "drive_accepted_rw", "drive_unsupported", "drive_revoked", "delete-confirmation", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
@@ -205,7 +259,7 @@ class ProductUiInstrumentedTest {
             !dark -> setOf("profiles", "empty", "editor", "detail", "webdav", "trust", "drive_accepted", "ssh-terminal", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
             else -> setOf("profiles", "editor", "plaintext-warning", "webdav", "changed", "settings", "session-menu-open", "ssh-terminal", "ssh-terminal-selection", "sftp-browser", "scrcpy-list", "scrcpy-add", "scrcpy-edit", "scrcpy-detail", "scrcpy-session", "scrcpy-files")
         }
-        val methodName = when {
+        val methodName = homeMethod ?: when {
             constrainedWidth == 320 -> "narrowLargeText"
             constrainedWidth == 600 -> "expandedWidth"
             language == "en" && !dark -> "englishLight"
@@ -258,7 +312,7 @@ class ProductUiInstrumentedTest {
                                         when (screen.value) {
                                             "profiles", "empty", "loading" -> DeviceListScreen(
                                                 UiState(devices = if (screen.value == "profiles") listOf(profile, Device(id = 900082, name = "Lab / 实验室", host = "lab.example.test", username = "example", password = "").also { it.credentialUnavailable = true }) else emptyList(),
-                                                    isLoading = screen.value == "loading", webDavSettingsLoaded = true), {}, {}, {}, { _, _, _ -> }, { _, _, _ -> }, {}, onSshHosts = {}, onScrcpyHosts = {})
+                                                    isLoading = screen.value == "loading", webDavSettingsLoaded = true), {}, {}, {}, { _, _, _ -> }, { _, _, _ -> }, {}, onSshHosts = {}, onVncHosts = {}, onScrcpyHosts = {})
                                             "detail" -> DeviceDetailScreen(detailProfile.value, {}, {}, {}, { deleted++ })
                                             "editor" -> DeviceEditScreen(null, { saved++ }, {})
                                             "saving" -> DeviceEditScreen(profile, { saved++ }, {}, isSaving = true)
@@ -402,13 +456,25 @@ class ProductUiInstrumentedTest {
             }
             fun addAction(): SemanticsNodeInteraction = compose.onNode(
                 hasClickAction() and hasAnyDescendant(hasText(label(R.string.add_device))), useUnmergedTree = true)
+            fun completeEvidence() {
+                assertEquals("Every planned image must be captured exactly once", capturePlan.map { "$prefix-$it.png" }.toSet(), capturedFiles.map { it.getString("filename") }.toSet())
+                assertEquals("No duplicate evidence files", capturePlan.size, capturedFiles.size)
+                report.put("success", true)
+            }
             show("profiles")
+            checkHome(label, withProfiles = true)
             addAction().assertIsDisplayed().assertIsEnabled().assertHasClickAction().assertHeightIsAtLeast(48.dp)
             report.put("initial_merged_semantics", compose.onRoot().printToString().take(32768))
             show("empty")
+            checkHome(label, withProfiles = false)
             addAction().performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction().assertHeightIsAtLeast(48.dp)
             show("loading")
+            checkHome(label, withProfiles = false)
             compose.onNodeWithText(label(R.string.loading_profiles)).assertExists()
+            if (homeMethod != null) {
+                completeEvidence()
+                return
+            }
             show("detail")
             compose.onNodeWithText(label(R.string.connection_info)).assertDoesNotExist()
             compose.onNodeWithText(label(R.string.experience_section_title)).performScrollTo().assertIsDisplayed()
@@ -578,9 +644,7 @@ class ProductUiInstrumentedTest {
                 compose.onNodeWithText("rdpsync-v1.6.0-arm64.apk").assertIsDisplayed()
                 screenshot("$prefix-scrcpy-files")
             }
-            assertEquals("Every planned image must be captured exactly once", capturePlan.map { "$prefix-$it.png" }.toSet(), capturedFiles.map { it.getString("filename") }.toSet())
-            assertEquals("No duplicate evidence files", capturePlan.size, capturedFiles.size)
-            report.put("success", true)
+            completeEvidence()
         } catch (failure: Throwable) {
             primaryFailure = failure
             report.put("success", false).put("failure", failure.stackTraceToString())

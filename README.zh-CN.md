@@ -2,23 +2,29 @@
 
 # RdpSync · Android 与 Windows 远程连接工具
 
-在手机或电脑上连接 **RDP 远程桌面**、打开 **SSH 终端**、通过 **SFTP** 管理文件，或控制另一台 **Android 设备**。连接资料保存在本机。需要在两端共用设备列表时，可接入自己的 HTTPS WebDAV 目录。
+在手机或电脑上连接 **RDP 和 VNC 远程桌面**、打开 **SSH 终端**、通过 **SFTP** 管理文件，或控制另一台 **Android 设备**。连接资料保存在本机。需要在两端共用设备列表时，可接入自己的 HTTPS WebDAV 目录。
+
+### 已发布的稳定版
 
 | 平台 | 下载 | 校验 |
 | --- | --- | --- |
-| Android 8.0 及以上 · ARM64 · v1.6.10 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
-| Windows x64 · v1.6.11 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
+| Android 8.0 及以上 · ARM64 · v1.7.0 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk.sha256) |
+| Windows x64 · v1.7.0 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip.sha256) |
 
-**[v1.6.11 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.11)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
+**[v1.7.0 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.0)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
-- **Windows**　打开 SSH 页，点击顶部「排序」，即可像排列 RDP 设备一样拖动主机卡片，或使用置顶、前移、后移按钮。每次调整都会自动保存，搜索时只调整匹配的主机。
-- **Android**　继续使用 v1.6.10，无需更新。可通过 WebDAV 同步 SSH 主机顺序。
+- **双端独立原生 VNC 页**　原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享（Apple ARD / Classic）及 Linux / Windows 的 VNC 服务（支持证书固定 VeNCrypt 与 SSH 隧道），支持 WebDAV 跨端同步配置、排序与按需显式密码同步。
+- **动态分辨率、自适应画质与光标**　会话内可热切换画质或按延迟与帧率自动调档；通用与 Linux 预设默认按窗口请求远端分辨率（`SetDesktopSize`）；远端光标形态随桌面缩放同步显示。
+- **原生 SFTP 融合、剪贴板与断线重连**　隧道会话与卡片一键打开跳板机 **SFTP** 文件管理器（Windows 拖入文件可快速打开管理器）；支持 UTF-8 剪贴板、Android 前台恢复同步与 iPhone 中文粘贴；已出画会话遇网络抖动最多自动重试五次。
+
+[更新记录](CHANGELOG.md) · [已发布版本](https://github.com/Shermanxwz/rdpsync/releases)
 
 ## 第一次连接
 
 | 目标 | 操作 |
 | --- | --- |
 | 登录远程桌面 | 添加 RDP 设备，填写地址、端口和用户名。按需确认剪贴板、磁盘、音频和外设共享选项。 |
+| 连接 VNC 屏幕 | 在 VNC 页添加设备，选择直连或 SSH 隧道。iPhone 可用「粘贴」发送中文。 |
 | 打开终端或传输文件 | 添加 SSH 主机，核对主机密钥指纹，再从该主机打开终端或 SFTP。 |
 | 操作安卓手机 | 添加远程手机，选择 SSH 隧道、ADB 直连或 USB。支持无线调试的设备也可以先配对。 |
 
@@ -29,6 +35,12 @@ Android 客户端采用 [MIT](LICENSE)，Windows 客户端基于 1Remote，采�
 ---
 
 ## 核心功能
+
+### 原生 VNC
+
+打开「VNC → 新建 VNC 设备」，选择 TCP 直连或已有 SSH 主机。经隧道连接时，填写从跳板机访问的目标地址，同机服务通常填 `127.0.0.1`。桌面常用端口为 5900，TrollVNC 如配置为 5901 可一键选择。iPhone 预设提供 Home 和电源键。macOS 填写系统用户名可使用 Apple ARD，留空可使用已启用的传统 VNC 密码。
+
+Android 在磁吸菜单切换直触、触控板、键盘和全屏。Windows 将指针移到会话右边缘可打开工具栏，按住 Ctrl 滚动可缩放。剪贴板同步默认关闭。跨不可信网络时请使用 SSH 隧道或提供证书的 VeNCrypt，首次连接及换证时请独立核对指纹。登录、TLS 证书校验与同步规则见 [VNC 协议说明](docs/VNC_SYNC_PROTOCOL.md)。
 
 ### 远程手机
 
@@ -73,7 +85,7 @@ Android 主控端弹出键盘时保持画面尺寸。点选的远端输入位置
 
 ### 私有 HTTPS WebDAV 跨端同步
 
-RDP、SSH 和远程手机各有独立的配置文件。支持上传、下载和双向合并。如果服务端没有提供强 ETag，写入前重新读取仍无法避免所有并发冲突，请尽量一次只在一端写入。
+RDP、SSH、VNC 和远程手机各有独立的配置文件。VNC 同步从 VNC 页的 WebDAV 菜单发起。支持上传、下载和双向合并。如果服务端没有提供强 ETag，写入前重新读取仍无法避免所有并发冲突，请尽量一次只在一端写入。
 
 | WebDAV 目录文件 | 内容 | 使用方式 |
 | --- | --- | --- |
@@ -81,10 +93,12 @@ RDP、SSH 和远程手机各有独立的配置文件。支持上传、下载和�
 | `rdpsync_devices.json` | 兼容旧版 RDP 数据（含**明文密码**） | 显式开启并弹出上传风险提示 |
 | `rdpsync_ssh_profiles.json` | SSH 主机元数据、分组、标签与排序 | SSH 默认手动同步 |
 | `rdpsync_ssh_devices.json` | SSH 配置 + **明文登录密码** | 显式勾选「含密码」（双端需 v1.5.1+） |
+| `rdpsync_vnc_profiles.json` | VNC 端点、SSH 引用、预设和排序 | VNC 默认同步 |
+| `rdpsync_vnc_devices.json` | VNC 配置与**明文登录密码** | 显式选择含密码同步 |
 | `rdpsync_scrcpy_profiles.json` | 远程手机连接与显示设置 | 默认不含密码 |
 | `rdpsync_scrcpy_devices.json` | 远程手机配置与可用的 SSH 明文密码 | 选择含密码同步时使用 |
 
-> **安全提示**：SSH 私钥、私钥口令以及已信任的 RDP/SSH 指纹**始终仅保存在本机**，绝不上传 WebDAV。HTTPS 保障传输安全，但对你的 WebDAV 服务器或其备份有读权限的人仍可读取其中的文件。
+> **安全提示**：SSH 私钥、私钥口令以及已信任的 RDP、SSH、VNC 指纹**始终仅保存在本机**，绝不上传 WebDAV。HTTPS 保障传输安全，但对你的 WebDAV 服务器或其备份有读权限的人仍可读取其中的文件。
 
 ---
 
@@ -95,6 +109,7 @@ RDP、SSH 和远程手机各有独立的配置文件。支持上传、下载和�
 | **语言与界面** | Kotlin、Jetpack Compose、Material 3（Material You） | C#（.NET 9）、WPF、定制圆角深浅双色主题 |
 | **RDP 协议内核** | FreeRDP 3.32.2 + WinPR + OpenSSL 3.5.9 LTS（JNI/C、NDK） | Windows 系统原生 RDP ActiveX（`AxMsRdpClient09`） |
 | **音视频与外设通道** | MediaCodec H.264/AVC444、AAudio/OpenSLES（`RDPSND`/`AUDIN`）、NDK Camera2（`RDPECAM`）、`RDPDR`、`CLIPRDR`、`RDPEI` | 原生 RDP 重定向（剪贴板、磁盘、PnP USB、音频、麦、摄像头、打印机、智能卡、端口） |
+| **VNC** | Kotlin RFB、Android 位图解码与桌面手势 | .NET RFB、WPF 原生标签与 BGRA 背缓冲区 |
 | **SSH 与 SFTP** | JSch 2.28.9 + 自研 ANSI/VT 终端模拟器与读写 SFTP 管理器 | SSH.NET + WebView2 内嵌本地 `xterm.js` |
 | **本机持久化与加密** | Room（SQLite）+ Android Keystore AES-GCM 凭据加密 | 本地 SQLite（Dapper）+ Windows DPAPI 当前用户凭据保护 |
 | **跨端同步** | OkHttp HTTPS WebDAV 客户端（`rdpsync_*` JSON 线协议） | .NET HttpClient HTTPS WebDAV 协调器（`rdpsync_*` JSON 线协议） |

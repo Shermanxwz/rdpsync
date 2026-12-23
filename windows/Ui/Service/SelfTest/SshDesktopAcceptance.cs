@@ -11,6 +11,7 @@ using System.Windows.Controls;
 using _1RM.View.Ssh;
 using _1RM.Service.Ssh;
 using _1RM.Service.Sync;
+using _1RM.Service.Vnc;
 using _1RM.View.Host.ProtocolHosts;
 using Newtonsoft.Json.Linq;
 
@@ -111,10 +112,21 @@ internal static class SshDesktopAcceptance
                     item.Name == "roundtrip.txt" && item.Bytes == 5 && !item.Link && !item.Directory))
                 throw new InvalidDataException();
 
+            var desktop = new VncProfile { Name = "Screen", Host = host, ConnectionMode = "ssh_tunnel", SshProfileId = row.Id };
+            if (VncTransport.LinkedHost(desktop, [row]) != row) throw new InvalidDataException();
+            using var files = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            try
+            {
+                var view = new ContentControl();
+                if (!await SshSftpExplorer.AttachAsync(terminal, view, client, files.Token) || requests != 3 ||
+                    view.Content is not DockPanel panel || panel.Children.OfType<ListView>().Single().Items.Count != 1)
+                    throw new InvalidDataException("The VNC file browser did not list the verified SFTP directory.");
+            }
+            finally { files.Cancel(); }
             store.Forget();
             return new JObject { ["step"] = "08-windows-ssh-loopback", ["ok"] = true,
                 ["acknowledgedFrames"] = acknowledged, ["terminalResized"] = true,
-                ["verifiedSftpEntry"] = true, ["usedSavedLogin"] = true, ["singleClickTrust"] = true };
+                ["verifiedSftpEntry"] = true, ["vncSftpExplorer"] = true, ["usedSavedLogin"] = true, ["singleClickTrust"] = true };
         }
         finally { root.Delete(recursive: true); }
     }

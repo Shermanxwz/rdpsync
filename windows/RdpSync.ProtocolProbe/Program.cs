@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Text;
 using _1RM.Service.Ssh;
+using _1RM.Service.Vnc;
 using _1RM.Service.Sync;
 using Renci.SshNet;
 
@@ -49,6 +50,22 @@ try
     try { await dav.UploadAsync(before, before.Profiles, token); throw new InvalidDataException(); }
     catch (WebDavSyncException e) when (e.StatusCode == 412) { }
 
+    stage = "vnc-interop";
+    var vnc = new VncProfileDav(url, user, password);
+    var screen = await vnc.DownloadAsync(token);
+    var display = screen.Profiles.Single();
+    Require(display is { Name: "Android 屏幕", TargetOs: "macos", ClipboardSync: true, InputMode: "trackpad" }
+        && display.SshProfileId == row.Id && display.Tags.SequenceEqual(new[] { "🍎", "两" }));
+    var screenDevices = await vnc.DownloadDevicesAsync(token);
+    var screenSecret = screenDevices.Passwords[display.Id];
+    Require(screenSecret.Length > 36 && screenSecret != password && screenSecret.EndsWith("  ", StringComparison.Ordinal));
+    static byte[] Digest(string s) => System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(s));
+    Require(Digest(VncProfileCodec.Encode(screen.Profiles)).SequenceEqual(screen.BodyHash!));
+    Require(Digest(new VncDeviceDocument(screenDevices.Profiles, screenDevices.Passwords).Encode()).SequenceEqual(screenDevices.BodyHash!));
+    var updatedDisplay = display with { Name = "Windows 屏幕", SortOrder = 12 };
+    await vnc.UploadAsync(screen, [updatedDisplay], token);
+    await vnc.UploadDevicesAsync(screenDevices, new VncDeviceDocument([updatedDisplay],
+        new Dictionary<string, string> { [display.Id] = screenSecret + " 新 " }), token);
     stage = "read-android-password";
     var devices = await dav.DownloadDevicesAsync(token);
     var login = devices.Profiles.Single();

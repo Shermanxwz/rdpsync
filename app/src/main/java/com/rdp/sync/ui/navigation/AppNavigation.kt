@@ -27,6 +27,8 @@ import com.rdp.sync.ui.scrcpy.ScrcpyDetailRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyEditRoute
 import com.rdp.sync.ui.scrcpy.ScrcpyListRoute
 import com.rdp.sync.ui.scrcpy.ScrcpySessionRoute
+import com.rdp.sync.ui.vnc.*
+import com.rdp.sync.security.WebDavSettings
 import com.rdp.sync.viewmodel.DeviceViewModel
 
 // An outgoing toolbar can still receive taps during the exit animation. Only the
@@ -59,8 +61,45 @@ fun AppNavigation() {
                 onMoveDevice = { deviceId, delta -> viewModel.moveDevice(deviceId, delta) },
                 onPinDeviceTop = { deviceId -> viewModel.pinDeviceToTop(deviceId) },
                 onSshHosts = { navController.navigate("ssh_profiles") { launchSingleTop = true } },
+                onVncHosts = { navController.navigate("vnc_list") { launchSingleTop = true } },
                 onScrcpyHosts = { navController.navigate("scrcpy_list") { launchSingleTop = true } }
             )
+        }
+
+        composable("vnc_list") { entry ->
+            var showSettings by remember { mutableStateOf(false) }
+            VncListScreen(
+                settings = WebDavSettings(uiState.webDavUrl, uiState.webDavUsername, uiState.webDavPassword, uiState.webDavCredentialUnavailable),
+                onSettings = { showSettings = true },
+                onBack = { navController.popFrom(entry) },
+                navigate = { route -> navController.navigate(route) { launchSingleTop = true } },
+            )
+            if (showSettings) WebDavSettingsDialog(
+                uiState.webDavUrl, uiState.webDavUsername, uiState.webDavPassword,
+                uiState.webDavCredentialUnavailable, uiState.error ?: uiState.message, uiState.error != null,
+                onDismiss = { showSettings = false; viewModel.clearTransientMessages() },
+                onSave = { url, username, password ->
+                    viewModel.saveWebDavSettings(url, username, password)
+                    showSettings = false
+                },
+                onTest = { url, username, password -> viewModel.testWebDavSettings(url, username, password) },
+                isTesting = uiState.isSyncing, completionId = uiState.webDavTestCompletion,
+            )
+        }
+        composable("vnc_edit") { entry ->
+            VncEditScreen(null) { navController.popFrom(entry) }
+        }
+        composable("vnc_edit/{profileId}") { entry ->
+            VncEditScreen(entry.arguments?.getString("profileId")) { navController.popFrom(entry) }
+        }
+        composable("vnc_detail/{profileId}") { entry ->
+            val id = entry.arguments?.getString("profileId").orEmpty()
+            VncDetailScreen(id, onBack = { navController.popFrom(entry) },
+                onEdit = { navController.navigate("vnc_edit/$id") { launchSingleTop = true } },
+                onConnect = { navController.navigate("vnc_session/$id") { launchSingleTop = true } })
+        }
+        composable("vnc_session/{profileId}") { entry ->
+            VncSessionScreen(entry.arguments?.getString("profileId").orEmpty()) { navController.popFrom(entry) }
         }
 
         composable("scrcpy_list") { backStackEntry ->

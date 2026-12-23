@@ -19,8 +19,8 @@ android {
         applicationId = "com.rdp.sync"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.6.10"
+        versionCode = 41
+        versionName = "1.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -136,7 +136,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     // In-process localhost SSH fixture for JVM tests only; never included in the APK.
-    testImplementation("org.apache.sshd:sshd-sftp:2.20.1")
+    testImplementation(project(":vnc-loopback"))
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

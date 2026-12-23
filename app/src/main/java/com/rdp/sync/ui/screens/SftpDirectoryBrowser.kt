@@ -70,19 +70,22 @@ internal fun SecureSftpDirectoryDialog(
     val context = LocalContext.current
     val owner = remember(context) { context.findSshLifecycleOwner() }
     val latestClose by rememberUpdatedState(onClose)
-    if (owner == null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+    // The system document picker stops the activity. Keep its registered result callback alive.
+    var choosingDocument by remember(host.id) { mutableStateOf(false) }
+    if (owner == null || (!choosingDocument && !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
         LaunchedEffect(host) { latestClose() }
         return
     }
     DisposableEffect(host, owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) latestClose()
+            if (event == Lifecycle.Event.ON_STOP && !choosingDocument) latestClose()
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     SshSessionDialog(onClose = onClose, forceDarkCanvas = false) {
-        SftpDirectoryBrowser(host, actions, initialPath, onPinRequired, onCredentialRequired, onClose)
+        SftpDirectoryBrowser(host, actions, initialPath, onPinRequired, onCredentialRequired, onClose,
+            onPickerState = { choosingDocument = it })
     }
 }
 
@@ -94,6 +97,7 @@ internal fun SftpDirectoryBrowser(
     onPinRequired: (HostPinPrompt, SftpPath) -> Unit,
     onCredentialRequired: () -> Unit,
     onClose: () -> Unit,
+    onPickerState: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -147,7 +151,18 @@ internal fun SftpDirectoryBrowser(
         }
     }
 
+    fun chooseDocument(launch: () -> Unit) {
+        onPickerState(true)
+        try { launch() }
+        catch (_: android.content.ActivityNotFoundException) {
+            onPickerState(false)
+            pendingDownloadName = null
+            errorRes = R.string.sftp_action_failed
+        }
+    }
+
     val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
+        onPickerState(false)
         val fileName = pendingDownloadName ?: return@rememberLauncherForActivityResult
         pendingDownloadName = null
         val path = listing?.path ?: return@rememberLauncherForActivityResult
@@ -162,6 +177,7 @@ internal fun SftpDirectoryBrowser(
     }
 
     val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        onPickerState(false)
         val path = listing?.path ?: return@rememberLauncherForActivityResult
         val up = actions.upload ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
@@ -316,7 +332,7 @@ internal fun SftpDirectoryBrowser(
                             label = stringResource(R.string.sftp_upload),
                             enabled = !busy,
                             highlighted = true,
-                            onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                            onClick = { chooseDocument { uploadLauncher.launch(arrayOf("*/*")) } },
                         )
                     }
                     if (actions.createFolder != null) {
@@ -458,7 +474,7 @@ internal fun SftpDirectoryBrowser(
                                                     onClick = {
                                                         itemMenu = false
                                                         pendingDownloadName = entry.name
-                                                        downloadLauncher.launch(entry.name)
+                                                        chooseDocument { downloadLauncher.launch(entry.name) }
                                                     },
                                                 )
                                             }

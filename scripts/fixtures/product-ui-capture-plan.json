@@ -147,6 +147,50 @@
         "ssh-terminal-selection",
         "webdav"
       ]
+    },
+    "homeEnglishLight": {
+      "locale": "en",
+      "dark": false,
+      "font_scale": 1.3,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "empty",
+        "loading",
+        "profiles"
+      ]
+    },
+    "homeEnglishDark": {
+      "locale": "en",
+      "dark": true,
+      "font_scale": 1.3,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "empty",
+        "loading",
+        "profiles"
+      ]
+    },
+    "homeChineseLight": {
+      "locale": "zh",
+      "dark": false,
+      "font_scale": 1.3,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "empty",
+        "loading",
+        "profiles"
+      ]
+    },
+    "homeChineseDark": {
+      "locale": "zh",
+      "dark": true,
+      "font_scale": 1.3,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "empty",
+        "loading",
+        "profiles"
+      ]
     }
   }
 }

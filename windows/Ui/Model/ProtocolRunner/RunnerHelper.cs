@@ -23,6 +23,7 @@ namespace _1RM.Model.ProtocolRunner
         /// </summary>
         public static Runner GetRunner(ProtocolConfigurationService protocolConfigurationService, ProtocolBase server, string protocolName, string? assignRunnerName = null)
         {
+            if (server is VNC) return new InternalDefaultRunner(protocolName);
             if (protocolConfigurationService.ProtocolConfigs.TryGetValue(protocolName, out var p) == false)
             {
                 return new InternalDefaultRunner(protocolName);
@@ -177,9 +178,8 @@ namespace _1RM.Model.ProtocolRunner
                         var size = tab?.GetTabContentSize(ColorPalette.ColorIsTransparent(protocol.ColorHex) == true);
                         return AxMsRdpClient09Host.Create(rdp, (int)(size?.Width ?? 0), (int)(size?.Height ?? 0));
                     }
-                case VNC:
-                    MessageBoxHelper.ErrorAlert("未检测到本地 VNC 客户端，请在编辑该设备时填写 VNC 客户端路径（或安装 TightVNC / RealVNC / TigerVNC）。");
-                    return null;
+                case VNC vnc:
+                    return _1RM.View.Vnc.VncSessionLauncher.CreateLegacyHost(vnc);
                 case Telnet telnet:
                     return new StreamTerminalTabHost(telnet);
                 case Serial serial:

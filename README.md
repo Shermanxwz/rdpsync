@@ -2,23 +2,29 @@
 
 # RdpSync for Android and Windows
 
-Connect to **RDP desktops**, open **SSH terminals**, transfer files over **SFTP** or control another **Android device** from your phone or PC. Profiles live on the device. To share your list between clients, connect them to your own HTTPS WebDAV folder.
+Connect to **RDP and VNC desktops**, open **SSH terminals**, transfer files over **SFTP** or control another **Android device** from your phone or PC. Profiles live on the device. To share your list between clients, connect them to your own HTTPS WebDAV folder.
+
+### Published builds
 
 | Platform | Download | Verify |
 | --- | --- | --- |
-| Android 8.0 or later · ARM64 · v1.6.10 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
-| Windows x64 · v1.6.11 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
+| Android 8.0 or later · ARM64 · v1.7.0 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-android-release.apk.sha256) |
+| Windows x64 · v1.7.0 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.0/RdpSync-v1.7.0-win-x64-portable.zip.sha256) |
 
-**[What changed in v1.6.11](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.11)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
+**[What changed in v1.7.0](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.0)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
-- **Windows**　Select the SSH tab and choose Sort. Drag host cards or use the same move-to-top, previous and next buttons as on the RDP tab. Each move is saved automatically. During a search, only matching hosts change places.
-- **Android**　Keep using v1.6.10. You can sync SSH host order via WebDAV.
+- **Native VNC tab (Android & Windows)**　Connect natively to TrollVNC on iPhone, Mac Screen Sharing (Apple ARD / Classic), and VNC servers on Linux and Windows (including certificate-pinned VeNCrypt and SSH tunneling), with WebDAV sync for profiles, ordering and opt-in passwords.
+- **Dynamic display, quality & cursor**　Switch quality live or use RTT/FPS automatic quality; generic and Linux profiles request matching remote resolution (`SetDesktopSize`) by default; remote cursor shapes scale with the desktop.
+- **SFTP, clipboard & recovery**　Open **SFTP** directly from tunneled VNC cards and sessions (drag files onto a Windows VNC tab to open the file manager); UTF-8 clipboard with Android foreground resume sync and iPhone paste; up to five automatic retries after transient network drops.
+
+[Changelog](CHANGELOG.md) · [Published releases](https://github.com/Shermanxwz/rdpsync/releases)
 
 ## First connection
 
 | Goal | Start here |
 | --- | --- |
 | Open a remote desktop | Add an RDP device with its address, port and username. Review clipboard, drive, audio and peripheral sharing before connecting. |
+| Open a VNC display | Add a VNC device and select TCP or an SSH tunnel. On iPhone, use Paste for Unicode text. |
 | Use a terminal or transfer files | Add an SSH host, verify its host key fingerprint, then open a terminal or SFTP from that host. |
 | Control an Android device | Add a remote phone via an SSH tunnel, direct ADB or USB. Devices that support wireless debugging can also be paired first. |
 
@@ -29,6 +35,12 @@ The Android client uses the [MIT license](LICENSE). The Windows client derives f
 ---
 
 ## Core Features
+
+### Native VNC
+
+Open **VNC → Add**. Choose TCP or a saved SSH host. With a tunnel, enter the address as seen by that host, often `127.0.0.1`. Use port 5900 for a typical desktop or select 5901 for a TrollVNC server configured on that port. Choose iPhone for Home and power shortcuts. For macOS, enter a system username for Apple ARD or leave it blank for a configured VNC password.
+
+Use the Android edge menu for touch, trackpad, zoom, keyboard and fullscreen controls. On Windows, move the pointer to the right edge of the native tab for controls. Hold Ctrl while scrolling to zoom. Clipboard sharing starts off. Use SSH or certificate-bearing VeNCrypt on untrusted networks. Verify a new or changed certificate fingerprint independently. The [VNC guide](docs/VNC_SYNC_PROTOCOL.md) covers login, certificate verification and sync.
 
 ### Remote phones
 
@@ -73,7 +85,7 @@ On Android, opening the local keyboard keeps the video at its current size. The 
 
 ### Cross-Device Private WebDAV Sync
 
-RDP, SSH and remote phones use separate files. You can upload, download or merge changes. If the server lacks strong ETags, reading the file again before upload cannot prevent every conflict. Use one writer at a time.
+RDP, SSH, VNC and remote phones use separate files. Start VNC sync from the VNC tab. You can upload, download or merge changes. If the server lacks strong ETags, reading the file again before upload cannot prevent every conflict. Use one writer at a time.
 
 | File in WebDAV Collection | Contents | Sync Mode |
 | --- | --- | --- |
@@ -81,6 +93,8 @@ RDP, SSH and remote phones use separate files. You can upload, download or merge
 | `rdpsync_devices.json` | Legacy RDP profiles with **plaintext passwords** | Explicit opt-in with upload warning |
 | `rdpsync_ssh_profiles.json` | SSH host metadata, groups, tags & order | Default SSH manual sync |
 | `rdpsync_ssh_devices.json` | SSH profiles + **plaintext login passwords** | Explicit opt-in (requires v1.5.1+ on both sides) |
+| `rdpsync_vnc_profiles.json` | VNC endpoints, SSH references, presets and order | Default VNC sync |
+| `rdpsync_vnc_devices.json` | VNC profiles and **plaintext login passwords** | Explicit opt-in |
 | `rdpsync_scrcpy_profiles.json` | Remote phone connections and display settings | Default metadata sync |
 | `rdpsync_scrcpy_devices.json` | Remote phone profiles and available plaintext SSH passwords | Opt-in password sync |
 
@@ -95,6 +109,7 @@ RDP, SSH and remote phones use separate files. You can upload, download or merge
 | **Language & UI** | Kotlin, Jetpack Compose, Material 3 (Material You) | C# (.NET 9), WPF, custom rounded dark/light theme |
 | **RDP Engine** | FreeRDP 3.32.2 + WinPR + OpenSSL 3.5.9 LTS (JNI/C, NDK) | Windows System RDP ActiveX (`AxMsRdpClient09`) |
 | **Audio / Video / Peripherals** | MediaCodec H.264/AVC444, AAudio/OpenSLES (`RDPSND`/`AUDIN`), NDK Camera2 (`RDPECAM`), `RDPDR`, `CLIPRDR`, `RDPEI` | Native RDP redirection (Clipboard, Drives, PnP USB, Audio, Mic, Camera, Printer, SmartCard, Ports) |
+| **VNC** | Kotlin RFB, Android bitmap decoding, shared desktop gestures | .NET RFB and WPF native tabs with a BGRA back buffer |
 | **SSH & SFTP** | JSch 2.28.9 + custom ANSI/VT terminal emulator & SFTP manager | SSH.NET + locally bundled `xterm.js` in WebView2 |
 | **Local Persistence** | Room (SQLite) + Android Keystore AES-GCM credential cipher | Local SQLite (Dapper) + Windows DPAPI credential protection |
 | **Cross-Device Sync** | OkHttp HTTPS WebDAV client (`rdpsync_*` JSON wire protocol) | .NET HttpClient HTTPS WebDAV coordinator (`rdpsync_*` JSON wire protocol) |

@@ -114,16 +114,22 @@ jobs:
       - name: Remove temporary signing material
         if: always() && github.ref == 'refs/heads/main'
         run: rm -f -- "$RUNNER_TEMP/keystore/rdpsync-release.p12"
-      - name: Require a fresh successful Android to Windows to Android round trip
+      - name: Require the VNC suites and both Android to Windows to Android round trips
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           folder = pathlib.Path("app/build/test-results/testDebugUnitTest")
-          report, = folder.glob("TEST-*.CrossClientLoopbackTest.xml")
-          cases = ET.parse(report).findall(".//testcase[@name='androidWindowsAndroid']")
-          if len(cases) != 1 or any(len(case) for case in cases):
-              raise SystemExit("Cross-client acceptance failed, was skipped or did not run")
-          print("Both transports completed SSH and SFTP. Verified metadata, SSH password round trips and stale writes.")
+          for suite, minimum in [("CrossClientLoopbackTest", 2), ("VncProtocolLoopbackTest", 22), ("VncSyncTest", 5)]:
+              report, = folder.glob(f"TEST-*.{suite}.xml")
+              cases = ET.parse(report).findall(".//testcase")
+              if len(cases) < minimum or any(len(case) for case in cases):
+                  raise SystemExit(f"{suite} failed, was skipped or did not run in full")
+              if suite == "CrossClientLoopbackTest":
+                  for required in ("androidWindowsAndroid", "androidWindowsAndroidWithoutPasswordFileETags"):
+                      if sum(case.get("name") == required for case in cases) != 1:
+                          raise SystemExit(f"{required} did not run exactly once")
+              print(f"{suite} passed all {len(cases)} cases")
+          print("Both transports completed SSH and SFTP. Verified RDP, SSH and VNC metadata, opt-in password round trips and stale writes.")
           PY
       - name: Verify both APKs, packaged launcher icons, JNI, signatures and 16 KiB alignment
         shell: bash
@@ -134,21 +140,36 @@ jobs:
           cat build/apk-verification.txt
           grep -q '^APK verification passed' build/apk-verification.txt
           package_line="$(grep '^package: ' build/apk-verification.txt)"
-          [[ "$package_line" == *"versionCode='40'"* && "$package_line" == *"versionName='1.6.10'"* ]]
+          [[ "$package_line" == *"versionCode='41'"* && "$package_line" == *"versionName='1.7.0'"* ]]
+      - name: Stage the development-signed APK for pull request device testing
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk RdpSync-v1.7.0-android-development.apk
+          sha256sum RdpSync-v1.7.0-android-development.apk > RdpSync-v1.7.0-android-development.apk.sha256
+      - name: Upload the development-signed ARM64 test build
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rdpsync-development-arm64-${{ github.event.pull_request.head.sha }}
+          path: |
+            RdpSync-v1.7.0-android-development.apk
+            RdpSync-v1.7.0-android-development.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
       - name: Stage the verified official APK
         if: github.ref == 'refs/heads/main'
         run: |
           test "$RDPSYNC_REQUIRE_OFFICIAL_SIGNER" = 1
-          cp app/build/outputs/apk/release/app-release.apk RdpSync-v1.6.10-android-release.apk
-          sha256sum RdpSync-v1.6.10-android-release.apk > RdpSync-v1.6.10-android-release.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk RdpSync-v1.7.0-android-release.apk
+          sha256sum RdpSync-v1.7.0-android-release.apk > RdpSync-v1.7.0-android-release.apk.sha256
       - name: Upload officially signed release APK and evidence
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rdpsync-release-arm64-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            RdpSync-v1.6.10-android-release.apk
-            RdpSync-v1.6.10-android-release.apk.sha256
+            RdpSync-v1.7.0-android-release.apk
+            RdpSync-v1.7.0-android-release.apk.sha256
             build/apk-verification.txt
             build/freerdp-android/rdpsync-native-provenance-arm64-v8a.json
           if-no-files-found: error

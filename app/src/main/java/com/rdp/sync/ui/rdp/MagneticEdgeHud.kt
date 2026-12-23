@@ -147,7 +147,12 @@ internal fun MagneticEdgeHud(
     onExit: () -> Unit,
     onSharedDrive: () -> Unit = {},
     onRotateScreen: () -> Unit = {},
-    onToggleFullscreen: (() -> Unit)? = null
+    onToggleFullscreen: (() -> Unit)? = null,
+    protocolLabel: String? = null,
+    quickKeys: List<Pair<String, () -> Unit>>? = null,
+    showSharedDrive: Boolean = true,
+    onFiles: (() -> Unit)? = null,
+    metrics: String? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -330,7 +335,7 @@ internal fun MagneticEdgeHud(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (peerIsUnix) {
+                                    text = protocolLabel ?: if (peerIsUnix) {
                                         context.getString(R.string.hud_os_ubuntu_linux)
                                     } else {
                                         context.getString(R.string.hud_os_windows_rdp)
@@ -355,6 +360,9 @@ internal fun MagneticEdgeHud(
                                 Text(context.getString(R.string.disconnect), style = MaterialTheme.typography.labelSmall)
                             }
                         }
+
+                        if (metrics != null) Text(metrics, color = Color(0xFFB8D9F7),
+                            style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth())
 
                         // Tier 2: Symmetrical Bento Grid (1 full-width primary + 2x2 equal-height balanced tiles)
                         HudBentoTile(
@@ -414,13 +422,19 @@ internal fun MagneticEdgeHud(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            HudKeyChip("Win", enabled = connected) { expanded = false; input.enqueueKeyStroke(0xE05B) }
-                            HudKeyChip("Esc", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x01) }
-                            HudKeyChip("Tab", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x0F) }
-                            HudKeyChip("Ctrl+C", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2E) }
-                            HudKeyChip("Ctrl+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2F) }
-                            HudKeyChip("Ctrl+Shift+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2A, 0x2F) }
-                            HudKeyChip("Ctrl+Alt+Del", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x38, 0xE053) }
+                            if (quickKeys != null) {
+                                quickKeys.forEach { (label, action) ->
+                                    HudKeyChip(label, enabled = connected) { expanded = false; action() }
+                                }
+                            } else {
+                                HudKeyChip("Win", enabled = connected) { expanded = false; input.enqueueKeyStroke(0xE05B) }
+                                HudKeyChip("Esc", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x01) }
+                                HudKeyChip("Tab", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x0F) }
+                                HudKeyChip("Ctrl+C", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2E) }
+                                HudKeyChip("Ctrl+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2F) }
+                                HudKeyChip("Ctrl+Shift+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2A, 0x2F) }
+                                HudKeyChip("Ctrl+Alt+Del", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x38, 0xE053) }
+                            }
                         }
 
                         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
@@ -442,7 +456,10 @@ internal fun MagneticEdgeHud(
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
                             expanded = false; onSettings()
                         }
-                        HudActionRow(Icons.Default.FolderShared, context.getString(R.string.drive_status_title), true) {
+                        if (onFiles != null) HudActionRow(Icons.Default.Folder, context.getString(R.string.vnc_files), true) {
+                            expanded = false; onFiles()
+                        }
+                        if (showSharedDrive) HudActionRow(Icons.Default.FolderShared, context.getString(R.string.drive_status_title), true) {
                             expanded = false; onSharedDrive()
                         }
                     }

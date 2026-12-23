@@ -103,13 +103,26 @@ internal static class SshSessionWindows
     }
 
     internal static void Open(Window parent, SshProfileWire row, SshDeviceCredentials? credentials,
-        bool listing, SSH? legacy = null, bool selectLogin = false)
+        bool listing, SSH? legacy = null, bool selectLogin = false,
+        string? tabToken = null, string? afterConnectionId = null)
     {
         parent.Dispatcher.VerifyAccess();
         try
         {
             var endpoint = SshEndpoint.Parse(row.Host, row.Port);
             var title = row.Username + " @ " + endpoint.Label;
+            VerifiedNativeSsh Native(Window owner) => new(new SshTrustCoordinator(new SshLocalHostPins()), owner, row,
+                (pin, ct) => owner.Dispatcher.InvokeAsync(() =>
+                    ResolveLogin(owner, title, pin, credentials, legacy, row, ct, selectLogin), DispatcherPriority.Normal, ct).Task);
+            if (listing && tabToken != null)
+            {
+                var host = new NativeSftpTabHost(row, Native);
+                var token = IoC.Get<SessionControlService>().OpenCustomHostInTab(host,
+                    host.ProtocolServer.DisplayName, tabToken, afterConnectionId);
+                if (token.Length == 0) host.Dispose();
+                else LocalityConnectRecorder.RecordProfile("SFTP", row.Id);
+                return;
+            }
             var window = new Window
             {
                 Title = (listing ? "SFTP   ·   " : "SSH   ·   ") + title,
@@ -119,9 +132,7 @@ internal static class SshSessionWindows
             SessionWindowSizes.AttachStandalone(window, listing ? "SFTP" : "SSH", legacy?.Id ?? row.Id);
             window.SetResourceReference(Control.BackgroundProperty, "RsBackgroundBrush");
             window.SetResourceReference(Control.ForegroundProperty, "RsTextPrimaryBrush");
-            var native = new VerifiedNativeSsh(new SshTrustCoordinator(new SshLocalHostPins()), window, row,
-                (pin, ct) => window.Dispatcher.InvokeAsync(() =>
-                    ResolveLogin(window, title, pin, credentials, legacy, row, ct, selectLogin), DispatcherPriority.Normal, ct).Task);
+            var native = Native(window);
             if (listing) SshSftpExplorer.Show(window, native);
             else ShowTerminal(window, parent, row, credentials, legacy, native);
             if (legacy is null) LocalityConnectRecorder.RecordProfile(listing ? "SFTP" : "SSH", row.Id);

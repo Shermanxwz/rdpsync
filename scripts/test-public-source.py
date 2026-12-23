@@ -17,6 +17,9 @@ private = checker["PRIVATE_FILE"]
 class PublicSourceTests(unittest.TestCase):
     def test_private_files(self):
         for path in (b".env", b"dir/.env.local", b"x/rdpsync_ssh_profiles.json", b"x/rdpsync_ssh_devices.json", b"x/rdpsync_scrcpy_profiles.json", b"x/rdpsync_scrcpy_devices.json",
+                     b"x/rdpsync_vnc_profiles.json", b"x/rdpsync_vnc_devices.json",
+                     b"local/vnc-catalog.bin", b"vnc-catalog.bin.new", b"vnc-certificates.xml",
+                     b"x/vnc-pins/record.sha256", b"RDPSYNC_VNC_DEVICES.JSON",
                      b"folder/store.JKS", b"tmp/example.rdp", b"conf/id_ed25519",
                      b"profiles.db-wal", b"server.sqlite-shm", b"hosts.rdg",
                      b"servers.sqlite3-journal", b"main.db-journal"):

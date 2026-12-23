@@ -27,4 +27,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "RdpSync"
-include(":app")
+include(":app", ":vnc-loopback")

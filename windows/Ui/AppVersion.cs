@@ -5,7 +5,7 @@ namespace _1RM
 {
     public static class AppVersion
     {
-        public const string BuildDate = "2026-12-18";
+        public const string BuildDate = "2026-12-23";
         public const string PreRelease = "";
 
         // About, diagnostics and update comparisons must use the version shipped in the executable.
