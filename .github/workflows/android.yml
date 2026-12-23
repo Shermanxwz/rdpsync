@@ -114,15 +114,21 @@ jobs:
       - name: Remove temporary signing material
         if: always() && github.ref == 'refs/heads/main'
         run: rm -f -- "$RUNNER_TEMP/keystore/rdpsync-release.p12"
-      - name: Require a fresh successful Android to Windows to Android round trip
+      - name: Require the VNC suites and both Android to Windows to Android round trips
         run: |
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           folder = pathlib.Path("app/build/test-results/testDebugUnitTest")
-          report, = folder.glob("TEST-*.CrossClientLoopbackTest.xml")
-          cases = ET.parse(report).findall(".//testcase[@name='androidWindowsAndroid']")
-          if len(cases) != 1 or any(len(case) for case in cases):
-              raise SystemExit("Cross-client acceptance failed, was skipped or did not run")
+          for suite, minimum in [("CrossClientLoopbackTest", 2), ("VncProtocolLoopbackTest", 6), ("VncSyncTest", 3)]:
+              report, = folder.glob(f"TEST-*.{suite}.xml")
+              cases = ET.parse(report).findall(".//testcase")
+              if len(cases) < minimum or any(len(case) for case in cases):
+                  raise SystemExit(f"{suite} failed, was skipped or did not run in full")
+              if suite == "CrossClientLoopbackTest":
+                  for required in ("androidWindowsAndroid", "androidWindowsAndroidWithoutPasswordFileETags"):
+                      if sum(case.get("name") == required for case in cases) != 1:
+                          raise SystemExit(f"{required} did not run exactly once")
+              print(f"{suite} passed all {len(cases)} cases")
           print("Both transports completed SSH and SFTP. Verified RDP, SSH and VNC metadata, opt-in password round trips and stale writes.")
           PY
       - name: Verify both APKs, packaged launcher icons, JNI, signatures and 16 KiB alignment
