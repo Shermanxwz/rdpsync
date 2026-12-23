@@ -94,7 +94,9 @@ internal fun VncEditScreen(profileId: String?, onBack: () -> Unit) {
         val original = expected ?: return
         if (busy) return
         val row = draft.copy(name = draft.name.trim(), host = draft.host.trim().removeSurrounding("[", "]"),
-            port = port.toIntOrNull() ?: 0, tags = tags.split(',', '，').map { it.trim() }.filter(String::isNotEmpty))
+            port = port.toIntOrNull() ?: 0,
+            tags = if (tags == draft.tags.joinToString(", ")) draft.tags
+                else tags.split(',', '，').map { it.trim() }.filter(String::isNotEmpty))
         val secret = if (forget) "" else password.ifEmpty { null }
         if (runCatching { row.validate() }.isFailure || password.toByteArray().size > 4096) {
             error = R.string.vnc_invalid
