@@ -152,6 +152,7 @@ def verify_xml(out, layout):
     reports = list(base.rglob('TEST*.xml')); assert reports
     found = set()
     navigation = set()
+    vnc_profiles = []
     ssh_found = set()
     device_ssh = []
     phone_checks = []
@@ -166,6 +167,8 @@ def verify_xml(out, layout):
             if case.get('classname') == 'com.rdp.sync.AppNavigationTest':
                 assert name not in navigation
                 navigation.add(name)
+            elif case.get('classname') == 'com.rdp.sync.VncProfilesUiTest':
+                vnc_profiles.append(name)
             elif case.get('classname') == 'com.rdp.sync.RemotePhonePlaybackTest':
                 phone_checks.append(name)
             elif case.get('classname') == 'com.rdp.sync.SshDeviceLoopbackTest':
@@ -176,7 +179,8 @@ def verify_xml(out, layout):
                 assert case.get('classname') == CLASS
                 assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
-    assert navigation == {'vncCatalogNavigationAndNativeTightImages', 'vncCardOrderSearchAndEdit',
+    assert vnc_profiles == ['vncCardOrderSearchAndEdit'], vnc_profiles
+    assert navigation == {'vncCatalogNavigationAndNativeTightImages',
                           'repeatedSshBackKeepsHomeUsable',
                           'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
                           'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
@@ -193,7 +197,7 @@ def verify_xml(out, layout):
     (out / 'verified-ssh-ui-smoke.json').write_text(json.dumps({'methods': sorted(ssh_found), 'layout': layout}, indent=2))
     (out / 'verified-ui-tests.json').write_text(json.dumps({
         'tests': len(found), 'failures': 0, 'errors': 0, 'skipped': 0,
-        'class': CLASS, 'methods': sorted(found), 'navigation': sorted(navigation),
+        'class': CLASS, 'methods': sorted(found), 'navigation': sorted(navigation.union(vnc_profiles)),
         'layout': layout, 'after_only': True}, indent=2))
 
 
