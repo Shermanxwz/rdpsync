@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.network.ssh
 
+import com.rdp.sync.vnc.*
 import com.rdp.sync.data.Device
 import com.rdp.sync.manager.SyncManager
 import com.rdp.sync.network.SyncFile
@@ -83,6 +84,14 @@ class CrossClientLoopbackTest {
             val original = SshProfileWire(UUID.randomUUID().toString(), "Android 终端", "shell.invalid", 2222,
                 "fixture", "lab", listOf("one", "两"), "terminal", "teal", 1)
             dav.save(listOf(original), dav.load())
+            val vnc = VncProfileDav(url, "fixture", secret)
+            val screen = VncProfile(name = "Android 屏幕", host = "desktop.invalid", connectionMode = "ssh_tunnel",
+                sshProfileId = original.id, username = "fixture", tags = listOf("🍎", "两"), targetOs = "macos",
+                inputMode = "trackpad", scaleMode = "original", qualityPreset = "high", clipboardSync = true)
+            val screenSecret = " 临时 🔑 \n" + UUID.randomUUID() + "  "
+            vnc.save(listOf(screen), vnc.load())
+            vnc.saveDevices(VncDeviceDocument(listOf(screen), mapOf(screen.id to screenSecret)), vnc.loadDevices())
+            val staleScreen = vnc.loadDevices()
             val stale = dav.load()
             val pins = object : SshHostPins {
                 override fun read(endpoint: SshEndpoint) = pin
@@ -133,6 +142,15 @@ class CrossClientLoopbackTest {
             }
             assertTrue(staleRdp.exceptionOrNull() is SyncFailure)
             assertEquals(1, fixture.staleRdpWrites)
+            val screenAfter = screen.copy(name = "Windows 屏幕", sortOrder = 12)
+            assertEquals(screenAfter, vnc.load().profiles.single())
+            val vncDevices = vnc.loadDevices()
+            assertEquals(screenAfter, vncDevices.profiles.single())
+            check(vncDevices.passwords[screen.id] == screenSecret + " 新 ")
+            assertThrows(VncDavConflict::class.java) {
+                vnc.saveDevices(VncDeviceDocument(staleScreen.profiles, staleScreen.passwords), staleScreen)
+            }
+            assertEquals(2, fixture.vncWrites.values.count { it == 2 })
 
             assertEquals(Triple("xterm-256color", "80", "24"), opened.get(3, TimeUnit.SECONDS))
             assertEquals("105" to "36", resized.get(3, TimeUnit.SECONDS))
@@ -194,6 +212,8 @@ class CrossClientLoopbackTest {
         private var rdp: String? = null
         private var ssh: String? = null
         private var devices: String? = null
+        val vncWrites = mutableMapOf<String, Int>()
+        private val vnc = mutableMapOf<String, String>()
         @Volatile var deviceAttempts = 0
         @Volatile var deviceWrites = 0
         @Volatile var sshWrites = 0
@@ -206,6 +226,27 @@ class CrossClientLoopbackTest {
             fun response(code: Int) = MockResponse().setResponseCode(code)
             if (request.getHeader("Authorization") != auth) return response(401)
             if (request.method == "PROPFIND" && request.path == "/shared/") return response(207)
+            val path = request.path.orEmpty()
+            if (path == "/shared/rdpsync_vnc_profiles.json" || path == "/shared/rdpsync_vnc_devices.json") {
+                val devices = path.endsWith("_devices.json")
+                val n = vncWrites[path] ?: 0
+                val tag = "\"vnc-$n\""
+                if (request.method == "GET") {
+                    val data = vnc[path] ?: return response(404)
+                    return response(200).setHeader("ETag", if (deviceTags) tag else "W/$tag").setBody(data)
+                }
+                if (request.method != "PUT") return response(405)
+                if (if (n == 0) request.getHeader("If-None-Match") != "*"
+                    else request.getHeader("If-Match") != (if (deviceTags) tag else "*")) return response(412)
+                val wire = request.body.readUtf8()
+                if (secret in wire || (!devices && "password" in wire)) return response(400)
+                val canonical = if (devices) VncDeviceDocument.decode(wire).encode()
+                    else VncProfileCodec.encode(VncProfileCodec.decode(wire))
+                if (wire != canonical) return response(400)
+                vnc[path] = wire
+                vncWrites[path] = n + 1
+                return response(201)
+            }
             if (request.path == "/shared/rdpsync_ssh_devices.json") {
                 val version = "\"devices-$deviceWrites\""
                 if (request.method == "GET") {

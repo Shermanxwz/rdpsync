@@ -123,7 +123,7 @@ jobs:
           cases = ET.parse(report).findall(".//testcase[@name='androidWindowsAndroid']")
           if len(cases) != 1 or any(len(case) for case in cases):
               raise SystemExit("Cross-client acceptance failed, was skipped or did not run")
-          print("Both transports completed SSH and SFTP. Verified metadata, SSH password round trips and stale writes.")
+          print("Both transports completed SSH and SFTP. Verified RDP, SSH and VNC metadata, opt-in password round trips and stale writes.")
           PY
       - name: Verify both APKs, packaged launcher icons, JNI, signatures and 16 KiB alignment
         shell: bash

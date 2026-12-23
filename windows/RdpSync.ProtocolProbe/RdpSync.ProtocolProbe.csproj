@@ -12,6 +12,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
     <Compile Include="../Ui/Service/Sync/DeviceIdentity.cs;../Ui/Service/Sync/RdpProfileWire.cs;../Ui/Service/Sync/WebDavSyncService.cs;../Ui/Service/Sync/SshProfileWire.cs;../Ui/Service/Sync/SshDeviceDocument.cs" />
     <Compile Include="../Ui/Service/Ssh/SshEndpoint.cs;../Ui/Service/Ssh/SshHostFingerprint.cs;../Ui/Service/Ssh/SshTrustCoordinator.cs;../Ui/Service/Ssh/NativeSshSession.cs;../Ui/Service/Ssh/SshTerminalChannel.cs;../Ui/Service/Ssh/ReadOnlySftp.cs" />
+    <Compile Include="../Ui/Service/Vnc/VncProfile.cs;../Ui/Service/Vnc/VncProfileCodec.cs;../Ui/Service/Vnc/VncProfileDav.cs;../Ui/Service/Vnc/VncSyncCoordinator.cs" />
     <Compile Include="../Ui/Service/Ssh/SshProfileDav.cs;../Ui/Service/Ssh/SshProfileSync.cs" />
   </ItemGroup>
 </Project>
