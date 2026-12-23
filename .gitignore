@@ -72,6 +72,11 @@ rdpsync_devices.json
 rdpsync_profiles.json
 rdpsync_ssh_profiles.json
 rdpsync_ssh_devices.json
+rdpsync_vnc_profiles.json
+rdpsync_vnc_devices.json
+vnc-catalog.bin*
+vnc-certificates.xml*
+vnc-pins/
 .ssh/
 id_rsa
 id_dsa
