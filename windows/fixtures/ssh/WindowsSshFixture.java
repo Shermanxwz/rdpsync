@@ -142,7 +142,7 @@ public class WindowsSshFixture {
     private static void checkPeer(CompletableFuture<Boolean> receipt, AtomicInteger attempts, Path root, Path sample)
             throws Exception {
         require(receipt.get(3, TimeUnit.SECONDS), "terminal input and resize");
-        require(attempts.get() == 2, "authentication count");
+        require(attempts.get() == 3, "terminal, SFTP and VNC file browser authentication count");
         try (var listing = Files.list(root)) {
             require(listing.count() == 1 && Files.readString(sample).equals("hello"), "SFTP read-only home");
         }

@@ -226,12 +226,12 @@ internal static class SshSftpExplorer
     {
         var lifetime = new CancellationTokenSource();
         window.Closed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
-        window.ContentRendered += Start;
+        window.Loaded += Start;
         window.Show();
 
-        async void Start(object? sender, EventArgs args)
+        async void Start(object sender, RoutedEventArgs args)
         {
-            window.ContentRendered -= Start;
+            window.Loaded -= Start;
             await AttachAsync(window, window, native, lifetime.Token);
         }
     }
