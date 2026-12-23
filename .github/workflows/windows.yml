@@ -171,6 +171,7 @@ jobs:
           Write-Host "Title bar drag result $($check.pointerDrag)"
           if ($check.perDeviceMaximize -ne $true) { throw 'Missing per-device maximize / restore test' }
           Write-Host "Per-device maximize and restore verified"
+          if (!$check.vncNative -or !$check.vncIme -or !$check.vncWindowRestore) { throw 'Missing native VNC pixels, input or tab placement' }
           if (!$check.perDeviceWindowSizes) { throw 'Missing per-device test' }
 
       - name: Ensure the disposable Windows runner has the WebView2 Runtime
@@ -231,6 +232,9 @@ jobs:
 
           $report = $reportRaw | ConvertFrom-Json
           if ($report.version -ne "1.6.11") { throw "Unexpected desktop version: $($report.version)" }
+          $vnc = @($report.steps | Where-Object { $_.step -eq 'vnc-cards' -and $_.ok -and $_.isolatedUpload -and $_.saveAndCancel -and $_.filteredPin })
+          if ($vnc.Count -ne 1) { throw 'Missing VNC cards, sort, editor or isolated WebDAV check' }
+          Write-Host "VNC card drag result $($vnc[0].pointerDrag)"
           $phoneEdit = @($report.steps | Where-Object { $_.step -eq 'phone-tab-edit' -and $_.ok -and $_.saveAndCancel })
           if ($phoneEdit.Count -ne 1) { throw "Missing phone tab menu edit, save and cancel check." }
           $phoneIme = @($report.steps | Where-Object { $_.step -eq '25a-remote-phone-playback' -and $_.ok -and $_.manualPhoneInput })
@@ -278,7 +282,10 @@ jobs:
             "25b-narrow-window.png",
             "25c-narrow-tabs.png",
             "26-scrcpy-file-explorer-dark.png",
-            "27-scrcpy-fullscreen-orb-dark.png"
+            "27-scrcpy-fullscreen-orb-dark.png",
+            "28-vnc-cards.png",
+            "29-vnc-editor.png",
+            "30-vnc-native.png"
           )) {
             $p = Join-Path $reportDir $png
             if (-not (Test-Path $p)) { throw "Missing screenshot: $png" }
@@ -328,6 +335,9 @@ jobs:
             ${{ runner.temp }}/rdpsync-e2e-report/25c-narrow-tabs.png
             ${{ runner.temp }}/rdpsync-e2e-report/26-scrcpy-file-explorer-dark.png
             ${{ runner.temp }}/rdpsync-e2e-report/27-scrcpy-fullscreen-orb-dark.png
+            ${{ runner.temp }}/rdpsync-e2e-report/28-vnc-cards.png
+            ${{ runner.temp }}/rdpsync-e2e-report/29-vnc-editor.png
+            ${{ runner.temp }}/rdpsync-e2e-report/30-vnc-native.png
           if-no-files-found: warn
       - name: Upload Windows portable release zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
