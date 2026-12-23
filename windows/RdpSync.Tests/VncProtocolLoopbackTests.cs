@@ -9,6 +9,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using _1RM.Service.Ssh;
 using _1RM.Service.Vnc;
+using _1RM.View.Host.ProtocolHosts;
+using System.Windows.Input;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace RdpSync.Tests;
@@ -89,15 +91,23 @@ public sealed class VncProtocolLoopbackTests
                 Assert.AreEqual(24, stats.Height);
                 CheckPixels(surface.Buffer);
                 if (frames != 1) return;
+                client.ViewOnly = true;
+                client.Key(VncKeys.Return, true);
+                client.Text("ignored");
+                client.Pointer(0, 0, 1);
+                client.Chord(VncKeys.Alt, VncKeys.Tab);
+                client.SendClipboard("ignored");
+                client.ViewOnly = false;
                 client.SendClipboard("回传🍎\n");
                 client.Text("中🍎");
                 client.Chord(VncKeys.Ctrl, 'c');
-                foreach (var mask in new[] { 1, 0, 8, 0, 64, 0 }) client.Pointer(90, 80, mask);
+                foreach (var mask in new[] { 1, 0, 2, 0, 4, 0, 8, 0, 16, 0, 32, 0, 64, 0 }) client.Pointer(90, 80, mask);
             }
             else
             {
                 Assert.AreEqual(2, stats.Width);
                 CollectionAssert.AreEqual(new[] { unchecked((int)0xff010203), unchecked((int)0xff040506) }, surface.Buffer);
+                if (mode == "short") client.SendClipboard("é\r\n");
                 if (frames == 4) Assert.IsNotNull(stats.Rtt);
             }
         }, clips.Add);
@@ -138,7 +148,7 @@ public sealed class VncProtocolLoopbackTests
     [TestMethod, Timeout(150000)]
     public async Task NoneClassicAppleAndSsh()
     {
-        foreach (var mode in new[] { "none33", "none37", "none", "classic", "apple", "ssh" })
+        foreach (var mode in new[] { "none33", "none37", "none", "classic", "short", "apple", "ssh" })
             await WithPeer(mode, peer => Connect(peer, mode));
     }
 
@@ -158,12 +168,29 @@ public sealed class VncProtocolLoopbackTests
             Assert.ThrowsException<System.Security.Authentication.AuthenticationException>(() => pins.Approve(prompt));
             for (int i = 0; i < 12; i++) await Connect(peer, "tls", i >= 6);
         });
+        await WithPeer("downgrade", peer =>
+            Assert.ThrowsExceptionAsync<System.Security.Authentication.AuthenticationException>(() => Connect(peer, "downgrade")));
         await WithPeer("changed", async peer =>
         {
             var prompt = await Assert.ThrowsExceptionAsync<VncPinRequired>(() => Connect(peer, "tls"));
             Assert.AreNotEqual(peer.Fingerprint, prompt.Previous);
             pins.Verify(prompt.Previous!);
         });
+    }
+
+    [TestMethod, Timeout(60000)]
+    public async Task RejectUnencryptedPlainAndMapPhysicalKeys()
+    {
+        await WithPeer("plain", peer =>
+            Assert.ThrowsExceptionAsync<System.Security.Authentication.AuthenticationException>(() => Connect(peer, "plain")));
+        for (int i = 0; i < 12; ++i)
+            Assert.AreEqual(0xffbe + i, VncTabHost.KeySymbol((Key)((int)Key.F1 + i), ModifierKeys.None, false));
+        Assert.AreEqual(VncKeys.Super, VncTabHost.KeySymbol(Key.LWin, ModifierKeys.Windows, false));
+        Assert.AreEqual(VncKeys.Meta, VncTabHost.KeySymbol(Key.LWin, ModifierKeys.Windows, true));
+        Assert.AreEqual(VncKeys.Alt, VncTabHost.KeySymbol(Key.LeftAlt, ModifierKeys.Alt, true));
+        Assert.AreEqual(VncKeys.Delete, VncTabHost.KeySymbol(Key.Delete, ModifierKeys.None, false));
+        Assert.AreEqual(0xff51, VncTabHost.KeySymbol(Key.Left, ModifierKeys.None, false));
+        Assert.AreEqual(0xe9, VncKeys.Symbol(0xe9));
     }
 
     [TestMethod]

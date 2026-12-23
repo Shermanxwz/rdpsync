@@ -3,6 +3,7 @@ package com.rdp.sync.vnc
 
 import com.rdp.sync.network.ssh.*
 import com.rdp.sync.security.CertificateTrustStore
+import com.rdp.sync.ui.vnc.VncScanCodes
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -47,14 +48,22 @@ class VncProtocolLoopbackTest {
                 assertEquals(24, frame.height)
                 checkPixels(frame.pixels)
                 if (frames == 1) {
+                    client.viewOnly = true
+                    client.key(VncKeys.RETURN, true)
+                    client.text("ignored")
+                    client.pointer(0, 0, 1)
+                    client.chord(VncKeys.ALT, VncKeys.TAB)
+                    client.sendClipboard("ignored")
+                    client.viewOnly = false
                     client.sendClipboard("回传🍎\n")
                     client.text("中🍎")
                     client.chord(VncKeys.CTRL, 'c'.code)
-                    for (mask in listOf(1, 0, 8, 0, 64, 0)) client.pointer(90, 80, mask)
+                    for (mask in listOf(1, 0, 2, 0, 4, 0, 8, 0, 16, 0, 32, 0, 64, 0)) client.pointer(90, 80, mask)
                 }
             } else {
                 assertEquals(2, frame.width)
                 assertArrayEquals(intArrayOf(0xff010203.toInt(), 0xff040506.toInt()), frame.pixels)
+                if (mode == "short") client.sendClipboard("é\r\n")
                 if (frames == 4) assertNotNull(stats.rtt)
             }
         }, { clips.add(it) })
@@ -88,7 +97,7 @@ class VncProtocolLoopbackTest {
     }
 
     @Test(timeout = 60_000) fun noneClassicAppleAndSsh() {
-        for (mode in listOf("none33", "none37", "none", "classic", "apple", "ssh")) peer(mode) { connect(it, mode) }
+        for (mode in listOf("none33", "none37", "none", "classic", "short", "apple", "ssh")) peer(mode) { connect(it, mode) }
     }
 
     @Test(timeout = 40_000) fun allEncodingsRotationClipboardKeysAndContinuousUpdates() =
@@ -104,12 +113,31 @@ class VncProtocolLoopbackTest {
             repeat(6) { connect(server, "tls") }
             repeat(6) { connect(server, "tls", true) }
         }
+        peer("downgrade") { server ->
+            val error = assertThrows(VncProtocolError::class.java) { connect(server, "downgrade") }
+            assertEquals(VncProtocolError.Reason.TLS, error.reason)
+        }
         peer("changed") { server ->
             val prompt = assertThrows(VncPinRequired::class.java) { connect(server, "tls") }.pending
             assertTrue(prompt.changed)
             assertNotEquals(server.fingerprint, prompt.previousFingerprint)
             pins.verify(checkNotNull(prompt.previousFingerprint))
         }
+    }
+
+    @Test fun rejectUnencryptedPlainAndMapPhysicalKeys() {
+        peer("plain") { server ->
+            val error = assertThrows(VncProtocolError::class.java) { connect(server, "plain") }
+            assertEquals(VncProtocolError.Reason.TLS, error.reason)
+        }
+        val codes = (0x3b..0x44).toList() + listOf(0x57, 0x58)
+        assertEquals((0xffbe..0xffc9).toList(), codes.map { VncScanCodes.symbol(it, false) })
+        assertEquals(VncKeys.SUPER, VncScanCodes.symbol(0xe05b, false))
+        assertEquals(VncKeys.META, VncScanCodes.symbol(0xe05b, true))
+        assertEquals(VncKeys.ALT, VncScanCodes.symbol(0x38, true))
+        assertEquals(VncKeys.DELETE, VncScanCodes.symbol(0xe053, false))
+        assertEquals(0xff51, VncScanCodes.symbol(0xe04b, false))
+        assertEquals(0xe9, VncKeys.symbol(0xe9))
     }
 
     @Test fun malformedRectanglesAndInflationAreBounded() {

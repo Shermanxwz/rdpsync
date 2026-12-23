@@ -30,7 +30,7 @@ public final class VncLoopbackPeer implements AutoCloseable {
     private static final SecureRandom random = new SecureRandom();
     private final ServerSocket listener;
     private final String mode;
-    public final String secret = UUID.randomUUID().toString() + "🍎";
+    public final String secret;
     public final int port;
     private SshServer ssh;
     public String pin = "-";
@@ -40,6 +40,8 @@ public final class VncLoopbackPeer implements AutoCloseable {
 
     public VncLoopbackPeer(String mode) throws Exception {
         this.mode = mode;
+        String generated = UUID.randomUUID().toString();
+        secret = mode.equals("short") ? generated.substring(0, 4) : generated + "🍎";
         listener = new ServerSocket(0, 4, InetAddress.getByName(LOCAL));
         listener.setSoTimeout(20000);
         port = listener.getLocalPort();
@@ -117,13 +119,17 @@ public final class VncLoopbackPeer implements AutoCloseable {
             out.writeBytes("RFB 003." + minor + "\n");
             String wanted = "RFB 003." + (minor.equals("889") ? "008" : minor) + "\n";
             check(new String(read(in, 12), StandardCharsets.US_ASCII).equals(wanted), "version");
-            int type = switch (mode) { case "apple" -> 30; case "classic", "ssh" -> 2;
-                case "tls", "changed" -> 19; default -> 1; };
+            int type = switch (mode) { case "apple" -> 30; case "classic", "short", "ssh" -> 2;
+                case "tls", "changed", "plain" -> 19; default -> 1; };
             if (mode.equals("none33")) out.writeInt(1);
             else {
                 byte[] offer = switch (type) { case 30, 2 -> new byte[]{3, 1, 2, 30};
                     case 19 -> new byte[]{4, 1, 2, 30, 19}; default -> new byte[]{1, 1}; };
                 out.write(offer);
+                if (mode.equals("downgrade")) {
+                    check(in.read() == -1, "pinned downgrade accepted");
+                    return;
+                }
                 check(in.readUnsignedByte() == type, "security choice");
             }
             if (type == 2) classic(in, out);
@@ -131,7 +137,13 @@ public final class VncLoopbackPeer implements AutoCloseable {
             if (type == 19) {
                 out.writeShort(2);
                 check(in.readUnsignedShort() == 2, "VeNCrypt version");
-                out.writeShort(1); out.writeInt(sub);
+                out.writeShort(1);
+                if (mode.equals("plain")) {
+                    out.writeInt(256);
+                    check(in.read() == -1, "unencrypted plain selected");
+                    return;
+                }
+                out.writeInt(sub);
                 check(in.readInt() == sub, "VeNCrypt subtype");
                 out.writeByte(1);
                 var tls = (SSLSocket)context.getSocketFactory().createSocket(socket, LOCAL, socket.getPort(), false);
@@ -160,12 +172,18 @@ public final class VncLoopbackPeer implements AutoCloseable {
             var encodings = new HashSet<Integer>();
             for (int i = in.readUnsignedShort(); i > 0; --i) encodings.add(in.readInt());
             check(encodings.containsAll(List.of(0,1,5,6,7,16,-260,-308,-223,-224,-312,-313,0xc0a1e5ce)), "advertised encodings");
+            check(encodings.stream().anyMatch(i -> i >= -32 && i <= -23) &&
+                encodings.stream().anyMatch(i -> i >= -256 && i <= -247), "quality and compression hints");
             request(in, 3, false, 2, 1);
             if (mode.equals("frames")) { frames(in, out); return; }
             out.writeInt(1);
             rect(out, 0, 0, 2, 1, 0);
             out.writeInt(0x03020100); out.writeInt(0x06050400);
             request(in, 3, true, 2, 1);
+            if (mode.equals("short")) {
+                check(in.readInt() == (6 << 24) && in.readInt() == 2 &&
+                    in.readUnsignedByte() == 0xe9 && in.readUnsignedByte() == 10, "Latin-1 clipboard fallback");
+            }
         }
     }
 
@@ -173,7 +191,7 @@ public final class VncLoopbackPeer implements AutoCloseable {
         byte[] challenge = new byte[16];
         random.nextBytes(challenge);
         out.write(challenge);
-        byte[] key = new byte[8], raw = secret.getBytes(StandardCharsets.UTF_8);
+        byte[] key = new byte[8], raw = Arrays.copyOf(secret.getBytes(StandardCharsets.UTF_8), 8);
         for (int i = 0; i < 8; i++)
             for (int j = 0; j < 8; j++) key[i] |= (byte)(((raw[i] >>> j) & 1) << (7 - j));
         var des = Cipher.getInstance("DES/ECB/NoPadding");
@@ -334,7 +352,7 @@ public final class VncLoopbackPeer implements AutoCloseable {
                 if (paired) check(down == (i == 0), "key direction");
             }
         }
-        for (int mask : new int[]{1,0,8,0,64,0})
+        for (int mask : new int[]{1,0,2,0,4,0,8,0,16,0,32,0,64,0})
             check(in.readUnsignedByte() == 5 && in.readUnsignedByte() == mask &&
                 in.readUnsignedShort() == 7 && in.readUnsignedShort() == 23, "pointer clipping");
         out.writeByte(150);
