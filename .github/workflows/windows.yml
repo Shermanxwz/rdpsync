@@ -104,7 +104,7 @@ jobs:
           dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=tests.trx" --results-directory "$env:RUNNER_TEMP/rdpsync-tests"
           if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed' }
           [xml]$trx = Get-Content -Raw "$env:RUNNER_TEMP/rdpsync-tests/tests.trx"
-          $required = @{ VncProtocolLoopbackTests = 5; VncProfileCodecTests = 3; VncSyncCoordinatorTests = 3 }
+          $required = @{ VncProtocolLoopbackTests = 11; VncProfileCodecTests = 3; VncSyncCoordinatorTests = 3 }
           foreach ($suite in $required.Keys) {
             $ids = @($trx.TestRun.TestDefinitions.UnitTest | Where-Object { $_.TestMethod.className -eq "RdpSync.Tests.$suite" } | ForEach-Object { $_.id })
             $cases = @($trx.TestRun.Results.UnitTestResult | Where-Object { $_.testId -in $ids })
