@@ -125,6 +125,28 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
     }
 
     private enum class Auth { PLAIN, CLASSIC, NONE }
+
+    /** Each connection owns a fresh context. A second TLS exchange cannot change the approved peer. */
+    private class SessionLeaf : X509TrustManager {
+        @Volatile private var presented: ByteArray? = null
+        override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
+        @Synchronized override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+            val leaf = chain.firstOrNull()?.encoded ?: throw CertificateException()
+            if (presented == null) presented = leaf
+            else if (!leaf.contentEquals(presented)) throw CertificateException()
+        }
+
+        fun verify(tls: SSLSocket, verifier: VncCertificateVerifier) {
+            // Do not offer TOFU for an unauthenticated chain. Wait for proof of possession,
+            // then verify the actual session certificate before any VNC application data.
+            val leaf = tls.session.peerCertificates.first().encoded
+            if (!leaf.contentEquals(presented)) throw CertificateException()
+            val digest = MessageDigest.getInstance("SHA-256").digest(leaf)
+            verifier.verify(digest.joinToString("") { "%02x".format(it.toInt() and 255) })
+        }
+    }
+
     private fun vencrypt(socket: Socket): Socket {
         if (input.readUnsignedByte() != 0 || input.readUnsignedByte() < 2) throw VncProtocolError("需要 VeNCrypt 0.2", VncProtocolError.Reason.TLS)
         output.writeShort(2)
@@ -137,23 +159,24 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
         val auth = Auth.entries[index % 3]
         output.writeInt(ids[index])
         require(input.readUnsignedByte() == 1)
-        val trust = object : X509TrustManager {
-            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-                if (chain.isEmpty()) throw CertificateException()
-                // Check the exact negotiated leaf after proof of possession and before sending any credentials.
-            }
-        }
+        val trust = SessionLeaf()
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trust), null) }
         val tls = context.socketFactory.createSocket(socket, profile.host, profile.port, true) as SSLSocket
-        tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
-        tls.startHandshake()
-        val leaf = tls.session.peerCertificates.first().encoded
-        val fingerprint = MessageDigest.getInstance("SHA-256").digest(leaf).joinToString("") { "%02x".format(it.toInt() and 255) }
-        verifier.verify(fingerprint)
-        streams(tls)
-        name = "VeNCrypt ${ids[index]} / ${tls.session.protocol}"
+        try {
+            tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+            tls.startHandshake()
+            trust.verify(tls, verifier)
+            streams(tls)
+            name = "VeNCrypt ${ids[index]} / ${tls.session.protocol}"
+            authenticateTls(auth)
+            return tls
+        } catch (e: Exception) {
+            runCatching { tls.close() }
+            throw e
+        }
+    }
+
+    private fun authenticateTls(auth: Auth) {
         when (auth) {
             Auth.NONE -> Unit
             Auth.CLASSIC -> classic()
@@ -169,6 +192,5 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
                 } finally { secret.fill(0) }
             }
         }
-        return tls
     }
 }
