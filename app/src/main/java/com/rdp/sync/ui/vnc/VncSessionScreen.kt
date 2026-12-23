@@ -183,6 +183,12 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                         Text(profile.name, style = MaterialTheme.typography.titleLarge)
                         if (failure == null) LinearProgressIndicator()
                         Text(stringResource(status(failure)))
+                        val reason = (failure as? VncProtocolError)?.reason
+                        if (reason == VncProtocolError.Reason.LOGIN || reason == VncProtocolError.Reason.APPLE_FIELD) {
+                            TextButton(onClick = { options.password = null; options.attempt++ }) {
+                                Text(stringResource(R.string.vnc_login))
+                            }
+                        }
                         Row {
                             TextButton(onExit) { Text(stringResource(R.string.back)) }
                             TextButton({ showInfo = true }) { Text(stringResource(R.string.settings)) }
@@ -252,6 +258,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(profile.address)
+                        Text(stringResource(R.string.vnc_review_pin))
                         pending.previousFingerprint?.let {
                             Text(stringResource(R.string.vnc_previous))
                             Text(it, fontFamily = FontFamily.Monospace)
@@ -269,11 +276,12 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
 private fun status(error: Throwable?) = when (error) {
     null -> R.string.vnc_connecting
     is SSLException -> R.string.vnc_tls_failed
-    is VncProtocolError -> when {
-        error.message.orEmpty().contains("SSH") -> R.string.vnc_host_missing
-        error.message.orEmpty().contains("认证失败") -> R.string.vnc_login_failed
-        error.message.orEmpty().contains("TLS") -> R.string.vnc_tls_failed
-        else -> R.string.vnc_protocol_failed
+    is VncProtocolError -> when (error.reason) {
+        VncProtocolError.Reason.MISSING_SSH -> R.string.vnc_host_missing
+        VncProtocolError.Reason.LOGIN -> R.string.vnc_login_failed
+        VncProtocolError.Reason.APPLE_FIELD -> R.string.vnc_apple_field
+        VncProtocolError.Reason.TLS -> R.string.vnc_tls_failed
+        VncProtocolError.Reason.PROTOCOL -> R.string.vnc_protocol_failed
     }
     else -> R.string.vnc_disconnected
 }

@@ -64,4 +64,6 @@
     <string name="vnc_tls_failed">TLS required or unsupported. Check the certificate and security type.</string>
     <string name="vnc_protocol_failed">Unsupported or invalid RFB message.</string>
     <string name="vnc_host_missing">The linked SSH host is missing. Sync the SSH list first.</string>
+    <string name="vnc_apple_field">Apple ARD accepts up to 63 UTF-8 bytes for each login field.</string>
+    <string name="vnc_review_pin">Compare the SHA-256 fingerprint over a trusted channel. Cancel if you cannot verify it.</string>
 </resources>

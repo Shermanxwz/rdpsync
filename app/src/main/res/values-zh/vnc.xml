@@ -64,4 +64,6 @@
     <string name="vnc_tls_failed">请核对 TLS 证书和服务器安全类型，已拒绝不安全的降级。</string>
     <string name="vnc_protocol_failed">RFB 消息无效或不支持此协议。</string>
     <string name="vnc_host_missing">关联的 SSH 主机不存在，请先同步 SSH 列表。</string>
+    <string name="vnc_apple_field">Apple ARD 的用户名与密码各限 63 个 UTF-8 字节。</string>
+    <string name="vnc_review_pin">请通过可信渠道核对 SHA-256 指纹。无法确认时请取消连接。</string>
 </resources>

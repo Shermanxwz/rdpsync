@@ -19,7 +19,9 @@ import javax.net.ssl.X509TrustManager
 
 internal class VncLogin(val username: String, val password: String?, val alternateIds: Boolean = false)
 internal class VncLoginRequired(val usernameRequired: Boolean) : IOException("需要 VNC 登录凭据")
-internal class VncProtocolError(message: String) : IOException(message)
+internal class VncProtocolError(message: String, val reason: Reason = Reason.PROTOCOL) : IOException(message) {
+    enum class Reason { PROTOCOL, LOGIN, TLS, MISSING_SSH, APPLE_FIELD }
+}
 internal interface VncCertificateVerifier {
     val pinned: Boolean
     fun verify(fingerprint: String)
@@ -52,7 +54,7 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
             val order = if (login.username.isEmpty() && 2 in types) listOf(19, 2, 30, 1) else listOf(19, 30, 2, 1)
             order.firstOrNull { it in types } ?: throw VncProtocolError("没有可用的 VNC 认证方式")
         }
-        if (type != 19 && verifier.pinned) throw VncProtocolError("此设备已固定 TLS 证书，拒绝降级连接")
+        if (type != 19 && verifier.pinned) throw VncProtocolError("此设备已固定 TLS 证书，拒绝降级连接", VncProtocolError.Reason.TLS)
         if (minor != 3) output.writeByte(type)
         name = when (type) { 1 -> "None"; 2 -> "VNC"; 30 -> "Apple ARD"; else -> "VeNCrypt" }
         val transport = when (type) {
@@ -62,7 +64,7 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
             19 -> vencrypt(socket)
             else -> throw VncProtocolError("服务器拒绝连接或不支持此认证方式")
         }
-        if ((type != 1 || minor == 8) && input.readInt() != 0) throw VncProtocolError("VNC 认证失败，请核对登录信息")
+        if ((type != 1 || minor == 8) && input.readInt() != 0) throw VncProtocolError("VNC 认证失败，请核对登录信息", VncProtocolError.Reason.LOGIN)
         output.writeByte(1) // Shared ClientInit
         return transport
     }
@@ -109,7 +111,7 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
             fun field(value: String, offset: Int) {
                 val bytes = value.toByteArray()
                 try {
-                    if (bytes.size > 63 || 0.toByte() in bytes) throw VncProtocolError("Apple 登录字段最多 63 个 UTF-8 字节")
+                    if (bytes.size > 63 || 0.toByte() in bytes) throw VncProtocolError("Apple 登录字段最多 63 个 UTF-8 字节", VncProtocolError.Reason.APPLE_FIELD)
                     bytes.copyInto(block, offset)
                 } finally { bytes.fill(0) }
             }
@@ -124,14 +126,14 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
 
     private enum class Auth { PLAIN, CLASSIC, NONE }
     private fun vencrypt(socket: Socket): Socket {
-        if (input.readUnsignedByte() != 0 || input.readUnsignedByte() < 2) throw VncProtocolError("需要 VeNCrypt 0.2")
+        if (input.readUnsignedByte() != 0 || input.readUnsignedByte() < 2) throw VncProtocolError("需要 VeNCrypt 0.2", VncProtocolError.Reason.TLS)
         output.writeShort(2)
         require(input.readUnsignedByte() == 0)
         val offered = List(input.readUnsignedByte()) { input.readInt() }
         // Standard 0.2 reserves 256 for unencrypted Plain. The alternate numbering is explicit per connection.
         val ids = if (login.alternateIds) listOf(260, 259, 258, 261, 257, 256) else listOf(262, 261, 260, 259, 258, 257)
         val order = if (login.username.isEmpty()) listOf(1, 0, 2, 4, 3, 5) else ids.indices.toList()
-        val index = order.firstOrNull { ids[it] in offered } ?: throw VncProtocolError("没有支持的 VeNCrypt TLS 类型")
+        val index = order.firstOrNull { ids[it] in offered } ?: throw VncProtocolError("没有支持的 VeNCrypt TLS 类型", VncProtocolError.Reason.TLS)
         val auth = Auth.entries[index % 3]
         output.writeInt(ids[index])
         require(input.readUnsignedByte() == 1)

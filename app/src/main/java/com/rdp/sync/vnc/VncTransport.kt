@@ -19,7 +19,7 @@ internal object VncTransport {
         profile.validate()
         if (!profile.tunneled) return client.run()
         val jump = LocalSshProfiles(context).list().singleOrNull { it.id == profile.sshProfileId }
-            ?: throw VncProtocolError("找不到关联的 SSH 主机，请先同步 SSH 列表")
+            ?: throw VncProtocolError("找不到关联的 SSH 主机，请先同步 SSH 列表", VncProtocolError.Reason.MISSING_SSH)
         val auth = temporary?.let { SshAuth.Password(it.toByteArray()) }
             ?: LocalSshCredentialStore(context).load(UUID.fromString(jump.id)) ?: throw VncJumpLoginRequired(jump.name)
         tunnel(profile, client, SshEndpoint.of(jump.host, jump.port), jump.username, auth, LocalSshHostPins(context))
