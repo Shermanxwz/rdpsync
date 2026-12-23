@@ -153,6 +153,7 @@ def verify_xml(out, layout):
     found = set()
     navigation = set()
     vnc_profiles = []
+    vnc_clipboard = []
     ssh_found = set()
     device_ssh = []
     phone_checks = []
@@ -169,6 +170,8 @@ def verify_xml(out, layout):
                 navigation.add(name)
             elif case.get('classname') == 'com.rdp.sync.VncProfilesUiTest':
                 vnc_profiles.append(name)
+            elif case.get('classname') == 'com.rdp.sync.VncClipboardUiTest':
+                vnc_clipboard.append(name)
             elif case.get('classname') == 'com.rdp.sync.RemotePhonePlaybackTest':
                 phone_checks.append(name)
             elif case.get('classname') == 'com.rdp.sync.SshDeviceLoopbackTest':
@@ -180,6 +183,7 @@ def verify_xml(out, layout):
                 assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
     assert vnc_profiles == ['vncCardOrderSearchAndEdit'], vnc_profiles
+    assert vnc_clipboard == ['foregroundClipboardRequiresResumeAndWindowFocus'], vnc_clipboard
     assert navigation == {'vncCatalogNavigationAndNativeTightImages',
                           'repeatedSshBackKeepsHomeUsable',
                           'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
@@ -198,6 +202,7 @@ def verify_xml(out, layout):
     (out / 'verified-ui-tests.json').write_text(json.dumps({
         'tests': len(found), 'failures': 0, 'errors': 0, 'skipped': 0,
         'class': CLASS, 'methods': sorted(found), 'navigation': sorted(navigation.union(vnc_profiles)),
+        'vnc_clipboard': vnc_clipboard,
         'layout': layout, 'after_only': True}, indent=2))
 
 
