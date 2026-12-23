@@ -89,7 +89,10 @@ class AppNavigationTest {
                 val label = compose.activity.getString(R.string.vnc_connect)
                 compose.waitUntil(10_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().size == 1 }
                 compose.onNodeWithText(label).performClick()
-                accepted.get(20, TimeUnit.SECONDS)
+                // Navigation transitions and the session LaunchedEffect need Compose frames.
+                // A blocking Future.get here freezes the Android test clock before connect.
+                compose.waitUntil(35_000) { accepted.isDone }
+                accepted.get(1, TimeUnit.SECONDS)
                 val activity = compose.activity
                 compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
                 button(R.string.edit).assertIsDisplayed()
