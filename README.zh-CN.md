@@ -2,23 +2,31 @@
 
 # RdpSync · Android 与 Windows 远程连接工具
 
-在手机或电脑上连接 **RDP 远程桌面**、打开 **SSH 终端**、通过 **SFTP** 管理文件，或控制另一台 **Android 设备**。连接资料保存在本机。需要在两端共用设备列表时，可接入自己的 HTTPS WebDAV 目录。
+在手机或电脑上连接 **RDP 和 VNC 远程桌面**、打开 **SSH 终端**、通过 **SFTP** 管理文件，或控制另一台 **Android 设备**。连接资料保存在本机。需要在两端共用设备列表时，可接入自己的 HTTPS WebDAV 目录。
+
+### 已发布的稳定版
 
 | 平台 | 下载 | 校验 |
 | --- | --- | --- |
 | Android 8.0 及以上 · ARM64 · v1.6.10 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
 | Windows x64 · v1.6.11 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
 
-**[v1.6.11 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.11)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
+### v1.7.0 预览 · Android 和 Windows
 
-- **Windows**　打开 SSH 页，点击顶部「排序」，即可像排列 RDP 设备一样拖动主机卡片，或使用置顶、前移、后移按钮。每次调整都会自动保存，搜索时只调整匹配的主机。
-- **Android**　继续使用 v1.6.10，无需更新。可通过 WebDAV 同步 SSH 主机顺序。
+新增独立的 **VNC** 页，原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享及 Linux 和 Windows 的 VNC 服务。两端可以通过 WebDAV 同步设备和排序。密码同步需要单独开启。
+
+- 在会话中切换画质，或让客户端根据延迟和帧率自动调整。通用和 Linux 预设默认按窗口请求远端分辨率。远端光标跟随桌面缩放。
+- 隧道会话可直接打开跳板机的 **SFTP** 文件管理器。Windows 拖入文件只打开管理器，上传需另行选择文件。
+- 启用剪贴板同步后，Android 回到前台会同步新复制的文字。已显示画面的连接因网络中断时最多重试五次，可立即重连或取消。
+
+[更新记录](CHANGELOG.md) · [已发布版本](https://github.com/Shermanxwz/rdpsync/releases)
 
 ## 第一次连接
 
 | 目标 | 操作 |
 | --- | --- |
 | 登录远程桌面 | 添加 RDP 设备，填写地址、端口和用户名。按需确认剪贴板、磁盘、音频和外设共享选项。 |
+| 连接 VNC 屏幕 | 在 VNC 页添加设备，选择直连或 SSH 隧道。iPhone 可用「粘贴」发送中文。 |
 | 打开终端或传输文件 | 添加 SSH 主机，核对主机密钥指纹，再从该主机打开终端或 SFTP。 |
 | 操作安卓手机 | 添加远程手机，选择 SSH 隧道、ADB 直连或 USB。支持无线调试的设备也可以先配对。 |
 
@@ -30,7 +38,7 @@ Android 客户端采用 [MIT](LICENSE)，Windows 客户端基于 1Remote，采�
 
 ## 核心功能
 
-### 原生 VNC（当前源码构建）
+### 原生 VNC
 
 打开「VNC → 新建 VNC 设备」，选择 TCP 直连或已有 SSH 主机。经隧道连接时，填写从跳板机访问的目标地址，同机服务通常填 `127.0.0.1`。桌面常用端口为 5900，TrollVNC 如配置为 5901 可一键选择。iPhone 预设提供 Home 和电源键。macOS 填写系统用户名可使用 Apple ARD，留空可使用已启用的传统 VNC 密码。
 

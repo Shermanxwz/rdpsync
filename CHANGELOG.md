@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0 · Android and Windows · Unreleased
+
+- Added native VNC for iPhone, macOS, Linux and Windows with Apple ARD, Classic VNC, pinned VeNCrypt and SSH forwarding. Separate schema 1 WebDAV documents sync ordered profiles and optional passwords.
+- Tunneled sessions open the SSH host’s verified SFTP browser. Windows supports an adjacent file tab and drag-to-open.
+- Added server-aware desktop resizing, live quality selection, automatic quality based on RTT and frame delivery, remote cursor shapes and session statistics.
+- Added UTF-8 clipboard support, foreground sync on Android and iPhone paste. Established sessions retry transient network failures up to five times.
+
+**双端更新**
+
+- 新增独立原生 VNC 页，支持 iPhone、macOS、Linux 和 Windows。支持 Apple ARD、传统 VNC、证书固定的 VeNCrypt 与 SSH 隧道。WebDAV 沿用独立的 schema 1 配置与可选密码文档。
+- 隧道会话可打开关联主机的 SFTP 浏览器。Windows 支持相邻标签和拖入文件打开管理器。
+- 新增按窗口调整远端分辨率、画质热切换、按延迟和帧率自动调档、远端光标和实时统计。
+- 支持 UTF-8 剪贴板、Android 前台恢复同步和 iPhone 粘贴。已出画的会话遇到临时网络故障时最多重试五次。
+
 ## 1.6.11 - 2026-12-18
 
 - Windows now lets you sort SSH host cards from the home screen with the same drag, move-to-top, previous and next controls as RDP.

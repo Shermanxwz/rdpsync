@@ -2,23 +2,31 @@
 
 # RdpSync for Android and Windows
 
-Connect to **RDP desktops**, open **SSH terminals**, transfer files over **SFTP** or control another **Android device** from your phone or PC. Profiles live on the device. To share your list between clients, connect them to your own HTTPS WebDAV folder.
+Connect to **RDP and VNC desktops**, open **SSH terminals**, transfer files over **SFTP** or control another **Android device** from your phone or PC. Profiles live on the device. To share your list between clients, connect them to your own HTTPS WebDAV folder.
+
+### Published builds
 
 | Platform | Download | Verify |
 | --- | --- | --- |
 | Android 8.0 or later · ARM64 · v1.6.10 | [Signed APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.10/RdpSync-v1.6.10-android-release.apk.sha256) |
 | Windows x64 · v1.6.11 | [Portable ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip) · Extract and run `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.6.11/RdpSync-v1.6.11-win-x64-portable.zip.sha256) |
 
-**[What changed in v1.6.11](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.6.11)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
+### v1.7.0 preview for Android and Windows
 
-- **Windows**　Select the SSH tab and choose Sort. Drag host cards or use the same move-to-top, previous and next buttons as on the RDP tab. Each move is saved automatically. During a search, only matching hosts change places.
-- **Android**　Keep using v1.6.10. You can sync SSH host order via WebDAV.
+The new **VNC** tab connects natively to TrollVNC on iPhone, Mac Screen Sharing, and VNC servers on Linux and Windows. WebDAV syncs the device list and its order. Password sync is a separate opt-in.
+
+- Switch quality during a session or let the client adjust it to latency and frame rate. Generic and Linux profiles request a matching remote resolution by default. The remote cursor scales with the desktop.
+- Open **SFTP** on the SSH host from a tunneled session. Dropping files on a Windows VNC tab opens the file manager. Select files there to start an upload.
+- With clipboard sync enabled, Android sends newly copied text when you return to the app. If the connection drops after displaying a frame, the client retries up to five times. You can retry immediately or cancel.
+
+[Changelog](CHANGELOG.md) · [Published releases](https://github.com/Shermanxwz/rdpsync/releases)
 
 ## First connection
 
 | Goal | Start here |
 | --- | --- |
 | Open a remote desktop | Add an RDP device with its address, port and username. Review clipboard, drive, audio and peripheral sharing before connecting. |
+| Open a VNC display | Add a VNC device and select TCP or an SSH tunnel. On iPhone, use Paste for Unicode text. |
 | Use a terminal or transfer files | Add an SSH host, verify its host key fingerprint, then open a terminal or SFTP from that host. |
 | Control an Android device | Add a remote phone via an SSH tunnel, direct ADB or USB. Devices that support wireless debugging can also be paired first. |
 
@@ -30,7 +38,7 @@ The Android client uses the [MIT license](LICENSE). The Windows client derives f
 
 ## Core Features
 
-### Native VNC in source builds
+### Native VNC
 
 Open **VNC → Add**. Choose TCP or a saved SSH host. With a tunnel, enter the address as seen by that host, often `127.0.0.1`. Use port 5900 for a typical desktop or select 5901 for a TrollVNC server configured on that port. Choose iPhone for Home and power shortcuts. For macOS, enter a system username for Apple ARD or leave it blank for a configured VNC password.
 

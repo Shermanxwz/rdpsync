@@ -86,6 +86,24 @@ Extended Clipboard carries UTF-8 text when negotiated. For classic ServerCutText
 
 The [TrollVNC input mapping](https://github.com/owngoal-dev/TrollVNC#key-input-mapping) uses the right button for Home and the middle button for power. With the iPhone preset, **Paste** explicitly sends the local text even when automatic sync is off. It then sends Command+V (Super+V) after a short delay. Enable Extended Clipboard on the server for Unicode text.
 
+## 1.7.0 session controls
+
+Android and Windows use the same schema 1 profiles for iPhone, macOS, Linux and Windows. Session overrides, measured quality, cursor images, screen layouts and retry state stay in memory. Neither document gains a field or changes its canonical order.
+
+- **Resolution.** Generic and Linux profiles request a matching desktop by default. macOS starts with resizing off. iPhone and read-only sessions never request it. After the server advertises a screen list with ExtendedDesktopSize, a settled viewport (350 ms) can issue SetDesktopSize (251). The client requests a single screen using the first advertised ID and flags, with even dimensions between 320 and 4096 pixels. Both differences below 16 pixels count as a match. Only one request can be pending at the server. A refusal disables further requests until reconnect. Local zoom and the on-screen keyboard do not change the target.
+- **Quality.** An in-session selection sends SetEncodings without reconnecting. Auto starts balanced. With Fence RTT at most 45 ms and at least 12 FPS it favors high quality. Above 130 ms or at most 2 FPS during delivery it favors low data. Other samples favor balanced. A change requires two consecutive observations and a four-second cooldown between switches. The Tight JPEG quality and compression hints are 8/3, 6/5 and 3/8 respectively for high, balanced and low data. Servers decide how to encode each update.
+- **Pointer and statistics.** Cursor rectangles (−239) carry a hotspot, 32-bit pixels and a row-padded transparency mask. The limit is 256 × 256. An empty shape clears the image. Android draws it in trackpad mode. Windows shows it over the interactive frame. Open the Android edge menu or hover over Windows connection info for resolution, FPS, RTT, encoding and quality.
+- **Files.** Files (SFTP) resolves the saved SSH UUID separately from the desktop and uses the SSH host’s login and host key checks. Its filesystem can differ from the VNC target. Windows file drops only open the adjacent file manager. No file contents or transfer state enter WebDAV. VNC read-only mode controls the desktop. SFTP permissions come from the SSH account.
+- **Clipboard and recovery.** Android checks for new local text on connection and after focus returns when sync is enabled and the desktop is writable. Remote text is never sent straight back. After the first image, transport loss can trigger retries after 1, 2, 4, 8 and 12 seconds. New pixels reset the budget. Login, trust, TLS and protocol errors, missing SSH hosts and explicit cancellation stop automatic recovery.
+
+**1.7.0 双端会话说明**
+
+iPhone、Mac、Linux 和 Windows 共用原生 VNC 客户端。WebDAV 仍使用 schema 1。临时画质、调档结果、屏幕布局、光标和重连状态均不写入同步文件。通用和 Linux 默认启用自适应远端分辨率，macOS 默认关闭，iPhone 和只读模式不会发起调整。远端拒绝后本次连接停止请求。
+
+在 Android 磁吸菜单或 Windows 工具栏可切换画质并查看分辨率、帧率、往返延迟、编码和实际画质。自动模式按延迟与画面到达频率调档。远端光标随画面缩放。启用剪贴板同步后，Android 在窗口重新获得焦点时检查新文字。已出画的会话断网后依次等待 1、2、4、8、12 秒，可立即重连或取消。认证、证书和主机密钥错误不会自动重试。
+
+「文件传输 (SFTP)」使用关联的 SSH 主机、登录信息和主机密钥校验。文件所在主机可能与 VNC 目标不同。Windows 拖入文件仅打开文件管理器，上传仍需手动选择。VNC 只读仅限制桌面交互，文件权限由 SSH 账号决定。
+
 ## Verification
 
-The shared loopback server exercises protocol versions, Classic and Apple login, TLS confirmation and replacement, SSH forwarding, all advertised image encodings, changes of desktop size, keyboard and pointer events, and clipboard exchange. Cross-client tests exchange both WebDAV documents and compare canonical bytes. Hosted Android and Windows UI tests exercise the platform decoders and native session surfaces. Hardware acceptance should cover a rotating iOS display, both macOS login methods, clipboard round trips and a certificate change on a real server.
+The shared loopback server exercises protocol versions, Classic and Apple login, TLS confirmation and replacement, SSH forwarding, all advertised image encodings, desktop resize acceptance and refusal, live quality changes with Fence echoes, cursor masks and size limits, keyboard and pointer events, and clipboard exchange. Cross-client tests exchange both WebDAV documents and compare canonical bytes. Hosted Android and Windows UI tests exercise the platform decoders and native session surfaces. Hardware acceptance should cover a rotating iOS display, both macOS login methods, clipboard round trips and a certificate change on a real server.
