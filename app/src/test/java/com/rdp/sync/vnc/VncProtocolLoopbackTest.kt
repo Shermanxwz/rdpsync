@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+package com.rdp.sync.vnc
+
+import com.rdp.sync.network.ssh.*
+import com.rdp.sync.security.CertificateTrustStore
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
+import java.io.EOFException
+import java.net.SocketException
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+class VncProtocolLoopbackTest {
+    private val profile = VncProfile(name = "Screen", host = "127.0.0.1", clipboardSync = true)
+    private val pins = VncCertificatePins(CertificateTrustStore(object : CertificateTrustStore.Storage {
+        private val entries = mutableMapOf<String, String>()
+        override val namespace = UUID.randomUUID().toString()
+        override fun read(key: String) = entries[key]
+        override fun write(key: String, value: String): Boolean { entries[key] = value; return true }
+    }), profile)
+    private val image = RfbImageDecoder { data, png, w, h ->
+        assertEquals(png, data[0] == 0x89.toByte())
+        VncLoopbackPeer.image(data).getRGB(0, 0, w, h, null, 0, w)
+    }
+
+    private fun peer(mode: String, run: (VncLoopbackPeer) -> Unit) {
+        VncLoopbackPeer(mode).use { server ->
+            val result = CompletableFuture.runAsync { server.serve() }
+            run(server)
+            result.get(30, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun connect(peer: VncLoopbackPeer, mode: String, alternate: Boolean = false) {
+        val p = profile.copy(port = peer.port)
+        var frames = 0
+        val clips = mutableListOf<String>()
+        val login = VncLogin(if (mode in setOf("apple", "tls")) "测试" else "", peer.secret, alternate)
+        lateinit var client: VncClient
+        client = VncClient(p, login, pins, image, { frame, stats ->
+            frames++
+            if (frame.width == 8) {
+                assertEquals(24, frame.height)
+                checkPixels(frame.pixels)
+                if (frames == 1) {
+                    client.sendClipboard("回传🍎\n")
+                    client.text("中🍎")
+                    client.chord(VncKeys.CTRL, 'c'.code)
+                    for (mask in listOf(1, 0, 8, 0, 64, 0)) client.pointer(90, 80, mask)
+                }
+            } else {
+                assertEquals(2, frame.width)
+                assertArrayEquals(intArrayOf(0xff010203.toInt(), 0xff040506.toInt()), frame.pixels)
+                if (frames == 4) assertNotNull(stats.rtt)
+            }
+        }, { clips.add(it) })
+        client.use {
+            try {
+                if (mode == "ssh") {
+                    val jump = SshEndpoint.of("127.0.0.1", peer.sshPort)
+                    val hostPins = object : SshHostPins {
+                        override fun read(endpoint: SshEndpoint) = peer.pin
+                        override fun compareAndSet(endpoint: SshEndpoint, previous: String?, replacement: String) = false
+                    }
+                    VncTransport.tunnel(p, client, jump, "fixture", SshAuth.Password(peer.secret.toByteArray()), hostPins)
+                } else client.run()
+            } catch (_: EOFException) { /* The fixture closes after checking the last request. */ }
+            catch (ex: SocketException) { if (frames == 0) throw ex }
+        }
+        assertEquals(if (mode == "frames") 4 else 1, frames)
+        if (mode == "frames") assertEquals(listOf("é", "剪贴板🍎\n"), clips)
+    }
+
+    private fun checkPixels(pixels: IntArray) {
+        for (i in pixels.indices) {
+            val x = i % 8
+            val y = i / 8
+            val other = y == 2 && x in 1..2 || y in listOf(7, 17, 18) && x % 2 != 0 || y == 9 && x == 7
+            val expected = if (other) 0xffabcdef.toInt() else 0xff112233.toInt()
+            if (y == 22) {
+                for (shift in listOf(0, 8, 16)) assertTrue(abs(((pixels[i] ushr shift) and 255) - ((expected ushr shift) and 255)) <= 4)
+            } else assertEquals("pixel $x,$y", expected, pixels[i])
+        }
+    }
+
+    @Test(timeout = 60_000) fun noneClassicAppleAndSsh() {
+        for (mode in listOf("none33", "none37", "none", "classic", "apple", "ssh")) peer(mode) { connect(it, mode) }
+    }
+
+    @Test(timeout = 40_000) fun allEncodingsRotationClipboardKeysAndContinuousUpdates() =
+        peer("frames") { connect(it, "frames") }
+
+    @Test(timeout = 120_000) fun tlsApprovalPinningAndChangedLeafRejection() {
+        peer("tls") { server ->
+            val prompt = assertThrows(VncPinRequired::class.java) { connect(server, "tls") }.pending
+            assertFalse(prompt.changed)
+            assertEquals(server.fingerprint, prompt.challenge.fingerprint)
+            assertTrue(pins.approve(prompt))
+            assertFalse(pins.approve(prompt))
+            repeat(6) { connect(server, "tls") }
+            repeat(6) { connect(server, "tls", true) }
+        }
+        peer("changed") { server ->
+            val prompt = assertThrows(VncPinRequired::class.java) { connect(server, "tls") }.pending
+            assertTrue(prompt.changed)
+            assertNotEquals(server.fingerprint, prompt.previousFingerprint)
+            pins.verify(checkNotNull(prompt.previousFingerprint))
+        }
+    }
+
+    @Test fun malformedRectanglesAndInflationAreBounded() {
+        val frame = VncFrame(2, 1)
+        assertThrows(IllegalArgumentException::class.java) { VncFrame(65535, 65535) }
+        RfbDecoder(image).use { decoder ->
+            fun input(vararg bytes: Int) = DataInputStream(ByteArrayInputStream(ByteArray(bytes.size) { bytes[it].toByte() }))
+            assertThrows(IllegalArgumentException::class.java) { decoder.decode(input(), frame, 2, 0, 1, 1, 0) }
+            assertThrows(IllegalArgumentException::class.java) { decoder.decode(input(0, 2, 0, 0), frame, 0, 0, 1, 1, 1) }
+            assertThrows(IllegalArgumentException::class.java) { decoder.decode(input(127, 0, 0, 0), frame, 0, 0, 1, 1, 16) }
+            assertThrows(IllegalArgumentException::class.java) { decoder.decode(input(0x40, 3), frame, 0, 0, 1, 1, 7) }
+        }
+    }
+}

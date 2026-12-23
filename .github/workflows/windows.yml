@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'app/src/test/java/com/rdp/sync/vnc/VncLoopbackPeer.java'
       - 'scripts/scrcpy-live/**'
       - 'scripts/restore-scrcpy-server.py'
       - '.github/workflows/windows.yml'
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'app/src/test/java/com/rdp/sync/vnc/VncLoopbackPeer.java'
       - 'scripts/scrcpy-live/**'
       - 'scripts/restore-scrcpy-server.py'
       - '.github/workflows/windows.yml'
@@ -83,6 +85,18 @@ jobs:
 
       - name: Generate synthetic H.264 rotation and refresh fixture
         run: python windows/fixtures/scrcpy/make_video.py
+
+      - name: Prepare the disposable loopback SSH fixture
+        run: python windows/fixtures/ssh/restore_peer.py
+
+      - name: Compile the shared loopback RFB peer for native WPF tests
+        shell: pwsh
+        run: |
+          $classes = Join-Path $env:RUNNER_TEMP 'vnc-peer'
+          $jars = Join-Path $env:RUNNER_TEMP 'rdpsync-ssh-jars/*'
+          javac -encoding UTF-8 -cp $jars -d $classes app/src/test/java/com/rdp/sync/vnc/VncLoopbackPeer.java
+          if ($LASTEXITCODE -ne 0) { throw 'VNC fixture compilation failed' }
+          "RDPSYNC_VNC_PEER=$classes;$jars" >> $env:GITHUB_ENV
 
       - name: Run unit, DPAPI, security audit & live WebDAV integration tests
         run: dotnet test windows/RdpSync.Tests/RdpSync.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
@@ -176,9 +190,6 @@ jobs:
             $setup = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru
             if ($setup.ExitCode -ne 0) { throw 'WebView2 Runtime setup failed.' }
           }
-
-      - name: Prepare the disposable loopback SSH fixture
-        run: python windows/fixtures/ssh/restore_peer.py
 
       - name: Check out the pinned Rust test server workspace
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

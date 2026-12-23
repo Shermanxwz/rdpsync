@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using _1RM.Service.Ssh;
+using _1RM.Service.Vnc;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace RdpSync.Tests;
+
+[TestClass]
+public sealed class VncProtocolLoopbackTests
+{
+    private sealed class Surface : IRfbSurface
+    {
+        public int Width { get; private set; }
+        public int Height { get; private set; }
+        internal int[] Buffer = [];
+        public Span<int> Pixels => Buffer;
+        public void Resize(int width, int height)
+        {
+            Width = width;
+            Height = height;
+            Buffer = new int[width * height];
+        }
+        public void Begin() { }
+        public void End(bool publish) { }
+    }
+
+    private sealed class Peer(string[] fields)
+    {
+        internal int Port => int.Parse(fields[1]);
+        internal int SshPort => int.Parse(fields[2]);
+        internal string Pin => fields[3];
+        internal string Secret => Encoding.UTF8.GetString(Convert.FromBase64String(fields[4]));
+        internal string Fingerprint => fields[5].ToUpperInvariant();
+    }
+
+    private readonly VncProfile _profile = new() { Name = "Screen", Host = "127.0.0.1", ClipboardSync = true };
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory();
+    [TestCleanup] public void Clean() => _dir.Delete(true);
+
+    private static async Task WithPeer(string mode, Func<Peer, Task> run)
+    {
+        var classpath = Environment.GetEnvironmentVariable("RDPSYNC_VNC_PEER");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(classpath), "Compile the shared Java peer and set RDPSYNC_VNC_PEER.");
+        var start = new ProcessStartInfo("java") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in new[] { "-cp", classpath!, "com.rdp.sync.vnc.VncLoopbackPeer", mode }) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start)!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var stderr = process.StandardError.ReadToEndAsync();
+        try
+        {
+            var line = await process.StandardOutput.ReadLineAsync(timeout.Token);
+            var fields = line?.Split('\t');
+            Assert.IsTrue(fields is { Length: 6 } && fields[0] == "READY", "RFB test peer failed to start.");
+            await run(new Peer(fields!));
+            await process.WaitForExitAsync(timeout.Token);
+            if (process.ExitCode != 0)
+            {
+                var errors = await stderr;
+                var step = System.Text.RegularExpressions.Regex.Match(errors, @"RFB peer failed at [a-zA-Z ]+").Value;
+                Assert.Fail($"RFB peer rejected {mode}. {step}");
+            }
+        }
+        finally { if (!process.HasExited) process.Kill(true); }
+    }
+
+    private async Task Connect(Peer peer, string mode, bool alternate = false)
+    {
+        var profile = _profile with { Port = peer.Port };
+        var verifier = new VncCertificatePins(_dir.FullName, _profile);
+        var login = new VncLogin(mode == "apple" || mode == "tls" ? "测试" : "", peer.Secret, alternate);
+        var surface = new Surface();
+        var clips = new List<string>();
+        int frames = 0;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        VncClient client = null!;
+        client = new VncClient(profile, login, verifier, surface, stats =>
+        {
+            frames++;
+            if (stats.Width == 8)
+            {
+                Assert.AreEqual(24, stats.Height);
+                CheckPixels(surface.Buffer);
+                if (frames != 1) return;
+                client.SendClipboard("回传🍎\n");
+                client.Text("中🍎");
+                client.Chord(VncKeys.Ctrl, 'c');
+                foreach (var mask in new[] { 1, 0, 8, 0, 64, 0 }) client.Pointer(90, 80, mask);
+            }
+            else
+            {
+                Assert.AreEqual(2, stats.Width);
+                CollectionAssert.AreEqual(new[] { unchecked((int)0xff010203), unchecked((int)0xff040506) }, surface.Buffer);
+                if (frames == 4) Assert.IsNotNull(stats.Rtt);
+            }
+        }, clips.Add);
+        using (client)
+        {
+            try
+            {
+                if (mode == "ssh")
+                {
+                    using var session = await NativeSshSession.ConnectPasswordAsync("127.0.0.1", peer.SshPort, "fixture", peer.Secret, peer.Pin, cts.Token);
+                    VncTransport.RunForwarded(profile, client, session, cts.Token);
+                }
+                else client.Run(profile.Host, profile.Port, cts.Token);
+            }
+            catch (EndOfStreamException) { }
+            catch (IOException e) when (frames > 0 && e.InnerException is SocketException) { }
+        }
+        Assert.AreEqual(mode == "frames" ? 4 : 1, frames);
+        if (mode == "frames") CollectionAssert.AreEqual(new[] { "é", "剪贴板🍎\n" }, clips);
+    }
+
+    private static void CheckPixels(int[] pixels)
+    {
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int x = i % 8, y = i / 8;
+            bool other = y == 2 && x is 1 or 2 || (y is 7 or 17 or 18) && x % 2 == 1 || y == 9 && x == 7;
+            var expected = unchecked((int)(other ? 0xffabcdef : 0xff112233));
+            if (y == 22)
+            {
+                foreach (int shift in new[] { 0, 8, 16 })
+                    Assert.IsTrue(Math.Abs(((pixels[i] >> shift) & 255) - ((expected >> shift) & 255)) <= 4);
+            }
+            else Assert.AreEqual(expected, pixels[i], $"Pixel {x},{y}");
+        }
+    }
+
+    [TestMethod, Timeout(150000)]
+    public async Task NoneClassicAppleAndSsh()
+    {
+        foreach (var mode in new[] { "none33", "none37", "none", "classic", "apple", "ssh" })
+            await WithPeer(mode, peer => Connect(peer, mode));
+    }
+
+    [TestMethod, Timeout(60000)]
+    public Task AllEncodingsRotationClipboardKeysAndContinuousUpdates() => WithPeer("frames", peer => Connect(peer, "frames"));
+
+    [TestMethod, Timeout(150000)]
+    public async Task TlsApprovalPinningAndChangedLeafRejection()
+    {
+        var pins = new VncCertificatePins(_dir.FullName, _profile);
+        await WithPeer("tls", async peer =>
+        {
+            var prompt = await Assert.ThrowsExceptionAsync<VncPinRequired>(() => Connect(peer, "tls"));
+            Assert.IsNull(prompt.Previous);
+            Assert.AreEqual(peer.Fingerprint, prompt.Presented);
+            pins.Approve(prompt);
+            Assert.ThrowsException<System.Security.Authentication.AuthenticationException>(() => pins.Approve(prompt));
+            for (int i = 0; i < 12; i++) await Connect(peer, "tls", i >= 6);
+        });
+        await WithPeer("changed", async peer =>
+        {
+            var prompt = await Assert.ThrowsExceptionAsync<VncPinRequired>(() => Connect(peer, "tls"));
+            Assert.AreNotEqual(peer.Fingerprint, prompt.Previous);
+            pins.Verify(prompt.Previous!);
+        });
+    }
+
+    [TestMethod]
+    public void MalformedRectanglesAndInflationAreBounded()
+    {
+        var frame = new Surface();
+        frame.Resize(2, 1);
+        using var decoder = new RfbDecoder(frame);
+        static RfbWire Input(params byte[] data) => new(new MemoryStream(data));
+        Assert.ThrowsException<InvalidDataException>(() => RfbDecoder.CheckSize(65535, 65535));
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(Input(), 2, 0, 1, 1, 0));
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(Input(0, 2, 0, 0), 0, 0, 1, 1, 1));
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(Input(127, 0, 0, 0), 0, 0, 1, 1, 16));
+        Assert.ThrowsException<InvalidDataException>(() => decoder.Decode(Input(0x40, 3), 0, 0, 1, 1, 7));
+    }
+}
