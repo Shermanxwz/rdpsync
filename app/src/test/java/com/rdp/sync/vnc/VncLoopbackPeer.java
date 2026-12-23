@@ -354,8 +354,11 @@ public final class VncLoopbackPeer implements AutoCloseable {
         request(in, 3, true, 2, 1);
     }
 
-    public static BufferedImage image(byte[] bytes) throws IOException {
-        return ImageIO.read(new ByteArrayInputStream(bytes));
+    public static int[] pixels(byte[] bytes, int width, int height) throws IOException {
+        // Keep the Android Kotlin test boundary independent of java.desktop types.
+        var image = ImageIO.read(new ByteArrayInputStream(bytes));
+        check(image != null && image.getWidth() == width && image.getHeight() == height, "fixture dimensions");
+        return image.getRGB(0, 0, width, height, null, 0, width);
     }
 
     @Override public void close() throws Exception {

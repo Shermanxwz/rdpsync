@@ -24,7 +24,7 @@ class VncProtocolLoopbackTest {
     }), profile)
     private val image = RfbImageDecoder { data, png, w, h ->
         assertEquals(png, data[0] == 0x89.toByte())
-        VncLoopbackPeer.image(data).getRGB(0, 0, w, h, null, 0, w)
+        VncLoopbackPeer.pixels(data, w, h)
     }
 
     private fun peer(mode: String, run: (VncLoopbackPeer) -> Unit) {
