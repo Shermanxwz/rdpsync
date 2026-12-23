@@ -103,7 +103,8 @@ internal fun VncEditScreen(profileId: String?, onBack: () -> Unit) {
             return
         }
         busy = true
-        scope.launch {
+        // NavController requires the Android main thread even with a custom Compose frame clock.
+        scope.launch(Dispatchers.Main.immediate) {
             val result = withContext(Dispatchers.IO) { runCatching { store.edit(original) { it.upsert(row, secret) } } }
             busy = false
             if (result.isSuccess) { password = ""; onBack() } else error = R.string.vnc_failed

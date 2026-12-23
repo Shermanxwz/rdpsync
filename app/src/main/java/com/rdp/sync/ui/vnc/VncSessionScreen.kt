@@ -108,7 +108,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                     scope.launch { info = stats }
                 }
             }, onClipboard = { value ->
-                scope.launch {
+                scope.launch(Dispatchers.Main.immediate) {
                     if (options.sync && host.hasWindowFocus()) {
                         remoteText = value
                         runCatching { clipboard?.setPrimaryClip(ClipData.newPlainText("VNC", value)) }
