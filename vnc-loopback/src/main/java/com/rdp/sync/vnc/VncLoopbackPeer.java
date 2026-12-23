@@ -187,10 +187,24 @@ public final class VncLoopbackPeer implements AutoCloseable {
                 encodings.stream().anyMatch(i -> i >= -256 && i <= -247), "quality and compression hints");
             request(in, 3, false, 2, 1);
             if (mode.equals("frames")) { frames(in, out); return; }
+            if (mode.equals("ios")) {
+                // TrollVNC supports Provide but not Notify. The client must send the text immediately.
+                cut(out, 0x17000001, new byte[4]);
+                check(cut(in, 0x1f000001).length == 4, "iOS capabilities");
+            }
             out.writeInt(1);
             rect(out, 0, 0, 2, 1, 0);
             out.writeInt(0x03020100); out.writeInt(0x06050400);
             request(in, 3, true, 2, 1);
+            if (mode.equals("ios")) {
+                expectClipboard(in, "粘贴🍎\r\n\0");
+                key(in, 0xffeb, true);
+                key(in, 'v', true);
+                key(in, 'v', false);
+                key(in, 0xffeb, false);
+                key(in, 0xff1b, true);
+                key(in, 0xff1b, false);
+            }
             if (mode.equals("short")) {
                 check(in.readInt() == (6 << 24) && in.readInt() == 2 &&
                     in.readUnsignedByte() == 0xe9 && in.readUnsignedByte() == 10, "Latin-1 clipboard fallback");
@@ -349,23 +363,30 @@ public final class VncLoopbackPeer implements AutoCloseable {
         try (var z = new DataOutputStream(new DeflaterOutputStream(buffer))) { z.writeInt(text.length); z.write(text); }
         cut(out, 0x10000001, buffer.toByteArray());
     }
+    private static void expectClipboard(DataInputStream in, String expected) throws IOException {
+        var raw = cut(in, 0x10000001);
+        try (var data = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(raw)))) {
+            check(Arrays.equals(read(data, data.readInt()), expected.getBytes(StandardCharsets.UTF_8)) &&
+                data.read() == -1, "text reply");
+        }
+    }
+    private static void key(DataInputStream in, int symbol, boolean down) throws IOException {
+        check(in.readUnsignedByte() == 4 && in.readBoolean() == down && in.readUnsignedShort() == 0 &&
+            in.readInt() == symbol, "key event");
+    }
     private static void frames(DataInputStream in, DataOutputStream out) throws Exception {
         clipboard(in, out);
         pixels(out);
         request(in, 3, false, 8, 24);
-        var raw = cut(in, 0x10000001);
-        try (var data = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(raw)))) {
-            check(Arrays.equals(read(data, data.readInt()), "回传🍎\r\n\0".getBytes(StandardCharsets.UTF_8)), "text reply");
+        expectClipboard(in, "回传🍎\r\n\0");
+        for (int code : new int[]{0x01004e2d, 0x0101f34e}) {
+            key(in, code, true);
+            key(in, code, false);
         }
-        for (int code : new int[]{0x01004e2d, 0x0101f34e, 0xffe3, 'c', 'c', 0xffe3}) {
-            boolean paired = code >= 0x01000000;
-            for (int i = 0; i < (paired ? 2 : 1); ++i) {
-                check(in.readUnsignedByte() == 4, "KeyEvent");
-                boolean down = in.readBoolean();
-                check(in.readUnsignedShort() == 0 && in.readInt() == code, "keysym");
-                if (paired) check(down == (i == 0), "key direction");
-            }
-        }
+        key(in, 0xffe3, true);
+        key(in, 'c', true);
+        key(in, 'c', false);
+        key(in, 0xffe3, false);
         for (int mask : new int[]{1,0,2,0,4,0,8,0,16,0,32,0,64,0})
             check(in.readUnsignedByte() == 5 && in.readUnsignedByte() == mask &&
                 in.readUnsignedShort() == 7 && in.readUnsignedShort() == 23, "pointer clipping");

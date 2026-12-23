@@ -21,17 +21,18 @@ internal class RfbClipboard(
 
     @Synchronized fun clear() { pending = null }
 
-    @Synchronized fun offer(value: String) {
-        if (value.length > CLIPBOARD_LIMIT) return
+    @Synchronized fun offer(value: String): Boolean {
+        if (value.length > CLIPBOARD_LIMIT) return false
         val normalized = value.replace("\r\n", "\n").replace('\r', '\n').substringBefore('\u0000')
         if (actions and (PROVIDE or TEXT) != (PROVIDE or TEXT)) {
             send(0, normalized.toByteArray(Charsets.ISO_8859_1))
-            return
+            return true
         }
         val data = (normalized.replace("\n", "\r\n") + '\u0000').toByteArray()
-        if (data.size > CLIPBOARD_LIMIT) return
+        if (data.size > CLIPBOARD_LIMIT) return false
         pending = data
         if (data.size <= max || actions and NOTIFY == 0) provide(data) else send(NOTIFY or TEXT, byteArrayOf())
+        return true
     }
 
     private fun provide(data: ByteArray) {

@@ -358,7 +358,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
         return Profile.TargetOs switch
         {
             "ios" => [
-                ("Home", () => Click(4)), ("电源 / 锁屏", () => Click(2)), ("粘贴", () => SendClipboard(true))
+                ("Home", () => Click(4)), ("电源 / 锁屏", () => Click(2)), ("粘贴", () => SendClipboard(pasteOnIos: true))
             ],
             "macos" => [
                 ("⌘ Cmd", () => Chord(VncKeys.Meta)), ("⌥ Option", () => Chord(VncKeys.Alt)),

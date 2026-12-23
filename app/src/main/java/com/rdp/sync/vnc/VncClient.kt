@@ -225,5 +225,12 @@ internal class VncClient(
             writeShort(x.coerceIn(0, frame.width - 1)); writeShort(y.coerceIn(0, frame.height - 1))
         }
     }
-    fun sendClipboard(text: String) { if (!viewOnly) clipboard.offer(text) }
+    fun sendClipboard(text: String) = !viewOnly && !closed.get() && clipboard.offer(text)
+
+    /** Called as one input-worker action so later keystrokes cannot overtake the paste. */
+    fun pasteOnIos(text: String) {
+        if (profile.targetOs != "ios" || text.isEmpty() || text[0] == '\u0000' || !sendClipboard(text)) return
+        Thread.sleep(60) // Allow the remote pasteboard to update without holding the socket write lock.
+        chord(VncKeys.SUPER, 'v'.code)
+    }
 }

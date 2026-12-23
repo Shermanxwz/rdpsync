@@ -40,7 +40,8 @@ class VncProtocolLoopbackTest {
     }
 
     private fun connect(peer: VncLoopbackPeer, mode: String) {
-        val p = profile.copy(port = peer.port)
+        val p = if (mode == "ios") profile.copy(port = peer.port, targetOs = "ios", clipboardSync = false)
+                else profile.copy(port = peer.port)
         var frames = 0
         val clips = mutableListOf<String>()
         val login = VncLogin(if (mode in setOf("apple", "tls")) "测试" else "", peer.secret)
@@ -65,6 +66,7 @@ class VncProtocolLoopbackTest {
                 assertEquals(2, frame.width)
                 assertArrayEquals(intArrayOf(0xff010203.toInt(), 0xff040506.toInt()), frame.pixels)
                 if (mode == "short") client.sendClipboard("é\r\n")
+                if (mode == "ios") iosPaste(client)
                 if (frames == 4) assertNotNull(stats.rtt)
             }
         }, { clips.add(it) })
@@ -83,6 +85,31 @@ class VncProtocolLoopbackTest {
         }
         assertEquals(if (mode == "frames") 4 else 1, frames)
         if (mode == "frames") assertEquals(listOf("中文", "é", "剪贴板🍎\n"), clips)
+    }
+
+    @Test(timeout = 40_000) fun iosPasteProvidesUtf8BeforeCommandVEvenWithSyncOff() =
+        peer("ios") { connect(it, "ios") }
+
+    private fun iosPaste(client: VncClient) = runBlocking {
+        val input = VncInput(client, mac = false).dispatcher
+        try {
+            input.enqueueAction {
+                client.viewOnly = true
+                client.pasteOnIos("ignored")
+                client.viewOnly = false
+                client.pasteOnIos("")
+                client.pasteOnIos("界".repeat(CLIPBOARD_LIMIT / 3 + 1))
+            }
+            var elapsed = 0L
+            input.enqueueAction {
+                val start = System.nanoTime()
+                client.pasteOnIos("粘贴🍎\n")
+                elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+            }
+            input.enqueueKeyStroke(1) // Escape must follow the complete paste chord.
+            input.awaitIdle()
+            assertTrue("Expected a pasteboard delivery delay", elapsed >= 40)
+        } finally { input.shutdownAndJoin() }
     }
 
     private fun gestures(client: VncClient) = runBlocking {

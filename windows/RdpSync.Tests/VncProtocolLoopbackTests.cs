@@ -76,6 +76,7 @@ public sealed class VncProtocolLoopbackTests
     private async Task Connect(Peer peer, string mode)
     {
         var profile = _profile with { Port = peer.Port };
+        if (mode == "ios") profile = profile with { TargetOs = "ios", ClipboardSync = false };
         var verifier = new VncCertificatePins(_dir.FullName, _profile);
         var login = new VncLogin(mode == "apple" || mode == "tls" ? "测试" : "", peer.Secret);
         var surface = new Surface();
@@ -113,6 +114,18 @@ public sealed class VncProtocolLoopbackTests
                 Assert.AreEqual(2, stats.Width);
                 CollectionAssert.AreEqual(new[] { unchecked((int)0xff010203), unchecked((int)0xff040506) }, surface.Buffer);
                 if (mode == "short") client.SendClipboard("é\r\n");
+                if (mode == "ios")
+                {
+                    client.ViewOnly = true;
+                    client.PasteOnIos("ignored");
+                    client.ViewOnly = false;
+                    client.PasteOnIos("");
+                    client.PasteOnIos(new string('界', RfbClipboard.Limit / 3 + 1));
+                    var timer = Stopwatch.StartNew();
+                    client.PasteOnIos("粘贴🍎\n");
+                    Assert.IsTrue(timer.ElapsedMilliseconds >= 40, "Expected a pasteboard delivery delay.");
+                    client.Chord(VncKeys.Esc);
+                }
                 if (frames == 4) Assert.IsNotNull(stats.Rtt);
             }
         }, clips.Add);
@@ -156,6 +169,9 @@ public sealed class VncProtocolLoopbackTests
         foreach (var mode in new[] { "none33", "none37", "none", "classic", "short", "apple", "ssh" })
             await WithPeer(mode, peer => Connect(peer, mode));
     }
+
+    [TestMethod, Timeout(60000)]
+    public Task IosPasteProvidesUtf8BeforeCommandVEvenWithSyncOff() => WithPeer("ios", peer => Connect(peer, "ios"));
 
     [TestMethod, Timeout(60000)]
     public Task AllEncodingsRotationClipboardKeysAndContinuousUpdates() => WithPeer("frames", peer => Connect(peer, "frames"));

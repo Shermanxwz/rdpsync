@@ -250,5 +250,13 @@ internal sealed class VncClient : IDisposable
             w.Put16(Math.Clamp(x, 0, _frame.Width - 1)); w.Put16(Math.Clamp(y, 0, _frame.Height - 1));
         });
     }
-    internal void SendClipboard(string text) { if (!ViewOnly) _clipboard.Offer(text); }
+    internal bool SendClipboard(string text) => !ViewOnly && !_closed && _clipboard.Offer(text);
+
+    // One input-worker action. Keep the Dispatcher and the socket write lock free during delivery.
+    internal void PasteOnIos(string text)
+    {
+        if (_profile.TargetOs != "ios" || text.Length == 0 || text[0] == '\0' || !SendClipboard(text)) return;
+        Thread.Sleep(60);
+        Chord(VncKeys.Super, 'v');
+    }
 }

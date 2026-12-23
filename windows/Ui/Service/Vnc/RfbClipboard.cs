@@ -17,22 +17,23 @@ internal sealed class RfbClipboard(Action<int, byte[]> send, Action<string> rece
     private byte[]? _pending;
 
     internal void Clear() { lock (_gate) _pending = null; }
-    internal void Offer(string value)
+    internal bool Offer(string value)
     {
-        if (value.Length > Limit) return;
+        if (value.Length > Limit) return false;
         var normalized = value.ReplaceLineEndings("\n").Split('\0', 2)[0];
         lock (_gate)
         {
             if ((_actions & (Provide | Text)) != (Provide | Text))
             {
                 send(0, Encoding.Latin1.GetBytes(normalized));
-                return;
+                return true;
             }
             var data = Encoding.UTF8.GetBytes(normalized.Replace("\n", "\r\n") + '\0');
-            if (data.Length > Limit) return;
+            if (data.Length > Limit) return false;
             _pending = data;
             if (data.Length <= _max || (_actions & Notify) == 0) SendText(data);
             else send(Notify | Text, []);
+            return true;
         }
     }
 

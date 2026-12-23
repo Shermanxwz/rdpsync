@@ -292,7 +292,7 @@ public sealed partial class VncTabHost
         catch (ExternalException) { /* Another application owns the clipboard. */ }
     }
 
-    private void SendClipboard(bool paste)
+    private void SendClipboard(bool pasteOnIos)
     {
         if (!Writable) return;
         try
@@ -301,7 +301,7 @@ public sealed partial class VncTabHost
             var value = Clipboard.GetText();
             if (value.Length is 0 or > RfbClipboard.Limit) return;
             _sequence = ClipboardSequence();
-            if (paste) Enqueue(c => c.Text(value.ReplaceLineEndings("\n")));
+            if (pasteOnIos) Enqueue(c => c.PasteOnIos(value));
             else Enqueue(c => c.SendClipboard(value));
         }
         catch (ExternalException) { /* Busy or access denied. */ }

@@ -155,7 +155,10 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
             "ios" -> {
                 add("Home" to { input.enqueuePointerClick(0, 0, 2) })
                 add(stringResource(R.string.vnc_power) to { input.enqueuePointerClick(0, 0, 3) })
-                add(stringResource(R.string.vnc_paste) to { localText()?.let { input.enqueueText(it) }; Unit })
+                add(stringResource(R.string.vnc_paste) to {
+                    val text = localText()
+                    if (text != null) input.enqueueAction { client.pasteOnIos(text) }
+                })
             }
             "macos" -> {
                 key("⌘ Cmd", VncKeys.META); key("⌥ Option", VncKeys.ALT); key("⌃ Ctrl", VncKeys.CTRL)
