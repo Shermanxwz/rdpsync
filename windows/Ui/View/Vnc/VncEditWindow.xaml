@@ -1,0 +1,110 @@
+<Window x:Class="_1RM.View.Vnc.VncEditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VNC 设备" Width="680" Height="728" MinWidth="508" MinHeight="418"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        Background="{DynamicResource RsBackgroundBrush}" Foreground="{DynamicResource RsTextPrimaryBrush}">
+    <Window.Resources>
+        <ResourceDictionary Source="/View/DeviceEditorStyles.xaml" />
+    </Window.Resources>
+    <DockPanel Margin="22,18">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
+            <TextBlock x:Name="Heading" VerticalAlignment="Center" FontSize="20" FontWeight="SemiBold" />
+            <StackPanel x:Name="Mode" Orientation="Horizontal" HorizontalAlignment="Right">
+                <RadioButton x:Name="Direct" Content="TCP 直连" Style="{StaticResource SegRadioStyle}" Checked="OnModeChanged" />
+                <RadioButton x:Name="Tunnel" Content="SSH 隧道" Style="{StaticResource SegRadioStyle}" Checked="OnModeChanged" />
+            </StackPanel>
+        </Grid>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="取消" IsCancel="True" Style="{StaticResource SecondaryBtnStyle}" Margin="8,0" />
+                <Button x:Name="Save" Content="保存设备" IsDefault="True" Click="OnSave" Style="{StaticResource PrimaryBtnStyle}" />
+            </StackPanel>
+            <TextBlock x:Name="Error" Foreground="{DynamicResource RsTextPrimaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,6,0">
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel>
+                        <UniformGrid Columns="2">
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="设备名称" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="DeviceName" Style="{StaticResource EditTextBoxStyle}" MaxLength="128" />
+                            </StackPanel>
+                            <StackPanel Margin="6,0,0,0">
+                                <TextBlock Text="目标系统" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox x:Name="Target" Style="{StaticResource EditComboStyle}" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <StackPanel x:Name="Endpoint">
+                            <StackPanel x:Name="SshPicker" Margin="0,10,0,0">
+                                <TextBlock Text="SSH 跳板主机 · 使用 SSH 列表中的登录信息和主机密钥" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox x:Name="Jump" Style="{StaticResource EditComboStyle}" />
+                            </StackPanel>
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="116" /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock x:Name="HostLabel" Text="目标主机" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="Host" Style="{StaticResource EditTextBoxStyle}" MaxLength="253" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="端口" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="Port" Style="{StaticResource EditTextBoxStyle}" MaxLength="5" />
+                                </StackPanel>
+                            </Grid>
+                            <WrapPanel x:Name="PortChoices" Margin="0,8,0,0">
+                                <Button Content="5900 · Mac / Linux" Style="{StaticResource SecondaryBtnStyle}" Click="OnDefaultPort" />
+                                <Button Content="5901 · iPhone TrollVNC" Style="{StaticResource SecondaryBtnStyle}" Click="OnPhonePort" Margin="8,0,0,0" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <UniformGrid Columns="2" Margin="0,10,0,0">
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="系统用户名 · Apple ARD 或 TLS Plain" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="User" MaxLength="128" Style="{StaticResource EditTextBoxStyle}" />
+                            </StackPanel>
+                            <StackPanel Margin="6,0,0,0">
+                                <TextBlock x:Name="PasswordHint" Text="密码 · 可在连接时输入" Style="{StaticResource FieldLabelStyle}" />
+                                <PasswordBox x:Name="Secret" MaxLength="4096" Style="{StaticResource EditPasswordBoxStyle}" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <CheckBox x:Name="Forget" Content="删除本机已保存的密码" Style="{StaticResource EditCheckStyle}" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="Hint" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource RsTextSecondaryBrush}" FontSize="12" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource SectionCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="显示与操作" Style="{StaticResource SectionTitleStyle}" />
+                        <UniformGrid Columns="3">
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock Text="缩放" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox x:Name="Scale" Style="{StaticResource EditComboStyle}" />
+                            </StackPanel>
+                            <StackPanel Margin="4,0,4,0">
+                                <TextBlock Text="画质" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox x:Name="Quality" Style="{StaticResource EditComboStyle}" />
+                            </StackPanel>
+                            <StackPanel Margin="8,0,0,0">
+                                <TextBlock Text="触控模式（Android）" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox x:Name="Input" Style="{StaticResource EditComboStyle}" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <WrapPanel Margin="0,10,0,0">
+                            <CheckBox x:Name="ReadOnlyMode" Content="只读模式" Style="{StaticResource EditCheckStyle}" />
+                            <CheckBox x:Name="SyncClipboard" Content="同步剪贴板" Margin="20,0,0,0" Style="{StaticResource EditCheckStyle}" />
+                        </WrapPanel>
+                        <UniformGrid Columns="2" Margin="0,10,0,0">
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="分组（可选）" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="GroupName" Style="{StaticResource EditTextBoxStyle}" MaxLength="128" />
+                            </StackPanel>
+                            <StackPanel Margin="6,0,0,0">
+                                <TextBlock Text="标签（用逗号分隔）" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox x:Name="Tags" Style="{StaticResource EditTextBoxStyle}" />
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
