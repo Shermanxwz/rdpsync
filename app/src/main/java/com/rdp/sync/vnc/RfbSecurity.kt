@@ -17,7 +17,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
-internal class VncLogin(val username: String, val password: String?, val alternateIds: Boolean = false)
+internal class VncLogin(val username: String, val password: String?)
 internal class VncLoginRequired(val usernameRequired: Boolean) : IOException("需要 VNC 登录凭据")
 internal class VncProtocolError(message: String, val reason: Reason = Reason.PROTOCOL) : IOException(message) {
     enum class Reason { PROTOCOL, LOGIN, TLS, MISSING_SSH, APPLE_FIELD }
@@ -124,8 +124,6 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
         } finally { shared.fill(0); key.fill(0); block.fill(0) }
     }
 
-    private enum class Auth { PLAIN, CLASSIC, NONE }
-
     /** Each connection owns a fresh context. A second TLS exchange cannot change the approved peer. */
     private class SessionLeaf : X509TrustManager {
         @Volatile private var presented: ByteArray? = null
@@ -148,16 +146,17 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
     }
 
     private fun vencrypt(socket: Socket): Socket {
-        if (input.readUnsignedByte() != 0 || input.readUnsignedByte() < 2) throw VncProtocolError("需要 VeNCrypt 0.2", VncProtocolError.Reason.TLS)
+        if (input.readUnsignedByte() != 0 || input.readUnsignedByte() != 2) throw VncProtocolError("需要 VeNCrypt 0.2", VncProtocolError.Reason.TLS)
         output.writeShort(2)
         require(input.readUnsignedByte() == 0)
         val offered = List(input.readUnsignedByte()) { input.readInt() }
-        // Standard 0.2 reserves 256 for unencrypted Plain. The alternate numbering is explicit per connection.
-        val ids = if (login.alternateIds) listOf(260, 259, 258, 261, 257, 256) else listOf(262, 261, 260, 259, 258, 257)
-        val order = if (login.username.isEmpty()) listOf(1, 0, 2, 4, 3, 5) else ids.indices.toList()
-        val index = order.firstOrNull { ids[it] in offered } ?: throw VncProtocolError("没有支持的 VeNCrypt TLS 类型", VncProtocolError.Reason.TLS)
-        val auth = Auth.entries[index % 3]
-        output.writeInt(ids[index])
+        // Prefer X509 and use the configured username to choose between Plain and VNC.
+        // Subtype 256 is unencrypted and must never be selected.
+        val order = if (login.username.isEmpty()) listOf(261, 262, 260, 258, 259, 257)
+                    else listOf(262, 261, 260, 259, 258, 257)
+        val subtype = order.firstOrNull { it in offered }
+            ?: throw VncProtocolError("没有支持的 VeNCrypt TLS 类型", VncProtocolError.Reason.TLS)
+        output.writeInt(subtype)
         require(input.readUnsignedByte() == 1)
         val trust = SessionLeaf()
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trust), null) }
@@ -167,8 +166,8 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
             tls.startHandshake()
             trust.verify(tls, verifier)
             streams(tls)
-            name = "VeNCrypt ${ids[index]} / ${tls.session.protocol}"
-            authenticateTls(auth)
+            name = "VeNCrypt $subtype / ${tls.session.protocol}"
+            authenticateTls(subtype)
             return tls
         } catch (e: Exception) {
             runCatching { tls.close() }
@@ -176,11 +175,11 @@ internal class RfbSecurity(private val profile: VncProfile, private val login: V
         }
     }
 
-    private fun authenticateTls(auth: Auth) {
-        when (auth) {
-            Auth.NONE -> Unit
-            Auth.CLASSIC -> classic()
-            Auth.PLAIN -> {
+    private fun authenticateTls(subtype: Int) {
+        when (subtype) {
+            257, 260 -> Unit
+            258, 261 -> classic()
+            259, 262 -> {
                 val secret = password(true).toByteArray()
                 val user = login.username.toByteArray()
                 try {

@@ -54,7 +54,6 @@
     <string name="vnc_changed">The TLS certificate has changed</string>
     <string name="vnc_previous">Previous SHA-256</string>
     <string name="vnc_pin">Trust and reconnect</string>
-    <string name="vnc_alternate">Alternate VeNCrypt IDs (reconnect)</string>
     <string name="vnc_login">Sign in to VNC</string>
     <string name="vnc_login_ssh">SSH login · %1$s</string>
     <string name="vnc_ssh_failed">Could not open the SSH tunnel. Check the jump host and SSH login.</string>

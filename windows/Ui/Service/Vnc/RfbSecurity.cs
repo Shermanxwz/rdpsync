@@ -11,11 +11,10 @@ using static _1RM.Service.Vnc.RfbWire;
 
 namespace _1RM.Service.Vnc;
 
-internal sealed class VncLogin(string username, string? password, bool alternateIds = false)
+internal sealed class VncLogin(string username, string? password)
 {
     internal string Username { get; } = username;
     internal string? Password { get; } = password;
-    internal bool AlternateIds { get; } = alternateIds;
 }
 
 internal sealed class VncLoginRequired(bool usernameRequired) : IOException("需要 VNC 登录凭据。")
@@ -135,16 +134,16 @@ internal sealed class RfbSecurity(VncProfile profile, VncLogin login, IVncCertif
 
     private RfbWire VeNCrypt(RfbWire wire)
     {
-        Require(wire.Byte() == 0 && wire.Byte() >= 2);
+        Require(wire.Byte() == 0 && wire.Byte() == 2);
         wire.Put16(2);
         Require(wire.Byte() == 0);
         var offered = Enumerable.Range(0, wire.Byte()).Select(_ => wire.I32()).ToArray();
-        // Each group is Plain, VNC, None. Standard 256 (unencrypted Plain) is never negotiated.
-        int[] ids = login.AlternateIds ? [260, 259, 258, 261, 257, 256] : [262, 261, 260, 259, 258, 257];
-        int[] order = login.Username.Length == 0 ? [1, 0, 2, 4, 3, 5] : [0, 1, 2, 3, 4, 5];
-        var index = order.FirstOrDefault(i => offered.Contains(ids[i]), -1);
-        if (index < 0) throw new AuthenticationException("没有支持的 VeNCrypt TLS 类型。");
-        wire.Put32(ids[index]);
+        // Prefer X509 and use the configured username to choose between Plain and VNC.
+        // Subtype 256 is unencrypted and must never be selected.
+        int[] order = login.Username.Length == 0 ? [261, 262, 260, 258, 259, 257] : [262, 261, 260, 259, 258, 257];
+        var subtype = order.FirstOrDefault(id => offered.Contains(id));
+        if (subtype == 0) throw new AuthenticationException("没有支持的 VeNCrypt TLS 类型。");
+        wire.Put32(subtype);
         Require(wire.Byte() == 1);
         // Require proof of possession and pin the negotiated leaf before any application data.
         var tls = new SslStream(wire.Stream, false, (_, leaf, _, _) => leaf != null);
@@ -157,11 +156,13 @@ internal sealed class RfbSecurity(VncProfile profile, VncLogin login, IVncCertif
             });
             var leaf = tls.RemoteCertificate ?? throw new AuthenticationException();
             verifier.Verify(Convert.ToHexString(SHA256.HashData(leaf.GetRawCertData())));
-            Name = $"VeNCrypt {ids[index]} / {tls.SslProtocol}";
+            Name = $"VeNCrypt {subtype} / {tls.SslProtocol}";
             var inner = new RfbWire(tls);
-            switch (index % 3)
+            switch (subtype)
             {
-                case 0:
+                case 257 or 260: break;
+                case 258 or 261: Classic(inner); break;
+                case 259 or 262:
                     var secret = Encoding.UTF8.GetBytes(Password(true));
                     var user = Encoding.UTF8.GetBytes(login.Username);
                     try
@@ -174,7 +175,6 @@ internal sealed class RfbSecurity(VncProfile profile, VncLogin login, IVncCertif
                     }
                     finally { CryptographicOperations.ZeroMemory(secret); }
                     break;
-                case 1: Classic(inner); break;
             }
             return inner;
         }

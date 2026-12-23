@@ -54,7 +54,6 @@
     <string name="vnc_changed">TLS 证书已变更</string>
     <string name="vnc_previous">原 SHA-256</string>
     <string name="vnc_pin">信任并重连</string>
-    <string name="vnc_alternate">VeNCrypt 备用编号（重连生效）</string>
     <string name="vnc_login">登录 VNC</string>
     <string name="vnc_login_ssh">SSH 登录 · %1$s</string>
     <string name="vnc_ssh_failed">SSH 隧道连接失败，请检查跳板主机和 SSH 登录信息。</string>

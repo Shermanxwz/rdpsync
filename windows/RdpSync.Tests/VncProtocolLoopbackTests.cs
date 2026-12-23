@@ -73,11 +73,11 @@ public sealed class VncProtocolLoopbackTests
         finally { if (!process.HasExited) process.Kill(true); }
     }
 
-    private async Task Connect(Peer peer, string mode, bool alternate = false)
+    private async Task Connect(Peer peer, string mode)
     {
         var profile = _profile with { Port = peer.Port };
         var verifier = new VncCertificatePins(_dir.FullName, _profile);
-        var login = new VncLogin(mode == "apple" || mode == "tls" ? "测试" : "", peer.Secret, alternate);
+        var login = new VncLogin(mode == "apple" || mode == "tls" ? "测试" : "", peer.Secret);
         var surface = new Surface();
         var clips = new List<string>();
         int frames = 0;
@@ -127,7 +127,7 @@ public sealed class VncProtocolLoopbackTests
                 }
                 else client.Run(profile.Host, profile.Port, cts.Token);
             }
-            catch (EndOfStreamException) { }
+            catch (EndOfStreamException) when (frames > 0) { }
             catch (IOException e) when (frames > 0 && e.InnerException is SocketException) { }
         }
         Assert.AreEqual(mode == "frames" ? 4 : 1, frames);
@@ -171,7 +171,7 @@ public sealed class VncProtocolLoopbackTests
             Assert.AreEqual(peer.Fingerprint, prompt.Presented);
             pins.Approve(prompt);
             Assert.ThrowsException<System.Security.Authentication.AuthenticationException>(() => pins.Approve(prompt));
-            for (int i = 0; i < 12; i++) await Connect(peer, "tls", i >= 6);
+            for (int i = 0; i < 6; i++) await Connect(peer, "tls");
         });
         await WithPeer("downgrade", peer =>
             Assert.ThrowsExceptionAsync<System.Security.Authentication.AuthenticationException>(() => Connect(peer, "downgrade")));
@@ -182,6 +182,19 @@ public sealed class VncProtocolLoopbackTests
             pins.Verify(prompt.Previous!);
         });
     }
+
+    [TestMethod, Timeout(60000)]
+    public Task TlsNoneRequiresAProvenLeafEvenWithoutLogin() => WithPeer("noLeaf", async peer =>
+    {
+        try
+        {
+            await Connect(peer, "noLeaf");
+            Assert.Fail("Accepted a TLS peer without a certificate.");
+        }
+        catch (System.Security.Authentication.AuthenticationException error) { Assert.IsFalse(error is VncPinRequired); }
+        catch (IOException) { /* Schannel may close the connection on a fatal TLS alert. */ }
+        Assert.IsFalse(new VncCertificatePins(_dir.FullName, _profile).Pinned);
+    });
 
     [TestMethod, Timeout(60000)]
     public async Task RejectUnencryptedPlainAndMapPhysicalKeys()

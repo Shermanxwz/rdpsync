@@ -39,11 +39,11 @@ class VncProtocolLoopbackTest {
         }
     }
 
-    private fun connect(peer: VncLoopbackPeer, mode: String, alternate: Boolean = false) {
+    private fun connect(peer: VncLoopbackPeer, mode: String) {
         val p = profile.copy(port = peer.port)
         var frames = 0
         val clips = mutableListOf<String>()
-        val login = VncLogin(if (mode in setOf("apple", "tls")) "测试" else "", peer.secret, alternate)
+        val login = VncLogin(if (mode in setOf("apple", "tls")) "测试" else "", peer.secret)
         lateinit var client: VncClient
         client = VncClient(p, login, pins, image, { frame, stats ->
             frames++
@@ -78,7 +78,7 @@ class VncProtocolLoopbackTest {
                     }
                     VncTransport.tunnel(p, client, jump, "fixture", SshAuth.Password(peer.secret.toByteArray()), hostPins)
                 } else client.run()
-            } catch (_: EOFException) { /* The fixture closes after checking the last request. */ }
+            } catch (e: EOFException) { if (frames == 0) throw e }
             catch (ex: SocketException) { if (frames == 0) throw ex }
         }
         assertEquals(if (mode == "frames") 4 else 1, frames)
@@ -138,7 +138,6 @@ class VncProtocolLoopbackTest {
             assertTrue(pins.approve(prompt))
             assertFalse(pins.approve(prompt))
             repeat(6) { connect(server, "tls") }
-            repeat(6) { connect(server, "tls", true) }
         }
         peer("downgrade") { server ->
             val error = assertThrows(VncProtocolError::class.java) { connect(server, "downgrade") }
@@ -149,6 +148,13 @@ class VncProtocolLoopbackTest {
             assertTrue(prompt.changed)
             assertNotEquals(server.fingerprint, prompt.previousFingerprint)
             pins.verify(checkNotNull(prompt.previousFingerprint))
+        }
+    }
+
+    @Test(timeout = 40_000) fun tlsNoneRequiresAProvenLeafEvenWithoutLogin() {
+        peer("noLeaf") { server ->
+            assertThrows(javax.net.ssl.SSLException::class.java) { connect(server, "noLeaf") }
+            assertFalse(pins.pinned)
         }
     }
 

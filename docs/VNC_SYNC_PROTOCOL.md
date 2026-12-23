@@ -73,14 +73,14 @@ Android stores the catalog under no-backup storage with Android Keystore AES-GCM
 
 The clients speak RFB 3.3, 3.7 and 3.8 and reply with 3.8 to the Apple 003.889 banner. Set a system username for Apple ARD or VeNCrypt Plain. Classic VNC uses only the first eight password bytes. Neither Classic VNC nor Apple ARD protects subsequent framebuffer traffic on its own. Use a verified SSH tunnel or certificate-bearing VeNCrypt for untrusted networks.
 
-The default mapping follows the [RFB VeNCrypt extension](https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst#vencrypt). Some numbering conventions overlap. Only select the compatibility option for a server explicitly using the second row.
+Both clients use only the [VeNCrypt 0.2 subtypes](https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst#vencrypt).
 
-| Numbering | X509None | X509Vnc | X509Plain | TLSNone | TLSVnc | TLSPlain |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Standard 0.2 | 260 | 261 | 262 | 257 | 258 | 259 |
-| Explicit compatibility option | 258 | 259 | 260 | 256 | 257 | 261 |
+| Transport | None | VNC | Plain |
+| --- | ---: | ---: | ---: |
+| TLS | 257 | 258 | 259 |
+| X509 | 260 | 261 | 262 |
 
-Both modes require a TLS leaf certificate. Verify its SHA-256 fingerprint independently before accepting it. Changes require explicit review. A pinned endpoint cannot silently downgrade to another security type. Anonymous TLS without a certificate and standard unencrypted Plain (256) are unsupported. Trust applies to the configured endpoint even when the tunnel uses a temporary local port.
+All six subtypes require a TLS leaf certificate. Verify its SHA-256 fingerprint independently before accepting it. Changes require explicit review. A pinned endpoint cannot silently downgrade to another security type. Anonymous TLS without a certificate and standard unencrypted Plain (256) are unsupported. Trust applies to the configured endpoint even when the tunnel uses a temporary local port.
 
 Extended Clipboard carries UTF-8 text when negotiated. For classic ServerCutText, both clients try strict UTF-8 first and decode the entire message as ISO-8859-1 (Latin-1) if the byte sequence is invalid. Classic ClientCutText still sends Latin-1. Clipboard text is capped at 1 MiB. Read-only mode blocks outbound input and clipboard writes. The [TrollVNC input mapping](https://github.com/owngoal-dev/TrollVNC#key-input-mapping) uses the right button for Home and the middle button for power.
 

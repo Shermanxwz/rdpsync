@@ -34,7 +34,7 @@ The Android client uses the [MIT license](LICENSE). The Windows client derives f
 
 Open **VNC → Add**. Choose TCP or a saved SSH host. With a tunnel, enter the address as seen by that host, often `127.0.0.1`. Use port 5900 for a typical desktop or select 5901 for a TrollVNC server configured on that port. Choose iPhone for Home and power shortcuts. For macOS, enter a system username for Apple ARD or leave it blank for a configured VNC password.
 
-Use the Android edge menu for touch, trackpad, zoom, keyboard and fullscreen controls. On Windows, move the pointer to the right edge of the native tab for controls. Hold Ctrl while scrolling to zoom. Clipboard sharing starts off. Use SSH or certificate-bearing VeNCrypt on untrusted networks. Verify a new or changed certificate fingerprint independently. The [VNC guide](docs/VNC_SYNC_PROTOCOL.md) covers login, TLS compatibility and sync.
+Use the Android edge menu for touch, trackpad, zoom, keyboard and fullscreen controls. On Windows, move the pointer to the right edge of the native tab for controls. Hold Ctrl while scrolling to zoom. Clipboard sharing starts off. Use SSH or certificate-bearing VeNCrypt on untrusted networks. Verify a new or changed certificate fingerprint independently. The [VNC guide](docs/VNC_SYNC_PROTOCOL.md) covers login, certificate verification and sync.
 
 ### Remote phones
 

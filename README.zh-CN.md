@@ -34,7 +34,7 @@ Android 客户端采用 [MIT](LICENSE)，Windows 客户端基于 1Remote，采�
 
 打开「VNC → 新建 VNC 设备」，选择 TCP 直连或已有 SSH 主机。经隧道连接时，填写从跳板机访问的目标地址，同机服务通常填 `127.0.0.1`。桌面常用端口为 5900，TrollVNC 如配置为 5901 可一键选择。iPhone 预设提供 Home 和电源键。macOS 填写系统用户名可使用 Apple ARD，留空可使用已启用的传统 VNC 密码。
 
-Android 在磁吸菜单切换直触、触控板、键盘和全屏。Windows 将指针移到会话右边缘可打开工具栏，按住 Ctrl 滚动可缩放。剪贴板同步默认关闭。跨不可信网络时请使用 SSH 隧道或提供证书的 VeNCrypt，首次连接及换证时请独立核对指纹。登录、TLS 兼容选项与同步规则见 [VNC 协议说明](docs/VNC_SYNC_PROTOCOL.md)。
+Android 在磁吸菜单切换直触、触控板、键盘和全屏。Windows 将指针移到会话右边缘可打开工具栏，按住 Ctrl 滚动可缩放。剪贴板同步默认关闭。跨不可信网络时请使用 SSH 隧道或提供证书的 VeNCrypt，首次连接及换证时请独立核对指纹。登录、TLS 证书校验与同步规则见 [VNC 协议说明](docs/VNC_SYNC_PROTOCOL.md)。
 
 ### 远程手机
 

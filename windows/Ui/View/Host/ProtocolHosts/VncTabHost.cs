@@ -60,7 +60,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
     private Attempt? _current;
     private string _username;
     private string? _password;
-    private bool _alternateIds, _disposed;
+    private bool _disposed;
     private bool _viewOnly, _sync;
     private string _scale;
     private VncStats? _stats;
@@ -201,7 +201,7 @@ public sealed partial class VncTabHost : HostBase, IDisposable
             _screen.Source = bitmap;
             ResetZoom();
         });
-        var login = new VncLogin(_username, _password, _alternateIds);
+        var login = new VncLogin(_username, _password);
         using var client = new VncClient(Profile, login, _pins, surface,
             stats => Dispatcher.InvokeAsync(() =>
             {
@@ -321,14 +321,6 @@ public sealed partial class VncTabHost : HostBase, IDisposable
             if (failure is AuthenticationException)
                 AddAction(_notice, "重新输入凭据", () => { _password = null; ReConn(); });
         }
-        var alternate = new CheckBox
-        {
-            Content = "兼容旧版 VeNCrypt 子类型编号", IsChecked = _alternateIds,
-            Foreground = Brushes.LightSteelBlue, Margin = new Thickness(2, 10, 2, 0),
-            ToolTip = "仅用于明确要求另一套编号的服务器。仍须验证 TLS 服务端证书。"
-        };
-        alternate.Click += (_, _) => _alternateIds = alternate.IsChecked == true;
-        _notice.Children.Add(alternate);
     }
 
     private static Button AddAction(Panel panel, string title, Action action)

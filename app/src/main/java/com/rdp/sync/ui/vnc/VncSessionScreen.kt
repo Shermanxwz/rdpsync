@@ -56,7 +56,6 @@ private class SessionOptions(profile: VncProfile, saved: String?) {
     var user by mutableStateOf(profile.username)
     var password by mutableStateOf(saved)
     var jumpPassword by mutableStateOf<String?>(null)
-    var alternate by mutableStateOf(false)
     var pointer by mutableStateOf(profile.inputMode == "trackpad")
     var scale by mutableStateOf(profile.scaleMode)
     var readonly by mutableStateOf(profile.viewOnly)
@@ -99,7 +98,7 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
     var remoteText by remember { mutableStateOf<String?>(null) }
     val client = remember {
         var last = 0L
-        VncClient(profile, VncLogin(options.user, options.password, options.alternate), pins, AndroidVncImage,
+        VncClient(profile, VncLogin(options.user, options.password), pins, AndroidVncImage,
             onFrame = { frame, stats ->
                 frames.publish(frame)
                 val now = System.nanoTime()
@@ -232,7 +231,6 @@ private fun VncAttempt(profile: VncProfile, options: SessionOptions, fullscreen:
                 TextButton(enabled = connected && !options.readonly, onClick = { showInfo = false; copyToServer() }) {
                     Text(stringResource(R.string.vnc_clip_send))
                 }
-                VncToggle(stringResource(R.string.vnc_alternate), options.alternate) { options.alternate = it }
             }
         }, confirmButton = { TextButton(onClick = { options.attempt++ }) { Text(stringResource(R.string.vnc_reconnect)) } },
         dismissButton = { TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.done)) } })

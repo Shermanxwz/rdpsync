@@ -101,14 +101,19 @@ public final class VncLoopbackPeer implements AutoCloseable {
     }
 
     public void serve() throws Exception {
-        if (context == null) { connection(0, false, false); return; }
-        connection(262, false, true); // No username, challenge or ClientInit before approval.
+        if (mode.equals("noLeaf")) {
+            context = SSLContext.getInstance("TLS");
+            context.init(new KeyManager[0], null, random);
+            connection(257, false);
+            return;
+        }
+        if (context == null) { connection(0, false); return; }
+        connection(262, true); // No username, challenge or ClientInit before approval.
         if (mode.equals("changed")) return;
-        for (int type : new int[]{262, 261, 260, 259, 258, 257}) connection(type, false, false);
-        for (int type : new int[]{260, 259, 258, 261, 257, 256}) connection(type, true, false);
+        for (int type : new int[]{262, 261, 260, 259, 258, 257}) connection(type, false);
     }
 
-    private void connection(int sub, boolean alternate, boolean reject) throws Exception {
+    private void connection(int sub, boolean reject) throws Exception {
         try (var socket = listener.accept()) {
             socket.setSoTimeout(12000);
             socket.setTcpNoDelay(true);
@@ -120,7 +125,7 @@ public final class VncLoopbackPeer implements AutoCloseable {
             String wanted = "RFB 003." + (minor.equals("889") ? "008" : minor) + "\n";
             check(new String(read(in, 12), StandardCharsets.US_ASCII).equals(wanted), "version");
             int type = switch (mode) { case "apple" -> 30; case "classic", "short", "ssh" -> 2;
-                case "tls", "changed", "plain" -> 19; default -> 1; };
+                case "tls", "changed", "plain", "noLeaf" -> 19; default -> 1; };
             if (mode.equals("none33")) out.writeInt(1);
             else {
                 byte[] offer = switch (type) { case 30, 2 -> new byte[]{3, 1, 2, 30};
@@ -137,9 +142,10 @@ public final class VncLoopbackPeer implements AutoCloseable {
             if (type == 19) {
                 out.writeShort(2);
                 check(in.readUnsignedShort() == 2, "VeNCrypt version");
-                out.writeShort(1);
+                out.writeByte(0);
+                out.writeByte(mode.equals("plain") ? 1 : 2);
+                out.writeInt(256);
                 if (mode.equals("plain")) {
-                    out.writeInt(256);
                     check(in.read() == -1, "unencrypted plain selected");
                     return;
                 }
@@ -148,6 +154,11 @@ public final class VncLoopbackPeer implements AutoCloseable {
                 out.writeByte(1);
                 var tls = (SSLSocket)context.getSocketFactory().createSocket(socket, LOCAL, socket.getPort(), false);
                 tls.setUseClientMode(false);
+                if (mode.equals("noLeaf")) {
+                    try { tls.startHandshake(); }
+                    catch (SSLHandshakeException expected) { return; }
+                    throw new IllegalStateException("RFB peer failed at certificate requirement");
+                }
                 tls.startHandshake();
                 in = new DataInputStream(tls.getInputStream());
                 out = new DataOutputStream(tls.getOutputStream());
@@ -156,8 +167,8 @@ public final class VncLoopbackPeer implements AutoCloseable {
                     catch (SocketException | SSLException closed) { /* A closed TLS carrier has no application data. */ }
                     return;
                 }
-                if (alternate ? sub == 257 || sub == 259 : sub == 258 || sub == 261) classic(in, out);
-                if (alternate ? sub == 260 || sub == 261 : sub == 259 || sub == 262) {
+                if (sub == 258 || sub == 261) classic(in, out);
+                if (sub == 259 || sub == 262) {
                     int u = in.readInt(), p = in.readInt();
                     check(Arrays.equals(read(in, u), USER.getBytes(StandardCharsets.UTF_8)), "TLS user");
                     check(Arrays.equals(read(in, p), secret.getBytes(StandardCharsets.UTF_8)), "TLS secret");
