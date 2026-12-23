@@ -2,6 +2,11 @@
 // Host-side only. Android's Java boot classpath deliberately omits ImageIO and keytool support.
 plugins { `java-library` }
 
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(17)
     options.encoding = "UTF-8"
