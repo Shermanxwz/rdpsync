@@ -175,7 +175,8 @@ def verify_xml(out, layout):
                 assert case.get('classname') == CLASS
                 assert name not in found; found.add(name)
     assert found == set(methods_for(layout)), found
-    assert navigation == {'repeatedSshBackKeepsHomeUsable',
+    assert navigation == {'vncCatalogNavigationAndNativeTightImages',
+                          'repeatedSshBackKeepsHomeUsable',
                           'oldBackCallbackCannotCloseAnotherVisitToTheSameRoute',
                           'repeatedEditorBackReturnsToDetailsBeforeHome'}, navigation
     assert ssh_found == {'localMetadataPersistsWhenReopeningItsRoute'}, ssh_found

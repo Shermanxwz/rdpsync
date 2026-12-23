@@ -29,6 +29,7 @@ class RdpInputDispatcher(
     private val keySender: (Int, Int) -> Int = { _, _ -> -1 },
     private val textSender: (String) -> Int = { -1 },
     workerDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dragOnMove: Boolean = false,
     private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
     private data class Contact(val x: Int, val y: Int)
@@ -293,7 +294,7 @@ class RdpInputDispatcher(
             state.velocityX = (state.velocityX * 0.65f - dx / dt * 0.35f).coerceIn(-2400f, 2400f)
             state.velocityY = (state.velocityY * 0.65f + dy / dt * 0.35f).coerceIn(-2400f, 2400f)
             val moved = abs(packet.screenX - state.startX) > packet.slop || abs(packet.screenY - state.startY) > packet.slop
-            if (!state.moved && moved && (state.doubleTapDragCandidate || packet.time - state.startedAt >= 500)) {
+            if (!state.moved && moved && (dragOnMove || state.doubleTapDragCandidate || packet.time - state.startedAt >= 500)) {
                 state.dragging = true
                 lastFallbackTapUpTime = Long.MIN_VALUE
                 buttons.add(1)

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.ConnectedTv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,7 +52,8 @@ fun DeviceListScreen(
     onMoveDevice: (Long, Int) -> Unit = { _, _ -> },
     onPinDeviceTop: (Long) -> Unit = {},
     onSshHosts: (() -> Unit)? = null,
-    onScrcpyHosts: (() -> Unit)? = null
+    onScrcpyHosts: (() -> Unit)? = null,
+    onVncHosts: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
@@ -77,6 +79,11 @@ fun DeviceListScreen(
                 style = if (narrowTopBar) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp) else MaterialTheme.typography.titleLarge,
             )
         }, actions = {
+            onVncHosts?.let { openVnc ->
+                IconButton(onClick = openVnc, modifier = Modifier.size(40.dp).testTag("open_vnc")) {
+                    Icon(Icons.Outlined.ConnectedTv, stringResource(R.string.vnc_hosts), modifier = Modifier.size(22.dp))
+                }
+            }
             onScrcpyHosts?.let { openScrcpy ->
                 IconButton(onClick = openScrcpy, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Outlined.Smartphone, stringResource(R.string.scrcpy_hosts_title), modifier = Modifier.size(22.dp))
