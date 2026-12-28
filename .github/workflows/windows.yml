@@ -247,7 +247,7 @@ jobs:
           Write-Host $reportRaw
 
           $report = $reportRaw | ConvertFrom-Json
-          if ($report.version -ne "1.7.0") { throw "Unexpected desktop version: $($report.version)" }
+          if ($report.version -ne "1.7.1") { throw "Unexpected desktop version: $($report.version)" }
           $vnc = @($report.steps | Where-Object { $_.step -eq 'vnc-cards' -and $_.ok -and $_.isolatedUpload -and $_.saveAndCancel -and $_.filteredPin -and $_.sftpLinked })
           if ($vnc.Count -ne 1) { throw 'Missing VNC cards, sort, editor or isolated WebDAV check' }
           Write-Host "VNC card drag result $($vnc[0].pointerDrag)"
