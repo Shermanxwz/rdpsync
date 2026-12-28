@@ -8,19 +8,19 @@
     <string name="ssh_dav_no_etag">Could not verify the WebDAV file version. No upload was attempted.</string>
     <string name="ssh_dav_uncertain">The remote write may have completed but could not be verified. Check WebDAV before retrying.</string>
     <string name="ssh_dav_failed">Could not sync SSH hosts. Check your WebDAV settings.</string>
-    <string name="ssh_dav_password_file">SSH profiles and passwords · rdpsync_ssh_devices.json</string>
-    <string name="ssh_dav_passwords">Include SSH passwords</string>
-    <string name="ssh_dav_password_warning">Anyone who can read this WebDAV file can see the login passwords.</string>
-    <string name="ssh_dav_merge">Prefer local entries and fill missing passwords from WebDAV.</string>
+    <string name="ssh_dav_password_file">SSH profiles, passwords and private keys · rdpsync_ssh_devices.json</string>
+    <string name="ssh_dav_passwords">Include SSH passwords and private keys</string>
+    <string name="ssh_dav_password_warning">Anyone who can read this WebDAV file can see the login passwords, private keys and passphrases.</string>
+    <string name="ssh_dav_merge">Prefer local entries and fill missing credentials from WebDAV.</string>
     <string name="ssh_dav_upload">Replace the selected file with the local list.</string>
     <string name="ssh_dav_download">Update matching hosts and keep local-only hosts.</string>
-    <string name="ssh_dav_password_result">Passwords in file: %1$d. Updated locally: %2$d. Local keys kept: %3$d.</string>
-    <string name="ssh_dav_missing">No SSH password file found. Upload from the device with the saved passwords first.</string>
+    <string name="ssh_dav_password_result">Credentials in file: %1$d. Updated locally: %2$d. Local keys kept: %3$d.</string>
+    <string name="ssh_dav_missing">No SSH credential file found. Upload from the device with saved credentials first.</string>
     <string name="ssh_dav_locked">Could not read or save a local SSH credential. Check local credentials and retry.</string>
     <string name="ssh_dav_key_in_use">A private key is saved for this host. To replace it, switch to password in Credentials.</string>
     <string name="ssh_dav_too_long">Password exceeds 4096 UTF-8 bytes.</string>
     <string name="ssh_dav_edit_hint">Optional. Leave blank to keep the saved login.</string>
     <string name="ssh_dav_profile_info">SSH profiles only · rdpsync_ssh_profiles.json</string>
-    <string name="ssh_dav_password_download">Save login passwords from WebDAV. Keep local private keys.</string>
+    <string name="ssh_dav_password_download">Save login passwords and private keys from WebDAV and encrypt them locally.</string>
     <string name="ssh_dav_merge_profiles">Merge profile edits and removals across devices.</string>
 </resources>

@@ -6,6 +6,12 @@ import java.io.InputStream
 
 internal const val SSH_KEY_IMPORT_MAX_BYTES = 65_536
 
+internal fun isValidSshPrivateKeyBytes(bytes: ByteArray, size: Int = bytes.size): Boolean =
+    size in 1..SSH_KEY_IMPORT_MAX_BYTES && acceptedHeaders.any { header ->
+        size > header.size && header.indices.all { bytes[it] == header[it] } &&
+            (bytes[header.size] == '\n'.code.toByte() || bytes[header.size] == '\r'.code.toByte())
+    }
+
 /** Reads at most limit + 1 bytes. Caller owns (and must wipe) the returned array. Does not close input. */
 internal fun readSshPrivateKey(input: InputStream): ByteArray {
     val scratch = ByteArray(SSH_KEY_IMPORT_MAX_BYTES + 1)
@@ -21,10 +27,7 @@ internal fun readSshPrivateKey(input: InputStream): ByteArray {
                 scratch[size++] = next.toByte()
             } else size += n
         }
-        if (size > SSH_KEY_IMPORT_MAX_BYTES || acceptedHeaders.none { header ->
-            size > header.size && header.indices.all { scratch[it] == header[it] } &&
-                (scratch[header.size] == '\n'.code.toByte() || scratch[header.size] == '\r'.code.toByte())
-        }) throw IOException("Unsupported SSH key file")
+        if (!isValidSshPrivateKeyBytes(scratch, size)) throw IOException("Unsupported SSH key file")
         return scratch.copyOf(size)
     } finally {
         scratch.fill(0)

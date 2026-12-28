@@ -48,6 +48,9 @@ class CrossClientLoopbackTest {
         assumeTrue("Build RdpSync.ProtocolProbe to run both clients", !dll.isNullOrBlank())
         val secret = UUID.randomUUID().toString()
         val sshSecret = " 临时 🔑 \\\" " + UUID.randomUUID().toString() + "  "
+        val sshKeyMarker = UUID.randomUUID().toString()
+        val sshPrivateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\n$sshKeyMarker\n-----END OPENSSH PRIVATE KEY-----\n"
+        val sshPassphrase = " 口令 🔑 " + UUID.randomUUID() + " "
         val accepted = AtomicReference(sshSecret)
         val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.public)
@@ -98,13 +101,27 @@ class CrossClientLoopbackTest {
                 override fun compareAndSet(endpoint: SshEndpoint, previous: String?, replacement: String) = false
             }
             val target = SshEndpoint.of("127.0.0.1", peer.port)
-            val login = original.copy(host = target.host, port = target.port, id = UUID.randomUUID().toString())
-            val local = SshLocalSyncState().withProfiles(listOf(login))
-            val exporter = SshPasswordBatch({ SshAuth.Password(sshSecret.toByteArray()) },
-                { _, _ -> error("Unexpected local change") }, { error("Unexpected deletion") })
-            assertTrue(syncSshPasswords(local, dav, SshSyncMode.UPLOAD, exporter) { catalog ->
-                assertFalse(catalog.decodeToString().contains(sshSecret))
-            }.uploaded)
+            val login = original.copy(host = target.host, port = target.port, id = UUID.randomUUID().toString(), sortOrder = 0)
+            val keyLogin = original.copy(
+                id = UUID.randomUUID().toString(), name = "Android 私钥主机",
+                host = "key.invalid", port = 2222, sortOrder = 1,
+            )
+            val local = SshLocalSyncState().withProfiles(listOf(login, keyLogin))
+            val exporter = SshPasswordBatch({ id ->
+                when (id.toString()) {
+                    login.id -> SshAuth.Password(sshSecret.toByteArray())
+                    keyLogin.id -> SshAuth.PrivateKey(sshPrivateKey.toByteArray(), sshPassphrase.toByteArray())
+                    else -> null
+                }
+            }, { _, _ -> error("Unexpected local change") }, { error("Unexpected deletion") })
+            val uploaded = syncSshPasswords(local, dav, SshSyncMode.UPLOAD, exporter) { catalog ->
+                val text = catalog.decodeToString()
+                assertFalse(text.contains(sshSecret))
+                assertFalse(text.contains(sshKeyMarker))
+                assertFalse(text.contains(sshPassphrase))
+            }
+            assertTrue(uploaded.uploaded)
+            assertEquals(1, uploaded.privateKeyCount)
             val staleDevices = dav.loadDevices()
             val bytes = sshSecret.toByteArray()
             try {
@@ -159,32 +176,53 @@ class CrossClientLoopbackTest {
             assertEquals(3, attempts.get())
             accepted.set(sshSecret + " 新 ")
             var restored: ByteArray? = null
+            var restoredKey: ByteArray? = null
+            var restoredPassphrase: ByteArray? = null
             val importer = SshPasswordBatch({ null }, { id, value ->
-                check(id.toString() == login.id)
-                restored = (value as SshAuth.Password).bytes.copyOf()
+                when (id.toString()) {
+                    login.id -> restored = (value as SshAuth.Password).bytes.copyOf()
+                    keyLogin.id -> {
+                        val pk = value as SshAuth.PrivateKey
+                        restoredKey = pk.encoded.copyOf()
+                        restoredPassphrase = pk.passphrase?.copyOf()
+                    }
+                    else -> error("Unexpected host id")
+                }
             }, { error("Unexpected deletion") })
             val received = syncSshPasswords(SshLocalSyncState(), dav, SshSyncMode.DOWNLOAD, importer) {
-                assertFalse(it.decodeToString().contains(sshSecret))
+                val text = it.decodeToString()
+                assertFalse(text.contains(sshSecret))
+                assertFalse(text.contains(sshKeyMarker))
+                assertFalse(text.contains(sshPassphrase))
             }
-            assertEquals(login, received.profiles.single())
-            assertEquals(1, received.changedPasswords)
+            assertEquals(listOf(login, keyLogin), received.profiles)
+            assertEquals(2, received.changedPasswords)
+            assertEquals(1, received.privateKeyCount)
             val restoredBytes = checkNotNull(restored)
+            val restoredKeyBytes = checkNotNull(restoredKey)
+            val restoredPassBytes = checkNotNull(restoredPassphrase)
             try {
                 check(restoredBytes.decodeToString() == accepted.get())
+                check(restoredKeyBytes.decodeToString() == sshPrivateKey.replace("OPENSSH PRIVATE KEY", "PRIVATE KEY"))
+                check(restoredPassBytes.decodeToString() == sshPassphrase + " 新 ")
                 AndroidSshTransport(pins).connect(target, login.username, SshAuth.Password(restoredBytes)).use { session ->
                     session.withSftp { channel -> assertEquals(5L, channel.stat("roundtrip.txt").size) }
                 }
-            } finally { restoredBytes.fill(0) }
+            } finally {
+                restoredBytes.fill(0)
+                restoredKeyBytes.fill(0)
+                restoredPassBytes.fill(0)
+            }
             assertEquals(4, attempts.get())
             assertThrows(SshDavConflict::class.java) {
-                dav.saveDevices(SshDeviceDocument(staleDevices.profiles, staleDevices.passwords), staleDevices)
+                dav.saveDevices(SshDeviceDocument(staleDevices.profiles, staleDevices.passwords, staleDevices.privateKeys), staleDevices)
             }
             assertEquals(2, fixture.deviceWrites)
             if (!deviceTags) {
-                // A stale Android upload was stopped before PUT, even though only the password changed.
+                // A stale Android upload was stopped before PUT, even though only the credential changed.
                 assertEquals(2, fixture.deviceAttempts)
                 val latest = dav.loadDevices()
-                dav.saveDevices(SshDeviceDocument(latest.profiles, latest.passwords), latest)
+                dav.saveDevices(SshDeviceDocument(latest.profiles, latest.passwords, latest.privateKeys), latest)
                 assertEquals(3, fixture.deviceWrites)
             }
             val rdp = SyncManager.parseDevices(WebDavSyncService.syncFromCloud(url, "fixture", secret).getOrThrow(), false)
@@ -259,7 +297,7 @@ class CrossClientLoopbackTest {
                     else request.getHeader("If-Match") == (if (deviceTags) version else "*")
                 if (!valid) return response(412)
                 val data = request.body.readUtf8()
-                if (secret in data || "privateKey" in data || "fingerprint" in data) return response(400)
+                if (secret in data || "fingerprint" in data) return response(400)
                 devices = data
                 deviceWrites++
                 return response(201)

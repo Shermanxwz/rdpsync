@@ -20,6 +20,7 @@ internal data class SshBoundHost(val host: String, val port: Int, val username: 
 internal data class SshManualSyncResult(
     val profiles: List<SshProfileWire>, val uploaded: Boolean,
     val passwordCount: Int? = null, val changedPasswords: Int = 0, val skippedKeys: Int = 0,
+    val privateKeyCount: Int = 0,
 )
 
 internal data class SshLocalSyncState(

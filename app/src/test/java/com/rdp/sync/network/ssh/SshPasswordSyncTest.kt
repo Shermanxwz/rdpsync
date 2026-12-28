@@ -13,13 +13,20 @@ class SshPasswordSyncTest {
         "tester", "", emptyList(), "", "", 0)
     private val row = host()
     private val value = " 密码 🔐 \\\" " + UUID.randomUUID() + " "
-    private fun doc(p: SshProfileWire = row, password: String = value) =
-        SshDeviceDocument(listOf(p), mapOf(p.id to password))
+    private fun sampleKey(marker: String = UUID.randomUUID().toString()) =
+        "-----BEGIN OPENSSH PRIVATE KEY-----\n$marker\n-----END OPENSSH PRIVATE KEY-----\n"
+    private fun doc(
+        p: SshProfileWire = row,
+        password: String = value,
+        privateKeys: Map<String, SshPrivateKeyPayload> = emptyMap(),
+    ) = SshDeviceDocument(listOf(p), mapOf(p.id to password), privateKeys)
 
     @Test fun strictFieldsLimitsNoPasswordInMetadataOrErrors() {
         val encoded = doc().encode()
+        assertFalse("\"privateKeys\"" in encoded)
         val decoded = SshDeviceDocument.decode(encoded)
         assertTrue(decoded.passwords[row.id] == value)
+        assertTrue(decoded.privateKeys.isEmpty())
         assertFalse(decoded.toString().contains(value))
         assertThrows(IllegalArgumentException::class.java) { SshProfileCodec.decode(encoded) }
         assertThrows(IllegalArgumentException::class.java) { doc(password = "密".repeat(1366)).encode() }
@@ -37,6 +44,68 @@ class SshPasswordSyncTest {
         ).forEach { invalid ->
             val failure = assertThrows(IllegalArgumentException::class.java) { SshDeviceDocument.decode(invalid) }
             assertFalse(failure.toString().contains(marker))
+            assertNull(failure.cause)
+        }
+    }
+
+    @Test fun privateKeysWireValidationAndBackwardCompatibility() {
+        val keyRow = host()
+        val keyMarker = UUID.randomUUID().toString()
+        val passMarker = " 口令 🔐 " + UUID.randomUUID() + " "
+        val keyText = sampleKey(keyMarker)
+        val payload = SshPrivateKeyPayload(keyText, passMarker)
+        assertFalse(payload.toString().contains(keyMarker))
+        assertFalse(payload.toString().contains(passMarker))
+
+        val withKey = SshDeviceDocument(
+            listOf(row, keyRow),
+            mapOf(row.id to value),
+            mapOf(keyRow.id to payload),
+        )
+        val encoded = withKey.encode()
+        val decoded = SshDeviceDocument.decode(encoded)
+        assertEquals(value, decoded.passwords[row.id])
+        assertEquals(payload, decoded.privateKeys[keyRow.id])
+        assertThrows(IllegalArgumentException::class.java) { SshProfileCodec.decode(encoded) }
+
+        // Empty privateKeys object decodes identically to omitted field.
+        val legacyWithEmptyKeys = doc().encode().replace("\"passwords\":{", "\"privateKeys\":{},\"passwords\":{")
+        assertTrue(SshDeviceDocument.decode(legacyWithEmptyKeys).privateKeys.isEmpty())
+
+        // Key without passphrase omits passphrase field.
+        val bareKey = SshPrivateKeyPayload(sampleKey())
+        val bareEncoded = SshDeviceDocument(listOf(keyRow), emptyMap(), mapOf(keyRow.id to bareKey)).encode()
+        assertFalse("\"passphrase\"" in bareEncoded)
+        assertNull(SshDeviceDocument.decode(bareEncoded).privateKeys[keyRow.id]?.passphrase)
+
+        // Same profile-id in both passwords and privateKeys is rejected.
+        assertThrows(IllegalArgumentException::class.java) {
+            SshDeviceDocument(listOf(row), mapOf(row.id to value), mapOf(row.id to bareKey)).encode()
+        }
+        // Invalid header, oversized key, empty passphrase, oversized passphrase are rejected.
+        assertThrows(IllegalArgumentException::class.java) {
+            SshDeviceDocument(listOf(keyRow), emptyMap(), mapOf(keyRow.id to SshPrivateKeyPayload("not-a-key"))).encode()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SshDeviceDocument(listOf(keyRow), emptyMap(),
+                mapOf(keyRow.id to SshPrivateKeyPayload("-----BEGIN OPENSSH PRIVATE KEY-----\n" + "A".repeat(65_537)))).encode()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SshDeviceDocument(listOf(keyRow), emptyMap(), mapOf(keyRow.id to SshPrivateKeyPayload(keyText, ""))).encode()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SshDeviceDocument(listOf(keyRow), emptyMap(), mapOf(keyRow.id to SshPrivateKeyPayload(keyText, "密".repeat(1366)))).encode()
+        }
+
+        // Unknown fields, unknown profile IDs, overlap on wire, and malformed entries are rejected without leaking secrets.
+        val unknownField = encoded.replace("\"passphrase\":", "\"extra\":\"x\",\"passphrase\":")
+        val unknownId = encoded.replace("\"privateKeys\":{", "\"privateKeys\":{\"unknown\":{\"key\":\"-----BEGIN PRIVATE KEY-----\\nabc\"},")
+        val overlap = encoded.replace("\"passwords\":{", "\"passwords\":{\"" + keyRow.id + "\":\"pw\",")
+        val emptyPassWire = encoded.replace(passMarker, "")
+        listOf(unknownField, unknownId, overlap, emptyPassWire).forEach { bad ->
+            val failure = assertThrows(IllegalArgumentException::class.java) { SshDeviceDocument.decode(bad) }
+            assertFalse(failure.toString().contains(keyMarker))
+            assertFalse(failure.toString().contains(passMarker))
             assertNull(failure.cause)
         }
     }
@@ -89,54 +158,84 @@ class SshPasswordSyncTest {
         }
     }
 
-    @Test fun uploadAndMergeNeverIncludeKeyMaterialOrOverwriteLocalKeys() {
+    @Test fun uploadMergeAndDownloadSyncPrivateKeysAndAllowMutualReplacement() {
         val keyRow = host()
+        val remoteKeyRow = host()
         val missing = host()
+        val rowId = UUID.fromString(row.id)
         val keyId = UUID.fromString(keyRow.id)
+        val remoteKeyId = UUID.fromString(remoteKeyRow.id)
         val otherId = UUID.fromString(missing.id)
-        val key = UUID.randomUUID().toString()
-        val phrase = UUID.randomUUID().toString()
-        val remote = SshDeviceDocument(listOf(row, keyRow, missing),
-            mapOf(row.id to "remote", keyRow.id to "ignored", missing.id to "other"))
-        val local = SshLocalSyncState().withProfiles(listOf(row, keyRow))
+        val localKeyText = sampleKey("local-key")
+        val localPhrase = "local-phrase-" + UUID.randomUUID()
+        val remoteKeyText = sampleKey("remote-key")
+        val remotePhrase = "remote-phrase-" + UUID.randomUUID()
+
+        val remote = SshDeviceDocument(
+            listOf(row, keyRow, remoteKeyRow, missing),
+            passwords = mapOf(row.id to "remote-pw", keyRow.id to "remote-replaces-key", missing.id to "other"),
+            privateKeys = mapOf(remoteKeyRow.id to SshPrivateKeyPayload(remoteKeyText, remotePhrase)),
+        )
+        val local = SshLocalSyncState().withProfiles(listOf(row, keyRow, remoteKeyRow))
         for (mode in SshSyncMode.entries) MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(remote.encode()).setHeader("ETag", "\"v1\""))
             server.enqueue(MockResponse().setResponseCode(204))
             val dav = SshProfileDav(server.url("/").toString(), "test", "fixture")
-            val changes = mutableMapOf<UUID, String>()
+            val changes = mutableMapOf<UUID, SshAuth>()
             val batch = SshPasswordBatch({ id ->
                 when (id) {
-                    keyId -> SshAuth.PrivateKey(key.toByteArray(), phrase.toByteArray())
+                    keyId -> SshAuth.PrivateKey(localKeyText.toByteArray(), localPhrase.toByteArray())
+                    remoteKeyId -> SshAuth.Password("local-pw".toByteArray())
                     otherId -> null
                     else -> SshAuth.Password(value.toByteArray())
                 }
-            }, { id, auth -> changes[id] = (auth as SshAuth.Password).bytes.decodeToString() }, { error("delete") })
+            }, { id, auth ->
+                changes[id] = when (auth) {
+                    is SshAuth.Password -> SshAuth.Password(auth.bytes.copyOf())
+                    is SshAuth.PrivateKey -> SshAuth.PrivateKey(auth.encoded.copyOf(), auth.passphrase?.copyOf())
+                }
+            }, { error("delete") })
             val result = syncSshPasswords(local, dav, mode, batch) { bytes ->
                 val catalog = bytes.decodeToString()
-                assertFalse(listOf(key, phrase, value, "passwords").any { it in catalog })
+                assertFalse(listOf(localKeyText, localPhrase, remoteKeyText, remotePhrase, value, "passwords", "privateKeys").any { it in catalog })
                 assertTrue(SshLocalStateCodec.decode(catalog).ancestors.isEmpty())
             }
-            assertFalse(keyId in changes)
             assertEquals("GET", server.takeRequest().method)
-            if (mode == SshSyncMode.DOWNLOAD) {
-                assertEquals(1, server.requestCount)
-                assertEquals("remote", changes[UUID.fromString(row.id)])
-                assertEquals("other", changes[otherId])
-                assertEquals(1, result.skippedKeys)
-            } else {
-                assertEquals(2, server.requestCount)
-                val sent = server.takeRequest()
-                assertEquals("\"v1\"", sent.getHeader("If-Match"))
-                val payload = sent.body.readUtf8()
-                assertFalse(key in payload || phrase in payload)
-                val wire = SshDeviceDocument.decode(payload)
-                assertTrue(wire.passwords[row.id] == value)
-                if (mode == SshSyncMode.MERGE) {
-                    assertEquals(mapOf(otherId to "other"), changes)
-                    assertEquals("ignored", wire.passwords[keyRow.id])
-                } else {
+            when (mode) {
+                SshSyncMode.DOWNLOAD -> {
+                    assertEquals(1, server.requestCount)
+                    assertEquals("remote-pw", (changes[rowId] as SshAuth.Password).bytes.decodeToString())
+                    assertEquals("remote-replaces-key", (changes[keyId] as SshAuth.Password).bytes.decodeToString())
+                    val switched = changes[remoteKeyId] as SshAuth.PrivateKey
+                    assertEquals(remoteKeyText, switched.encoded.decodeToString())
+                    assertEquals(remotePhrase, switched.passphrase?.decodeToString())
+                    assertEquals("other", (changes[otherId] as SshAuth.Password).bytes.decodeToString())
+                    assertEquals(0, result.skippedKeys)
+                    assertEquals(1, result.privateKeyCount)
+                }
+                SshSyncMode.MERGE -> {
+                    assertEquals(2, server.requestCount)
+                    val sent = server.takeRequest()
+                    assertEquals("\"v1\"", sent.getHeader("If-Match"))
+                    val wire = SshDeviceDocument.decode(sent.body.readUtf8())
+                    // Local wins on MERGE: keyRow keeps local key (replaces remote password), remoteKeyRow keeps local password.
+                    assertEquals(value, wire.passwords[row.id])
+                    assertEquals("local-pw", wire.passwords[remoteKeyRow.id])
+                    assertEquals("other", wire.passwords[missing.id])
+                    assertFalse(keyRow.id in wire.passwords)
+                    assertEquals(SshPrivateKeyPayload(localKeyText, localPhrase), wire.privateKeys[keyRow.id])
+                    assertFalse(remoteKeyRow.id in wire.privateKeys)
+                    assertEquals(setOf(otherId), changes.keys)
+                    assertEquals(1, result.privateKeyCount)
+                }
+                SshSyncMode.UPLOAD -> {
+                    assertEquals(2, server.requestCount)
+                    val sent = server.takeRequest()
+                    val wire = SshDeviceDocument.decode(sent.body.readUtf8())
+                    assertEquals(setOf(row.id, remoteKeyRow.id), wire.passwords.keys)
+                    assertEquals(mapOf(keyRow.id to SshPrivateKeyPayload(localKeyText, localPhrase)), wire.privateKeys)
                     assertTrue(changes.isEmpty())
-                    assertEquals(setOf(row.id), wire.passwords.keys)
+                    assertEquals(1, result.privateKeyCount)
                 }
             }
         }
@@ -164,14 +263,35 @@ class SshPasswordSyncTest {
         }
     }
 
-    @Test fun localFailureRestoresExistingPasswordAndRemovesNewOne() {
-        val old = UUID.fromString(row.id)
-        val stored = mutableMapOf(old to value)
-        val batch = SshPasswordBatch({ id -> stored[id]?.let { SshAuth.Password(it.toByteArray()) } },
-            { id, auth -> stored[id] = (auth as SshAuth.Password).bytes.decodeToString() }, { stored.remove(it) })
-        batch.stage(row.id, "changed", true)
-        batch.stage(host().id, "new", true)
+    @Test fun localFailureRestoresExistingPasswordAndPrivateKeyAndRemovesNewOnes() {
+        val oldPwId = UUID.fromString(row.id)
+        val oldKeyRow = host()
+        val oldKeyId = UUID.fromString(oldKeyRow.id)
+        val newKeyRow = host()
+        val oldKeyText = sampleKey("old-key")
+        val newKeyText = sampleKey("new-key")
+        val stored = mutableMapOf<UUID, Any>(
+            oldPwId to value,
+            oldKeyId to SshPrivateKeyPayload(oldKeyText, "old-pass"),
+        )
+        val batch = SshPasswordBatch({ id ->
+            when (val cur = stored[id]) {
+                is String -> SshAuth.Password(cur.toByteArray())
+                is SshPrivateKeyPayload -> SshAuth.PrivateKey(cur.key.toByteArray(), cur.passphrase?.toByteArray())
+                else -> null
+            }
+        }, { id, auth ->
+            stored[id] = when (auth) {
+                is SshAuth.Password -> auth.bytes.decodeToString()
+                is SshAuth.PrivateKey -> SshPrivateKeyPayload(auth.encoded.decodeToString(), auth.passphrase?.decodeToString())
+            }
+        }, { stored.remove(it) })
+        batch.stagePrivateKey(row.id, SshPrivateKeyPayload(newKeyText, null), replaceCredential = true)
+        batch.stage(oldKeyRow.id, "changed-pw", replacePassword = true, allowReplaceKey = true)
+        batch.stagePrivateKey(newKeyRow.id, SshPrivateKeyPayload(newKeyText, "p"), replaceCredential = true)
         assertThrows(IOException::class.java) { batch.commit { throw IOException() } }
-        assertTrue(stored.size == 1 && stored[old] == value)
+        assertEquals(2, stored.size)
+        assertEquals(value, stored[oldPwId])
+        assertEquals(SshPrivateKeyPayload(oldKeyText, "old-pass"), stored[oldKeyId])
     }
 }

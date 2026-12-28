@@ -8,19 +8,19 @@
     <string name="ssh_dav_no_etag">无法核实 WebDAV 文件版本，未上传。请重新同步。</string>
     <string name="ssh_dav_uncertain">远端写入可能已完成，但未能核实。请先检查 WebDAV，再决定是否重试。</string>
     <string name="ssh_dav_failed">SSH 同步失败，请检查 WebDAV 设置。</string>
-    <string name="ssh_dav_password_file">主机资料和密码 · rdpsync_ssh_devices.json</string>
-    <string name="ssh_dav_passwords">含 SSH 密码</string>
-    <string name="ssh_dav_password_warning">WebDAV 文件中的登录密码为明文。</string>
-    <string name="ssh_dav_merge">同一主机优先本机，缺少的密码从云端补齐。</string>
+    <string name="ssh_dav_password_file">主机资料、密码和私钥 · rdpsync_ssh_devices.json</string>
+    <string name="ssh_dav_passwords">含 SSH 密码和私钥</string>
+    <string name="ssh_dav_password_warning">WebDAV 文件中的登录密码、私钥及口令均为明文。</string>
+    <string name="ssh_dav_merge">同一主机优先本机，缺少的凭据从云端补齐。</string>
     <string name="ssh_dav_upload">用本机列表覆盖所选云端文件。</string>
     <string name="ssh_dav_download">更新同一主机，保留仅在本机的主机。</string>
-    <string name="ssh_dav_password_result">文件含 %1$d 个密码，本机更新 %2$d 个，跳过 %3$d 个已有私钥的主机。</string>
-    <string name="ssh_dav_missing">远端没有 SSH 含密码文件，请先从已有密码的设备上传。</string>
+    <string name="ssh_dav_password_result">文件含 %1$d 项凭据，本机更新 %2$d 项，保留 %3$d 个本机私钥。</string>
+    <string name="ssh_dav_missing">远端没有 SSH 含凭据文件，请先从已有凭据的设备上传。</string>
     <string name="ssh_dav_locked">无法读取或保存本机 SSH 凭据，请检查后重试。</string>
     <string name="ssh_dav_key_in_use">该主机已保存私钥。如需更换，请在「登录凭据」中改用密码。</string>
     <string name="ssh_dav_too_long">密码不能超过 4096 个 UTF-8 字节。</string>
     <string name="ssh_dav_edit_hint">选填，留空保留原凭据。</string>
     <string name="ssh_dav_profile_info">仅同步 SSH 主机资料 · rdpsync_ssh_profiles.json</string>
-    <string name="ssh_dav_password_download">下载密码并加密保存在本机，保留已有私钥。</string>
+    <string name="ssh_dav_password_download">下载密码和私钥并加密保存在本机。</string>
     <string name="ssh_dav_merge_profiles">合并两端的主机资料和删除记录。</string>
 </resources>
