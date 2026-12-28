@@ -92,13 +92,13 @@ RDP, SSH, VNC and remote phones use separate files. Start VNC sync from the VNC 
 | `rdpsync_profiles.json` | RDP connection metadata & custom order | Default (passwords omitted) |
 | `rdpsync_devices.json` | Legacy RDP profiles with **plaintext passwords** | Explicit opt-in with upload warning |
 | `rdpsync_ssh_profiles.json` | SSH host metadata, groups, tags & order | Default SSH manual sync |
-| `rdpsync_ssh_devices.json` | SSH profiles + **plaintext login passwords** | Explicit opt-in (requires v1.5.1+ on both sides) |
+| `rdpsync_ssh_devices.json` | SSH profiles + **plaintext login passwords, private keys & passphrases** | Explicit opt-in (backward-compatible with v1.5.1+) |
 | `rdpsync_vnc_profiles.json` | VNC endpoints, SSH references, presets and order | Default VNC sync |
 | `rdpsync_vnc_devices.json` | VNC profiles and **plaintext login passwords** | Explicit opt-in |
 | `rdpsync_scrcpy_profiles.json` | Remote phone connections and display settings | Default metadata sync |
 | `rdpsync_scrcpy_devices.json` | Remote phone profiles and available plaintext SSH passwords | Opt-in password sync |
 
-> **Security Note**: Private keys, passphrases, and trusted host/certificate fingerprints **always remain device-local** and are never uploaded to WebDAV. HTTPS protects data in transit, while anyone with read access to your WebDAV server or its backups can read files stored there.
+> **Security Note**: Trusted RDP, SSH, and VNC host/certificate fingerprints **always remain device-local** and are never uploaded to WebDAV. SSH passwords, private keys, and passphrases are only uploaded when you explicitly opt into `rdpsync_ssh_devices.json`. HTTPS protects data in transit, while anyone with read access to your WebDAV server or its backups can read files stored there.
 
 ---
 
