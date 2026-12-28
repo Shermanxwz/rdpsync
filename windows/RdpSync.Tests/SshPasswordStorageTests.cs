@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -43,6 +44,82 @@ public sealed class SshPasswordStorageTests
             using var value = login.ReadForTransfer(login.Capture()!, null);
             Assert.IsTrue(value.Password == secret);
             Assert.AreEqual(0, SshPasswordDavFixture.Open(receiver, client).ReadLocalMetadata().Count);
+        }
+        finally { sender.Delete(true); receiver.Delete(true); }
+    }
+
+    [TestMethod]
+    public async Task PrivateKeySyncRoundTripsAcrossDevicesAndBindsOnFirstVerifiedLogin()
+    {
+        var sender = Directory.CreateTempSubdirectory();
+        var receiver = Directory.CreateTempSubdirectory();
+        using var server = new SshPasswordDavFixture();
+        using var client = new HttpClient(server);
+        try
+        {
+            var keyRow = Row();
+            var bareRow = Row() with { SortOrder = 1 };
+            var keyText = SampleKey("with-pass");
+            var bareText = SampleKey("no-pass");
+            var passphrase = " 口令 🔐 " + Guid.NewGuid() + " ";
+
+            var senderLocal = SshProfileSyncCoordinator.LocalOnly(sender.FullName);
+            senderLocal.ReplaceLocalMetadata(new[] { keyRow, bareRow });
+            var keyStore = new SshDeviceCredentials(sender.FullName, senderLocal.Scope, keyRow);
+            var bareStore = new SshDeviceCredentials(sender.FullName, senderLocal.Scope, bareRow);
+            keyStore.Replace(keyStore.ProtectPrivateKey(keyText, passphrase, null));
+            bareStore.Replace(bareStore.ProtectPrivateKey(bareText, null, null));
+
+            SshProfileSyncCoordinator Direct(DirectoryInfo dir) => SshProfileSyncCoordinator.ForLocalSync(
+                new SshProfileDav(SshPasswordDavFixture.Url, "test", "fixture", client), dir.FullName);
+            var pushed = await Direct(sender).SyncPasswordsAsync(SshSyncMode.Upload, senderLocal.ReadLocalMetadata());
+            Assert.AreEqual(0, pushed.Passwords);
+            Assert.AreEqual(2, pushed.PrivateKeys);
+
+            var dest = Direct(receiver);
+            var received = await dest.SyncPasswordsAsync(SshSyncMode.Download, dest.ReadLocalMetadata());
+            Assert.AreEqual(2, received.PrivateKeys);
+            Assert.AreEqual(2, received.Changed);
+
+            foreach (var file in receiver.GetFiles())
+            {
+                var content = Encoding.UTF8.GetString(File.ReadAllBytes(file.FullName));
+                Assert.IsFalse(content.Contains("with-pass", StringComparison.Ordinal));
+                Assert.IsFalse(content.Contains(passphrase, StringComparison.Ordinal));
+            }
+
+            var reopened = SshProfileSyncCoordinator.LocalOnly(receiver.FullName);
+            var pin = SshHostFingerprint.Calculate(new byte[] { 21, 22 });
+            var recvKey = new SshDeviceCredentials(receiver.FullName, reopened.Scope, keyRow);
+            var recvBare = new SshDeviceCredentials(receiver.FullName, reopened.Scope, bareRow);
+            using (var pendingKey = recvKey.Load(pin))
+            {
+                Assert.AreEqual(keyText, Encoding.UTF8.GetString(pendingKey.Key!));
+                Assert.AreEqual(passphrase, pendingKey.Passphrase);
+                await pendingKey.AuthenticateAsync(pin, () => Task.FromResult(true), CancellationToken.None);
+            }
+            using (var boundKey = recvKey.Load(pin))
+            {
+                Assert.AreEqual(keyText, Encoding.UTF8.GetString(boundKey.Key!));
+                Assert.AreEqual(passphrase, boundKey.Passphrase);
+            }
+            Assert.ThrowsException<SshHostTrustException>(() => recvKey.ReadForTransfer(recvKey.Capture()!, null));
+
+            using (var pendingBare = recvBare.Load(pin))
+            {
+                Assert.AreEqual(bareText, Encoding.UTF8.GetString(pendingBare.Key!));
+                Assert.IsNull(pendingBare.Passphrase);
+            }
+
+            // Mutual replacement on Download: remote switches unbound bareRow from private key to password.
+            server.Data = new SshDeviceDocument(
+                new[] { bareRow },
+                new Dictionary<string, string> { [bareRow.Id] = "switched-pw" }).Encode();
+            var switched = await dest.SyncPasswordsAsync(SshSyncMode.Download, dest.ReadLocalMetadata());
+            Assert.AreEqual(1, switched.Changed);
+            using var nowPw = recvBare.Load(pin);
+            Assert.IsNull(nowPw.Key);
+            Assert.AreEqual("switched-pw", nowPw.Password);
         }
         finally { sender.Delete(true); receiver.Delete(true); }
     }

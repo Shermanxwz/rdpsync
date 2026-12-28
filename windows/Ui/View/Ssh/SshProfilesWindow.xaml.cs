@@ -320,7 +320,7 @@ internal partial class SshProfilesWindow : Window
             var result = await System.Threading.Tasks.Task.Run(() => current.ImportLocal(expected, local, copy));
             if (!IsVisible) return;
             Reload(Selected?.Id);
-            if (!_readFailed) Status.Text = $"已导入 {result.Added} 台主机，更新 {result.Passwords} 个密码。点击“同步”更新远端。";
+            if (!_readFailed) Status.Text = $"已导入 {result.Added} 台主机，更新 {result.Passwords} 项凭据。点击“同步”更新远端。";
         }
         catch (Exception) { Status.Text = "导入未完成，请检查当前账号、主机资料和本机凭据。"; }
         finally { _busy = false; if (IsVisible) Controls(); }
@@ -341,9 +341,9 @@ internal partial class SshProfilesWindow : Window
             var passwords = IncludePasswords.IsChecked == true;
             if (mode == SshSyncMode.Upload || passwords && mode == SshSyncMode.Merge)
             {
-                var action = mode == SshSyncMode.Upload ? $"用这 {_rows.Count} 台主机覆盖云端列表？" : "合并主机和登录密码？";
+                var action = mode == SshSyncMode.Upload ? $"用这 {_rows.Count} 台主机覆盖云端列表？" : "合并主机和登录凭据（密码与私钥）？";
                 var target = passwords ? current.PasswordDestination : current.Destination;
-                var detail = passwords ? "\n文件包含明文登录密码。" : "";
+                var detail = passwords ? "\n文件包含明文登录密码、私钥及口令。" : "";
                 if (!Confirm($"{action}{detail}\n{target}")) return;
                 if (_closed.IsCancellationRequested) return;
             }
@@ -358,8 +358,7 @@ internal partial class SshProfilesWindow : Window
             {
                 var result = await System.Threading.Tasks.Task.Run(
                     () => current.SyncPasswordsAsync(mode, expected, token), token);
-                summary = $"已同步 {result.Hosts} 台主机、{result.Passwords} 个密码。" +
-                    (result.SkippedKeys > 0 ? $"已保留 {result.SkippedKeys} 个本机私钥。" : "");
+                summary = $"已同步 {result.Hosts} 台主机、{result.Passwords} 个密码、{result.PrivateKeys} 个私钥。";
             }
             else
             {

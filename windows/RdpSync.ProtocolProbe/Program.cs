@@ -66,13 +66,18 @@ try
     await vnc.UploadAsync(screen, [updatedDisplay], token);
     await vnc.UploadDevicesAsync(screenDevices, new VncDeviceDocument([updatedDisplay],
         new Dictionary<string, string> { [display.Id] = screenSecret + " 新 " }), token);
-    stage = "read-android-password";
+
+    stage = "read-android-credentials";
     var devices = await dav.DownloadDevicesAsync(token);
-    var login = devices.Profiles.Single();
-    Require(login.Host == endpoint.Host && login.Port == port && login.Username == user && devices.CanUpdate);
-    // This SSH password is obtained only through DAV. The stdin secret is a distinct DAV credential.
+    Require(devices.Profiles.Count == 2 && devices.CanUpdate);
+    var login = devices.Profiles.Single(p => p.Host == endpoint.Host && p.Port == port && p.Username == user);
+    var keyLogin = devices.Profiles.Single(p => p.Host == "key.invalid" && p.Port == 2222 && p.Username == user);
+    // These SSH credentials are obtained only through DAV. The stdin secret is a distinct DAV credential.
     var sshPassword = devices.Passwords[login.Id];
     Require(sshPassword.Length > 36 && sshPassword != password);
+    var sshPrivateKey = devices.PrivateKeys[keyLogin.Id];
+    Require(sshPrivateKey.Key.StartsWith("-----BEGIN OPENSSH PRIVATE KEY-----\n", StringComparison.Ordinal)
+        && sshPrivateKey.Passphrase is { Length: > 36 } && sshPrivateKey.Passphrase != password);
 
     stage = "verify-host";
     var trust = new SshTrustCoordinator(new Pins());
@@ -116,9 +121,16 @@ try
         (_, _) => throw new InvalidDataException("Unexpected second approval."),
         (saved, ct) => ReadOnlySftp.HomeAsync(endpoint, user, saved, auth, ct), token);
     Require(!page.Limited && page.Items.Single() is { Name: "roundtrip.txt", Bytes: 5, Link: false, Directory: false });
-    stage = "write-windows-password";
+
+    stage = "write-windows-credentials";
     var updated = new Dictionary<string, string> { [login.Id] = sshPassword + " 新 " };
-    await dav.UploadDevicesAsync(devices, new SshDeviceDocument(devices.Profiles, updated), token);
+    var updatedKeys = new Dictionary<string, SshPrivateKeyPayload>
+    {
+        [keyLogin.Id] = new(
+            sshPrivateKey.Key.Replace("OPENSSH PRIVATE KEY", "PRIVATE KEY", StringComparison.Ordinal),
+            sshPrivateKey.Passphrase + " 新 "),
+    };
+    await dav.UploadDevicesAsync(devices, new SshDeviceDocument(devices.Profiles, updated, updatedKeys), token);
     Console.WriteLine("RDP_SSH_INTEROP_OK");
     return 0;
 }

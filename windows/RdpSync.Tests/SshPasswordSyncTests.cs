@@ -19,6 +19,9 @@ public sealed class SshPasswordSyncTests
     internal static SshProfileWire Row() => new(Guid.NewGuid().ToString("D"), "2026-01-01T00:00:00Z",
         "host.invalid", 22, "tester", "", new[] { "one", "中文" }, "", "", 0);
 
+    internal static string SampleKey(string? marker = null) =>
+        $"-----BEGIN OPENSSH PRIVATE KEY-----\n{marker ?? Guid.NewGuid().ToString("D")}\n-----END OPENSSH PRIVATE KEY-----\n";
+
     internal static SshDeviceDocument Document(SshProfileWire row, string value) =>
         new(new[] { row }, new Dictionary<string, string> { [row.Id] = value });
 
@@ -29,8 +32,10 @@ public sealed class SshPasswordSyncTests
         var secret = " 临时 🔐 \\\" " + Guid.NewGuid() + " ";
         var document = Document(row, secret);
         var data = document.Encode();
+        Assert.IsFalse(data.Contains("\"privateKeys\"", StringComparison.Ordinal));
         var loaded = SshDeviceDocument.Decode(data);
         Assert.IsTrue(loaded.Passwords[row.Id] == secret);
+        Assert.AreEqual(0, loaded.PrivateKeys.Count);
         Assert.AreEqual(row.Name, loaded.Profiles.Single().Name);
         Assert.IsFalse(loaded.ToString()!.Contains(secret));
         Assert.ThrowsException<FormatException>(() => SshProfileCodec.Decode(data));
@@ -53,22 +58,114 @@ public sealed class SshPasswordSyncTests
     }
 
     [TestMethod]
-    public void MergePrefersLocalDownloadUpdatesAndUploadReplaces()
+    public void PrivateKeysWireValidationAndBackwardCompatibility()
+    {
+        var pwRow = Row();
+        var keyRow = Row();
+        var secret = "pw-" + Guid.NewGuid();
+        var keyMarker = Guid.NewGuid().ToString("D");
+        var passMarker = " 口令 🔐 " + Guid.NewGuid() + " ";
+        var keyText = SampleKey(keyMarker);
+        var payload = new SshPrivateKeyPayload(keyText, passMarker);
+        Assert.IsFalse(payload.ToString().Contains(keyMarker, StringComparison.Ordinal));
+        Assert.IsFalse(payload.ToString().Contains(passMarker, StringComparison.Ordinal));
+
+        var doc = new SshDeviceDocument(
+            new[] { pwRow, keyRow },
+            new Dictionary<string, string> { [pwRow.Id] = secret },
+            new Dictionary<string, SshPrivateKeyPayload> { [keyRow.Id] = payload });
+        var encoded = doc.Encode();
+        var decoded = SshDeviceDocument.Decode(encoded);
+        Assert.AreEqual(secret, decoded.Passwords[pwRow.Id]);
+        Assert.AreEqual(payload, decoded.PrivateKeys[keyRow.Id]);
+        Assert.ThrowsException<FormatException>(() => SshProfileCodec.Decode(encoded));
+
+        // Empty privateKeys object decodes identically to omitted field.
+        var emptyKeysWire = Document(pwRow, secret).Encode().Replace("\"passwords\":{", "\"privateKeys\":{},\"passwords\":{");
+        Assert.AreEqual(0, SshDeviceDocument.Decode(emptyKeysWire).PrivateKeys.Count);
+
+        // Key without passphrase omits passphrase field.
+        var bareKey = new SshPrivateKeyPayload(SampleKey());
+        var bareEncoded = new SshDeviceDocument(
+            new[] { keyRow },
+            new Dictionary<string, string>(),
+            new Dictionary<string, SshPrivateKeyPayload> { [keyRow.Id] = bareKey }).Encode();
+        Assert.IsFalse(bareEncoded.Contains("\"passphrase\"", StringComparison.Ordinal));
+        Assert.IsNull(SshDeviceDocument.Decode(bareEncoded).PrivateKeys[keyRow.Id].Passphrase);
+
+        // Same profile ID in both passwords and privateKeys is rejected.
+        Assert.ThrowsException<FormatException>(() => new SshDeviceDocument(
+            new[] { pwRow },
+            new Dictionary<string, string> { [pwRow.Id] = secret },
+            new Dictionary<string, SshPrivateKeyPayload> { [pwRow.Id] = bareKey }).Encode());
+
+        // Invalid header, oversized key, empty passphrase, oversized passphrase are rejected.
+        Assert.ThrowsException<FormatException>(() => new SshDeviceDocument(
+            new[] { keyRow }, new Dictionary<string, string>(),
+            new Dictionary<string, SshPrivateKeyPayload> { [keyRow.Id] = new("not-a-key") }).Encode());
+        Assert.ThrowsException<FormatException>(() => new SshDeviceDocument(
+            new[] { keyRow }, new Dictionary<string, string>(),
+            new Dictionary<string, SshPrivateKeyPayload> { [keyRow.Id] = new("-----BEGIN OPENSSH PRIVATE KEY-----\n" + new string('A', 65537)) }).Encode());
+        Assert.ThrowsException<FormatException>(() => new SshDeviceDocument(
+            new[] { keyRow }, new Dictionary<string, string>(),
+            new Dictionary<string, SshPrivateKeyPayload> { [keyRow.Id] = new(keyText, "") }).Encode());
+        Assert.ThrowsException<FormatException>(() => new SshDeviceDocument(
+            new[] { keyRow }, new Dictionary<string, string>(),
+            new Dictionary<string, SshPrivateKeyPayload> { [keyRow.Id] = new(keyText, new string('密', 1366)) }).Encode());
+
+        // Unknown fields, unknown IDs, overlap on wire, and empty passphrase on wire are rejected without leaking secrets.
+        var invalid = new[]
+        {
+            encoded.Replace("\"passphrase\":", "\"extra\":\"x\",\"passphrase\":"),
+            encoded.Replace("\"privateKeys\":{", "\"privateKeys\":{\"unknown\":{\"key\":\"-----BEGIN PRIVATE KEY-----\\nabc\"},"),
+            encoded.Replace("\"passwords\":{", "\"passwords\":{\"" + keyRow.Id + "\":\"pw\","),
+            encoded.Replace(passMarker, ""),
+        };
+        foreach (var bad in invalid)
+        {
+            var err = Assert.ThrowsException<FormatException>(() => SshDeviceDocument.Decode(bad));
+            Assert.IsFalse(err.ToString().Contains(keyMarker, StringComparison.Ordinal));
+            Assert.IsFalse(err.ToString().Contains(passMarker, StringComparison.Ordinal));
+        }
+    }
+
+    [TestMethod]
+    public void MergePrefersLocalDownloadUpdatesAndAllowsMutualCredentialReplacement()
     {
         var match = Row();
+        var keyToPw = Row();
+        var pwToKey = Row();
         var extra = Row();
         var missing = Row();
-        var local = new SshDeviceDocument(new[] { match, missing }, new Dictionary<string, string> { [match.Id] = "ours" });
-        var remote = new SshDeviceDocument(new[] { match with { Name = "remote" }, extra, missing },
-            new Dictionary<string, string> { [match.Id] = "theirs", [extra.Id] = "added", [missing.Id] = "fill" });
+        var localKey = new SshPrivateKeyPayload(SampleKey("local"), "lp");
+        var remoteKey = new SshPrivateKeyPayload(SampleKey("remote"), "rp");
+        var local = new SshDeviceDocument(
+            new[] { match, keyToPw, pwToKey, missing },
+            new Dictionary<string, string> { [match.Id] = "ours", [pwToKey.Id] = "local-pw" },
+            new Dictionary<string, SshPrivateKeyPayload> { [keyToPw.Id] = localKey });
+        var remote = new SshDeviceDocument(
+            new[] { match with { Name = "remote" }, keyToPw, pwToKey, extra, missing },
+            new Dictionary<string, string> { [match.Id] = "theirs", [keyToPw.Id] = "remote-pw", [extra.Id] = "added", [missing.Id] = "fill" },
+            new Dictionary<string, SshPrivateKeyPayload> { [pwToKey.Id] = remoteKey });
+
         var merged = local.Combine(remote, SshSyncMode.Merge);
-        Assert.AreEqual(3, merged.Profiles.Count);
+        Assert.AreEqual(5, merged.Profiles.Count);
         Assert.AreEqual("ours", merged.Passwords[match.Id]);
+        Assert.AreEqual("local-pw", merged.Passwords[pwToKey.Id]);
         Assert.AreEqual("fill", merged.Passwords[missing.Id]);
         Assert.AreEqual("added", merged.Passwords[extra.Id]);
+        Assert.IsFalse(merged.Passwords.ContainsKey(keyToPw.Id));
+        Assert.AreEqual(localKey, merged.PrivateKeys[keyToPw.Id]);
+        Assert.IsFalse(merged.PrivateKeys.ContainsKey(pwToKey.Id));
+
         var download = local.Combine(remote, SshSyncMode.Download);
         Assert.AreEqual("theirs", download.Passwords[match.Id]);
+        Assert.AreEqual("remote-pw", download.Passwords[keyToPw.Id]);
+        Assert.IsFalse(download.PrivateKeys.ContainsKey(keyToPw.Id));
+        Assert.AreEqual(remoteKey, download.PrivateKeys[pwToKey.Id]);
+        Assert.IsFalse(download.Passwords.ContainsKey(pwToKey.Id));
         Assert.AreEqual("remote", download.Profiles.Single(r => r.Id == match.Id).Name);
+
         Assert.AreEqual(local.Encode(), local.Combine(remote, SshSyncMode.Upload).Encode());
     }
 
