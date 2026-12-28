@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ssh_hosts_credential_local_help">可通过 WebDAV 同步密码，私钥保存在本机。</string>
+    <string name="ssh_hosts_credential_local_help">可通过 WebDAV 同步密码与私钥，本地加密保存。</string>
     <string name="ssh_hosts_credential_needed">请设置密码或私钥后再测试此主机。</string>
     <string name="ssh_hosts_credential_saved">登录凭据已保存。</string>
     <string name="ssh_hosts_use_key">改用私钥</string>

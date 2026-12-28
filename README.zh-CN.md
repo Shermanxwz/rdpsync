@@ -8,10 +8,10 @@
 
 | 平台 | 下载 | 校验 |
 | --- | --- | --- |
-| Android 8.0 及以上 · ARM64 · v1.7.1 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.1/RdpSync-v1.7.1-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.1/RdpSync-v1.7.1-android-release.apk.sha256) |
-| Windows x64 · v1.7.1 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.1/RdpSync-v1.7.1-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.1/RdpSync-v1.7.1-win-x64-portable.zip.sha256) |
+| Android 8.0 及以上 · ARM64 · v1.7.2 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-android-release.apk.sha256) |
+| Windows x64 · v1.7.2 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-win-x64-portable.zip.sha256) |
 
-**[v1.7.1 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.1)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
+**[v1.7.2 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.2)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
 - **双端独立原生 VNC 页**　原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享（Apple ARD / Classic）及 Linux / Windows 的 VNC 服务（支持证书固定 VeNCrypt 与 SSH 隧道），支持 WebDAV 跨端同步配置、排序与按需显式密码同步。
 - **动态分辨率、自适应画质与光标**　会话内可热切换画质或按延迟与帧率自动调档；通用与 Linux 预设默认按窗口请求远端分辨率（`SetDesktopSize`）；远端光标形态随桌面缩放同步显示。

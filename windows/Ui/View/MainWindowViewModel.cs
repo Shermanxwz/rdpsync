@@ -493,7 +493,7 @@ namespace _1RM.View
         public string WebDavFileSummary => IsFilterVnc
             ? (IncludeVncPasswords ? "VNC · 含明文密码，上传前需确认" : "仅同步 VNC 配置，不含密码")
             : ConfigurationService.WebDav.IncludePasswords
-            ? "含明文密码 · 上传前需确认"
+            ? "含明文密码/私钥 · 上传前需确认"
             : "仅同步 RDP 配置";
 
         private bool _webDavEditIncludePasswords;
@@ -727,8 +727,8 @@ namespace _1RM.View
                 if (includePw && direction != SyncDirection.Download)
                 {
                     var consent = System.Windows.MessageBox.Show(
-                        $"将以 {user} 把 RDP、SSH 与远程手机登录密码以明文写入 WebDAV 同步文件。\n\n{url}rdpsync_devices.json\n{url}rdpsync_ssh_devices.json\n{url}rdpsync_scrcpy_devices.json\n\n有权读取文件或备份的人均可看到这些密码。继续上传吗？",
-                        "确认上传明文密码", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                        $"将以 {user} 把 RDP、SSH 与远程手机登录密码及 SSH 私钥（含口令）以明文写入 WebDAV 同步文件。\n\n{url}rdpsync_devices.json\n{url}rdpsync_ssh_devices.json\n{url}rdpsync_scrcpy_devices.json\n\n有权读取文件或备份的人均可看到这些密码与私钥。继续上传吗？",
+                        "确认上传明文密码与私钥", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                     if (consent != MessageBoxResult.Yes || target.UserName != user ||
                         WebDavSyncService.NormalizeCollectionUrl(target.Url) != url || !target.IncludePasswords)
                         return null;
@@ -755,7 +755,9 @@ namespace _1RM.View
                         if (includePw)
                         {
                             var sshRes = await Task.Run(() => sshCoord.SyncPasswordsAsync(sshMode, expectedSsh));
-                            sshNote = $" · SSH {sshRes.Hosts} 台（含 {sshRes.Passwords} 个密码）";
+                            sshNote = sshRes.PrivateKeys > 0
+                                ? $" · SSH {sshRes.Hosts} 台（含 {sshRes.Passwords} 个密码、{sshRes.PrivateKeys} 个私钥）"
+                                : $" · SSH {sshRes.Hosts} 台（含 {sshRes.Passwords} 个密码）";
                         }
                         else
                         {
@@ -1114,6 +1116,61 @@ namespace _1RM.View
             RaisePropertyChanged(nameof(ShowRdpSharingOptions)); RaisePropertyChanged(nameof(ShowRdpDisplayModeOptions));
             RaisePropertyChanged(nameof(ShowSshKeyField)); RaisePropertyChanged(nameof(ShowDeviceAdvancedSection));
             RaisePropertyChanged(nameof(DeviceAdvancedSummary));
+            NotifySshCredentialStateChanged();
+        }
+
+        private SshSavedCredentialInfo _sshSavedCredential;
+        private bool _sshClearSavedCredential;
+        private string _sshEditKeyPassphrase = string.Empty;
+
+        public bool HasSavedSshPrivateKey => ShowSshKeyField && _sshSavedCredential.Kind == SshSavedCredentialKind.PrivateKey;
+        public bool HasSavedSshPassword => ShowSshKeyField && _sshSavedCredential.Kind == SshSavedCredentialKind.Password;
+        public bool ShowSshSavedCredentialBanner => ShowSshKeyField && _sshSavedCredential.Kind != SshSavedCredentialKind.None;
+        public bool ShowSshSavedKeyHint => HasSavedSshPrivateKey && !SshClearSavedCredential;
+        public bool SshClearSavedCredential
+        {
+            get => _sshClearSavedCredential;
+            set { if (SetAndNotifyIfChanged(ref _sshClearSavedCredential, value)) NotifySshCredentialStateChanged(); }
+        }
+        public string SshSavedCredentialStatusText => SshClearSavedCredential
+            ? "保存后将清除本机已保存的 SSH 凭据"
+            : _sshSavedCredential.Kind switch
+            {
+                SshSavedCredentialKind.PrivateKey => _sshSavedCredential.HasPassphrase
+                    ? "已保存 SSH 私钥（含口令 · 已加密存储，支持 WebDAV 同步）"
+                    : "已保存 SSH 私钥（已加密存储，支持 WebDAV 同步）",
+                SshSavedCredentialKind.Password => "已保存 SSH 登录密码（已加密存储，支持 WebDAV 同步）",
+                SshSavedCredentialKind.Unavailable => "已保存本机 SSH 凭据（如需更换可输入密码或导入新私钥）",
+                _ => string.Empty
+            };
+        public string SshClearCredentialButtonText => SshClearSavedCredential ? "撤销清除" : "清除凭据";
+        public string SshEditKeyPassphrase
+        {
+            get => _sshEditKeyPassphrase;
+            set => SetAndNotifyIfChanged(ref _sshEditKeyPassphrase, value);
+        }
+
+        private RelayCommand? _cmdToggleClearSshCredential;
+        public RelayCommand CmdToggleClearSshCredential => _cmdToggleClearSshCredential ??= new RelayCommand(_ =>
+        {
+            SshClearSavedCredential = !SshClearSavedCredential;
+            if (SshClearSavedCredential)
+            {
+                SshEditPrivateKeyPath = string.Empty;
+                SshEditKeyPassphrase = string.Empty;
+            }
+        });
+
+        private void NotifySshCredentialStateChanged()
+        {
+            RaisePropertyChanged(nameof(HasSavedSshPrivateKey));
+            RaisePropertyChanged(nameof(HasSavedSshPassword));
+            RaisePropertyChanged(nameof(ShowSshSavedCredentialBanner));
+            RaisePropertyChanged(nameof(ShowSshSavedKeyHint));
+            RaisePropertyChanged(nameof(SshSavedCredentialStatusText));
+            RaisePropertyChanged(nameof(SshClearCredentialButtonText));
+            RaisePropertyChanged(nameof(SshPasswordHint));
+            RaisePropertyChanged(nameof(DeviceAdvancedSummary));
         }
 
         public bool ShowRdpSharingOptions => NewDeviceProtocol is "RDP" or "RemoteApp";
@@ -1141,7 +1198,21 @@ namespace _1RM.View
             get
             {
                 if (ShowSshKeyField)
-                    return string.IsNullOrWhiteSpace(SshEditPrivateKeyPath) ? "默认密码或连接时选密钥" : $"私钥 · {System.IO.Path.GetFileName(SshEditPrivateKeyPath)}";
+                {
+                    if (!string.IsNullOrWhiteSpace(SshEditPrivateKeyPath))
+                        return $"将导入私钥 · {System.IO.Path.GetFileName(SshEditPrivateKeyPath)}（保存后可同步）";
+                    if (SshClearSavedCredential)
+                        return "保存后将清除已保存凭据";
+                    if (_sshSavedCredential.Kind == SshSavedCredentialKind.PrivateKey)
+                        return _sshSavedCredential.HasPassphrase
+                            ? "已保存 SSH 私钥（含口令 · 支持 WebDAV 同步）"
+                            : "已保存 SSH 私钥（支持 WebDAV 同步）";
+                    if (_sshSavedCredential.Kind == SshSavedCredentialKind.Password)
+                        return "已保存登录密码 · 可展开导入 SSH 私钥";
+                    if (_sshSavedCredential.Kind == SshSavedCredentialKind.Unavailable)
+                        return "已保存本机凭据 · 可展开导入新私钥";
+                    return "可展开导入 SSH 私钥（支持 WebDAV 同步）";
+                }
                 var parts = new List<string>();
                 if (RdpOptEnableClipboard) parts.Add("剪贴板");
                 if (RdpOptAudioModeIndex == 0) parts.Add("本地声音");
@@ -1193,7 +1264,15 @@ namespace _1RM.View
         public string SshEditPrivateKeyPath
         {
             get => _sshEditPrivateKeyPath;
-            set { if (SetAndNotifyIfChanged(ref _sshEditPrivateKeyPath, value)) RaisePropertyChanged(nameof(DeviceAdvancedSummary)); }
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _sshEditPrivateKeyPath, value))
+                {
+                    if (!string.IsNullOrWhiteSpace(value) && _sshClearSavedCredential)
+                        SshClearSavedCredential = false;
+                    RaisePropertyChanged(nameof(DeviceAdvancedSummary));
+                }
+            }
         }
 
         private RelayCommand? _cmdBrowseSshPrivateKey;
@@ -1201,7 +1280,7 @@ namespace _1RM.View
         {
             var picker = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "选择本机 SSH 私钥文件",
+                Title = "选择要导入的 SSH 私钥文件（OpenSSH / PEM）",
                 CheckFileExists = true,
                 Multiselect = false,
                 AddToRecent = false
@@ -1294,14 +1373,37 @@ namespace _1RM.View
         public bool IsSshDialogOpen
         {
             get => _isSshDialogOpen;
-            set { if (SetAndNotifyIfChanged(ref _isSshDialogOpen, value) && !value) { SshEditPassword = string.Empty; SshDialogError = string.Empty; _editingProtocolServer = null; } }
+            set
+            {
+                if (SetAndNotifyIfChanged(ref _isSshDialogOpen, value) && !value)
+                {
+                    SshEditPassword = string.Empty;
+                    SshEditPrivateKeyPath = string.Empty;
+                    SshEditKeyPassphrase = string.Empty;
+                    _sshClearSavedCredential = false;
+                    _sshSavedCredential = default;
+                    SshDialogError = string.Empty;
+                    _editingProtocolServer = null;
+                    NotifySshCredentialStateChanged();
+                }
+            }
         }
         private string? _sshEditId;
         private ProtocolBase? _editingProtocolServer;
         public bool IsSshEditExisting => !string.IsNullOrEmpty(_sshEditId);
         public bool IsEditExisting => IsSshEditExisting || _editingProtocolServer != null;
         public string SshDialogTitle => IsEditExisting ? $"编辑 {NewDeviceProtocol} 设备" : $"新建 {NewDeviceProtocol} 设备";
-        public string SshPasswordHint => IsEditExisting ? "登录密码（留空沿用已保存凭据）" : "登录密码（选填，本机加密保存）";
+        public string SshPasswordHint
+        {
+            get
+            {
+                if (ShowSshKeyField && HasSavedSshPrivateKey && !SshClearSavedCredential)
+                    return "登录密码（当前已保存私钥，留空继续使用私钥；填写将改用密码）";
+                if (ShowSshKeyField && HasSavedSshPassword && !SshClearSavedCredential)
+                    return "登录密码（留空沿用已保存密码）";
+                return IsEditExisting ? "登录密码（留空沿用已保存凭据）" : "登录密码（选填，本机加密保存）";
+            }
+        }
         private string _sshEditName = string.Empty;
         public string SshEditName { get => _sshEditName; set => SetAndNotifyIfChanged(ref _sshEditName, value); }
         private string _sshEditHost = string.Empty;
@@ -1395,10 +1497,12 @@ namespace _1RM.View
             SerialEditStopBits = "1";
             IsDeviceAdvancedExpanded = false;
             LoadRdpDefaultsIntoDialog();
-            if (row != null && ConfigurationService.General.SshHostKeyPaths.TryGetValue(row.Id, out var savedKey))
-                SshEditPrivateKeyPath = savedKey;
-            else
-                SshEditPrivateKeyPath = string.Empty;
+            SshEditPrivateKeyPath = string.Empty;
+            SshEditKeyPassphrase = string.Empty;
+            _sshClearSavedCredential = false;
+            _sshSavedCredential = row != null
+                ? SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root).InspectLocalCredential(row)
+                : default;
             SshDialogError = string.Empty;
             RaisePropertyChanged(nameof(NewDeviceProtocol));
             NotifyDialogLayoutChanged();
@@ -1421,6 +1525,42 @@ namespace _1RM.View
                     var endpoint = SshEndpoint.Parse(host, port);
                     var pw = SshEditPassword ?? string.Empty;
                     if (System.Text.Encoding.UTF8.GetByteCount(pw) > 4096) { SshDialogError = "登录密码不能超过 4096 字节。"; return; }
+                    var keyPath = (SshEditPrivateKeyPath ?? string.Empty).Trim();
+                    var keyPass = SshEditKeyPassphrase ?? string.Empty;
+                    if (System.Text.Encoding.UTF8.GetByteCount(keyPass) > 4096) { SshDialogError = "私钥口令不能超过 4096 字节。"; return; }
+                    SshPrivateKeyPayload? importedKey = null;
+                    if (!string.IsNullOrEmpty(keyPath))
+                    {
+                        byte[]? rawKey = null;
+                        try
+                        {
+                            rawKey = SshDeviceCredentials.ReadSelectedKey(keyPath);
+                            if (!SshDeviceDocument.IsValidPrivateKeyBytes(rawKey))
+                            {
+                                SshDialogError = "无法导入该私钥文件：请选择有效的 OpenSSH 或 PEM 私钥文件（不超过 64 KiB）。";
+                                return;
+                            }
+                            var strictUtf8 = new System.Text.UTF8Encoding(false, true);
+                            var keyText = strictUtf8.GetString(rawKey);
+                            var candidate = new SshPrivateKeyPayload(keyText, string.IsNullOrEmpty(keyPass) ? null : keyPass);
+                            if (!SshDeviceDocument.IsValidPrivateKeyPayload(candidate))
+                            {
+                                SshDialogError = "私钥内容或口令格式无效，请检查后重试。";
+                                return;
+                            }
+                            importedKey = candidate;
+                        }
+                        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException
+                            or System.Text.DecoderFallbackException or ArgumentException)
+                        {
+                            SshDialogError = "无法读取所选私钥文件：请选择本机有效的 OpenSSH 或 PEM 私钥文件（不超过 64 KiB）。";
+                            return;
+                        }
+                        finally
+                        {
+                            if (rawKey != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(rawKey);
+                        }
+                    }
                     var store = SshProfileSyncCoordinator.LocalOnly(SshSessionWindows.Root);
                     var existing = store.ReadLocalMetadata();
                     var prev = string.IsNullOrEmpty(_sshEditId) ? null : existing.FirstOrDefault(x => x.Id == _sshEditId);
@@ -1428,43 +1568,29 @@ namespace _1RM.View
                     var row = new SshProfileWire(id, name, endpoint.Host, port, user,
                         prev?.Group ?? string.Empty, prev?.Tags ?? Array.Empty<string>(), prev?.Icon ?? "terminal", prev?.Color ?? "teal",
                         prev?.SortOrder ?? (existing.Count == 0 ? 0 : Math.Min(existing.Max(x => x.SortOrder) + 1, 1000000)));
-                    var identityChanged = prev != null && (!string.Equals(prev.Host, row.Host, StringComparison.OrdinalIgnoreCase) ||
-                        prev.Port != row.Port || !string.Equals(prev.Username, row.Username, StringComparison.Ordinal));
-                    if (identityChanged && prev != null && string.IsNullOrEmpty(pw))
-                    {
-                        try
-                        {
-                            var oldCred = new SshDeviceCredentials(SshSessionWindows.Root, store.Scope, prev);
-                            var captured = oldCred.Capture();
-                            if (captured != null)
-                            {
-                                using var unlocked = oldCred.ReadForTransfer(captured, null);
-                                if (!string.IsNullOrEmpty(unlocked.Password)) pw = unlocked.Password;
-                            }
-                        }
-                        catch { }
-                    }
                     var next = prev == null ? existing.Append(row).ToArray() : existing.Select(x => x.Id == row.Id ? row : x).ToArray();
-                    store.ReplaceLocalMetadata(next, existing, id, string.IsNullOrEmpty(pw) ? null : pw);
-                    if (identityChanged && prev != null)
-                    {
-                        try { new SshDeviceCredentials(SshSessionWindows.Root, store.Scope, prev).Forget(); } catch { }
-                    }
-                    var keyPath = (SshEditPrivateKeyPath ?? string.Empty).Trim();
-                    if (!string.IsNullOrEmpty(keyPath))
-                    {
-                        ConfigurationService.General.SshHostKeyPaths[id] = keyPath;
-                        ConfigurationService.General.LastSshPrivateKeyPath = keyPath;
-                    }
-                    else
-                    {
-                        ConfigurationService.General.SshHostKeyPaths.Remove(id);
-                    }
-                    ConfigurationService.Save();
+                    var cleared = importedKey == null && string.IsNullOrEmpty(pw) && SshClearSavedCredential;
+                    store.ReplaceLocalMetadataWithCredential(
+                        next,
+                        existing,
+                        credentialId: id,
+                        newPassword: importedKey == null && !string.IsNullOrEmpty(pw) ? pw : null,
+                        newPrivateKey: importedKey,
+                        allowReplaceKey: true,
+                        clearCredential: cleared);
+                    if (ConfigurationService.General.SshHostKeyPaths.Remove(id))
+                        ConfigurationService.Save();
                     IsSshDialogOpen = false;
                     RefreshSshHosts();
                     SelectedProtocolTab = "SSH";
-                    ShowSyncBanner($"已保存 SSH 主机：{name}", isError: false);
+                    var banner = importedKey != null
+                        ? $"已保存 SSH 主机并导入私钥：{name}（可直接通过 WebDAV 同步）"
+                        : !string.IsNullOrEmpty(pw)
+                        ? $"已保存 SSH 主机及密码：{name}"
+                        : cleared
+                        ? $"已保存 SSH 主机并清除本机凭据：{name}"
+                        : $"已保存 SSH 主机：{name}";
+                    ShowSyncBanner(banner, isError: false);
                     return;
                 }
 
@@ -1591,6 +1717,7 @@ namespace _1RM.View
                 ActiveServerViewModel?.CalcServerVisibleAndRefresh(true);
                 ShowSyncBanner($"已新增 {target.Protocol} 设备：{name}", isError: false);
             }
+            catch (SshProfileEndpointChanged) { SshDialogError = "SSH 主机的地址、端口或用户名保存后不可直接修改；如需更换请新建主机。"; }
             catch (SshKeyAlreadySaved) { SshDialogError = "此主机已保存私钥，暂无法直接覆盖为密码。"; }
             catch (Exception ex) { SshDialogError = $"保存失败：{ex.Message}"; }
         }

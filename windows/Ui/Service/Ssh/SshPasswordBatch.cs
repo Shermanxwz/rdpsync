@@ -18,6 +18,7 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
         internal readonly byte[]? Original = original;
         internal readonly string? Pin = pin;
         internal byte[]? Replacement;
+        internal bool HasChange;
         internal string? Password;
         internal SshPrivateKeyPayload? PrivateKey;
         internal bool IsKey;
@@ -92,6 +93,7 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
         if (entry.IsKey && !allowReplaceKey) { SkippedKeys++; return; }
         if (!entry.IsKey && (entry.Password == password || !replacePassword && entry.Password != null)) return;
         entry.Replacement = entry.Store.ProtectPassword(password, entry.Pin);
+        entry.HasChange = true;
         Changed++;
     }
 
@@ -101,6 +103,16 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
         if (entry.IsKey && entry.PrivateKey is { } existingKey && existingKey.Equals(payload)) return;
         if ((entry.IsKey || entry.Password != null) && !replaceCredential) return;
         entry.Replacement = entry.Store.ProtectPrivateKey(payload.Key, payload.Passphrase, entry.Pin);
+        entry.HasChange = true;
+        Changed++;
+    }
+
+    internal void StageClear(SshProfileWire row)
+    {
+        var entry = Inspect(row);
+        if (entry.Original == null) return;
+        entry.Replacement = null;
+        entry.HasChange = true;
         Changed++;
     }
 
@@ -117,7 +129,7 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
             {
                 foreach (var entry in _entries.Values)
                 {
-                    if (entry.Replacement == null) continue;
+                    if (!entry.HasChange) continue;
                     entry.Store.Replace(entry.Replacement);
                     written.Push(entry);
                 }

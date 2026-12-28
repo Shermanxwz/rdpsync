@@ -12,6 +12,16 @@ using Newtonsoft.Json.Linq;
 
 namespace _1RM.Service.Ssh;
 
+internal enum SshSavedCredentialKind
+{
+    None,
+    Password,
+    PrivateKey,
+    Unavailable
+}
+
+internal readonly record struct SshSavedCredentialInfo(SshSavedCredentialKind Kind, bool HasPassphrase = false);
+
 internal sealed class SshProfileEndpointChanged : InvalidOperationException
 {
     internal SshProfileEndpointChanged() : base(
@@ -76,9 +86,40 @@ internal sealed partial class SshProfileSyncCoordinator
         return Read().Local;
     }
 
+    internal SshSavedCredentialInfo InspectLocalCredential(SshProfileWire row, ISshHostPins? pins = null)
+    {
+        var store = new SshDeviceCredentials(_directory, _scope, row);
+        var raw = store.Capture();
+        if (raw == null) return new SshSavedCredentialInfo(SshSavedCredentialKind.None);
+        try
+        {
+            var pin = (pins ?? new SshLocalHostPins()).Read(SshEndpoint.Parse(row.Host, row.Port));
+            using var login = store.ReadForTransfer(raw, pin);
+            return login.Key != null
+                ? new SshSavedCredentialInfo(SshSavedCredentialKind.PrivateKey, !string.IsNullOrEmpty(login.Passphrase))
+                : new SshSavedCredentialInfo(SshSavedCredentialKind.Password);
+        }
+        catch
+        {
+            return new SshSavedCredentialInfo(SshSavedCredentialKind.Unavailable);
+        }
+    }
+
     // Explicit local edit only. An identity change uses a new UUID and cannot inherit the old ID.
     internal void ReplaceLocalMetadata(IReadOnlyList<SshProfileWire> profiles,
         IReadOnlyList<SshProfileWire>? expected = null, string? passwordId = null, string? newPassword = null)
+    {
+        ReplaceLocalMetadataWithCredential(profiles, expected, credentialId: passwordId, newPassword: newPassword);
+    }
+
+    internal void ReplaceLocalMetadataWithCredential(
+        IReadOnlyList<SshProfileWire> profiles,
+        IReadOnlyList<SshProfileWire>? expected = null,
+        string? credentialId = null,
+        string? newPassword = null,
+        SshPrivateKeyPayload? newPrivateKey = null,
+        bool allowReplaceKey = false,
+        bool clearCredential = false)
     {
         using var lease = Lock();
         var before = Read();
@@ -87,10 +128,26 @@ internal sealed partial class SshProfileSyncCoordinator
         var local = Canonical(profiles);
         var history = Extend(before.History, local);
         var next = before with { Local = local, History = history };
-        if (string.IsNullOrEmpty(newPassword)) { Persist(next); return; }
+        if (string.IsNullOrEmpty(credentialId) || (!clearCredential && string.IsNullOrEmpty(newPassword) && newPrivateKey == null))
+        {
+            Persist(next);
+            return;
+        }
+        var target = local.Single(row => row.Id == credentialId);
         var batch = Credentials();
-        batch.Stage(local.Single(row => row.Id == passwordId), newPassword, replacePassword: true);
-        if (batch.SkippedKeys != 0) throw new SshKeyAlreadySaved();
+        if (newPrivateKey != null)
+        {
+            batch.StagePrivateKey(target, newPrivateKey, replaceCredential: true);
+        }
+        else if (!string.IsNullOrEmpty(newPassword))
+        {
+            batch.Stage(target, newPassword, replacePassword: true, allowReplaceKey: allowReplaceKey);
+            if (batch.SkippedKeys != 0) throw new SshKeyAlreadySaved();
+        }
+        else if (clearCredential)
+        {
+            batch.StageClear(target);
+        }
         batch.Commit(() => Persist(next));
     }
 

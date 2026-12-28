@@ -19,8 +19,8 @@ android {
         applicationId = "com.rdp.sync"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "1.7.1"
+        versionCode = 43
+        versionName = "1.7.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -78,6 +78,13 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/versions/*/OSGI-INF/MANIFEST.MF"
+            )
+        }
+    }
     lint {
         // Compose lint detectors crash with this AGP/Compose combo on JDK 21.
         disable += listOf(
@@ -119,8 +126,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     
-    // BSD-3-Clause SSH transport; retain the pinned upstream notice in the APK.
+    // BSD-3-Clause SSH transport + MIT Bouncy Castle crypto backend for Android ART
+    // Ed25519/Ed448, Curve25519/ML-KEM KEX, and ChaCha20-Poly1305; retain pinned notices in the APK.
     implementation("com.github.mwiede:jsch:2.28.9")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // Gson for JSON
     implementation("com.google.code.gson:gson:2.12.1")

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ssh_hosts_credential_local_help">WebDAV can sync passwords. Private keys stay on this device.</string>
+    <string name="ssh_hosts_credential_local_help">WebDAV can sync passwords and private keys; credentials are encrypted locally.</string>
     <string name="ssh_hosts_credential_needed">Set up a password or private key to test this host.</string>
     <string name="ssh_hosts_credential_saved">Login saved.</string>
     <string name="ssh_hosts_use_key">Use a private key instead</string>

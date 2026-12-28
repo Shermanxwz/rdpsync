@@ -25,6 +25,7 @@ namespace _1RM.View
             this.DataContext = Vm;
             PropertyChangedEventManager.AddHandler(Vm, OnWebDavPasswordChanged, nameof(Vm.WebDavEditPassword));
             PropertyChangedEventManager.AddHandler(Vm, OnSshPasswordChanged, nameof(Vm.SshEditPassword));
+            PropertyChangedEventManager.AddHandler(Vm, OnSshKeyPassphraseChanged, nameof(Vm.SshEditKeyPassphrase));
             Title = Assert.APP_DISPLAY_NAME;
 
             this.Width = localityService.MainWindowWidth;
@@ -214,6 +215,18 @@ namespace _1RM.View
         {
             if (SshPasswordBox.Password != Vm.SshEditPassword)
                 SshPasswordBox.Password = Vm.SshEditPassword;
+        }
+
+        private void SshKeyPassphraseBox_OnPasswordChanged(object sender, RoutedEventArgs e)
+        {
+            if (sender is PasswordBox pb && DataContext is MainWindowViewModel vm && vm.SshEditKeyPassphrase != pb.Password)
+                vm.SshEditKeyPassphrase = pb.Password;
+        }
+
+        private void OnSshKeyPassphraseChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (SshKeyPassphraseBox.Password != Vm.SshEditKeyPassphrase)
+                SshKeyPassphraseBox.Password = Vm.SshEditKeyPassphrase;
         }
 
         public void ResetLocation()

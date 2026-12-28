@@ -40,6 +40,10 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory(prefix="rdpsyn
     assert hashlib.sha256(ssh_notice.read_bytes()).hexdigest() == (
         "9c3537ab0b485b391b887b95fdff761de3dd3273a6931e8a1942dde4d2093cc5"
     ), "Incorrect notice for the pinned SSH library"
+    bc_notice = notice_root / "bcprov-jdk18on-1.87-LICENSE.txt"
+    assert hashlib.sha256(bc_notice.read_bytes()).hexdigest() == (
+        "0e01f1549c9022f406392ac2947d32223b7c2e977d21ea2f8c182fdeb4dae5fd"
+    ), "Incorrect notice for the pinned Bouncy Castle provider"
     scrcpy_notice = notice_root / "scrcpy-5.1-LICENSE.txt"
     assert hashlib.sha256(scrcpy_notice.read_bytes()).hexdigest() == (
         "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"

@@ -79,18 +79,21 @@ class SshDeviceLoopbackTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("disposableSsh") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val profileId = UUID.randomUUID()
+        val ed25519ProfileId = UUID.randomUUID()
         val endpoint = SshEndpoint.of("127.0.0.1", fixturePort("sshTestPort"))
         val pins = LocalSshHostPins(context)
         val secrets = LocalSshCredentialStore(context)
         val transport = AndroidSshTransport(pins)
         val profile = SshProfileWire(profileId.toString(), "Fixture", endpoint.host, endpoint.port,
             "fixture", "", emptyList(), "", "", 0)
+        val ed25519Profile = SshProfileWire(ed25519ProfileId.toString(), "Fixture Ed25519", endpoint.host, endpoint.port,
+            "fixture-ed25519", "", emptyList(), "", "", 1)
 
         runBlocking(Dispatchers.IO) {
-            val (expected, login) = Socket().use { socket ->
+            val (expected, login, ed25519Pem) = Socket().use { socket ->
                 socket.soTimeout = 5_000
                 socket.connect(InetSocketAddress(FIXTURE_HOST_LOOPBACK, fixturePort("loginTestPort")), 5_000)
-                DataInputStream(socket.getInputStream()).use { it.readUTF() to it.readUTF().toByteArray() }
+                DataInputStream(socket.getInputStream()).use { Triple(it.readUTF(), it.readUTF().toByteArray(), it.readUTF()) }
             }
             val auth = SshAuth.Password(login)
             try {
@@ -133,6 +136,27 @@ class SshDeviceLoopbackTest {
                 assertFalse(file.link || file.folder)
                 assertEquals(5L, file.byteSize)
 
+                // Verify OpenSSH Ed25519 private key WebDAV document round-trip, Android Keystore persistence,
+                // and real Android ART JSch + Bouncy Castle public-key SSH/SFTP authentication.
+                val encodedDoc = SshDeviceDocument(
+                    listOf(ed25519Profile),
+                    emptyMap(),
+                    mapOf(ed25519Profile.id to SshPrivateKeyPayload(ed25519Pem)),
+                ).encode()
+                val decodedDoc = SshDeviceDocument.decode(encodedDoc)
+                val syncedKeyBytes = decodedDoc.privateKeys.getValue(ed25519Profile.id).key.toByteArray(Charsets.UTF_8)
+                try {
+                    assertTrue(isValidSshPrivateKeyBytes(syncedKeyBytes))
+                    secrets.save(ed25519ProfileId, SshAuth.PrivateKey(syncedKeyBytes, null))
+                } finally {
+                    syncedKeyBytes.fill(0)
+                }
+                val edListing = reopened.list(ed25519Profile, SftpPath.Root)
+                assertFalse(edListing.limited)
+                val edFile = edListing.items.single()
+                assertEquals("roundtrip.txt", edFile.name)
+                assertEquals(5L, edFile.byteSize)
+
                 // The VNC action must open a third, independent verified connection using the saved login.
                 val profiles = LocalSshProfiles(context)
                 profiles.update(profiles.list()) { it.saveRow(profile) }
@@ -151,7 +175,9 @@ class SshDeviceLoopbackTest {
             } finally {
                 login.fill(0)
                 secrets.forget(profileId)
+                secrets.forget(ed25519ProfileId)
                 assertNull(secrets.load(profileId))
+                assertNull(secrets.load(ed25519ProfileId))
             }
         }
     }

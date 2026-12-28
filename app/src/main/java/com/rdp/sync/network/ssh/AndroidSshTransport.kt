@@ -177,6 +177,7 @@ class AndroidSshTransport(private val pins: SshHostPins) {
 
     fun connect(endpoint: SshEndpoint, username: String, auth: SshAuth): SshConnection {
         require(username.isNotBlank() && username.none { it.isISOControl() })
+        ensureModernCryptoBackend()
         val client = JSch()
         val trust = StrictHostKeys(endpoint, pins)
         val session = client.getSession(username, endpoint.host, endpoint.port)
@@ -213,6 +214,32 @@ class AndroidSshTransport(private val pins: SshHostPins) {
                 it is java.net.SocketException || it is java.net.SocketTimeoutException || it is java.net.UnknownHostException
             }
             throw SshConnectionFailed(transport)
+        }
+    }
+
+    private companion object {
+        @Volatile
+        private var cryptoConfigured = false
+
+        // Android ART omits JDK 15+ EdECPrivateKeySpec/XECPrivateKeySpec. Ensure mwiede/jsch
+        // always resolves its Bouncy Castle lightweight implementations when JCE EdDSA is absent.
+        fun ensureModernCryptoBackend() {
+            if (cryptoConfigured) return
+            synchronized(this) {
+                if (cryptoConfigured) return
+                val hasJceEdDsa = runCatching {
+                    Class.forName("java.security.spec.EdECPrivateKeySpec")
+                    true
+                }.getOrDefault(false)
+                if (!hasJceEdDsa) {
+                    JSch.setConfig("ssh-ed25519", "com.jcraft.jsch.bc.SignatureEd25519")
+                    JSch.setConfig("ssh-ed448", "com.jcraft.jsch.bc.SignatureEd448")
+                    JSch.setConfig("keypairgen.eddsa", "com.jcraft.jsch.bc.KeyPairGenEdDSA")
+                    JSch.setConfig("keypairgen_fromprivate.eddsa", "com.jcraft.jsch.bc.KeyPairGenEdDSA")
+                    JSch.setConfig("xdh", "com.jcraft.jsch.bc.XDH")
+                }
+                cryptoConfigured = true
+            }
         }
     }
 }

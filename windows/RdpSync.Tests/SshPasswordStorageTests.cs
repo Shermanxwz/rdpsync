@@ -278,4 +278,62 @@ public sealed class SshPasswordStorageTests
         await login.AuthenticateAsync(pin, () => Task.FromResult(true), CancellationToken.None);
         Assert.AreEqual(1, saved);
     }
+
+    [TestMethod]
+    public async Task ImportPrivateKeyViaLocalMetadataSyncsImmediatelyAndInspectsStatus()
+    {
+        var sender = Directory.CreateTempSubdirectory();
+        using var server = new SshPasswordDavFixture();
+        using var client = new HttpClient(server);
+        try
+        {
+            var row = Row();
+            var keyText = SampleKey("direct-import");
+            var passphrase = "pass-" + Guid.NewGuid().ToString("N");
+            var local = SshProfileSyncCoordinator.LocalOnly(sender.FullName);
+
+            Assert.AreEqual(SshSavedCredentialKind.None, local.InspectLocalCredential(row).Kind);
+
+            local.ReplaceLocalMetadataWithCredential(
+                new[] { row },
+                credentialId: row.Id,
+                newPrivateKey: new SshPrivateKeyPayload(keyText, passphrase));
+
+            var keyStatus = local.InspectLocalCredential(row);
+            Assert.AreEqual(SshSavedCredentialKind.PrivateKey, keyStatus.Kind);
+            Assert.IsTrue(keyStatus.HasPassphrase);
+
+            var sync = SshProfileSyncCoordinator.ForLocalSync(
+                new SshProfileDav(SshPasswordDavFixture.Url, "test", "fixture", client), sender.FullName);
+            var uploadedKey = await sync.SyncPasswordsAsync(SshSyncMode.Upload, local.ReadLocalMetadata());
+            Assert.AreEqual(1, uploadedKey.Hosts);
+            Assert.AreEqual(0, uploadedKey.Passwords);
+            Assert.AreEqual(1, uploadedKey.PrivateKeys);
+            var remoteAfterKey = SshDeviceDocument.Decode(server.Data!);
+            Assert.AreEqual(keyText, remoteAfterKey.PrivateKeys[row.Id].Key);
+            Assert.AreEqual(passphrase, remoteAfterKey.PrivateKeys[row.Id].Passphrase);
+
+            // Switching from private key to password via editor replaces the key cleanly.
+            var replacementPw = "pw-" + Guid.NewGuid().ToString("N");
+            local.ReplaceLocalMetadataWithCredential(
+                new[] { row },
+                expected: local.ReadLocalMetadata(),
+                credentialId: row.Id,
+                newPassword: replacementPw,
+                allowReplaceKey: true);
+            Assert.AreEqual(SshSavedCredentialKind.Password, local.InspectLocalCredential(row).Kind);
+            var uploadedPw = await sync.SyncPasswordsAsync(SshSyncMode.Upload, local.ReadLocalMetadata());
+            Assert.AreEqual(1, uploadedPw.Passwords);
+            Assert.AreEqual(0, uploadedPw.PrivateKeys);
+
+            // Clearing credential removes DPAPI storage cleanly.
+            local.ReplaceLocalMetadataWithCredential(
+                new[] { row },
+                expected: local.ReadLocalMetadata(),
+                credentialId: row.Id,
+                clearCredential: true);
+            Assert.AreEqual(SshSavedCredentialKind.None, local.InspectLocalCredential(row).Kind);
+        }
+        finally { sender.Delete(true); }
+    }
 }

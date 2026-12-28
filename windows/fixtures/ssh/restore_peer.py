@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Install only the loopback peer's five pinned runtime JARs on a fresh CI runner."""
+"""Install only the loopback peer's six pinned runtime JARs on a fresh CI runner."""
 from hashlib import sha256
 from http.client import HTTPException
 import os
@@ -23,6 +23,8 @@ ARTIFACTS = {
         "d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0",
     "org/slf4j/jcl-over-slf4j/1.7.36/jcl-over-slf4j-1.7.36.jar":
         "ab57ca8fd223772c17365d121f59e94ecbf0ae59d08c03a3cb5b81071c019195",
+    "org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87.jar":
+        "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa",
 }
 
 
@@ -30,7 +32,7 @@ def load_jar(path, expected):
     for mirror in MIRRORS:
         try:
             with urlopen(mirror + path, timeout=20) as response:
-                data = response.read(3 * 1024 * 1024)
+                data = response.read(16 * 1024 * 1024)
         except (OSError, HTTPException):
             continue
         if sha256(data).hexdigest() != expected:

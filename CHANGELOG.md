@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.2 - 2026-12-29
+
+- **Android Ed25519 / Modern SSH Cryptography Fix**:
+  - Bundled Bouncy Castle (`org.bouncycastle:bcprov-jdk18on:1.87`, MIT license) with `mwiede/jsch` so Android ART supports OpenSSH `Ed25519` / `Ed448` private-key authentication, `curve25519-sha256` / `mlkem768x25519-sha256` KEX, and `chacha20-poly1305@openssh.com` (previously Android ART lacked JDK 15 `EdECPrivateKeySpec`, causing `Ed25519` keys synced via WebDAV to fail public-key authentication on Android).
+  - Verified live OpenSSH `Ed25519` private-key WebDAV round-trip, Android Keystore persistence, and SFTP authentication directly on the GitHub-hosted Android 15 Emulator.
+  - Updated Android SSH credential help copy to reflect WebDAV private-key sync.
+- **Windows Unified SSH Edit Dialog & WebDAV Private-Key Upload Fix**:
+  - Updated the main-window SSH device editor to inspect local DPAPI credentials and clearly display saved private-key/password status (plus one-click clear/replace).
+  - Importing an OpenSSH/PEM private key file (with optional passphrase) in the Windows SSH edit dialog now immediately encrypts and saves it into DPAPI so WebDAV Upload includes the private key right away without requiring a prior connection.
+  - Updated main-window WebDAV sync confirmation and result summary to display synced SSH private-key counts alongside passwords.
+  - Bumped release version to `1.7.2` (`versionCode = 43` on Android, `1.7.2.0` on Windows).
+
+**双端更新**
+
+- **修复 Android 端 `Ed25519` 私钥无法登录 SSH 的问题**：为 Android 打包 `Bouncy Castle (bcprov-jdk18on 1.87)` 轻量加密后端，补齐 Android ART 缺失的 `Ed25519` / `Ed448` 签名与现代密钥交换算法，并在 GitHub Actions 真实 Android 15 模拟器上完成 `Ed25519` 私钥登录与 SFTP 端到端验证。
+- **修复 Windows 主界面「编辑 SSH 设备」弹窗与 WebDAV 同步提示**：
+  - 打开编辑弹窗时实时检测本机 DPAPI 已保存的 SSH 私钥/密码状态并清晰提示，支持一键清除或替换凭据；
+  - 在弹窗中选择并导入 OpenSSH/PEM 私钥文件（支持口令）后立即加密写入本机 DPAPI，无需先连一次即可直接通过 WebDAV 上传同步私钥；
+  - 更新主界面 WebDAV 上传确认文案及同步结果条，明确显示同步的 SSH 密码数与私钥数。
+
 ## 1.7.1 - 2026-12-28
 
 - **Dual-platform SSH Private Key WebDAV Sync (Android & Windows)**:

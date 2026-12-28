@@ -5,6 +5,8 @@ import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -22,6 +24,11 @@ import org.apache.sshd.server.SshServer;
 import org.apache.sshd.server.channel.ChannelSession;
 import org.apache.sshd.server.command.Command;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
+import org.bouncycastle.crypto.generators.Ed25519KeyPairGenerator;
+import org.bouncycastle.crypto.params.Ed25519KeyGenerationParameters;
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
+import org.bouncycastle.crypto.util.OpenSSHPrivateKeyUtil;
 
 /** Disposable fixed-response peer shared by WPF and the Android emulator. No OS shell or external host. */
 public class WindowsSshFixture {
@@ -80,8 +87,16 @@ public class WindowsSshFixture {
         var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         var key = generator.generateKeyPair();
+        var edGen = new Ed25519KeyPairGenerator();
+        edGen.init(new Ed25519KeyGenerationParameters(new SecureRandom()));
+        var edPair = edGen.generateKeyPair();
+        var edPrivate = (Ed25519PrivateKeyParameters) edPair.getPrivate();
+        var edPublic = (Ed25519PublicKeyParameters) edPair.getPublic();
+        String ed25519Pem = formatOpenSshPrivateKey(OpenSSHPrivateKeyUtil.encodePrivateKey(edPrivate));
+        String ed25519Fingerprint = ed25519Fingerprint(edPublic.getEncoded());
         String secret = UUID.randomUUID().toString();
         var attempts = new AtomicInteger();
+        var ed25519Logins = new AtomicInteger();
         var phoneSessions = new AtomicInteger();
         int phonePort = Integer.parseInt(System.getenv(android ? "RDPSYNC_PHONE_FORWARD_PORT" : "RDPSYNC_TEST_PHONE_PORT"));
         require(phonePort > 0 && phonePort <= 65535, "local phone fixture port");
@@ -102,6 +117,14 @@ public class WindowsSshFixture {
                 attempts.incrementAndGet();
                 return user.equals("fixture") && secret.equals(password);
             });
+            peer.setPublickeyAuthenticator((user, presentedKey, session) -> {
+                if ("fixture-ed25519".equals(user)
+                        && ed25519Fingerprint.equals(KeyUtils.getFingerPrint(BuiltinDigests.sha256, presentedKey))) {
+                    ed25519Logins.incrementAndGet();
+                    return true;
+                }
+                return false;
+            });
             peer.setForwardingFilter(new StaticDecisionForwardingFilter(false) {
                 @Override public boolean canConnect(Type type, SshdSocketAddress address, Session session) {
                     return type == Type.Direct && "phone".equals(session.getUsername())
@@ -112,9 +135,11 @@ public class WindowsSshFixture {
             peer.start();
             String pin = KeyUtils.getFingerPrint(BuiltinDigests.sha256, key.getPublic());
             if (android) {
-                runEmulator(peer.getPort(), pin, secret, args);
+                runEmulator(peer.getPort(), pin, secret, ed25519Pem, args);
                 require(phoneSessions.get() == 1, "one phone SSH connection");
+                require(ed25519Logins.get() >= 1, "Android Ed25519 public-key SSH authentication");
                 checkPeer(receipt, attempts, root, sample);
+                System.out.println("Verified Android Ed25519 public-key SSH authentication (" + ed25519Logins.get() + " login).");
                 return;
             }
             var app = new ProcessBuilder(args[0], "--data-dir", args[1], "--ui-self-test", args[2]);
@@ -173,16 +198,40 @@ public class WindowsSshFixture {
         @Override public void close() throws Exception { adb("--remove", "tcp:" + port); }
     }
 
+    private static String formatOpenSshPrivateKey(byte[] raw) {
+        String body = Base64.getMimeEncoder(70, new byte[] { '\n' }).encodeToString(raw);
+        return "-----BEGIN OPENSSH " + "PRIVATE KEY-----\n" + body + "\n-----END OPENSSH " + "PRIVATE KEY-----\n";
+    }
+
+    private static String ed25519Fingerprint(byte[] rawPubKey) throws Exception {
+        byte[] algo = "ssh-ed25519".getBytes(StandardCharsets.US_ASCII);
+        var buf = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(buf)) {
+            out.writeInt(algo.length);
+            out.write(algo);
+            out.writeInt(rawPubKey.length);
+            out.write(rawPubKey);
+        }
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(buf.toByteArray());
+        return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(digest);
+    }
+
     // Android Emulator's host loopback alias reaches the two ephemeral listeners
     // directly. Never put the generated login or pin in Gradle arguments or XML.
-    private static void runEmulator(int port, String pin, String secret, String[] args) throws Exception {
+    private static void runEmulator(int port, String pin, String secret, String ed25519Pem, String[] args) throws Exception {
+        var payloadBuf = new ByteArrayOutputStream();
+        try (var data = new DataOutputStream(payloadBuf)) {
+            data.writeUTF(pin);
+            data.writeUTF(secret);
+            data.writeUTF(ed25519Pem);
+        }
+        byte[] payload = payloadBuf.toByteArray();
         try (var control = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
              var ssh = Reverse.open(port)) {
             var sent = CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < 2; ++i) {
-                    try (var socket = control.accept(); var out = new DataOutputStream(socket.getOutputStream())) {
-                        out.writeUTF(pin);
-                        out.writeUTF(secret);
+                    try (var socket = control.accept(); var out = socket.getOutputStream()) {
+                        out.write(payload);
                         out.flush();
                     } catch (IOException failure) { throw new UncheckedIOException(failure); }
                 }
