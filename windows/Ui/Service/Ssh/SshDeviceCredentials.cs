@@ -41,7 +41,7 @@ internal sealed class SshLogin(string password, byte[]? key = null, SshDeviceCre
     }
 }
 
-/// <summary>Current-user DPAPI records. A password saved before first use is pinned on verified login.</summary>
+/// <summary>Current-user DPAPI records. A credential saved before first use is pinned on verified login.</summary>
 internal sealed class SshDeviceCredentials
 {
     internal const int MaxKeyBytes = 256 * 1024;
@@ -86,13 +86,30 @@ internal sealed class SshDeviceCredentials
         lock (WriteLock) Replace(bytes);
     }
 
-    // A fresh device has no trusted key yet. Keep its password bound to this exact row and account.
+    // A fresh device has no trusted key yet. Keep its credential bound to this exact row and account.
     // A pending record cannot be used as a fallback for a mismatched or corrupt pin-bound record.
     internal byte[] ProtectPassword(string password, string? pin)
     {
         if (Strict.GetByteCount(password) is < 1 or > 4096) throw new InvalidDataException();
         using var login = new SshLogin(password);
         return pin == null ? [.. Pending, .. Protect(login, _binding)] : Protect(login, Entropy(pin));
+    }
+
+    internal byte[] ProtectPrivateKey(string key, string? passphrase, string? pin)
+    {
+        if (string.IsNullOrEmpty(key)) throw new InvalidDataException();
+        if (passphrase != null && Strict.GetByteCount(passphrase) is < 1 or > 4096) throw new InvalidDataException();
+        var keyBytes = Strict.GetBytes(key);
+        try
+        {
+            if (!SshDeviceDocument.IsValidPrivateKeyBytes(keyBytes)) throw new InvalidDataException();
+            using var login = new SshLogin(passphrase ?? string.Empty, keyBytes);
+            return pin == null ? [.. Pending, .. Protect(login, _binding)] : Protect(login, Entropy(pin));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+        }
     }
 
     private static byte[] Protect(SshLogin value, byte[] entropy)
@@ -174,7 +191,7 @@ internal sealed class SshDeviceCredentials
                 throw new InvalidDataException();
             var password = Strict.GetString(plain, 4, size);
             if (password.Length > 4096) throw new InvalidDataException();
-            if (pending && (size == 0 || size + 4 != plain.Length)) throw new InvalidDataException();
+            if (pending && size == 0 && size + 4 == plain.Length) throw new InvalidDataException();
             return new SshLogin(password, size + 4 == plain.Length ? null : plain[(4 + size)..],
                 bindStoredLogin: (value, newPin, changedKey) =>
                 {

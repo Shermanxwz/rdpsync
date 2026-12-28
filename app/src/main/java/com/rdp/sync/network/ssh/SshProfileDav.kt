@@ -25,6 +25,7 @@ class SshDavSnapshot internal constructor(
     internal val strongTag: String?,
     internal val passwords: Map<String, String> = emptyMap(),
     internal val bodyHash: ByteArray? = null,
+    internal val privateKeys: Map<String, SshPrivateKeyPayload> = emptyMap(),
 ) {
     val canUpdate get() = missing || strongTag != null || bodyHash != null
 }
@@ -84,7 +85,7 @@ class SshProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
                 val payload = bytes.decodeToString(throwOnInvalidSequence = true)
                 if (devices) {
                     val document = SshDeviceDocument.decode(payload)
-                    SshDavSnapshot(document.profiles, owner, false, tag, document.passwords, hash)
+                    SshDavSnapshot(document.profiles, owner, false, tag, document.passwords, hash, document.privateKeys)
                 } else SshDavSnapshot(SshProfileCodec.decode(payload), owner, false, tag, bodyHash = hash)
             } finally { bytes.fill(0) }
         }
@@ -104,7 +105,7 @@ class SshProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
             from.missing -> req.header("If-None-Match", "*")
             from.strongTag != null -> req.header("If-Match", from.strongTag)
             else -> {
-                // Compare the entire original file, including password-only changes. A wildcard
+                // Compare the entire original file, including credential-only changes. A wildcard
                 // checks existence but cannot guard against edits between this GET and PUT.
                 val current = try { download(devices) } catch (_: SshDavFailure) { throw SshDavReadOnly() }
                 if (current.missing || current.bodyHash == null || from.bodyHash == null ||

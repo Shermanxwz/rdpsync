@@ -39,7 +39,7 @@ internal sealed partial class SshProfileSyncCoordinator
         batch.Commit(() => PersistBytes(prepared));
     }
 
-    // Explicitly copy to the account's local store. No networking or replacement of keys.
+    // Explicitly copy to the account's local store. No networking.
     internal (int Added, int Passwords) ImportLocal(IReadOnlyList<SshProfileWire> expected,
         IReadOnlyList<SshProfileWire> confirmed, bool includePasswords)
     {
@@ -59,15 +59,20 @@ internal sealed partial class SshProfileSyncCoordinator
         var batch = Credentials();
         if (includePasswords)
         {
-            var passwords = source.Credentials().ReadPasswords(rows);
+            var (passwords, privateKeys) = source.Credentials().ReadCredentials(rows);
             foreach (var row in local)
-                if (passwords.TryGetValue(row.Id, out var password)) batch.Stage(row, password, replacePassword: true);
+            {
+                if (passwords.TryGetValue(row.Id, out var password))
+                    batch.Stage(row, password, replacePassword: true);
+                else if (privateKeys.TryGetValue(row.Id, out var privateKey))
+                    batch.StagePrivateKey(row, privateKey, replaceCredential: true);
+            }
         }
         batch.Commit(() => PersistBytes(prepared));
         return (local.Count - before.Local.Count, batch.Changed);
     }
 
-    internal async Task<(int Hosts, int Passwords, int Changed, int SkippedKeys)> SyncPasswordsAsync(
+    internal async Task<(int Hosts, int Passwords, int PrivateKeys, int Changed, int SkippedKeys)> SyncPasswordsAsync(
         SshSyncMode mode, IReadOnlyList<SshProfileWire> expected, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -80,20 +85,26 @@ internal sealed partial class SshProfileSyncCoordinator
 
         var snapshot = await _dav.DownloadDevicesAsync(ct).ConfigureAwait(false);
         if (snapshot.Exists == false && mode == SshSyncMode.Download)
-            throw new WebDavSyncException("WebDAV 上还没有 SSH 含密码文件，请先从已有密码的设备上传。");
+            throw new WebDavSyncException("WebDAV 上还没有 SSH 含凭据文件，请先从已有凭据的设备上传。");
         var history = Extend(before.History, snapshot.Profiles);
-        var remote = new SshDeviceDocument(snapshot.Profiles, snapshot.Passwords);
+        var remote = new SshDeviceDocument(snapshot.Profiles, snapshot.Passwords, snapshot.PrivateKeys);
         var batch = Credentials();
-        var passwords = mode == SshSyncMode.Download
-            ? new Dictionary<string, string>() : batch.ReadPasswords(before.Local);
-        var combined = new SshDeviceDocument(before.Local, passwords).Combine(remote, mode);
-        // Do not mix password-mode state into the metadata file's three-way merge base.
+        var (passwords, privateKeys) = mode == SshSyncMode.Download
+            ? (new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, SshPrivateKeyPayload>(StringComparer.Ordinal))
+            : batch.ReadCredentials(before.Local);
+        var combined = new SshDeviceDocument(before.Local, passwords, privateKeys).Combine(remote, mode);
+        // Do not mix credential-mode state into the metadata file's three-way merge base.
         var prepared = Encode(before with { Local = Canonical(combined.Profiles), History = history });
         if (mode != SshSyncMode.Upload)
         {
+            var replace = mode == SshSyncMode.Download;
             foreach (var row in combined.Profiles)
+            {
                 if (remote.Passwords.TryGetValue(row.Id, out var password))
-                    batch.Stage(row, password, replacePassword: mode == SshSyncMode.Download);
+                    batch.Stage(row, password, replacePassword: replace, allowReplaceKey: replace);
+                else if (remote.PrivateKeys.TryGetValue(row.Id, out var privateKey))
+                    batch.StagePrivateKey(row, privateKey, replaceCredential: replace);
+            }
         }
         var upload = mode != SshSyncMode.Download &&
             (combined.Encode() != remote.Encode() || !snapshot.Exists && combined.Profiles.Count > 0);
@@ -110,6 +121,6 @@ internal sealed partial class SshProfileSyncCoordinator
         }
         try { batch.Commit(() => PersistBytes(prepared)); }
         catch (Exception) when (upload) { throw new SshProfileSyncWriteUncertain(); }
-        return (combined.Profiles.Count, combined.Passwords.Count, batch.Changed, batch.SkippedKeys);
+        return (combined.Profiles.Count, combined.Passwords.Count, combined.PrivateKeys.Count, batch.Changed, batch.SkippedKeys);
     }
 }

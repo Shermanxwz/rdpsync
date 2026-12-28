@@ -92,13 +92,13 @@ RDP、SSH、VNC 和远程手机各有独立的配置文件。VNC 同步从 VNC �
 | `rdpsync_profiles.json` | RDP 连接元数据与自定义排序 | 默认模式（不含密码） |
 | `rdpsync_devices.json` | 兼容旧版 RDP 数据（含**明文密码**） | 显式开启并弹出上传风险提示 |
 | `rdpsync_ssh_profiles.json` | SSH 主机元数据、分组、标签与排序 | SSH 默认手动同步 |
-| `rdpsync_ssh_devices.json` | SSH 配置 + **明文登录密码** | 显式勾选「含密码」（双端需 v1.5.1+） |
+| `rdpsync_ssh_devices.json` | SSH 配置 + **明文登录密码、私钥与口令** | 显式勾选「含密码/私钥」（向下兼容 v1.5.1+） |
 | `rdpsync_vnc_profiles.json` | VNC 端点、SSH 引用、预设和排序 | VNC 默认同步 |
 | `rdpsync_vnc_devices.json` | VNC 配置与**明文登录密码** | 显式选择含密码同步 |
 | `rdpsync_scrcpy_profiles.json` | 远程手机连接与显示设置 | 默认不含密码 |
 | `rdpsync_scrcpy_devices.json` | 远程手机配置与可用的 SSH 明文密码 | 选择含密码同步时使用 |
 
-> **安全提示**：SSH 私钥、私钥口令以及已信任的 RDP、SSH、VNC 指纹**始终仅保存在本机**，绝不上传 WebDAV。HTTPS 保障传输安全，但对你的 WebDAV 服务器或其备份有读权限的人仍可读取其中的文件。
+> **安全提示**：已信任的 RDP、SSH、VNC 主机与证书指纹**始终仅保存在本机**，绝不上传 WebDAV。SSH 密码、私钥及口令仅在你显式勾选并确认写入 `rdpsync_ssh_devices.json` 时才会上传。HTTPS 保障传输安全，但对你的 WebDAV 服务器或其备份有读权限的人仍可读取其中的文件。
 
 ---
 

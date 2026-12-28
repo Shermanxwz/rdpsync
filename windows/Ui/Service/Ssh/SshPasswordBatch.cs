@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using _1RM.Service.Sync;
 
 namespace _1RM.Service.Ssh;
@@ -9,6 +10,8 @@ namespace _1RM.Service.Ssh;
 // A short-lived batch for one catalog operation. Rollback copies and staged files are DPAPI ciphertext.
 internal sealed class SshPasswordBatch(string directory, string scope, ISshHostPins pins)
 {
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
     private sealed class Entry(SshDeviceCredentials store, byte[]? original, string? pin)
     {
         internal readonly SshDeviceCredentials Store = store;
@@ -16,6 +19,7 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
         internal readonly string? Pin = pin;
         internal byte[]? Replacement;
         internal string? Password;
+        internal SshPrivateKeyPayload? PrivateKey;
         internal bool IsKey;
     }
 
@@ -32,7 +36,23 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
         {
             using var login = store.ReadForTransfer(raw, pin);
             entry.IsKey = login.Key != null;
-            if (!entry.IsKey) entry.Password = login.Password;
+            if (!entry.IsKey)
+            {
+                entry.Password = login.Password;
+            }
+            else if (login.Key != null && SshDeviceDocument.IsValidPrivateKeyBytes(login.Key))
+            {
+                try
+                {
+                    var keyText = StrictUtf8.GetString(login.Key);
+                    var payload = new SshPrivateKeyPayload(keyText, login.Passphrase);
+                    if (SshDeviceDocument.IsValidPrivateKeyPayload(payload)) entry.PrivateKey = payload;
+                }
+                catch (DecoderFallbackException)
+                {
+                    // Non-UTF8 local key remains local-only and is not exported.
+                }
+            }
         }
         _entries.Add(row.Id, entry);
         return entry;
@@ -46,17 +66,41 @@ internal sealed class SshPasswordBatch(string directory, string scope, ISshHostP
         return result;
     }
 
+    internal (Dictionary<string, string> Passwords, Dictionary<string, SshPrivateKeyPayload> PrivateKeys)
+        ReadCredentials(IReadOnlyList<SshProfileWire> rows)
+    {
+        var passwords = new Dictionary<string, string>(StringComparer.Ordinal);
+        var privateKeys = new Dictionary<string, SshPrivateKeyPayload>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var entry = Inspect(row);
+            if (entry.Password is { } password) passwords.Add(row.Id, password);
+            else if (entry.PrivateKey is { } privateKey) privateKeys.Add(row.Id, privateKey);
+        }
+        return (passwords, privateKeys);
+    }
+
     internal int Changed { get; private set; }
     internal int SkippedKeys { get; private set; }
 
-    internal void Stage(SshProfileWire row, string password, bool replacePassword, string? verifiedPin = null)
+    internal void Stage(SshProfileWire row, string password, bool replacePassword,
+        string? verifiedPin = null, bool allowReplaceKey = false)
     {
         var entry = Inspect(row);
         if (verifiedPin != null && entry.Pin != verifiedPin)
             throw new SshHostTrustException("The host key changed during login.");
-        if (entry.IsKey) { SkippedKeys++; return; }
-        if (entry.Password == password || !replacePassword && entry.Password != null) return;
+        if (entry.IsKey && !allowReplaceKey) { SkippedKeys++; return; }
+        if (!entry.IsKey && (entry.Password == password || !replacePassword && entry.Password != null)) return;
         entry.Replacement = entry.Store.ProtectPassword(password, entry.Pin);
+        Changed++;
+    }
+
+    internal void StagePrivateKey(SshProfileWire row, SshPrivateKeyPayload payload, bool replaceCredential)
+    {
+        var entry = Inspect(row);
+        if (entry.IsKey && entry.PrivateKey is { } existingKey && existingKey.Equals(payload)) return;
+        if ((entry.IsKey || entry.Password != null) && !replaceCredential) return;
+        entry.Replacement = entry.Store.ProtectPrivateKey(payload.Key, payload.Passphrase, entry.Pin);
         Changed++;
     }
 

@@ -19,7 +19,7 @@ internal sealed class SshDavRecheckFailed : InvalidOperationException
     internal SshDavRecheckFailed() : base("无法核实 WebDAV 文件版本，未上传。请重新同步。") { }
 }
 
-/// <summary>Conditional transport for separate SSH metadata and opt-in password documents. Merge policy belongs to its caller.</summary>
+/// <summary>Conditional transport for separate SSH metadata and opt-in credential documents. Merge policy belongs to its caller.</summary>
 internal sealed class SshProfileDav
 {
     internal const string FileName = SshProfileCodec.FileName;
@@ -51,7 +51,8 @@ internal sealed class SshProfileDav
     internal sealed class Snapshot
     {
         internal Snapshot(object scope, bool exists, IReadOnlyList<SshProfileWire> profiles, string? tag,
-            IReadOnlyDictionary<string, string>? passwords = null, byte[]? bodyHash = null)
+            IReadOnlyDictionary<string, string>? passwords = null, byte[]? bodyHash = null,
+            IReadOnlyDictionary<string, SshPrivateKeyPayload>? privateKeys = null)
         {
             _scope = scope;
             Exists = exists;
@@ -59,6 +60,7 @@ internal sealed class SshProfileDav
             Tag = tag;
             BodyHash = bodyHash;
             Passwords = passwords ?? new Dictionary<string, string>();
+            PrivateKeys = privateKeys ?? new Dictionary<string, SshPrivateKeyPayload>();
         }
 
         private readonly object _scope;
@@ -66,6 +68,7 @@ internal sealed class SshProfileDav
         internal bool Exists { get; }
         internal IReadOnlyList<SshProfileWire> Profiles { get; }
         internal IReadOnlyDictionary<string, string> Passwords { get; }
+        internal IReadOnlyDictionary<string, SshPrivateKeyPayload> PrivateKeys { get; }
         internal byte[]? BodyHash { get; }
         internal bool CanUpdate => !Exists || Tag is not null || BodyHash is not null;
         internal string? Tag { get; }
@@ -138,7 +141,7 @@ internal sealed class SshProfileDav
             var hash = comparable ? SHA256.HashData(body) : null;
             if (!devices) return new Snapshot(scope, true, SshProfileCodec.Decode(payload), tag, bodyHash: hash);
             var doc = SshDeviceDocument.Decode(payload);
-            return new Snapshot(scope, true, doc.Profiles, tag, doc.Passwords, hash);
+            return new Snapshot(scope, true, doc.Profiles, tag, doc.Passwords, hash, doc.PrivateKeys);
         }
         catch (Exception e) when (e is DecoderFallbackException or FormatException)
         {
@@ -183,7 +186,7 @@ internal sealed class SshProfileDav
             var tag = snapshot.Tag;
             if (tag is null)
             {
-                // Include password-only changes in the comparison. The wildcard only checks
+                // Include credential-only changes in the comparison. The wildcard only checks
                 // existence, so another client could still edit between the GET and PUT.
                 Snapshot current;
                 try { current = await DownloadAsync(devices, ct).ConfigureAwait(false); }

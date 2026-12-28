@@ -64,7 +64,7 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="ScopeButton" Content="账号资料库" Click="SwitchScope"/>
                 <Button x:Name="CopyButton" Content="导入本机" Click="ImportLocal" Visibility="Collapsed"
-                        ToolTip="将本机主机复制到此账号的资料库，勾选“含密码”可同时更新密码"/>
+                        ToolTip="将本机主机复制到此账号的资料库，勾选“含密码/私钥”可同时更新凭据"/>
                 <ListBox x:Name="SyncMode" SelectedIndex="0" Margin="0,0,14,0" VerticalAlignment="Center"
                          Background="{DynamicResource RsBackgroundBrush}" BorderThickness="0"
                          KeyboardNavigation.DirectionalNavigation="Contained" AutomationProperties.Name="SSH 同步方式"
@@ -106,8 +106,8 @@
                     <ListBoxItem Content="上传覆盖"/>
                     <ListBoxItem Content="下载更新"/>
                 </ListBox>
-                <CheckBox x:Name="IncludePasswords" Content="含密码" VerticalAlignment="Center" Margin="0,0,12,0"
-                          Foreground="{DynamicResource RsTextPrimaryBrush}" ToolTip="使用独立的 WebDAV 明文密码文件"/>
+                <CheckBox x:Name="IncludePasswords" Content="含密码/私钥" VerticalAlignment="Center" Margin="0,0,12,0"
+                          Foreground="{DynamicResource RsTextPrimaryBrush}" ToolTip="使用独立的 WebDAV 明文凭据文件（含密码与私钥）"/>
                 <Button x:Name="SyncButton" Style="{StaticResource Accent}" Content="同步" Click="Sync" ToolTip="与 WebDAV 同步"/>
             </StackPanel>
             <StackPanel>
