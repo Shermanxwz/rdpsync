@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.1 - 2026-12-28
+
+- **Dual-platform SSH Private Key WebDAV Sync (Android & Windows)**:
+  - Extended `rdpsync_ssh_devices.json` with a backward-compatible optional `privateKeys` map (`key` + optional `passphrase`) alongside `passwords`, allowing one-click opt-in WebDAV sync of SSH private keys across Android and Windows.
+  - Added mutual replacement between password and private key during `Download` / `Merge`, strict wire validation (65,536-byte key limit, supported OpenSSH/PEM headers, overlap rejection, secret-redacted errors), Android Keystore AES-256-GCM storage, and Windows DPAPI pending (`RSP1`) + host-fingerprint-bound private key storage.
+  - Verified cross-client Kotlin ↔ .NET WebDAV private-key round-trips via `CrossClientLoopbackTest` and Windows/Android unit suites.
+  - Bumped release version to `1.7.1` (`versionCode = 42` on Android, `1.7.1.0` on Windows).
+
 ## 1.7.0 - 2026-12-23
 
 - Added native VNC for iPhone, macOS, Linux and Windows with Apple ARD, Classic VNC, pinned VeNCrypt and SSH forwarding. Separate schema 1 WebDAV documents sync ordered profiles and optional passwords.
