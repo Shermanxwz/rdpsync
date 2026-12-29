@@ -13,6 +13,7 @@
 
 **[v1.7.2 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.2)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
+- **双端 SSH 私钥 WebDAV 同步与 Ed25519 支持（v1.7.1–v1.7.2）**　支持在 Android 与 Windows 间按需显式同步 SSH 私钥与口令（`rdpsync_ssh_devices.json`）；Android 打包 Bouncy Castle（`bcprov-jdk18on 1.87`）补齐 OpenSSH `Ed25519`/`Ed448` 与现代密钥交换算法；Windows 编辑 SSH 弹窗实时显示本机 DPAPI 凭据状态，导入私钥文件后立即写入 DPAPI 供 WebDAV 上传。
 - **双端独立原生 VNC 页**　原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享（Apple ARD / Classic）及 Linux / Windows 的 VNC 服务（支持证书固定 VeNCrypt 与 SSH 隧道），支持 WebDAV 跨端同步配置、排序与按需显式密码同步。
 - **动态分辨率、自适应画质与光标**　会话内可热切换画质或按延迟与帧率自动调档；通用与 Linux 预设默认按窗口请求远端分辨率（`SetDesktopSize`）；远端光标形态随桌面缩放同步显示。
 - **原生 SFTP 融合、剪贴板与断线重连**　隧道会话与卡片一键打开跳板机 **SFTP** 文件管理器（Windows 拖入文件可快速打开管理器）；支持 UTF-8 剪贴板、Android 前台恢复同步与 iPhone 中文粘贴；已出画会话遇网络抖动最多自动重试五次。
@@ -28,7 +29,7 @@
 | 打开终端或传输文件 | 添加 SSH 主机，核对主机密钥指纹，再从该主机打开终端或 SFTP。 |
 | 操作安卓手机 | 添加远程手机，选择 SSH 隧道、ADB 直连或 USB。支持无线调试的设备也可以先配对。 |
 
-**同步前请留意**　默认同步连接配置时不包含登录密码。选择「含密码」后，对应的 WebDAV 文件会包含**明文密码**。能读取该文件或其备份的人也能读取密码。详见[隐私说明](PRIVACY.md)。
+**同步前请留意**　默认同步连接配置时不包含登录密码和 SSH 私钥。选择「含密码/私钥」后，对应的 WebDAV 文件会包含**明文凭据**。能读取该文件或其备份的人也能读取这些内容。详见[隐私说明](PRIVACY.md)。
 
 Android 客户端采用 [MIT](LICENSE)，Windows 客户端基于 1Remote，采用 [GPL-3.0](windows/LICENSE)。参阅[第三方组件说明](THIRD_PARTY_NOTICES.md)。
 
@@ -110,7 +111,7 @@ RDP、SSH、VNC 和远程手机各有独立的配置文件。VNC 同步从 VNC �
 | **RDP 协议内核** | FreeRDP 3.32.2 + WinPR + OpenSSL 3.5.9 LTS（JNI/C、NDK） | Windows 系统原生 RDP ActiveX（`AxMsRdpClient09`） |
 | **音视频与外设通道** | MediaCodec H.264/AVC444、AAudio/OpenSLES（`RDPSND`/`AUDIN`）、NDK Camera2（`RDPECAM`）、`RDPDR`、`CLIPRDR`、`RDPEI` | 原生 RDP 重定向（剪贴板、磁盘、PnP USB、音频、麦、摄像头、打印机、智能卡、端口） |
 | **VNC** | Kotlin RFB、Android 位图解码与桌面手势 | .NET RFB、WPF 原生标签与 BGRA 背缓冲区 |
-| **SSH 与 SFTP** | JSch 2.28.9 + 自研 ANSI/VT 终端模拟器与读写 SFTP 管理器 | SSH.NET + WebView2 内嵌本地 `xterm.js` |
+| **SSH 与 SFTP** | JSch 2.28.9 + Bouncy Castle 1.87（`Ed25519`/`Ed448` 与现代密钥交换）+ 自研 ANSI/VT 终端模拟器与读写 SFTP 管理器 | SSH.NET + WebView2 内嵌本地 `xterm.js` |
 | **本机持久化与加密** | Room（SQLite）+ Android Keystore AES-GCM 凭据加密 | 本地 SQLite（Dapper）+ Windows DPAPI 当前用户凭据保护 |
 | **跨端同步** | OkHttp HTTPS WebDAV 客户端（`rdpsync_*` JSON 线协议） | .NET HttpClient HTTPS WebDAV 协调器（`rdpsync_*` JSON 线协议） |
 | **云端 CI 与自动化验收** | GitHub Actions：原生 JNI 编译与回归测试、单测/Lint/正式签名 APK、Product UI 验收、xrdp/GNOME/API29 模拟器全链路 E2E | GitHub Actions：.NET 9 构建、MSTest 单测、自动 GUI 截图验收、公开源码隐私门禁 |
@@ -122,18 +123,18 @@ RDP、SSH、VNC 和远程手机各有独立的配置文件。VNC 同步从 VNC �
 1. 准备一个私有 **HTTPS WebDAV** 目录（如 Nextcloud、群晖、自建 Nginx/Caddy WebDAV）并生成专用应用密码。
 2. 在 Android 与 Windows 的 **WebDAV 设置**中填入相同的目录地址和账号，测试连接通过后保存。
 3. **RDP 同步**：在主力设备上传配置，在另一台设备选择下载或合并（仅同步元数据时会自动保留本机已存密码）。
-4. **SSH 同步**：打开 SSH 列表的云端同步菜单，选择 **双向合并 / 上传覆盖 / 下载更新**（按需在双端一致勾选 **含密码**）即可同步。
-5. **远程手机**　从远程手机列表打开同步。两端选择相同的同步模式，首次使用前复核目标目录。
-6. 首次连接及身份变化时请核对服务器信息。Android RDP 在本机记录证书指纹，Windows RDP 使用系统控件的证书策略，SSH 在两端分别保存主机密钥信任记录。
+4. **SSH 同步**：打开 SSH 列表的云端同步菜单，选择 **双向合并 / 上传覆盖 / 下载更新**（按需在双端一致勾选 **含密码/私钥**）即可同步。
+5. **VNC 与远程手机**　分别从 VNC 页或远程手机列表打开同步。两端选择相同的同步模式，首次使用前复核目标目录。
+6. 首次连接及身份变化时请核对服务器信息。Android RDP 在本机记录证书指纹，Windows RDP 使用系统控件的证书策略，SSH 主机密钥与 VeNCrypt VNC 证书在两端分别于本机保存信任记录。
 
 ---
 
 ## 安全与隐私设计
 
 - **网络访问**　连接和同步使用你选择的服务器。Windows 版本检查会向 GitHub 查询最新版本。
-- **严格身份校验**：Android RDP 强制 TLS 与首次信任（TOFU）叶证书 SHA-256 指纹钉扎（禁用旧版非 TLS RDP）；双端 SSH 主机密钥均在本地按 SHA-256 指纹核验。
+- **严格身份校验**：Android RDP 强制 TLS 与首次信任（TOFU）叶证书 SHA-256 指纹钉扎（禁用旧版非 TLS RDP）；双端 SSH 主机密钥与 VeNCrypt VNC 证书均在本地按 SHA-256 指纹核验。
 - **设备级凭据保护**：Android 使用 Keystore AES-GCM（禁用系统备份）；Windows 使用当前账户 DPAPI 加密。
-- 完整安全与隐私文档见 [SECURITY.md](SECURITY.md)、[PRIVACY.md](PRIVACY.md)、[docs/SSH_SYNC_PROTOCOL.md](docs/SSH_SYNC_PROTOCOL.md) 与 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+- 完整安全与隐私文档见 [SECURITY.md](SECURITY.md)、[PRIVACY.md](PRIVACY.md)、[docs/SSH_SYNC_PROTOCOL.md](docs/SSH_SYNC_PROTOCOL.md)、[docs/VNC_SYNC_PROTOCOL.md](docs/VNC_SYNC_PROTOCOL.md) 与 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
 ---
 

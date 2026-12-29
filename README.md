@@ -13,6 +13,7 @@ Connect to **RDP and VNC desktops**, open **SSH terminals**, transfer files over
 
 **[What changed in v1.7.2](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.2)** · [Latest release](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
+- **SSH private-key WebDAV sync & Ed25519 (v1.7.1–v1.7.2)**　Opt-in WebDAV sync for SSH private keys and passphrases across Android and Windows (`rdpsync_ssh_devices.json`); Android bundles Bouncy Castle (`bcprov-jdk18on 1.87`) for OpenSSH `Ed25519`/`Ed448` keys and modern KEX; the Windows SSH editor shows live DPAPI credential status and imports key files directly into DPAPI for immediate upload.
 - **Native VNC tab (Android & Windows)**　Connect natively to TrollVNC on iPhone, Mac Screen Sharing (Apple ARD / Classic), and VNC servers on Linux and Windows (including certificate-pinned VeNCrypt and SSH tunneling), with WebDAV sync for profiles, ordering and opt-in passwords.
 - **Dynamic display, quality & cursor**　Switch quality live or use RTT/FPS automatic quality; generic and Linux profiles request matching remote resolution (`SetDesktopSize`) by default; remote cursor shapes scale with the desktop.
 - **SFTP, clipboard & recovery**　Open **SFTP** directly from tunneled VNC cards and sessions (drag files onto a Windows VNC tab to open the file manager); UTF-8 clipboard with Android foreground resume sync and iPhone paste; up to five automatic retries after transient network drops.
@@ -28,7 +29,7 @@ Connect to **RDP and VNC desktops**, open **SSH terminals**, transfer files over
 | Use a terminal or transfer files | Add an SSH host, verify its host key fingerprint, then open a terminal or SFTP from that host. |
 | Control an Android device | Add a remote phone via an SSH tunnel, direct ADB or USB. Devices that support wireless debugging can also be paired first. |
 
-**Before you sync**　Profile sync omits login passwords by default. Choosing to include them writes **plaintext passwords** to the corresponding WebDAV file. Anyone with access to that file or a backup can read them. See [Privacy](PRIVACY.md).
+**Before you sync**　Profile sync omits login passwords and SSH private keys by default. Choosing to include them writes **plaintext credentials** to the corresponding WebDAV file. Anyone with access to that file or a backup can read them. See [Privacy](PRIVACY.md).
 
 The Android client uses the [MIT license](LICENSE). The Windows client derives from 1Remote and uses [GPL-3.0](windows/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
 
@@ -110,7 +111,7 @@ RDP, SSH, VNC and remote phones use separate files. Start VNC sync from the VNC 
 | **RDP Engine** | FreeRDP 3.32.2 + WinPR + OpenSSL 3.5.9 LTS (JNI/C, NDK) | Windows System RDP ActiveX (`AxMsRdpClient09`) |
 | **Audio / Video / Peripherals** | MediaCodec H.264/AVC444, AAudio/OpenSLES (`RDPSND`/`AUDIN`), NDK Camera2 (`RDPECAM`), `RDPDR`, `CLIPRDR`, `RDPEI` | Native RDP redirection (Clipboard, Drives, PnP USB, Audio, Mic, Camera, Printer, SmartCard, Ports) |
 | **VNC** | Kotlin RFB, Android bitmap decoding, shared desktop gestures | .NET RFB and WPF native tabs with a BGRA back buffer |
-| **SSH & SFTP** | JSch 2.28.9 + custom ANSI/VT terminal emulator & SFTP manager | SSH.NET + locally bundled `xterm.js` in WebView2 |
+| **SSH & SFTP** | JSch 2.28.9 + Bouncy Castle 1.87 (`Ed25519`/`Ed448` & modern KEX) + custom ANSI/VT terminal emulator & SFTP manager | SSH.NET + locally bundled `xterm.js` in WebView2 |
 | **Local Persistence** | Room (SQLite) + Android Keystore AES-GCM credential cipher | Local SQLite (Dapper) + Windows DPAPI credential protection |
 | **Cross-Device Sync** | OkHttp HTTPS WebDAV client (`rdpsync_*` JSON wire protocol) | .NET HttpClient HTTPS WebDAV coordinator (`rdpsync_*` JSON wire protocol) |
 | **CI & Automated Verification** | GitHub Actions: Native JNI build + regression tests, Unit/Lint/Signed APK, Product UI acceptance, xrdp/GNOME/API29 emulator E2E | GitHub Actions: .NET 9 build, MSTest tests, automated GUI screenshot acceptance, public source privacy gate |
@@ -122,9 +123,9 @@ RDP, SSH, VNC and remote phones use separate files. Start VNC sync from the VNC 
 1. Create a private **HTTPS WebDAV** folder (e.g., Nextcloud, OwnCloud, Synology, or private Nginx/Caddy WebDAV) with a dedicated app password.
 2. Open **WebDAV Settings** on both Android and Windows, enter the same collection URL and account, test the connection, and save.
 3. **RDP Sync**: Upload profiles from your primary device, then Download or Merge on the second device (local passwords survive profile-only imports).
-4. **SSH Sync**: Open the cloud sync menu in the SSH list, choose **Two-Way Merge / Upload / Download** (optionally check **Include SSH passwords** on both sides if desired), and sync.
-5. **Remote phones**　Open sync from the phone list, choose the same mode on both clients and confirm the destination.
-6. Check the server identity on first use and when it changes. Android pins RDP certificate fingerprints locally. Windows uses the system RDP control’s certificate policy. SSH host key trust is local to each client.
+4. **SSH Sync**: Open the cloud sync menu in the SSH list, choose **Two-Way Merge / Upload / Download** (optionally check **Include SSH passwords / private keys** on both sides if desired), and sync.
+5. **VNC & Remote phones**　Open sync from the VNC or remote phone list, choose the same mode on both clients and confirm the destination.
+6. Check the server identity on first use and when it changes. Android pins RDP certificate fingerprints locally, Windows uses the system RDP control’s certificate policy, and SSH host keys and VeNCrypt VNC certificates are verified locally on each client.
 
 ---
 
@@ -133,9 +134,9 @@ RDP, SSH, VNC and remote phones use separate files. Start VNC sync from the VNC 
 - **Network access**　Sessions and sync use servers you choose. The Windows version checker queries GitHub for the latest release.
 - **Strict Identity Verification**:
   - Android RDP enforces mandatory TLS + Trust-On-First-Use (TOFU) leaf-certificate SHA-256 pinning (legacy non-TLS RDP is disabled).
-  - SSH host keys are verified locally by SHA-256 fingerprint on both platforms.
+  - SSH host keys and VeNCrypt VNC certificates are verified locally by SHA-256 fingerprint on both platforms.
 - **Device-Bound Credential Storage**: Android Keystore (AES-GCM, backup disabled) on mobile; Windows DPAPI (current-user scope) on desktop.
-- Read full details in [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), [docs/SSH_SYNC_PROTOCOL.md](docs/SSH_SYNC_PROTOCOL.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md).
+- Read full details in [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), [docs/SSH_SYNC_PROTOCOL.md](docs/SSH_SYNC_PROTOCOL.md), [docs/VNC_SYNC_PROTOCOL.md](docs/VNC_SYNC_PROTOCOL.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ---
 
