@@ -283,7 +283,7 @@ class SafeSyncTest {
 
     @Test fun shorterOverwritePadsTrailingSpacesAndRecoversDamagedRemoteOnUpload() {
         val rawFiles = java.util.Collections.synchronizedMap(mutableMapOf<String, ByteArray>())
-        @Volatile var tamperReadBack = false
+        val tamperReadBack = java.util.concurrent.atomic.AtomicBoolean(false)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -300,7 +300,7 @@ class SafeSyncTest {
                     "GET" -> {
                         val data = rawFiles[path] ?: return MockResponse().setResponseCode(404)
                         val buf = okio.Buffer().write(data)
-                        if (tamperReadBack) buf.writeUtf8("!")
+                        if (tamperReadBack.get()) buf.writeUtf8("!")
                         MockResponse().setResponseCode(200).setHeader("ETag", "\"v1\"").setBody(buf)
                     }
                     else -> MockResponse().setResponseCode(500)
@@ -334,7 +334,7 @@ class SafeSyncTest {
         assertEquals(padded.size + 13, checkNotNull(rawFiles[path]).size)
         assertEquals(1, SyncManager.downloadDevices(true).getOrThrow().devicesToStore!!.size)
 
-        tamperReadBack = true
+        tamperReadBack.set(true)
         val mismatch = SyncManager.uploadDevices(listOf(device), false).exceptionOrNull()
         assertNotNull(mismatch)
         assertTrue(safeOperationMessage(mismatch!!).contains("回读校验"))

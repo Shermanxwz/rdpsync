@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync
 
+import android.os.SystemClock
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -80,7 +85,23 @@ class VncProfilesUiTest {
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("vnc_name").fetchSemanticsNodes().size == 1 }
             compose.onNodeWithTag("vnc_host").assertIsNotEnabled()
             compose.onNodeWithTag("vnc_name").performTextReplacement("Updated screen")
-            compose.onNodeWithTag("vnc_save").performClick()
+            // Wait for the real IME inset animation to finish moving the bottom save bar before clicking.
+            var previous: Rect? = null
+            var since = 0L
+            val started = SystemClock.uptimeMillis()
+            compose.waitUntil(8_000) {
+                val imeVisible = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                val bounds = compose.onAllNodes(hasTestTag("vnc_save") and isEnabled())
+                    .fetchSemanticsNodes().singleOrNull()?.boundsInWindow
+                val now = SystemClock.uptimeMillis()
+                if (previous != bounds) {
+                    previous = bounds
+                    since = now
+                }
+                bounds != null && !bounds.isEmpty && (imeVisible || now - started >= 2_000) && now - since >= 400
+            }
+            compose.onNodeWithTag("vnc_save").assertIsDisplayed().performClick()
             awaitText(compose.activity.getString(R.string.vnc_connect))
             awaitText("Updated screen")
             val state = store.snapshot()

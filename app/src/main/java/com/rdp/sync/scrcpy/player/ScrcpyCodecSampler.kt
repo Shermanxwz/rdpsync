@@ -57,8 +57,10 @@ internal object ScrcpyCodecSampler {
             surface = Surface(texture)
             codec.configure(format, surface, null, 0)
             codec.start()
+            val inputTimeoutUs = if (requireHardware) 100_000L else 2_000_000L
+            val eosDrainNs = if (requireHardware) 500_000_000L else 5_000_000_000L
             fun submit(packet: ByteArray, time: Long, flags: Int): Long {
-                val slot = codec.dequeueInputBuffer(100_000)
+                val slot = codec.dequeueInputBuffer(inputTimeoutUs)
                 if (slot < 0) return -1
                 checkNotNull(codec.getInputBuffer(slot)).apply { clear(); put(packet) }
                 val start = System.nanoTime()
@@ -82,7 +84,7 @@ internal object ScrcpyCodecSampler {
                 }
                 starts[i] = submit(frame, (i + 1) * 16_667L, flags)
                 if (starts[i] < 0) return null
-                val deadline = starts[i] + if (last) 500_000_000L else 16_667_000L
+                val deadline = starts[i] + if (last) eosDrainNs else 16_667_000L
                 while (outputs <= i) {
                     if (!idle()) return null
                     val remaining = (deadline - System.nanoTime()) / 1000

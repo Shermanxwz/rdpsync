@@ -124,23 +124,23 @@ class SshProfileDavTest {
     }
 
     @Test fun nonTruncatingServerPadsShorterWritesRepairsDuplicateSuffixAndRecoversOnUpload() {
-        var rawFile: ByteArray? = null
-        @Volatile var tamperReadBack = false
+        val rawFile = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+        val tamperReadBack = java.util.concurrent.atomic.AtomicBoolean(false)
         MockWebServer().use { s ->
             s.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
                     "GET" -> {
-                        val cur = rawFile ?: return MockResponse().setResponseCode(404)
+                        val cur = rawFile.get() ?: return MockResponse().setResponseCode(404)
                         val buf = Buffer().write(cur)
-                        if (tamperReadBack) buf.writeUtf8("x")
+                        if (tamperReadBack.get()) buf.writeUtf8("x")
                         MockResponse().setResponseCode(200).addHeader("ETag", "\"v1\"").setBody(buf)
                     }
                     "PUT" -> {
                         val incoming = request.body.readByteArray()
-                        val prev = rawFile
-                        rawFile = if (prev != null && prev.size > incoming.size) {
+                        val prev = rawFile.get()
+                        rawFile.set(if (prev != null && prev.size > incoming.size) {
                             prev.copyOf().also { System.arraycopy(incoming, 0, it, 0, incoming.size) }
-                        } else incoming
+                        } else incoming)
                         MockResponse().setResponseCode(204)
                     }
                     else -> MockResponse().setResponseCode(405)
@@ -152,28 +152,28 @@ class SshProfileDavTest {
             val rowB = SshProfileWire(UUID.randomUUID().toString(), "Long Secondary Host Name", "b.invalid", 22, "tester", "ops", listOf("prod"), "", "", 1)
 
             dav.save(listOf(rowA, rowB), dav.load())
-            val initialSize = checkNotNull(rawFile).size
+            val initialSize = checkNotNull(rawFile.get()).size
 
             dav.save(listOf(rowA), dav.load())
-            val padded = checkNotNull(rawFile)
+            val padded = checkNotNull(rawFile.get())
             assertEquals(initialSize, padded.size)
             assertEquals(' '.code.toByte(), padded.last())
             assertEquals(listOf(rowA), dav.load().profiles)
 
             val clean = String(padded, Charsets.UTF_8).trimEnd(' ').toByteArray(Charsets.UTF_8)
-            rawFile = clean + clean.copyOfRange(clean.size - 6, clean.size)
+            rawFile.set(clean + clean.copyOfRange(clean.size - 6, clean.size))
             val dupSnap = dav.load()
             assertTrue(dupSnap.needsRepair)
             assertEquals(listOf(rowA), dupSnap.profiles)
 
-            rawFile = padded + "}broken-tail".toByteArray(Charsets.UTF_8)
+            rawFile.set(padded + "}broken-tail".toByteArray(Charsets.UTF_8))
             assertThrows(SshDavFailure::class.java) { dav.load(replaceDamaged = false) }
             val recovery = dav.load(replaceDamaged = true)
             assertTrue(recovery.needsRepair)
             dav.save(listOf(rowA), recovery)
             assertEquals(listOf(rowA), dav.load().profiles)
 
-            tamperReadBack = true
+            tamperReadBack.set(true)
             val beforeFail = dav.load(replaceDamaged = true)
             assertThrows(SshDavFailure::class.java) { dav.save(listOf(rowA), beforeFail) }
         }
