@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -24,7 +25,7 @@ public sealed class SshProfileDavTests
     [TestMethod]
     public async Task ExistingDocumentUsesTheExactStrongTag()
     {
-        using var fake = new FakeHttp(Present("\"v1\""), new HttpResponseMessage(HttpStatusCode.NoContent));
+        using var fake = new FakeHttp(Present("\"v1\""), new HttpResponseMessage(HttpStatusCode.NoContent), Present("\"v2\""));
         using var client = new HttpClient(fake);
         var dav = new SshProfileDav(Target, "fixture", "fake", client);
         var existing = await dav.DownloadAsync();
@@ -32,9 +33,10 @@ public sealed class SshProfileDavTests
         Assert.IsTrue(existing.CanUpdate);
         Assert.AreEqual(0, existing.Profiles.Count);
         await dav.UploadAsync(existing, Rows);
-        Assert.AreEqual(2, fake.Requests.Count);
+        Assert.AreEqual(3, fake.Requests.Count);
         Assert.AreEqual((HttpMethod.Get, Target, "", "", "Basic"), fake.Requests[0]);
         Assert.AreEqual((HttpMethod.Put, Target, "\"v1\"", "", "Basic"), fake.Requests[1]);
+        Assert.AreEqual((HttpMethod.Get, Target, "", "", "Basic"), fake.Requests[2]);
     }
 
     [TestMethod]
@@ -63,16 +65,17 @@ public sealed class SshProfileDavTests
             (Present(), Present("\"new\""), "\"new\"")
         })
         {
-            using var fake = new FakeHttp(initial, latest, new HttpResponseMessage(HttpStatusCode.NoContent));
+            using var fake = new FakeHttp(initial, latest, new HttpResponseMessage(HttpStatusCode.NoContent), Present("\"v3\""));
             using var client = new HttpClient(fake);
             var dav = new SshProfileDav(Collection, "fixture", "fake", client);
             var existing = await dav.DownloadAsync();
             Assert.IsTrue(existing.CanUpdate);
             await dav.UploadAsync(existing, Rows);
-            Assert.AreEqual(3, fake.Requests.Count);
+            Assert.AreEqual(4, fake.Requests.Count);
             Assert.AreEqual((HttpMethod.Get, Target, "", "", "Basic"), fake.Requests[0]);
             Assert.AreEqual(fake.Requests[0], fake.Requests[1]);
             Assert.AreEqual((HttpMethod.Put, Target, expected, "", "Basic"), fake.Requests[2]);
+            Assert.AreEqual((HttpMethod.Get, Target, "", "", "Basic"), fake.Requests[3]);
         }
     }
 
@@ -193,6 +196,82 @@ public sealed class SshProfileDavTests
         Assert.ThrowsException<WebDavSyncException>(() => new SshProfileDav("https://user@example.invalid/", "fixture", "fake"));
         Assert.ThrowsException<WebDavSyncException>(() => new SshProfileDav("https://example.invalid/?query=x", "fixture", "fake"));
         _ = new SshProfileDav("http://127.0.0.1:39123/dav/", "fixture", "fake");
+    }
+
+    [TestMethod]
+    public async Task NonTruncatingServerPadsShorterUploadsRepairsDuplicateSuffixAndRecoversOnUpload()
+    {
+        using var handler = new NonTruncatingHandler();
+        using var client = new HttpClient(handler);
+        var dav = new SshProfileDav(Collection, "fixture", "fake", client);
+        var rowA = new SshProfileWire(Guid.NewGuid().ToString("D"), "Primary", "a.invalid", 22, "tester", "", Array.Empty<string>(), "", "", 0);
+        var rowB = new SshProfileWire(Guid.NewGuid().ToString("D"), "Long Secondary Host Entry", "b.invalid", 22, "tester", "ops", new[] { "prod" }, "", "", 1);
+
+        var missing = await dav.DownloadAsync();
+        await dav.UploadAsync(missing, new[] { rowA, rowB });
+        var initialLen = handler.Buffer!.Length;
+
+        var twoSnap = await dav.DownloadAsync();
+        await dav.UploadAsync(twoSnap, new[] { rowA });
+        Assert.AreEqual(initialLen, handler.Buffer!.Length);
+        Assert.AreEqual((byte)' ', handler.Buffer[^1]);
+        var oneSnap = await dav.DownloadAsync();
+        Assert.AreEqual(1, oneSnap.Profiles.Count);
+        Assert.AreEqual(rowA.Id, oneSnap.Profiles[0].Id);
+
+        var clean = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(handler.Buffer).TrimEnd(' '));
+        var dup = new byte[clean.Length + 6];
+        Buffer.BlockCopy(clean, 0, dup, 0, clean.Length);
+        Buffer.BlockCopy(clean, clean.Length - 6, dup, clean.Length, 6);
+        handler.Buffer = dup;
+        var repaired = await dav.DownloadAsync();
+        Assert.IsTrue(repaired.NeedsRepair);
+        Assert.AreEqual(1, repaired.Profiles.Count);
+
+        var damaged = new byte[initialLen + 12];
+        Buffer.BlockCopy(handler.Buffer, 0, damaged, 0, handler.Buffer.Length);
+        Encoding.UTF8.GetBytes("}broken-tail").CopyTo(damaged, initialLen);
+        handler.Buffer = damaged;
+        await Assert.ThrowsExceptionAsync<WebDavSyncException>(() => dav.DownloadAsync(replaceDamaged: false));
+        var replaceSnap = await dav.DownloadAsync(replaceDamaged: true);
+        Assert.IsTrue(replaceSnap.NeedsRepair);
+        await dav.UploadAsync(replaceSnap, new[] { rowA });
+        Assert.AreEqual(1, (await dav.DownloadAsync()).Profiles.Count);
+
+        handler.TamperReadBack = true;
+        var beforeTamper = await dav.DownloadAsync(replaceDamaged: true);
+        var mismatch = await Assert.ThrowsExceptionAsync<WebDavSyncException>(() => dav.UploadAsync(beforeTamper, new[] { rowA }));
+        StringAssert.Contains(mismatch.Message, "回读校验");
+    }
+
+    private sealed class NonTruncatingHandler : HttpMessageHandler
+    {
+        internal byte[]? Buffer;
+        internal bool TamperReadBack;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                if (Buffer == null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var outBytes = TamperReadBack ? Buffer.Concat(new[] { (byte)'!' }).ToArray() : Buffer.ToArray();
+                var res = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(outBytes) };
+                res.Headers.TryAddWithoutValidation("ETag", "\"v1\"");
+                return res;
+            }
+            var incoming = await request.Content!.ReadAsByteArrayAsync(ct);
+            if (Buffer != null && Buffer.Length > incoming.Length)
+            {
+                var next = Buffer.ToArray();
+                System.Buffer.BlockCopy(incoming, 0, next, 0, incoming.Length);
+                Buffer = next;
+            }
+            else
+            {
+                Buffer = incoming;
+            }
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
     }
 
     private static HttpResponseMessage Present(params string[] tags)

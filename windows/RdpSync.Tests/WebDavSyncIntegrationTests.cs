@@ -396,12 +396,71 @@ namespace RdpSync.Tests
             Assert.IsFalse(nextDevice.IsFullScreenWithConnectionBar == true);
         }
 
+        [TestMethod]
+        public async Task NonTruncatingWebDavServer_PadsShorterUploads_VerifiesReadBack_And_RecoversDamagedFilesOnUpload()
+        {
+            using var server = new MiniDavServer("testuser", "Pass#1234") { NonTruncatingPut = true };
+            server.Start();
+            var svc = new WebDavSyncService();
+            var baseUrl = $"{server.BaseUrl}rdpsync/";
+
+            var twoArr = RdpSyncWebDavManager.RecordsToJsonArray(new[]
+            {
+                new WebDavDeviceRecord
+                {
+                    Id = 1, Name = "Primary Desktop", Host = "10.0.0.10", Port = 3389,
+                    Username = "admin", Password = "keep-active-password", PasswordProvided = true
+                },
+                new WebDavDeviceRecord
+                {
+                    Id = 2, Name = "Secondary Desktop With Extra Length", Host = "10.0.0.11", Port = 3389,
+                    Username = "admin", Password = "retired-password-must-be-wiped", PasswordProvided = true
+                }
+            }, includePasswords: true);
+            await svc.SyncToCloudAsync(twoArr, baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords);
+            const string filePath = "/rdpsync/rdpsync_devices.json";
+            var initialBytes = Encoding.UTF8.GetByteCount(server.GetStored(filePath));
+
+            var oneArr = RdpSyncWebDavManager.RecordsToJsonArray(new[]
+            {
+                new WebDavDeviceRecord
+                {
+                    Id = 1, Name = "Primary Desktop", Host = "10.0.0.10", Port = 3389,
+                    Username = "admin", Password = "keep-active-password", PasswordProvided = true
+                }
+            }, includePasswords: true);
+            await svc.SyncToCloudAsync(oneArr, baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords);
+            var padded = server.GetStored(filePath);
+            Assert.AreEqual(initialBytes, Encoding.UTF8.GetByteCount(padded));
+            Assert.AreEqual(' ', padded[^1]);
+            Assert.IsFalse(padded.Contains("retired-password-must-be-wiped", StringComparison.Ordinal));
+            Assert.AreEqual(1, (await svc.SyncFromCloudAsync(baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords)).Count);
+
+            var clean = padded.TrimEnd(' ');
+            server.SetStored(filePath, clean + clean[^8..]);
+            Assert.AreEqual(1, (await svc.SyncFromCloudAsync(baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords)).Count);
+
+            server.SetStored(filePath, padded + "}damaged-tail");
+            await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+                svc.SyncFromCloudAsync(baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords));
+            await svc.SyncToCloudAsync(oneArr, baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords);
+            Assert.AreEqual(initialBytes + 13, Encoding.UTF8.GetByteCount(server.GetStored(filePath)));
+            Assert.AreEqual(1, (await svc.SyncFromCloudAsync(baseUrl, "testuser", "Pass#1234", SyncFile.LegacyWithPasswords)).Count);
+
+            server.TamperReadBack = true;
+            var mismatch = await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+                svc.SyncToCloudAsync(oneArr, baseUrl, "testuser", "Pass#1234", SyncFile.Profiles));
+            StringAssert.Contains(mismatch.Message, "回读校验");
+        }
+
         private sealed class MiniDavServer : IDisposable
         {
             private readonly HttpListener _listener = new();
             private readonly string _expectedAuth;
             public volatile bool SawCookie;
             public volatile bool RejectMerge;
+            public volatile bool NonTruncatingPut;
+            public volatile bool TamperReadBack;
             public int RejectedPutCount { get; private set; }
             public string? LastIfMatch { get; private set; }
             public string? LastIfNoneMatch { get; private set; }
@@ -468,15 +527,29 @@ namespace RdpSync.Tests
                                         resp.StatusCode = 412;
                                         break;
                                     }
-                                    using (var sr = new StreamReader(req.InputStream, Encoding.UTF8))
-                                        _files[fk] = await sr.ReadToEndAsync();
+                                    using (var ms = new MemoryStream())
+                                    {
+                                        await req.InputStream.CopyToAsync(ms);
+                                        var incoming = ms.ToArray();
+                                        if (NonTruncatingPut && _files.TryGetValue(fk, out var prevStr))
+                                        {
+                                            var prevBytes = Encoding.UTF8.GetBytes(prevStr);
+                                            if (prevBytes.Length > incoming.Length)
+                                            {
+                                                Buffer.BlockCopy(incoming, 0, prevBytes, 0, incoming.Length);
+                                                _files[fk] = Encoding.UTF8.GetString(prevBytes);
+                                            }
+                                            else _files[fk] = Encoding.UTF8.GetString(incoming);
+                                        }
+                                        else _files[fk] = Encoding.UTF8.GetString(incoming);
+                                    }
                                     resp.StatusCode = 201;
                                     break;
                                 case "GET":
                                     if (_files.TryGetValue(fk, out var body))
                                     {
                                         resp.Headers["ETag"] = "\"server-version\"";
-                                        var b = Encoding.UTF8.GetBytes(body);
+                                        var b = Encoding.UTF8.GetBytes(TamperReadBack ? body + "!" : body);
                                         resp.StatusCode = 200;
                                         await resp.OutputStream.WriteAsync(b);
                                     }

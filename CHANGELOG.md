@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.3 - 2026-12-31
+
+- **WebDAV Non-Truncating Overwrite & Read-Back Integrity Fix (Android & Windows)**:
+  - Unified RDP (`rdpsync_profiles.json`, `rdpsync_devices.json`), SSH (`rdpsync_ssh_profiles.json`, `rdpsync_ssh_devices.json`), and VNC (`rdpsync_vnc_profiles.json`, `rdpsync_vnc_devices.json`) WebDAV clients with the remote-phone (`ScrcpyProfileDav`) upload integrity safeguards.
+  - Added trailing ASCII space (`0x20`) padding whenever a `PUT` overwrites a longer existing remote document so non-truncating WebDAV backends never retain stale trailing JSON or deleted credential fragments.
+  - Added 3-attempt byte-for-byte post-`PUT` read-back verification (`250ms * attempt` backoff), bounded duplicate-suffix auto-repair (`<= 64` bytes), and explicit `Upload` recovery over damaged remote files when local profiles are non-empty.
+  - Bumped release version to `1.7.3` (`versionCode = 44` on Android, `1.7.3.0` on Windows).
+
+**双端更新**
+
+- **统一修复 RDP / SSH / VNC WebDAV 短文件覆写尾部残留与写后回读校验**：
+  - 将 RDP、SSH 与 VNC 的 6 类 WebDAV 同步文件全面对齐远程手机模块的防残留写入机制：覆写更短内容时自动以 JSON 合法空格（`0x20`）补齐至原文件字节长度，彻底杜绝部分不截断尾部的 WebDAV 网关残留旧 JSON 尾段或已删除凭据片段；
+  - 每次 `PUT` 写入后执行最多 3 次逐字节 `GET` 回读校验，不一致时立即报错并保护本机数据；
+  - 支持受界重复尾缀（`<= 64 B`）自动修复，并在远端同步文件已损坏时允许从资料非空的设备通过显式「上传」直接覆盖恢复。
+
 ## 1.7.2 - 2026-12-29
 
 - **Android Ed25519 / Modern SSH Cryptography Fix**:

@@ -57,7 +57,8 @@ internal object VncSyncCoordinator {
         state: VncState, dav: VncProfileDav, mode: VncSyncMode, devices: Boolean,
         prepareCommit: (VncState) -> (() -> Unit),
     ): VncState {
-        val snapshot = if (devices) dav.loadDevices() else dav.load()
+        val replaceDamaged = mode == VncSyncMode.UPLOAD && state.profiles.isNotEmpty()
+        val snapshot = if (devices) dav.loadDevices(replaceDamaged) else dav.load(replaceDamaged)
         val scope = dav.scope(devices)
         val base = state.ancestors[scope]
         if (snapshot.missing && (base != null || mode == VncSyncMode.DOWNLOAD)) throw VncDavConflict()
@@ -86,7 +87,7 @@ internal object VncSyncCoordinator {
             row?.let(next::add)
         }
         val merged = state.update(next, secrets, observed = snapshot.profiles)
-        val push = mode != VncSyncMode.DOWNLOAD && (merged.profiles != snapshot.profiles ||
+        val push = mode != VncSyncMode.DOWNLOAD && (snapshot.needsRepair || merged.profiles != snapshot.profiles ||
             devices && merged.passwords != snapshot.passwords || snapshot.missing && mode == VncSyncMode.UPLOAD)
         val ancestor = VncAncestor(if (push) merged.profiles else snapshot.profiles,
             if (devices) (if (push) merged.passwords else snapshot.passwords).mapValues { digest(it.value) } else emptyMap())

@@ -18,7 +18,14 @@ import org.junit.Test
 class SafeSyncTest {
     private val server = MockWebServer()
     private val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
-    private var getResponse = MockResponse().setResponseCode(404)
+    private val storedBodies = java.util.Collections.synchronizedMap(mutableMapOf<String, String>())
+    private var _getResponse = MockResponse().setResponseCode(404)
+    private var getResponse: MockResponse
+        get() = _getResponse
+        set(value) {
+            storedBodies.clear()
+            _getResponse = value
+        }
     private var uploaded = ""
     private val device = Device(id=7, name="Fixture", host="fixture.invalid", username="Alice", password="synthetic-secret")
     @Before fun setup() {
@@ -27,8 +34,17 @@ class SafeSyncTest {
                 paths += "${request.method} ${request.path}"
                 return when (request.method) {
                     "PROPFIND" -> MockResponse().setResponseCode(207)
-                    "GET" -> getResponse
-                    "PUT" -> { uploaded = request.body.readUtf8(); MockResponse().setResponseCode(201) }
+                    "GET" -> {
+                        val stored = storedBodies[request.path.orEmpty()]
+                        if (stored != null) MockResponse().setResponseCode(200).setBody(stored)
+                        else getResponse.clone()
+                    }
+                    "PUT" -> {
+                        val body = request.body.readUtf8()
+                        uploaded = body
+                        storedBodies[request.path.orEmpty()] = body
+                        MockResponse().setResponseCode(201)
+                    }
                     else -> MockResponse().setResponseCode(500)
                 }
             }
@@ -263,6 +279,65 @@ class SafeSyncTest {
         assertFalse(failure.stackTraceToString().contains(secret))
         assertFalse(safeOperationMessage(IllegalStateException(secret)).contains(secret))
         assertNull(failure.cause)
+    }
+
+    @Test fun shorterOverwritePadsTrailingSpacesAndRecoversDamagedRemoteOnUpload() {
+        val rawFiles = java.util.Collections.synchronizedMap(mutableMapOf<String, ByteArray>())
+        @Volatile var tamperReadBack = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when (request.method) {
+                    "PROPFIND" -> MockResponse().setResponseCode(207)
+                    "PUT" -> {
+                        val incoming = request.body.readByteArray()
+                        val prev = rawFiles[path]
+                        rawFiles[path] = if (prev != null && prev.size > incoming.size) {
+                            prev.copyOf().also { System.arraycopy(incoming, 0, it, 0, incoming.size) }
+                        } else incoming
+                        MockResponse().setResponseCode(204)
+                    }
+                    "GET" -> {
+                        val data = rawFiles[path] ?: return MockResponse().setResponseCode(404)
+                        val buf = okio.Buffer().write(data)
+                        if (tamperReadBack) buf.writeUtf8("!")
+                        MockResponse().setResponseCode(200).setHeader("ETag", "\"v1\"").setBody(buf)
+                    }
+                    else -> MockResponse().setResponseCode(500)
+                }
+            }
+        }
+        val extra = device.copy(
+            id = 8,
+            name = "Second Fixture Host With Extra Padding Length",
+            host = "second.fixture.invalid",
+            password = "retired-secret-must-not-linger",
+        )
+        assertTrue(SyncManager.uploadDevices(listOf(device, extra), true).isSuccess)
+        val path = "/fixtures/rdpsync_devices.json"
+        val initialLen = checkNotNull(rawFiles[path]).size
+
+        assertTrue(SyncManager.uploadDevices(listOf(device), true).isSuccess)
+        val padded = checkNotNull(rawFiles[path])
+        assertEquals(initialLen, padded.size)
+        assertEquals(' '.code.toByte(), padded.last())
+        assertFalse(String(padded, Charsets.UTF_8).contains("retired-secret-must-not-linger"))
+        assertEquals(1, SyncManager.downloadDevices(true).getOrThrow().devicesToStore!!.size)
+
+        val cleanBytes = String(padded, Charsets.UTF_8).trimEnd(' ').toByteArray(Charsets.UTF_8)
+        rawFiles[path] = cleanBytes + cleanBytes.copyOfRange(cleanBytes.size - 8, cleanBytes.size)
+        assertEquals(1, SyncManager.downloadDevices(true).getOrThrow().devicesToStore!!.size)
+
+        rawFiles[path] = padded + "}damaged-tail".toByteArray(Charsets.UTF_8)
+        assertTrue(SyncManager.downloadDevices(true).isFailure)
+        assertTrue(SyncManager.uploadDevices(listOf(device), true).isSuccess)
+        assertEquals(padded.size + 13, checkNotNull(rawFiles[path]).size)
+        assertEquals(1, SyncManager.downloadDevices(true).getOrThrow().devicesToStore!!.size)
+
+        tamperReadBack = true
+        val mismatch = SyncManager.uploadDevices(listOf(device), false).exceptionOrNull()
+        assertNotNull(mismatch)
+        assertTrue(safeOperationMessage(mismatch!!).contains("回读校验"))
     }
 
 }

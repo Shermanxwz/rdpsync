@@ -83,7 +83,7 @@ internal sealed partial class SshProfileSyncCoordinator
         if (SshProfileCodec.Encode(expected) != SshProfileCodec.Encode(before.Local))
             throw new SshProfileMergeConflict(1);
 
-        var snapshot = await _dav.DownloadDevicesAsync(ct).ConfigureAwait(false);
+        var snapshot = await _dav.DownloadDevicesAsync(ct, replaceDamaged: mode == SshSyncMode.Upload && before.Local.Count > 0).ConfigureAwait(false);
         if (snapshot.Exists == false && mode == SshSyncMode.Download)
             throw new WebDavSyncException("WebDAV 上还没有 SSH 含凭据文件，请先从已有凭据的设备上传。");
         var history = Extend(before.History, snapshot.Profiles);
@@ -107,7 +107,7 @@ internal sealed partial class SshProfileSyncCoordinator
             }
         }
         var upload = mode != SshSyncMode.Download &&
-            (combined.Encode() != remote.Encode() || !snapshot.Exists && combined.Profiles.Count > 0);
+            (snapshot.NeedsRepair || combined.Encode() != remote.Encode() || !snapshot.Exists && combined.Profiles.Count > 0);
         if (upload && !snapshot.CanUpdate)
             throw new WebDavSyncException("SSH WebDAV 文件版本信息无效，请重新同步。");
         ct.ThrowIfCancellationRequested();

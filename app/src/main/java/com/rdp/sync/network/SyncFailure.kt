@@ -12,6 +12,7 @@ class SyncFailure private constructor(message: String) : IOException(message) {
         fun configuration() = SyncFailure("请先填写有效的 WebDAV 地址、用户名和密码。")
         fun network() = SyncFailure("WebDAV 请求失败，请检查网络、HTTPS 证书和服务器地址后重试。")
         fun missing(file: SyncFile) = SyncFailure("云端没有 ${file.fileName}。旧版备份请明确选择「旧版含密码文件」；本机设备未改动。")
+        fun unverifiedWrite(file: SyncFile) = SyncFailure("云端 ${file.fileName} 上传后回读校验不一致，本机设备未改动，请稍后重试。")
         fun http(code: Int) = SyncFailure(when (code) {
             401, 403 -> "HTTP $code: 认证失败或无权限，请检查用户名、密码和目录权限。"
             404 -> "HTTP 404: WebDAV 路径不存在。"

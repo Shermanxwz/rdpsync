@@ -104,7 +104,7 @@ internal fun prepareSshManualSync(
         SshSyncMode.UPLOAD -> current.profiles.sortedWith(order)
         SshSyncMode.DOWNLOAD -> (remote + current.profiles).distinctBy { it.id }.sortedWith(order)
     }
-    val push = mode != SshSyncMode.DOWNLOAD && merged != remote
+    val push = mode != SshSyncMode.DOWNLOAD && (snapshot.needsRepair || merged != remote)
     val updated = bound.withProfiles(merged)
     // Record only what exists remotely. A download retains local-only rows for the next merge.
     val common = if (push) merged else remote

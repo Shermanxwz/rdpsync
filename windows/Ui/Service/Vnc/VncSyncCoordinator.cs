@@ -67,7 +67,8 @@ internal static class VncSyncCoordinator
     internal static async Task<VncState> ReconcileAsync(VncState state, VncProfileDav dav,
         VncSyncMode mode, bool devices, Func<VncState, Action> prepareCommit, CancellationToken ct = default)
     {
-        var snapshot = await (devices ? dav.DownloadDevicesAsync(ct) : dav.DownloadAsync(ct)).ConfigureAwait(false);
+        var replaceDamaged = mode == VncSyncMode.Upload && state.Profiles.Count > 0;
+        var snapshot = await (devices ? dav.DownloadDevicesAsync(ct, replaceDamaged) : dav.DownloadAsync(ct, replaceDamaged)).ConfigureAwait(false);
         var scope = dav.PersistentScopeId(devices);
         var ancestor = state.Ancestors.GetValueOrDefault(scope);
         if (!snapshot.Exists && (ancestor != null || mode == VncSyncMode.Download)) throw VncState.Conflict();
@@ -102,7 +103,7 @@ internal static class VncSyncCoordinator
         var changed = VncProfileCodec.Encode(merged.Profiles) != VncProfileCodec.Encode(snapshot.Profiles)
             || devices && (merged.Passwords.Count != snapshot.Passwords.Count ||
                 merged.Passwords.Any(p => snapshot.Passwords.GetValueOrDefault(p.Key) != p.Value));
-        var push = mode != VncSyncMode.Download && (changed || !snapshot.Exists && mode == VncSyncMode.Upload);
+        var push = mode != VncSyncMode.Download && (snapshot.NeedsRepair || changed || !snapshot.Exists && mode == VncSyncMode.Upload);
         var history = new Dictionary<string, VncAncestor>(state.Ancestors);
         if (snapshot.Exists || push)
             history[scope] = new VncAncestor(VncProfileCodec.Encode(push ? merged.Profiles : snapshot.Profiles),

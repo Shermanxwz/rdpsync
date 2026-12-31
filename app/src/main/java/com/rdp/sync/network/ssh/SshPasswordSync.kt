@@ -169,7 +169,7 @@ internal fun syncSshPasswords(
     batch: SshPasswordBatch,
     persist: (ByteArray) -> Unit,
 ): SshManualSyncResult {
-    val snapshot = dav.loadDevices()
+    val snapshot = dav.loadDevices(replaceDamaged = mode == SshSyncMode.UPLOAD && current.profiles.isNotEmpty())
     if (snapshot.missing && mode == SshSyncMode.DOWNLOAD) throw SshPasswordFileMissing()
     // Detect redirected IDs, including previously deleted rows, before loading credentials or writing anything.
     val bound = current.withProfiles(current.profiles).withProfiles(snapshot.profiles)
@@ -192,7 +192,7 @@ internal fun syncSshPasswords(
         }
     }
     val push = mode != SshSyncMode.DOWNLOAD &&
-        (combined.encode() != remote.encode() || snapshot.missing && combined.profiles.isNotEmpty())
+        (snapshot.needsRepair || combined.encode() != remote.encode() || snapshot.missing && combined.profiles.isNotEmpty())
     if (push) {
         try { dav.saveDevices(combined, snapshot) }
         catch (_: SshDavFailure) { throw SshManualSyncWriteUncertain() }

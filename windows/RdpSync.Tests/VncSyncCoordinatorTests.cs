@@ -17,6 +17,7 @@ public sealed class VncSyncCoordinatorTests
 {
     private sealed class Peer : HttpMessageHandler
     {
+        private byte[]? _pendingReadback;
         internal readonly Queue<string> Responses = new();
         internal bool Weak;
         internal int Puts;
@@ -28,8 +29,17 @@ public sealed class VncSyncCoordinatorTests
             {
                 Puts++;
                 Match = request.Headers.IfMatch.ToString();
-                Body = await request.Content!.ReadAsStringAsync(ct);
+                var raw = await request.Content!.ReadAsByteArrayAsync(ct);
+                Body = System.Text.Encoding.UTF8.GetString(raw);
+                _pendingReadback = raw;
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            if (_pendingReadback is { } readback)
+            {
+                _pendingReadback = null;
+                var verify = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(readback) };
+                verify.Headers.TryAddWithoutValidation("ETag", Weak ? "W/\"v1\"" : "\"v1\"");
+                return verify;
             }
             if (Responses.Count == 0) return new HttpResponseMessage(HttpStatusCode.NotFound);
             var result = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Responses.Dequeue()) };
@@ -116,5 +126,62 @@ public sealed class VncSyncCoordinatorTests
         var stale = await dav.DownloadDevicesAsync();
         await Assert.ThrowsExceptionAsync<WebDavSyncException>(() => dav.UploadDevicesAsync(stale, new VncDeviceDocument(stale.Profiles, stale.Passwords)));
         Assert.AreEqual(0, peer.Puts);
+    }
+
+    [TestMethod]
+    public async Task NonTruncatingServerPadsShorterVncUploadsAndRecoversDamagedRemoteOnUpload()
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using var handler = new NonTruncatingVncHandler(files);
+        using var http = new HttpClient(handler);
+        var secret = Guid.NewGuid().ToString();
+        var retiredSecret = "retired-vnc-" + Guid.NewGuid();
+        var dav = new VncProfileDav("https://example.invalid/", "fixture", secret, http);
+        var row = new VncProfile { Host = "example.invalid", Name = "First" };
+        var extra = row with { Id = Guid.NewGuid().ToString(), Name = "Extra Long VNC Display Name", SortOrder = 1 };
+
+        var twoState = new VncState().Upsert(row, secret).Upsert(extra, retiredSecret);
+        await VncSyncCoordinator.ReconcileAsync(twoState, dav, VncSyncMode.Upload, true, _ => () => { });
+        var devPath = "/" + VncDeviceDocument.FileName;
+        var initialLen = files[devPath].Length;
+
+        var oneState = new VncState().Upsert(row, secret);
+        await VncSyncCoordinator.ReconcileAsync(oneState, dav, VncSyncMode.Upload, true, _ => () => { });
+        var padded = files[devPath];
+        Assert.AreEqual(initialLen, padded.Length);
+        Assert.AreEqual((byte)' ', padded[^1]);
+        Assert.IsFalse(System.Text.Encoding.UTF8.GetString(padded).Contains(retiredSecret, StringComparison.Ordinal));
+
+        files[devPath] = padded.Concat(System.Text.Encoding.UTF8.GetBytes("}damaged-tail")).ToArray();
+        await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+            VncSyncCoordinator.ReconcileAsync(oneState, dav, VncSyncMode.Merge, true, _ => () => { }));
+        await VncSyncCoordinator.ReconcileAsync(oneState, dav, VncSyncMode.Upload, true, _ => () => { });
+        var downloaded = await VncSyncCoordinator.ReconcileAsync(new VncState(), dav, VncSyncMode.Download, true, _ => () => { });
+        Assert.AreEqual(1, downloaded.Profiles.Count);
+        Assert.AreEqual(secret, downloaded.Passwords[row.Id]);
+    }
+
+    private sealed class NonTruncatingVncHandler(Dictionary<string, byte[]> files) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Get)
+            {
+                if (!files.TryGetValue(path, out var cur)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var res = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(cur.ToArray()) };
+                res.Headers.TryAddWithoutValidation("ETag", "\"v1\"");
+                return res;
+            }
+            var incoming = await request.Content!.ReadAsByteArrayAsync(ct);
+            if (files.TryGetValue(path, out var prev) && prev.Length > incoming.Length)
+            {
+                var copy = prev.ToArray();
+                Buffer.BlockCopy(incoming, 0, copy, 0, incoming.Length);
+                files[path] = copy;
+            }
+            else files[path] = incoming;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
     }
 }

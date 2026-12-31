@@ -280,7 +280,7 @@ class CrossClientLoopbackTest {
                 if (secret in wire || (!devices && "password" in wire)) return response(400)
                 val canonical = if (devices) VncDeviceDocument.decode(wire).encode()
                     else VncProfileCodec.encode(VncProfileCodec.decode(wire))
-                if (wire != canonical) return response(400)
+                if (wire.trimEnd(' ') != canonical || wire.length < canonical.length) return response(400)
                 vnc[path] = wire
                 vncWrites[path] = n + 1
                 return response(201)

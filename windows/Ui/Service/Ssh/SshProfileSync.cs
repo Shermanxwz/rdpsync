@@ -70,7 +70,7 @@ internal sealed class SshProfileSync
         if (!remote.Exists && ancestor.Count != 0)
             throw new SshProfileMergeConflict(1);
         var merged = SshProfileMerge.Merge(ancestor, local, remote.Profiles);
-        if (!StringComparer.Ordinal.Equals(SshProfileCodec.Encode(merged),
+        if (remote.NeedsRepair || !StringComparer.Ordinal.Equals(SshProfileCodec.Encode(merged),
                 SshProfileCodec.Encode(SshProfileMerge.Ordered(remote.Profiles))))
             await _dav.UploadAsync(remote, merged, ct).ConfigureAwait(false);
         return merged;

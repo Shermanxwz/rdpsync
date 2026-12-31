@@ -25,6 +25,8 @@ class VncDavSnapshot internal constructor(
     internal val strongTag: String?,
     internal val passwords: Map<String, String> = emptyMap(),
     internal val bodyHash: ByteArray? = null,
+    internal val originalSize: Int = 0,
+    internal val needsRepair: Boolean = false,
 ) {
     val canUpdate get() = missing || strongTag != null || bodyHash != null
 }
@@ -56,14 +58,19 @@ class VncProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
         authorization = Credentials.basic(davUsername, davPassword, Charsets.UTF_8)
     }
 
-    fun load(): VncDavSnapshot = download(false)
-    internal fun loadDevices(): VncDavSnapshot = download(true)
+    private class RawRead(
+        val bytes: ByteArray,
+        val strongTag: String?,
+        val comparable: Boolean,
+    )
 
-    private fun download(devices: Boolean): VncDavSnapshot = safe {
-        val owner = if (devices) deviceScope else scope
+    fun load(replaceDamaged: Boolean = false): VncDavSnapshot = download(false, replaceDamaged)
+    internal fun loadDevices(replaceDamaged: Boolean = false): VncDavSnapshot = download(true, replaceDamaged)
+
+    private fun readRaw(devices: Boolean): RawRead? {
         val limit = if (devices) VncDeviceDocument.MAX_BYTES else MaxSize
         client.newCall(request(devices).get().build()).execute().use { res ->
-            if (res.code == 404) return@use VncDavSnapshot(emptyList(), owner, true, null)
+            if (res.code == 404) return null
             if (res.code != 200) throw VncDavFailure()
             if (res.header("Content-Encoding") != null || res.header("Content-Range") != null) throw VncDavFailure()
             val body = res.body ?: throw VncDavFailure()
@@ -74,20 +81,59 @@ class VncProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
                 if (count < 0) break
             }
             if (buffer.size > limit) throw VncDavFailure()
-            val bytes = buffer.readByteArray()
-            try {
-                val tags = res.headers.values("ETag")
-                val raw = tags.singleOrNull()
-                val tag = raw?.takeIf(::isStrong)
-                val comparable = tags.isEmpty() || tag != null ||
-                    (raw != null && raw.startsWith("W/") && isStrong(raw.substring(2)))
-                val hash = if (comparable) MessageDigest.getInstance("SHA-256").digest(bytes) else null
-                val payload = bytes.decodeToString(throwOnInvalidSequence = true)
+            val tags = res.headers.values("ETag")
+            val raw = tags.singleOrNull()
+            val tag = raw?.takeIf(::isStrong)
+            val comparable = tags.isEmpty() || tag != null ||
+                (raw != null && raw.startsWith("W/") && isStrong(raw.substring(2)))
+            return RawRead(buffer.readByteArray(), tag, comparable)
+        }
+    }
+
+    private fun download(devices: Boolean, replaceDamaged: Boolean = false): VncDavSnapshot = safe {
+        val owner = if (devices) deviceScope else scope
+        val raw = readRaw(devices) ?: return@safe VncDavSnapshot(emptyList(), owner, true, null)
+        val bytes = raw.bytes
+        try {
+            val hash = if (raw.comparable) MessageDigest.getInstance("SHA-256").digest(bytes) else null
+            fun tryDecode(end: Int, repaired: Boolean): VncDavSnapshot? = try {
+                val payload = bytes.decodeToString(0, end, throwOnInvalidSequence = true)
                 if (devices) {
                     val document = VncDeviceDocument.decode(payload)
-                    VncDavSnapshot(document.profiles, owner, false, tag, document.passwords, hash)
-                } else VncDavSnapshot(VncProfileCodec.decode(payload), owner, false, tag, bodyHash = hash)
-            } finally { bytes.fill(0) }
+                    VncDavSnapshot(
+                        document.profiles, owner, false, raw.strongTag,
+                        document.passwords, hash,
+                        originalSize = bytes.size, needsRepair = repaired,
+                    )
+                } else {
+                    VncDavSnapshot(
+                        VncProfileCodec.decode(payload), owner, false, raw.strongTag,
+                        bodyHash = hash, originalSize = bytes.size, needsRepair = repaired,
+                    )
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            tryDecode(bytes.size, false)?.let { return@safe it }
+            // Only a bounded duplicate suffix of a valid JSON document is auto-repaired.
+            var attempts = 0
+            for (len in minOf(64, bytes.size / 2) downTo 1) {
+                val end = bytes.size - len
+                if (bytes[end - 1] != '}'.code.toByte() ||
+                    (0 until len).any { bytes[end + it] != bytes[end - len + it] }) continue
+                if (++attempts > 3) break
+                tryDecode(end, true)?.let { return@safe it }
+            }
+            if (replaceDamaged) {
+                return@safe VncDavSnapshot(
+                    emptyList(), owner, false, raw.strongTag,
+                    bodyHash = hash, originalSize = bytes.size, needsRepair = true,
+                )
+            }
+            throw VncDavFailure()
+        } finally {
+            bytes.fill(0)
         }
     }
 
@@ -99,26 +145,60 @@ class VncProfileDav(baseUrl: String, davUsername: String, davPassword: String) {
 
     private fun upload(from: VncDavSnapshot, devices: Boolean, encode: () -> String) = safe {
         val owner = if (devices) deviceScope else scope
+        val limit = if (devices) VncDeviceDocument.MAX_BYTES else MaxSize
         if (from.scope !== owner || !from.canUpdate) throw VncDavReadOnly()
-        val req = request(devices).put(encode().toRequestBody(media))
-        when {
-            from.missing -> req.header("If-None-Match", "*")
-            from.strongTag != null -> req.header("If-Match", from.strongTag)
-            else -> {
-                // Compare the entire original file, including password-only changes. A wildcard
-                // checks existence but cannot guard against edits between this GET and PUT.
-                val current = try { download(devices) } catch (_: VncDavFailure) { throw VncDavReadOnly() }
-                if (current.missing || current.bodyHash == null || from.bodyHash == null ||
-                    !MessageDigest.isEqual(from.bodyHash, current.bodyHash)) throw VncDavConflict()
-                req.header("If-Match", current.strongTag ?: "*")
+        if (from.originalSize.toLong() > limit) throw VncDavFailure()
+        // Some DAV backends overwrite in place and retain bytes past the new EOF.
+        val rawBytes = encode().toByteArray(Charsets.UTF_8)
+        val wireBytes = if (!from.missing && from.originalSize > rawBytes.size) {
+            rawBytes.copyOf(from.originalSize).also {
+                it.fill(' '.code.toByte(), rawBytes.size)
+                rawBytes.fill(0)
             }
-        }
-        client.newCall(req.build()).execute().use { response ->
-            when (response.code) {
-                200, 201, 204 -> Unit
-                409, 412, 428 -> throw VncDavConflict()
-                else -> throw VncDavFailure()
+        } else rawBytes
+        try {
+            val req = request(devices).put(wireBytes.toRequestBody(media))
+            when {
+                from.missing -> req.header("If-None-Match", "*")
+                from.strongTag != null -> req.header("If-Match", from.strongTag)
+                else -> {
+                    // Compare the entire original file, including password-only changes. A wildcard
+                    // checks existence but cannot guard against edits between this GET and PUT.
+                    val current = try {
+                        download(devices, replaceDamaged = from.needsRepair)
+                    } catch (_: VncDavFailure) {
+                        throw VncDavReadOnly()
+                    }
+                    if (current.missing || current.bodyHash == null || from.bodyHash == null ||
+                        !MessageDigest.isEqual(from.bodyHash, current.bodyHash)) throw VncDavConflict()
+                    req.header("If-Match", current.strongTag ?: "*")
+                }
             }
+            client.newCall(req.build()).execute().use { response ->
+                when (response.code) {
+                    200, 201, 204 -> Unit
+                    409, 412, 428 -> throw VncDavConflict()
+                    else -> throw VncDavFailure()
+                }
+            }
+            var verified = false
+            for (attempt in 0 until 3) {
+                if (attempt > 0) Thread.sleep(250L * attempt)
+                val stored = try { readRaw(devices) } catch (_: Exception) { null }
+                if (stored != null) {
+                    try {
+                        if (stored.bytes.contentEquals(wireBytes)) {
+                            verified = true
+                            break
+                        }
+                    } finally {
+                        stored.bytes.fill(0)
+                    }
+                }
+            }
+            if (!verified) throw VncDavFailure()
+        } finally {
+            wireBytes.fill(0)
         }
     }
 

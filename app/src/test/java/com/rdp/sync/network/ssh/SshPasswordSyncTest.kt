@@ -3,8 +3,11 @@ package com.rdp.sync.network.ssh
 
 import java.io.IOException
 import java.util.UUID
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -134,15 +137,20 @@ class SshPasswordSyncTest {
         for (changed in listOf(false, true)) MockWebServer().use { server ->
             val original = doc().encode()
             val recheck = if (changed) doc(password = "changed-on-peer").encode() else original
+            val local = doc(password = "changed-here")
+            val localRaw = local.encode()
+            val origBytes = original.toByteArray(Charsets.UTF_8).size
+            val localBytes = localRaw.toByteArray(Charsets.UTF_8).size
+            val expectedWire = if (origBytes > localBytes) localRaw + " ".repeat(origBytes - localBytes) else localRaw
             server.enqueue(MockResponse().setBody(original))
             server.enqueue(MockResponse().setBody(recheck))
             server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setBody(expectedWire))
             val dav = SshProfileDav(server.url("/").toString(), "test", "fixture")
             val snapshot = dav.loadDevices()
-            val local = doc(password = "changed-here")
             if (changed) assertThrows(SshDavConflict::class.java) { dav.saveDevices(local, snapshot) }
             else dav.saveDevices(local, snapshot)
-            assertEquals(if (changed) 2 else 3, server.requestCount)
+            assertEquals(if (changed) 2 else 4, server.requestCount)
             repeat(2) {
                 val read = server.takeRequest()
                 assertEquals("GET", read.method)
@@ -153,7 +161,10 @@ class SshPasswordSyncTest {
                 assertEquals("PUT", write.method)
                 assertEquals("/rdpsync_ssh_devices.json", write.path)
                 assertEquals("*", write.getHeader("If-Match"))
-                assertTrue(write.body.readUtf8() == local.encode())
+                val body = write.body.readUtf8()
+                assertEquals(expectedWire, body)
+                assertEquals(localRaw, body.trimEnd(' '))
+                assertEquals("GET", server.takeRequest().method)
             }
         }
     }
@@ -178,8 +189,23 @@ class SshPasswordSyncTest {
         )
         val local = SshLocalSyncState().withProfiles(listOf(row, keyRow, remoteKeyRow))
         for (mode in SshSyncMode.entries) MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(remote.encode()).setHeader("ETag", "\"v1\""))
-            server.enqueue(MockResponse().setResponseCode(204))
+            @Volatile var currentWire = remote.encode()
+            @Volatile var lastIfMatch: String? = null
+            @Volatile var lastPutBody: String? = null
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                    "GET" -> MockResponse().setResponseCode(200).setHeader("ETag", "\"v1\"").setBody(currentWire)
+                    "PUT" -> {
+                        lastIfMatch = request.getHeader("If-Match")
+                        val body = request.body.readUtf8()
+                        lastPutBody = body
+                        currentWire = body
+                        MockResponse().setResponseCode(204)
+                    }
+                    else -> MockResponse().setResponseCode(405)
+                }
+            }
+            server.start()
             val dav = SshProfileDav(server.url("/").toString(), "test", "fixture")
             val changes = mutableMapOf<UUID, SshAuth>()
             val batch = SshPasswordBatch({ id ->
@@ -214,10 +240,9 @@ class SshPasswordSyncTest {
                     assertEquals(1, result.privateKeyCount)
                 }
                 SshSyncMode.MERGE -> {
-                    assertEquals(2, server.requestCount)
-                    val sent = server.takeRequest()
-                    assertEquals("\"v1\"", sent.getHeader("If-Match"))
-                    val wire = SshDeviceDocument.decode(sent.body.readUtf8())
+                    assertEquals(3, server.requestCount)
+                    assertEquals("\"v1\"", lastIfMatch)
+                    val wire = SshDeviceDocument.decode(checkNotNull(lastPutBody))
                     // Local wins on MERGE: keyRow keeps local key (replaces remote password), remoteKeyRow keeps local password.
                     assertEquals(value, wire.passwords[row.id])
                     assertEquals("local-pw", wire.passwords[remoteKeyRow.id])
@@ -229,9 +254,8 @@ class SshPasswordSyncTest {
                     assertEquals(1, result.privateKeyCount)
                 }
                 SshSyncMode.UPLOAD -> {
-                    assertEquals(2, server.requestCount)
-                    val sent = server.takeRequest()
-                    val wire = SshDeviceDocument.decode(sent.body.readUtf8())
+                    assertEquals(3, server.requestCount)
+                    val wire = SshDeviceDocument.decode(checkNotNull(lastPutBody))
                     assertEquals(setOf(row.id, remoteKeyRow.id), wire.passwords.keys)
                     assertEquals(mapOf(keyRow.id to SshPrivateKeyPayload(localKeyText, localPhrase)), wire.privateKeys)
                     assertTrue(changes.isEmpty())
@@ -293,5 +317,59 @@ class SshPasswordSyncTest {
         assertEquals(2, stored.size)
         assertEquals(value, stored[oldPwId])
         assertEquals(SshPrivateKeyPayload(oldKeyText, "old-pass"), stored[oldKeyId])
+    }
+
+    @Test fun nonTruncatingServerPadsShorterCredentialWritesAndRecoversDamagedRemoteOnUpload() {
+        var rawFile: ByteArray? = null
+        val retiredMarker = "retired-key-" + UUID.randomUUID()
+        val retiredKey = sampleKey(retiredMarker)
+        val extraHost = host()
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                    "GET" -> {
+                        val cur = rawFile ?: return MockResponse().setResponseCode(404)
+                        MockResponse().setResponseCode(200).setHeader("ETag", "\"v1\"").setBody(Buffer().write(cur))
+                    }
+                    "PUT" -> {
+                        val incoming = request.body.readByteArray()
+                        val prev = rawFile
+                        rawFile = if (prev != null && prev.size > incoming.size) {
+                            prev.copyOf().also { System.arraycopy(incoming, 0, it, 0, incoming.size) }
+                        } else incoming
+                        MockResponse().setResponseCode(204)
+                    }
+                    else -> MockResponse().setResponseCode(405)
+                }
+            }
+            server.start()
+            val dav = SshProfileDav(server.url("/").toString(), "test", "fixture")
+            val rowId = UUID.fromString(row.id)
+            val extraId = UUID.fromString(extraHost.id)
+            fun makeBatch() = SshPasswordBatch({ id ->
+                when (id) {
+                    rowId -> SshAuth.Password(value.toByteArray())
+                    extraId -> SshAuth.PrivateKey(retiredKey.toByteArray(), null)
+                    else -> null
+                }
+            }, { _, _ -> }, { })
+
+            syncSshPasswords(SshLocalSyncState().withProfiles(listOf(row, extraHost)), dav, SshSyncMode.UPLOAD, makeBatch()) { }
+            val initialSize = checkNotNull(rawFile).size
+
+            syncSshPasswords(SshLocalSyncState().withProfiles(listOf(row)), dav, SshSyncMode.UPLOAD, makeBatch()) { }
+            val padded = checkNotNull(rawFile)
+            assertEquals(initialSize, padded.size)
+            assertEquals(' '.code.toByte(), padded.last())
+            assertFalse(String(padded, Charsets.UTF_8).contains(retiredMarker))
+            assertEquals(listOf(row), dav.loadDevices().profiles)
+
+            rawFile = padded + "}corrupted-tail".toByteArray(Charsets.UTF_8)
+            assertThrows(SshDavFailure::class.java) {
+                syncSshPasswords(SshLocalSyncState().withProfiles(listOf(row)), dav, SshSyncMode.MERGE, makeBatch()) { }
+            }
+            syncSshPasswords(SshLocalSyncState().withProfiles(listOf(row)), dav, SshSyncMode.UPLOAD, makeBatch()) { }
+            assertEquals(listOf(row), dav.loadDevices().profiles)
+        }
     }
 }

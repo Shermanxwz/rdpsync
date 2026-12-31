@@ -162,7 +162,7 @@ internal sealed partial class SshProfileSyncCoordinator
         // Confirm exactly the local snapshot that was shown in the UI, under the same lock as the GET and PUT.
         if (expected is not null && SshProfileCodec.Encode(expected) != SshProfileCodec.Encode(before.Local))
             throw new SshProfileMergeConflict(1);
-        var remote = await _dav.DownloadAsync(ct).ConfigureAwait(false);
+        var remote = await _dav.DownloadAsync(ct, replaceDamaged: mode == SshSyncMode.Upload && before.Local.Count > 0).ConfigureAwait(false);
         var account = _scope == "local" ? _dav.PersistentScopeId() : null;
         var sameAccount = before.AncestorScope == account;
         if (!remote.Exists && (mode == SshSyncMode.Download || sameAccount && before.RemoteKnown))
@@ -179,7 +179,7 @@ internal sealed partial class SshProfileSyncCoordinator
         };
         history = Extend(history, merged);
         var mustUpload = mode != SshSyncMode.Download &&
-            !StringComparer.Ordinal.Equals(SshProfileCodec.Encode(merged), SshProfileCodec.Encode(cloud));
+            (remote.NeedsRepair || !StringComparer.Ordinal.Equals(SshProfileCodec.Encode(merged), SshProfileCodec.Encode(cloud)));
         if (mustUpload && !remote.CanUpdate)
             throw new WebDavSyncException("Invalid SSH WebDAV file version. Sync again to reload the file.");
 

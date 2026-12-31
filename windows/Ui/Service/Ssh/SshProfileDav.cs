@@ -52,7 +52,8 @@ internal sealed class SshProfileDav
     {
         internal Snapshot(object scope, bool exists, IReadOnlyList<SshProfileWire> profiles, string? tag,
             IReadOnlyDictionary<string, string>? passwords = null, byte[]? bodyHash = null,
-            IReadOnlyDictionary<string, SshPrivateKeyPayload>? privateKeys = null)
+            IReadOnlyDictionary<string, SshPrivateKeyPayload>? privateKeys = null,
+            int originalSize = 0, bool needsRepair = false)
         {
             _scope = scope;
             Exists = exists;
@@ -61,6 +62,8 @@ internal sealed class SshProfileDav
             BodyHash = bodyHash;
             Passwords = passwords ?? new Dictionary<string, string>();
             PrivateKeys = privateKeys ?? new Dictionary<string, SshPrivateKeyPayload>();
+            OriginalSize = originalSize;
+            NeedsRepair = needsRepair;
         }
 
         private readonly object _scope;
@@ -70,6 +73,8 @@ internal sealed class SshProfileDav
         internal IReadOnlyDictionary<string, string> Passwords { get; }
         internal IReadOnlyDictionary<string, SshPrivateKeyPayload> PrivateKeys { get; }
         internal byte[]? BodyHash { get; }
+        internal int OriginalSize { get; }
+        internal bool NeedsRepair { get; }
         internal bool CanUpdate => !Exists || Tag is not null || BodyHash is not null;
         internal string? Tag { get; }
     }
@@ -113,12 +118,14 @@ internal sealed class SshProfileDav
             "RdpSync SSH metadata scope v1\0" + _target.AbsoluteUri + "\0" + _accountName)));
     }
 
-    internal Task<Snapshot> DownloadAsync(CancellationToken ct = default) => DownloadAsync(false, ct);
-    internal Task<Snapshot> DownloadDevicesAsync(CancellationToken ct = default) => DownloadAsync(true, ct);
+    internal Task<Snapshot> DownloadAsync(CancellationToken ct = default, bool replaceDamaged = false)
+        => DownloadAsync(false, replaceDamaged, ct);
 
-    private async Task<Snapshot> DownloadAsync(bool devices, CancellationToken ct)
+    internal Task<Snapshot> DownloadDevicesAsync(CancellationToken ct = default, bool replaceDamaged = false)
+        => DownloadAsync(true, replaceDamaged, ct);
+
+    private async Task<(bool Exists, byte[]? Body, string? StrongTag, bool Comparable)> GetRawAsync(bool devices, CancellationToken ct)
     {
-        var scope = devices ? _deviceScope : _scope;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(RequestTimeout);
         using var request = NewRequest(HttpMethod.Get, devices);
@@ -127,24 +134,66 @@ internal sealed class SshProfileDav
             .ConfigureAwait(false);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
-            return new Snapshot(scope, false, Array.Empty<SshProfileWire>(), null);
+            return (false, null, null, true);
         if (response.StatusCode != HttpStatusCode.OK)
             throw WebDavSyncException.FromHttp((int)response.StatusCode);
         if (response.Content.Headers.ContentEncoding.Count != 0 || response.Content.Headers.ContentRange is not null)
             throw new WebDavSyncException("SSH WebDAV 返回了不支持的文件编码或分段响应。");
 
         var (tag, comparable) = ReadTag(response.Headers);
-        var body = await ReadBoundedAsync(response.Content, devices ? SshDeviceDocument.MaxBytes : MaxBodyBytes, timeout.Token).ConfigureAwait(false);
+        var body = await ReadBoundedAsync(response.Content, devices ? SshDeviceDocument.MaxBytes : MaxBodyBytes, timeout.Token)
+            .ConfigureAwait(false);
+        return (true, body, tag, comparable);
+    }
+
+    private async Task<Snapshot> DownloadAsync(bool devices, bool replaceDamaged, CancellationToken ct)
+    {
+        var scope = devices ? _deviceScope : _scope;
+        var (exists, body, tag, comparable) = await GetRawAsync(devices, ct).ConfigureAwait(false);
+        if (!exists || body == null)
+            return new Snapshot(scope, false, Array.Empty<SshProfileWire>(), null);
+
         try
         {
-            var payload = StrictUtf8.GetString(body);
             var hash = comparable ? SHA256.HashData(body) : null;
-            if (!devices) return new Snapshot(scope, true, SshProfileCodec.Decode(payload), tag, bodyHash: hash);
-            var doc = SshDeviceDocument.Decode(payload);
-            return new Snapshot(scope, true, doc.Profiles, tag, doc.Passwords, hash, doc.PrivateKeys);
-        }
-        catch (Exception e) when (e is DecoderFallbackException or FormatException)
-        {
+            Snapshot? TryDecode(int length, bool repaired)
+            {
+                try
+                {
+                    var payload = StrictUtf8.GetString(body, 0, length);
+                    if (!devices)
+                        return new Snapshot(scope, true, SshProfileCodec.Decode(payload), tag,
+                            bodyHash: hash, originalSize: body.Length, needsRepair: repaired);
+                    var doc = SshDeviceDocument.Decode(payload);
+                    return new Snapshot(scope, true, doc.Profiles, tag, doc.Passwords, hash, doc.PrivateKeys,
+                        originalSize: body.Length, needsRepair: repaired);
+                }
+                catch (Exception e) when (e is DecoderFallbackException or FormatException or ArgumentException)
+                {
+                    return null;
+                }
+            }
+
+            if (TryDecode(body.Length, false) is { } valid)
+                return valid;
+
+            // Recover only a small, byte-for-byte duplicate of a valid JSON suffix.
+            var attempts = 0;
+            for (var len = Math.Min(64, body.Length / 2); len > 0; len--)
+            {
+                var end = body.Length - len;
+                if (body[end - 1] != (byte)'}' || !body.AsSpan(end, len).SequenceEqual(body.AsSpan(end - len, len)))
+                    continue;
+                if (++attempts > 3)
+                    break;
+                if (TryDecode(end, true) is { } repaired)
+                    return repaired;
+            }
+
+            if (replaceDamaged)
+                return new Snapshot(scope, true, Array.Empty<SshProfileWire>(), tag,
+                    bodyHash: hash, originalSize: body.Length, needsRepair: true);
+
             throw WebDavSyncException.InvalidFormat();
         }
         finally { CryptographicOperations.ZeroMemory(body); }
@@ -179,46 +228,102 @@ internal sealed class SshProfileDav
 
     private async Task PutAsync(Snapshot snapshot, bool devices, byte[] payload, CancellationToken ct)
     {
-        using var request = NewRequest(HttpMethod.Put, devices);
-        request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
-        if (snapshot.Exists)
-        {
-            var tag = snapshot.Tag;
-            if (tag is null)
-            {
-                // Include credential-only changes in the comparison. The wildcard only checks
-                // existence, so another client could still edit between the GET and PUT.
-                Snapshot current;
-                try { current = await DownloadAsync(devices, ct).ConfigureAwait(false); }
-                catch (Exception e) when (e is IOException or HttpRequestException or WebDavSyncException or OperationCanceledException)
-                {
-                    // This request was a GET. Do not report an uncertain write to the caller.
-                    throw new SshDavRecheckFailed();
-                }
-                if (!current.Exists || current.BodyHash is null || snapshot.BodyHash is null ||
-                    !CryptographicOperations.FixedTimeEquals(snapshot.BodyHash, current.BodyHash))
-                    throw new WebDavSyncException("SSH WebDAV 文件已变更，请重新同步。", 412);
-                tag = current.Tag ?? "*";
-            }
-            if (!request.Headers.TryAddWithoutValidation("If-Match", tag))
-                throw new WebDavSyncException("SSH WebDAV 无法写入条件请求头。");
-        }
-        else
-        {
-            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-        }
-        request.Content = new ByteArrayContent(payload);
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        var limit = devices ? SshDeviceDocument.MaxBytes : MaxBodyBytes;
+        if (snapshot.OriginalSize > limit)
+            throw WebDavSyncException.InvalidFormat();
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(RequestTimeout);
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
-            .ConfigureAwait(false);
-        var code = (int)response.StatusCode;
-        if (code is 409 or 412 or 428)
-            throw new WebDavSyncException($"SSH WebDAV 条件写入失败 (HTTP {code})，请重新下载并核对；未重试。", code);
-        if (code is not (200 or 201 or 204))
-            throw WebDavSyncException.FromHttp(code);
+        // DAV providers that overwrite without truncating must not retain old trailing bytes.
+        var wireBytes = payload;
+        var ownsWire = false;
+        if (snapshot.Exists && snapshot.OriginalSize > payload.Length)
+        {
+            wireBytes = new byte[snapshot.OriginalSize];
+            ownsWire = true;
+            Buffer.BlockCopy(payload, 0, wireBytes, 0, payload.Length);
+            Array.Fill(wireBytes, (byte)' ', payload.Length, wireBytes.Length - payload.Length);
+        }
+
+        try
+        {
+            using (var request = NewRequest(HttpMethod.Put, devices))
+            {
+                request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+                if (snapshot.Exists)
+                {
+                    var tag = snapshot.Tag;
+                    if (tag is null)
+                    {
+                        // Include credential-only changes in the comparison. The wildcard only checks
+                        // existence, so another client could still edit between the GET and PUT.
+                        Snapshot current;
+                        try { current = await DownloadAsync(devices, snapshot.NeedsRepair, ct).ConfigureAwait(false); }
+                        catch (Exception e) when (e is IOException or HttpRequestException or WebDavSyncException or OperationCanceledException)
+                        {
+                            // This request was a GET. Do not report an uncertain write to the caller.
+                            throw new SshDavRecheckFailed();
+                        }
+                        if (!current.Exists || current.BodyHash is null || snapshot.BodyHash is null ||
+                            !CryptographicOperations.FixedTimeEquals(snapshot.BodyHash, current.BodyHash))
+                            throw new WebDavSyncException("SSH WebDAV 文件已变更，请重新同步。", 412);
+                        tag = current.Tag ?? "*";
+                    }
+                    if (!request.Headers.TryAddWithoutValidation("If-Match", tag))
+                        throw new WebDavSyncException("SSH WebDAV 无法写入条件请求头。");
+                }
+                else
+                {
+                    request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+                }
+                request.Content = new ByteArrayContent(wireBytes);
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(RequestTimeout);
+                using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                    .ConfigureAwait(false);
+                var code = (int)response.StatusCode;
+                if (code is 409 or 412 or 428)
+                    throw new WebDavSyncException($"SSH WebDAV 条件写入失败 (HTTP {code})，请重新下载并核对；未重试。", code);
+                if (code is not (200 or 201 or 204))
+                    throw WebDavSyncException.FromHttp(code);
+            }
+
+            var verified = false;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                if (attempt > 0)
+                    await Task.Delay(attempt * 250, ct).ConfigureAwait(false);
+                try
+                {
+                    var stored = await GetRawAsync(devices, ct).ConfigureAwait(false);
+                    if (stored is { Exists: true, Body: { } storedBytes })
+                    {
+                        try
+                        {
+                            if (storedBytes.AsSpan().SequenceEqual(wireBytes))
+                            {
+                                verified = true;
+                                break;
+                            }
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(storedBytes);
+                        }
+                    }
+                }
+                catch (Exception e) when (e is IOException or HttpRequestException or WebDavSyncException)
+                {
+                }
+            }
+            if (!verified)
+                throw new WebDavSyncException("SSH WebDAV 上传后回读校验不一致，本机数据已保留，请稍后重新同步。");
+        }
+        finally
+        {
+            if (ownsWire)
+                CryptographicOperations.ZeroMemory(wireBytes);
+        }
     }
 
     private HttpRequestMessage NewRequest(HttpMethod method, bool devices) =>

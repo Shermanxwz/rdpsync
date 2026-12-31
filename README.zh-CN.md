@@ -8,11 +8,12 @@
 
 | 平台 | 下载 | 校验 |
 | --- | --- | --- |
-| Android 8.0 及以上 · ARM64 · v1.7.2 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-android-release.apk.sha256) |
-| Windows x64 · v1.7.2 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.2/RdpSync-v1.7.2-win-x64-portable.zip.sha256) |
+| Android 8.0 及以上 · ARM64 · v1.7.3 | [正式签名 APK](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.3/RdpSync-v1.7.3-android-release.apk) | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.3/RdpSync-v1.7.3-android-release.apk.sha256) |
+| Windows x64 · v1.7.3 | [便携版 ZIP](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.3/RdpSync-v1.7.3-win-x64-portable.zip) · 解压后运行 `RdpSync.exe` | [SHA-256](https://github.com/Shermanxwz/rdpsync/releases/download/v1.7.3/RdpSync-v1.7.3-win-x64-portable.zip.sha256) |
 
-**[v1.7.2 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.2)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
+**[v1.7.3 更新说明](https://github.com/Shermanxwz/rdpsync/releases/tag/v1.7.3)** · [查看最新版本](https://github.com/Shermanxwz/rdpsync/releases/latest)
 
+- **全模块 WebDAV 短覆写防残留与写后回读校验（v1.7.3）**　RDP、SSH、VNC 与远程手机全部 8 类 WebDAV 同步文件统一支持短文件覆写空格补齐、`PUT` 后逐字节回读校验、受界重复尾缀自愈以及显式「上传」覆盖修复损坏文件。
 - **双端 SSH 私钥 WebDAV 同步与 Ed25519 支持（v1.7.1–v1.7.2）**　支持在 Android 与 Windows 间按需显式同步 SSH 私钥与口令（`rdpsync_ssh_devices.json`）；Android 打包 Bouncy Castle（`bcprov-jdk18on 1.87`）补齐 OpenSSH `Ed25519`/`Ed448` 与现代密钥交换算法；Windows 编辑 SSH 弹窗实时显示本机 DPAPI 凭据状态，导入私钥文件后立即写入 DPAPI 供 WebDAV 上传。
 - **双端独立原生 VNC 页**　原生连接 iPhone 上的 TrollVNC、Mac 屏幕共享（Apple ARD / Classic）及 Linux / Windows 的 VNC 服务（支持证书固定 VeNCrypt 与 SSH 隧道），支持 WebDAV 跨端同步配置、排序与按需显式密码同步。
 - **动态分辨率、自适应画质与光标**　会话内可热切换画质或按延迟与帧率自动调档；通用与 Linux 预设默认按窗口请求远端分辨率（`SetDesktopSize`）；远端光标形态随桌面缩放同步显示。

@@ -80,7 +80,8 @@ internal class LocalSshProfiles(context: Context) {
         val current = read()
         if (expected != null && expected != current.profiles) throw SshDavConflict()
         val remote = SshProfileDav(davUrl, davUsername, davPassword)
-        val transaction = prepareSshManualSync(current, remote.ancestorScope, remote.load(), mode)
+        val replaceDamaged = mode == SshSyncMode.UPLOAD && current.profiles.isNotEmpty()
+        val transaction = prepareSshManualSync(current, remote.ancestorScope, remote.load(replaceDamaged), mode)
         // Verify that state fits and serializes before touching the remote document.
         val encoded = SshLocalStateCodec.encode(transaction.state)
         if (transaction.push) {

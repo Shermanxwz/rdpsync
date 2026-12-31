@@ -270,16 +270,82 @@ public sealed class SshProfileSyncCoordinatorTests
 
     private sealed record Req(HttpMethod Method, string IfMatch, string IfNoneMatch);
 
+    [TestMethod]
+    public async Task NonTruncatingServerRecoversDamagedRemoteOnUploadAndPadsShorterMetadata()
+    {
+        byte[]? rawBuffer = null;
+        using var sandbox = new LocalFixture();
+        using var handler = new NonTruncatingCoordinatorDav(
+            () => rawBuffer,
+            incoming =>
+            {
+                if (rawBuffer != null && rawBuffer.Length > incoming.Length)
+                {
+                    var copy = rawBuffer.ToArray();
+                    Buffer.BlockCopy(incoming, 0, copy, 0, incoming.Length);
+                    rawBuffer = copy;
+                }
+                else rawBuffer = incoming;
+            });
+        using var client = new HttpClient(handler);
+        var store = sandbox.Open(client);
+        store.ReplaceLocalMetadata(new[] { Row(Id1, "primary"), Row(Id2, "long-secondary-profile-name") with { SortOrder = 1 } });
+        await store.ReconcileAsync(mode: SshSyncMode.Upload);
+        var initialSize = rawBuffer!.Length;
+
+        store.ReplaceLocalMetadata(new[] { Row(Id1, "primary") });
+        await store.ReconcileAsync(mode: SshSyncMode.Upload);
+        Assert.AreEqual(initialSize, rawBuffer.Length);
+        Assert.AreEqual((byte)' ', rawBuffer[^1]);
+
+        rawBuffer = rawBuffer.Concat(Encoding.UTF8.GetBytes("}corrupted")).ToArray();
+        await Assert.ThrowsExceptionAsync<WebDavSyncException>(() => store.ReconcileAsync(mode: SshSyncMode.Merge));
+        await store.ReconcileAsync(mode: SshSyncMode.Upload);
+        var downloaded = await store.ReconcileAsync(mode: SshSyncMode.Download);
+        Assert.AreEqual(1, downloaded.Count);
+        Assert.AreEqual(Id1, downloaded[0].Id);
+    }
+
+    private sealed class NonTruncatingCoordinatorDav(Func<byte[]?> read, Action<byte[]> write) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                var cur = read();
+                if (cur == null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var res = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(cur.ToArray()) };
+                res.Headers.TryAddWithoutValidation("ETag", "\"v1\"");
+                return res;
+            }
+            write(await request.Content!.ReadAsByteArrayAsync(ct));
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+    }
+
     private sealed class FakeDav(Func<HttpRequestMessage, int, HttpResponseMessage> respond) : HttpMessageHandler
     {
+        private byte[]? _pendingReadback;
         internal readonly List<Req> Requests = new();
         internal IReadOnlyList<SshProfileWire>? LastUploaded;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.Method == HttpMethod.Get && _pendingReadback is { } readback)
+            {
+                _pendingReadback = null;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(readback) };
+            }
             Requests.Add(new Req(request.Method, Header(request, "If-Match"), Header(request, "If-None-Match")));
+            byte[]? uploadedBytes = null;
             if (request.Content is not null)
-                LastUploaded = SshProfileCodec.Decode(await request.Content.ReadAsStringAsync(ct));
-            return respond(request, Requests.Count);
+            {
+                uploadedBytes = await request.Content.ReadAsByteArrayAsync(ct);
+                LastUploaded = SshProfileCodec.Decode(Encoding.UTF8.GetString(uploadedBytes));
+            }
+            var response = respond(request, Requests.Count);
+            if (request.Method == HttpMethod.Put && response.IsSuccessStatusCode && uploadedBytes is not null)
+                _pendingReadback = uploadedBytes;
+            return response;
         }
         private static string Header(HttpRequestMessage req, string key) =>
             req.Headers.NonValidated.TryGetValues(key, out var value) ? value.ToString() : "";

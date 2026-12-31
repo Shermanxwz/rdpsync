@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.vnc
 
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
@@ -59,6 +62,8 @@ class VncSyncTest {
             assertEquals(2, initial.profiles.size)
             get(row.copy(name = "Peer"))
             web.enqueue(MockResponse().setResponseCode(204))
+            web.enqueue(MockResponse().setHeader("ETag", "\"two\"")
+                .setBody(VncProfileCodec.encode(listOf(row.copy(name = "Peer"), another))))
             val merged = merge(initial)
             assertEquals("Peer", merged.profiles.single { it.id == row.id }.name)
             web.request()
@@ -66,6 +71,7 @@ class VncSyncTest {
             val put = web.request()
             assertEquals("\"one\"", put.getHeader("If-Match"))
             assertFalse(secret in put.body.readUtf8())
+            assertEquals("GET", web.request().method)
             get(row.copy(name = "Other"), another)
             assertThrows(VncDavConflict::class.java) { merge(merged.upsert(row.copy(name = "Local"), null)) }
             get(row.copy(port = 5901))
@@ -105,8 +111,12 @@ class VncSyncTest {
             offer(row, secret)
             val initial = sync(VncState())
             check(initial.passwords[row.id] == secret)
+            val prevBytes = VncDeviceDocument(listOf(row), mapOf(row.id to rotated)).encode().toByteArray(Charsets.UTF_8).size
+            val nextRaw = VncDeviceDocument(listOf(updated), mapOf(row.id to rotated)).encode()
+            val paddedNext = nextRaw + " ".repeat(maxOf(0, prevBytes - nextRaw.toByteArray(Charsets.UTF_8).size))
             offer(row, rotated)
             web.enqueue(MockResponse().setResponseCode(204))
+            web.enqueue(MockResponse().setHeader("ETag", "\"next\"").setBody(paddedNext))
             val merged = sync(initial.upsert(updated, null))
             check(merged.passwords[row.id] == rotated)
             assertEquals(updated, merged.profiles.single())
@@ -116,16 +126,67 @@ class VncSyncTest {
             assertEquals("\"current\"", put.getHeader("If-Match"))
             val uploaded = VncDeviceDocument.decode(put.body.readUtf8())
             check(uploaded.passwords[row.id] == rotated && uploaded.profiles.single() == updated)
+            assertEquals("GET", web.request().method)
             val local = merged.upsert(updated, UUID.randomUUID().toString())
             offer(updated, UUID.randomUUID().toString())
             assertThrows(VncDavConflict::class.java) { sync(local) }
             offer(null, null)
             assertThrows(VncDavConflict::class.java) { sync(local) }
             assertEquals(2, commits)
-            assertEquals(5, web.requestCount)
+            assertEquals(6, web.requestCount)
             offer(updated, null)
             assertTrue(sync(merged).passwords.isEmpty())
             assertEquals(3, commits)
+        }
+    }
+
+    @Test fun nonTruncatingServerPadsShorterVncUploadsAndRecoversDamagedRemoteOnUpload() {
+        val files = java.util.Collections.synchronizedMap(mutableMapOf<String, ByteArray>())
+        val retiredSecret = "retired-vnc-" + UUID.randomUUID()
+        val extra = row.copy(id = UUID.randomUUID().toString(), name = "Extra Long VNC Display Name", sortOrder = 1)
+        MockWebServer().use { web ->
+            web.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when (request.method) {
+                        "GET" -> {
+                            val cur = files[path] ?: return MockResponse().setResponseCode(404)
+                            MockResponse().setResponseCode(200).setHeader("ETag", "\"v1\"").setBody(Buffer().write(cur))
+                        }
+                        "PUT" -> {
+                            val incoming = request.body.readByteArray()
+                            val prev = files[path]
+                            files[path] = if (prev != null && prev.size > incoming.size) {
+                                prev.copyOf().also { System.arraycopy(incoming, 0, it, 0, incoming.size) }
+                            } else incoming
+                            MockResponse().setResponseCode(204)
+                        }
+                        else -> MockResponse().setResponseCode(405)
+                    }
+                }
+            }
+            web.start()
+            val dav = VncProfileDav(web.url("/").toString(), "fixture", secret)
+            val twoState = VncState().upsert(row, secret).upsert(extra, retiredSecret)
+            VncSyncCoordinator.reconcile(twoState, dav, VncSyncMode.UPLOAD, true) { { } }
+            val devPath = "/" + VncDeviceDocument.FILE_NAME
+            val initialSize = checkNotNull(files[devPath]).size
+
+            val oneState = VncState().upsert(row, secret)
+            VncSyncCoordinator.reconcile(oneState, dav, VncSyncMode.UPLOAD, true) { { } }
+            val padded = checkNotNull(files[devPath])
+            assertEquals(initialSize, padded.size)
+            assertEquals(' '.code.toByte(), padded.last())
+            assertFalse(String(padded, Charsets.UTF_8).contains(retiredSecret))
+
+            files[devPath] = padded + "}damaged-tail".toByteArray(Charsets.UTF_8)
+            assertThrows(VncDavFailure::class.java) {
+                VncSyncCoordinator.reconcile(oneState, dav, VncSyncMode.MERGE, true) { { } }
+            }
+            VncSyncCoordinator.reconcile(oneState, dav, VncSyncMode.UPLOAD, true) { { } }
+            val downloaded = VncSyncCoordinator.reconcile(VncState(), dav, VncSyncMode.DOWNLOAD, true) { { } }
+            assertEquals(listOf(row), downloaded.profiles)
+            assertEquals(secret, downloaded.passwords[row.id])
         }
     }
 }

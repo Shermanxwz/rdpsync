@@ -49,7 +49,7 @@ class SshProfileSync(private val dav: SshProfileDav) {
         if (remote.missing && ancestor.isNotEmpty()) throw SshDavConflict()
         val merged = SshProfileMerge.merge(ancestor, local, remote.profiles)
         val sortedRemote = remote.profiles.sortedWith(compareBy({ it.sortOrder }, { it.id }))
-        if (merged != sortedRemote) dav.save(merged, remote)
+        if (remote.needsRepair || merged != sortedRemote) dav.save(merged, remote)
         return merged
     }
 }

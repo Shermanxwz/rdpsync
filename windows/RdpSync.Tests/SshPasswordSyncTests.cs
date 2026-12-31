@@ -208,9 +208,10 @@ public sealed class SshPasswordSyncTests
 
         var fresh = await dav.DownloadDevicesAsync();
         await dav.UploadDevicesAsync(fresh, local);
-        Assert.AreEqual(4, server.Reads);
+        Assert.AreEqual(5, server.Reads);
         Assert.AreEqual(1, server.Writes);
-        Assert.IsTrue(server.Data == local.Encode());
+        Assert.AreEqual(fresh.OriginalSize, System.Text.Encoding.UTF8.GetByteCount(server.Data!));
+        Assert.AreEqual(local.Encode(), server.Data!.TrimEnd(' '));
     }
 
     [TestMethod]
@@ -261,6 +262,44 @@ public sealed class SshPasswordSyncTests
         }
         finally { dir.Delete(true); }
     }
+
+    [TestMethod]
+    public async Task NonTruncatingServerPadsShorterCredentialOverwritesAndRecoversDamagedRemoteOnUpload()
+    {
+        using var server = new SshPasswordDavFixture { NonTruncating = true };
+        using var client = new HttpClient(server);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = SshPasswordDavFixture.Open(dir, client);
+            var a = Row();
+            var b = Row() with { SortOrder = 1 };
+            var keepSecret = "keep-" + Guid.NewGuid();
+            var retiredSecret = "retired-secret-" + Guid.NewGuid();
+            store.ReplaceLocalMetadata(new[] { a }, passwordId: a.Id, newPassword: keepSecret);
+            store.ReplaceLocalMetadata(new[] { a, b }, passwordId: b.Id, newPassword: retiredSecret);
+            var twoRows = store.ReadLocalMetadata();
+            await store.SyncPasswordsAsync(SshSyncMode.Upload, twoRows);
+            var initialBytes = System.Text.Encoding.UTF8.GetByteCount(server.Data!);
+
+            store.ReplaceLocalMetadata(new[] { a }, twoRows);
+            var oneRow = store.ReadLocalMetadata();
+            await store.SyncPasswordsAsync(SshSyncMode.Upload, oneRow);
+            Assert.AreEqual(initialBytes, System.Text.Encoding.UTF8.GetByteCount(server.Data!));
+            Assert.AreEqual(' ', server.Data![^1]);
+            Assert.IsFalse(server.Data.Contains(retiredSecret, StringComparison.Ordinal));
+            Assert.AreEqual(1, SshDeviceDocument.Decode(server.Data).Profiles.Count);
+
+            server.Data += "}corrupted-tail";
+            await Assert.ThrowsExceptionAsync<WebDavSyncException>(() =>
+                store.SyncPasswordsAsync(SshSyncMode.Merge, oneRow));
+            await store.SyncPasswordsAsync(SshSyncMode.Upload, oneRow);
+            var recovered = SshDeviceDocument.Decode(server.Data!);
+            Assert.AreEqual(1, recovered.Profiles.Count);
+            Assert.AreEqual(keepSecret, recovered.Passwords[a.Id]);
+        }
+        finally { dir.Delete(true); }
+    }
 }
 
 internal sealed class SshPasswordDavFixture : HttpMessageHandler
@@ -272,6 +311,7 @@ internal sealed class SshPasswordDavFixture : HttpMessageHandler
     internal int Writes;
     internal int Attempts;
     internal bool WeakTag;
+    internal bool NonTruncating;
     internal static SshProfileSyncCoordinator Open(DirectoryInfo dir, HttpClient http) =>
         new(new SshProfileDav(Url, "test", "fixture", http), dir.FullName);
 
@@ -291,7 +331,18 @@ internal sealed class SshPasswordDavFixture : HttpMessageHandler
         Attempts++;
         if (Data == null ? request.Headers.IfNoneMatch.ToString() != "*" : request.Headers.IfMatch.ToString() != (WeakTag ? "*" : tag))
             return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
-        Data = await request.Content!.ReadAsStringAsync(ct);
+        var incoming = await request.Content!.ReadAsByteArrayAsync(ct);
+        if (NonTruncating && Data != null)
+        {
+            var existing = System.Text.Encoding.UTF8.GetBytes(Data);
+            if (existing.Length > incoming.Length)
+            {
+                Buffer.BlockCopy(incoming, 0, existing, 0, incoming.Length);
+                Data = System.Text.Encoding.UTF8.GetString(existing);
+            }
+            else Data = System.Text.Encoding.UTF8.GetString(incoming);
+        }
+        else Data = System.Text.Encoding.UTF8.GetString(incoming);
         Version++;
         Writes++;
         return new HttpResponseMessage(HttpStatusCode.NoContent);
