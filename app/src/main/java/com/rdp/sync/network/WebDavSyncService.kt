@@ -1,5 +1,8 @@
 package com.rdp.sync.network
 
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -300,6 +303,13 @@ object WebDavSyncService {
 
     private fun parseDevicesArray(jsonStr: String): JSONArray = try {
         val trimmed = jsonStr.trim()
+        JsonReader(trimmed.reader()).use { reader ->
+            reader.strictness = Strictness.STRICT
+            val token = reader.peek()
+            require(token == JsonToken.BEGIN_OBJECT || token == JsonToken.BEGIN_ARRAY)
+            reader.skipValue()
+            require(reader.peek() == JsonToken.END_DOCUMENT)
+        }
         if (trimmed.startsWith("{")) JSONObject(trimmed).getJSONArray("devices") else JSONArray(trimmed)
     } catch (_: Exception) {
         // org.json messages may quote the entire password-bearing source document.

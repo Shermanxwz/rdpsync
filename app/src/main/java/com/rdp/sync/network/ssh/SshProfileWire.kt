@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 package com.rdp.sync.network.ssh
 
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -35,6 +38,11 @@ object SshProfileCodec {
     fun decode(payload: String): List<SshProfileWire> {
         try {
             require(payload.toByteArray(Charsets.UTF_8).size <= 1_048_576)
+            JsonReader(payload.reader()).use { reader ->
+                reader.strictness = Strictness.STRICT
+                checkKeys(reader, 0)
+                require(reader.peek() == JsonToken.END_DOCUMENT)
+            }
             val root = JSONObject(payload)
             require(root.keys().asSequence().toSet() == setOf("schema", "format", "profiles"))
             require(root.get("schema") == 1 && root.get("format") == PROTOCOL)
@@ -69,4 +77,25 @@ object SshProfileCodec {
     }
 
     private fun text(s: String, max: Int) = s.length <= max && s.none { it.isISOControl() }
+
+    private fun checkKeys(reader: JsonReader, depth: Int) {
+        require(depth <= 8)
+        when (reader.peek()) {
+            JsonToken.BEGIN_OBJECT -> {
+                reader.beginObject()
+                val seen = hashSetOf<String>()
+                while (reader.hasNext()) {
+                    require(seen.add(reader.nextName()) && seen.size <= 500)
+                    checkKeys(reader, depth + 1)
+                }
+                reader.endObject()
+            }
+            JsonToken.BEGIN_ARRAY -> {
+                reader.beginArray()
+                while (reader.hasNext()) checkKeys(reader, depth + 1)
+                reader.endArray()
+            }
+            else -> reader.skipValue()
+        }
+    }
 }
