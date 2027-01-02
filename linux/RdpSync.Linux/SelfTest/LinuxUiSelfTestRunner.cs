@@ -35,7 +35,7 @@ public static class LinuxUiSelfTestRunner
 
     public sealed class AcceptanceReport
     {
-        public string Milestone { get; init; } = "M2";
+        public string Milestone { get; init; } = "M3";
         public string TimestampUtc { get; init; } = DateTime.UtcNow.ToString("O");
         public bool AllPassed { get; init; }
         public string ActiveSecretBackend { get; init; } = string.Empty;
@@ -47,6 +47,7 @@ public static class LinuxUiSelfTestRunner
         public bool NonTruncatingPutSpacePaddingVerified { get; init; }
         public bool AutostartToggleVerified { get; init; }
         public M2LiveVerificationMetrics? M2LiveMetrics { get; init; }
+        public M3LiveVerificationMetrics? M3LiveMetrics { get; init; }
         public List<StepArtifact> Steps { get; init; } = new();
         public List<string> Errors { get; init; } = new();
     }
@@ -59,6 +60,7 @@ public static class LinuxUiSelfTestRunner
         bool nonTruncatingVerified = false;
         bool autostartVerified = false;
         M2LiveVerificationMetrics? m2Metrics = null;
+        M3LiveVerificationMetrics? m3Metrics = null;
 
         try
         {
@@ -202,6 +204,7 @@ public static class LinuxUiSelfTestRunner
 
             // Milestone 2 Live Real-Process E2E Loop (Xvnc + sshd + SFTP + Fullscreen Orb + Key Change Block)
             m2Metrics = await LinuxM2LiveE2ERunner.ExecuteLiveSuiteAsync(window, vm, reportDir, steps, errors);
+            m3Metrics = await LinuxM3LiveE2ERunner.ExecuteLiveSuiteAsync(window, vm, reportDir, steps, errors);
         }
         catch (Exception ex)
         {
@@ -217,12 +220,22 @@ public static class LinuxUiSelfTestRunner
             && m2Metrics.FullscreenFloatingOrbVerified
             && m2Metrics.SshHostKeyChangeBlockedVerified;
 
+        var m3Ok = m3Metrics != null
+            && m3Metrics.LiveH264PortraitDecoded
+            && m3Metrics.LiveH264LandscapeRotationVerified
+            && m3Metrics.PhoneTotalControlReceipts > 0
+            && m3Metrics.LosslessPngScreenshotVerified
+            && m3Metrics.RemoteFileListAndPullSha256Verified
+            && m3Metrics.AppLauncherLoadedAndDispatched
+            && m3Metrics.ScrcpyFullscreenOrbVerified;
+
         var allStepsOk = errors.Count == 0
-            && steps.Count >= 21
+            && steps.Count >= 28
             && steps.All(s => s.Passed && s.FileSizeBytes > 5120)
             && nonTruncatingVerified
             && autostartVerified
-            && m2Ok;
+            && m2Ok
+            && m3Ok;
 
         var report = new AcceptanceReport
         {
@@ -236,6 +249,7 @@ public static class LinuxUiSelfTestRunner
             NonTruncatingPutSpacePaddingVerified = nonTruncatingVerified,
             AutostartToggleVerified = autostartVerified,
             M2LiveMetrics = m2Metrics,
+            M3LiveMetrics = m3Metrics,
             Steps = steps,
             Errors = errors,
         };

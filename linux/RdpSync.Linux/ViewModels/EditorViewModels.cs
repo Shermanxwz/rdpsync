@@ -1186,7 +1186,16 @@ public sealed class WirelessPairDialogViewModel : ObservableObject
             };
             profile.Validate();
             _workspace.ScrcpyStore.Upsert(profile);
-            _onPaired($"已创建无线调试设备卡片“{profile.Name}”({cleanHost}:{adbPort})；ADB TLS 无线配对握手将在 M4 阶段接入。");
+            string pairSummary = string.Empty;
+            if (!string.IsNullOrWhiteSpace(PairingCode) &&
+                int.TryParse(PairingPortText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var pairPort) &&
+                pairPort is >= 1 and <= 65535)
+            {
+                var bridge = new AdbHostBridgeClient();
+                var outText = bridge.PairWirelessAsync(cleanHost, pairPort, PairingCode.Trim()).GetAwaiter().GetResult();
+                pairSummary = $"（已完成 ADB 配对：{outText}）";
+            }
+            _onPaired($"已保存无线调试设备卡片“{profile.Name}”({cleanHost}:{adbPort}){pairSummary}");
         }
         catch (Exception ex)
         {

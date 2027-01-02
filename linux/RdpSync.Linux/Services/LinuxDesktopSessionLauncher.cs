@@ -7,7 +7,10 @@ using RdpSync.Linux.Core.Session;
 using RdpSync.Linux.Core.Ssh;
 using RdpSync.Linux.Core.Sync;
 using RdpSync.Linux.Core.Vnc;
+using System.Threading;
+using System.Threading.Tasks;
 using RdpSync.Linux.Views.Hosts;
+using RdpSync.Linux.Views.Scrcpy;
 
 namespace RdpSync.Linux.Services;
 
@@ -116,22 +119,61 @@ public sealed class LinuxDesktopSessionLauncher(RdpSyncWorkspace workspace) : IS
         return new SessionLaunchOutcome(false, profile.Name, "未找到该 VNC 卡片关联的 SSH 跳板主机。", false);
     }
 
+    public ScrcpyTabHost OpenScrcpyTab(
+        ScrcpyProfile profile,
+        Func<CancellationToken, Task<IAdbTransport>>? customTransportFactory = null)
+    {
+        var win = EnsureSessionWindow();
+        var host = new ScrcpyTabHost(workspace, profile, customTransportFactory);
+        win.AddAndStartSession(host);
+        return host;
+    }
+
     public SessionLaunchOutcome LaunchScrcpy(ScrcpyProfile profile)
     {
-        workspace.Logger.Info("Session", $"M3 pending Scrcpy launch: {profile.Name}");
+        Dispatcher.UIThread.Post(() => OpenScrcpyTab(profile));
         return new SessionLaunchOutcome(
             Handled: true,
             Title: profile.Name,
-            NoticeMessage: $"已就绪：{profile.Name} ({profile.EndpointSummary()}) — 原生 Scrcpy 投屏会话将在 M3 阶段接入。",
-            IsPlaceholder: true);
+            NoticeMessage: $"已在多标签会话工作台中打开原生远程手机投屏：{profile.Name} ({profile.EndpointSummary()})",
+            IsPlaceholder: false);
     }
 
     public SessionLaunchOutcome LaunchScrcpyFiles(ScrcpyProfile profile)
     {
+        Dispatcher.UIThread.Post(async () =>
+        {
+            var win = EnsureSessionWindow();
+            var controller = new ScrcpySessionController(workspace.Paths, workspace.Protector);
+            try
+            {
+                if (profile.ConnectionMode == ScrcpyConnectionMode.Usb)
+                {
+                    await controller.ConnectUsbAsync(profile, enableVideoDecoder: false, enableAudioPlayer: false);
+                }
+                else
+                {
+                    await controller.ConnectAsync(
+                        profile,
+                        ct => TcpAdbTransport.ConnectAsync(profile.AdbHost, profile.AdbPort, ct: ct)
+                            .ContinueWith<IAdbTransport>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default),
+                        enableVideoDecoder: false,
+                        enableAudioPlayer: false);
+                }
+
+                var explorer = new ScrcpyFileExplorerWindow(controller, profile.Name);
+                explorer.Closed += (_, _) => controller.Dispose();
+                explorer.Show(win);
+            }
+            catch
+            {
+                controller.Dispose();
+            }
+        });
         return new SessionLaunchOutcome(
             Handled: true,
             Title: profile.Name,
-            NoticeMessage: $"已就绪：{profile.Name} — 远程手机 ADB 文件管理器将在 M3 阶段接入。",
-            IsPlaceholder: true);
+            NoticeMessage: $"正在连接远程手机 ADB 文件管理器：{profile.Name}",
+            IsPlaceholder: false);
     }
 }

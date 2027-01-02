@@ -9,12 +9,14 @@ public sealed class CliOptions
     public string? DataDirOverride { get; init; }
     public string? UiSelfTestReportDir { get; init; }
     public string? M2E2EReportDir { get; init; }
+    public string? M3E2EReportDir { get; init; }
 
     public static CliOptions Parse(string[]? args)
     {
         string? dataDir = null;
         string? selfTestDir = null;
         string? m2E2EDir = null;
+        string? m3E2EDir = null;
         if (args != null)
         {
             for (int i = 0; i < args.Length; i++)
@@ -44,6 +46,14 @@ public sealed class CliOptions
                 {
                     m2E2EDir = arg.Substring("--m2-e2e=".Length);
                 }
+                else if (string.Equals(arg, "--m3-e2e", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    m3E2EDir = args[++i];
+                }
+                else if (arg.StartsWith("--m3-e2e=", StringComparison.Ordinal))
+                {
+                    m3E2EDir = arg.Substring("--m3-e2e=".Length);
+                }
             }
         }
         return new CliOptions
@@ -51,6 +61,7 @@ public sealed class CliOptions
             DataDirOverride = string.IsNullOrWhiteSpace(dataDir) ? null : Path.GetFullPath(dataDir),
             UiSelfTestReportDir = string.IsNullOrWhiteSpace(selfTestDir) ? null : Path.GetFullPath(selfTestDir),
             M2E2EReportDir = string.IsNullOrWhiteSpace(m2E2EDir) ? null : Path.GetFullPath(m2E2EDir),
+            M3E2EReportDir = string.IsNullOrWhiteSpace(m3E2EDir) ? null : Path.GetFullPath(m3E2EDir),
         };
     }
 }

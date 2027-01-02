@@ -641,10 +641,51 @@ public sealed class MainWindowViewModel : ObservableObject
             onCancel: () => WirelessPairDialog = null);
     }
 
-    private void ScanUsbDevices()
+    private async void ScanUsbDevices()
     {
-        Workspace.Logger.Info("Scrcpy", "USB scan triggered (M1 placeholder).");
-        ShowBanner("USB 调试设备扫描已触发：当前沙箱未检测到已挂载的物理 Android USB 接口（ADB USB 枚举将在 M4 阶段接入）。", isError: false);
+        try
+        {
+            var bridge = new AdbHostBridgeClient();
+            if (!bridge.IsAdbInstalled)
+            {
+                ShowBanner("未检测到系统 adb 工具，请先安装 android-tools-adb / adb。", isError: true);
+                return;
+            }
+            var devices = await bridge.ListDevicesAsync();
+            if (devices.Count == 0)
+            {
+                ShowBanner("ADB USB 扫描完成：当前未检测到已连接的物理 USB Android 设备。", isError: false);
+                return;
+            }
+
+            var existing = Workspace.ScrcpyStore.LoadAll();
+            int imported = 0;
+            int nextOrder = existing.Select(x => x.SortOrder).DefaultIfEmpty(-1).Max() + 1;
+            foreach (var dev in devices)
+            {
+                if (existing.Any(x => x.ConnectionMode == ScrcpyConnectionMode.Usb
+                    && string.Equals(x.UsbSerial, dev.Serial, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+                var label = !string.IsNullOrWhiteSpace(dev.Model) ? dev.Model.Replace('_', ' ') : $"USB Android ({dev.Serial})";
+                Workspace.ScrcpyStore.Upsert(new ScrcpyProfile
+                {
+                    Name = label,
+                    ConnectionMode = ScrcpyConnectionMode.Usb,
+                    UsbSerial = dev.Serial,
+                    Group = "USB 真机",
+                    SortOrder = nextOrder++,
+                });
+                imported++;
+            }
+            RefreshAll();
+            ShowBanner($"ADB USB 扫描完成：发现 {devices.Count} 台设备，新增导入 {imported} 张设备卡片。", isError: false);
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"USB 设备扫描失败：{ex.Message}", isError: true);
+        }
     }
 
     public void PromptDeleteCard(DeviceCardViewModel card)

@@ -29,4 +29,12 @@
     <ProjectReference Include="..\RdpSync.Linux.Core\RdpSync.Linux.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="Exists('obj/scrcpy/scrcpy-server.jar')">
+    <Content Include="obj/scrcpy/*.jar">
+      <Link>scrcpy/%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

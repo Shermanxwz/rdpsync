@@ -45,7 +45,7 @@ public partial class App : Application
             _mainWindow = new MainWindow
             {
                 DataContext = vm,
-                IsUiSelfTestMode = !string.IsNullOrWhiteSpace(StartupOptions.UiSelfTestReportDir) || !string.IsNullOrWhiteSpace(StartupOptions.M2E2EReportDir),
+                IsUiSelfTestMode = !string.IsNullOrWhiteSpace(StartupOptions.UiSelfTestReportDir) || !string.IsNullOrWhiteSpace(StartupOptions.M2E2EReportDir) || !string.IsNullOrWhiteSpace(StartupOptions.M3E2EReportDir),
             };
             desktop.MainWindow = _mainWindow;
 
@@ -58,7 +58,7 @@ public partial class App : Application
                 {
                     var code = await LinuxUiSelfTestRunner.RunAsync(_mainWindow, vm, reportDir);
                     _mainWindow.AllowImmediateExit = true;
-                    Dispatcher.UIThread.Post(() => desktop.Shutdown(code));
+                    Dispatcher.UIThread.Post(() => { desktop.Shutdown(code); Environment.Exit(code); });
                 };
             }
             else if (!string.IsNullOrWhiteSpace(StartupOptions.M2E2EReportDir))
@@ -68,7 +68,17 @@ public partial class App : Application
                 {
                     var code = await LinuxM2LiveE2ERunner.RunStandaloneAsync(_mainWindow, vm, m2Dir);
                     _mainWindow.AllowImmediateExit = true;
-                    Dispatcher.UIThread.Post(() => desktop.Shutdown(code));
+                    Dispatcher.UIThread.Post(() => { desktop.Shutdown(code); Environment.Exit(code); });
+                };
+            }
+            else if (!string.IsNullOrWhiteSpace(StartupOptions.M3E2EReportDir))
+            {
+                var m3Dir = StartupOptions.M3E2EReportDir!;
+                _mainWindow.Opened += async (_, _) =>
+                {
+                    var code = await LinuxM3LiveE2ERunner.RunStandaloneAsync(_mainWindow, vm, m3Dir);
+                    _mainWindow.AllowImmediateExit = true;
+                    Dispatcher.UIThread.Post(() => { desktop.Shutdown(code); Environment.Exit(code); });
                 };
             }
         }
