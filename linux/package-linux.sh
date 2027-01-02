@@ -155,10 +155,10 @@ Section: net
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
-Depends: libc6 (>= 2.35), libstdc++6, libssl3 | libssl3t64, libfreerdp3-3 | libfreerdp-client3-3, libwinpr3-3, libx11-6, libfontconfig1, libsecret-1-0, ffmpeg
+Depends: libc6 (>= 2.35), libstdc++6, libssl3 | libssl3t64, libfreerdp3-3, libfreerdp-client3-3, libwinpr3-3, libx11-6, libfontconfig1, libsecret-1-0, ffmpeg
 Recommends: adb, libpulse0
 Maintainer: RdpSync Project <noreply@rdpsync.invalid>
-Homepage: https://github.com/RdpSync/rdpsync
+Homepage: https://github.com/Shermanxwz/rdpsync
 Description: Unified native Linux desktop client for RDP, SSH, SFTP, VNC, and Scrcpy
  RdpSync provides an embedded multi-tab remote access workbench supporting
  FreeRDP 3, SSH PTY terminal, SFTP dual-pane file explorer, RFB/VNC, Scrcpy 5.1

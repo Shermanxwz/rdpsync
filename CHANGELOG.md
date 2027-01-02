@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.0 - 2027-01-03
+
+- **Native Linux Desktop Client (`linux/`, 1:1 Windows Capability Parity)**:
+  - Added a native `.NET 8` + `Avalonia 11.2.3` multi-tab Linux x64 desktop client with responsive dark/light themes, XDG Base Directory isolation (`--data-dir`), `libsecret-1` keyring encryption (`0600` HKDF-SHA256 + AES-256-GCM fallback), system tray integration, and an edge-snapping fullscreen floating orb.
+  - **Embedded FreeRDP 3 (`RdpTabHost` + `librdpsync_freerdp.so`)**: Built an in-process C bridge linking system `freerdp3` / `freerdp-client3` / `winpr3` (zero external `xfreerdp` process) with TLS/NLA negotiation, `0600` TOFU SHA-256 certificate pinning and changed-certificate blocking, opaque `BGRA32` dirty-rect rendering, `disp` dynamic resize, `cliprdr` 2-way UTF-8 clipboard, `rdpsnd` PulseAudio (`sys:fake` headless fallback), opt-in single-directory `rdpdr` (off by default), `Ctrl+Alt+Del`, and `OPENSSL_cleanse` credential zeroization.
+  - **Embedded SSH / SFTP, VNC, and Scrcpy 5.1**: Added zero-external-process `SSH.NET` + custom Skia `Vt100TerminalBuffer` (`xterm-256color`/TrueColor, CJK double-width, TOFU & host-key-change blocking) and dual-pane `SshSftpTabHost`; pure managed RFB 3.3/3.7/3.8 `VncTabHost` (Apple ARD, Classic DES, pinned VeNCrypt TLS, SSH tunnel, adaptive quality); and embedded Scrcpy 5.1 `ScrcpyTabHost` (`libavcodec`/FFmpeg H.264/HEVC/AV1 decoding, Concentus Opus + `libpulse-simple` audio, wireless pairing, USB discovery, ADB Sync file explorer, and app launcher).
+  - **8-File Non-Truncating WebDAV Sync, 3-Format Packaging & Ubuntu CI**: Full cross-platform wire compatibility with Android and Windows (`v1.7.3` space-padded non-truncating `PUT` + 3-attempt byte-for-byte read-back `GET`), self-contained `.AppImage`, `.deb`, and portable `.tar.gz` packaging (`linux/package-linux.sh`), and automated 31-step 4-protocol live Xvfb E2E verification on Ubuntu 24.04 (`.github/workflows/linux.yml`).
+
+**三端更新（Linux 原生桌面端首发）**
+
+- **新增 Linux 原生桌面客户端（与 Windows 端四大协议 1:1 对齐）**：
+  - 基于 `.NET 8` + `Avalonia 11.2.3` 打造多标签会话工作台，支持深浅双色主题、XDG 标准目录与 `--data-dir` 便携隔离、`libsecret-1` 系统密钥环（含 `0600` HKDF-SHA256 + AES-256-GCM 兜底加密）、托盘驻留及全屏四边吸附悬浮球；
+  - **进程内嵌 FreeRDP 3 远程桌面（`librdpsync_freerdp.so` + `RdpTabHost`）**：支持 TLS/NLA 协商、服务端证书 SHA-256 首次信任固定（TOFU）与变更红色阻断、`disp` 动态分辨率、`cliprdr` 双向剪贴板、`rdpsnd` PulseAudio 音频、默认严格关闭的显式单目录 `rdpdr` 映射、`Ctrl+Alt+Del` 及断开时内存凭据清零；
+  - **原生 SSH / SFTP、VNC 与 Scrcpy 5.1 远程手机**：内置自绘 Skia `xterm-256color` 交互终端与双栏 SFTP 文件管理器、纯托管 RFB/VNC 标签页（支持 Apple ARD / VeNCrypt / SSH 跳板），以及基于 `libavcodec`/FFmpeg + Concentus/PulseAudio 的低延迟 Scrcpy 5.1 手机投屏（含无线配对、USB 扫描、远程文件管理与应用启动器）；
+  - **8 文件防截断 WebDAV 同步与三形态发布包**：全面兼容 Android 与 Windows 的 8 文件防残留回读校验协议，提供免安装 `.AppImage`、Ubuntu/Debian `.deb` 与便携 `.tar.gz` 安装包，并接入 Ubuntu 24.04 云端四协议真机 Xvfb CI。
+
 ## 1.7.3 - 2026-12-31
 
 - **WebDAV Non-Truncating Overwrite & Read-Back Integrity Fix (Android & Windows)**:
