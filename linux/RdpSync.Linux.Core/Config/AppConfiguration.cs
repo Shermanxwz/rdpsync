@@ -17,6 +17,10 @@ public sealed class AppConfiguration
     public bool CopyPortWhenCopyAddress { get; set; } = true;
     public bool ShowSessionIconInSessionWindow { get; set; } = true;
     public bool ReleaseFocusOnMouseLeaveRdp { get; set; } = true;
+    public int SessionWindowWidth { get; set; } = 1180;
+    public int SessionWindowHeight { get; set; } = 760;
+    public string FullscreenOrbEdge { get; set; } = "Right";
+    public double FullscreenOrbRatio { get; set; } = 0.38;
     public WebDavConfig WebDav { get; set; } = new();
 }
 

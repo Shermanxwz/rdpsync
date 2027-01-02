@@ -35,7 +35,7 @@ public static class LinuxUiSelfTestRunner
 
     public sealed class AcceptanceReport
     {
-        public string Milestone { get; init; } = "M1";
+        public string Milestone { get; init; } = "M2";
         public string TimestampUtc { get; init; } = DateTime.UtcNow.ToString("O");
         public bool AllPassed { get; init; }
         public string ActiveSecretBackend { get; init; } = string.Empty;
@@ -46,6 +46,7 @@ public static class LinuxUiSelfTestRunner
         public int ScrcpyCount { get; init; }
         public bool NonTruncatingPutSpacePaddingVerified { get; init; }
         public bool AutostartToggleVerified { get; init; }
+        public M2LiveVerificationMetrics? M2LiveMetrics { get; init; }
         public List<StepArtifact> Steps { get; init; } = new();
         public List<string> Errors { get; init; } = new();
     }
@@ -57,6 +58,7 @@ public static class LinuxUiSelfTestRunner
         var errors = new List<string>();
         bool nonTruncatingVerified = false;
         bool autostartVerified = false;
+        M2LiveVerificationMetrics? m2Metrics = null;
 
         try
         {
@@ -197,17 +199,30 @@ public static class LinuxUiSelfTestRunner
             await SettleUiAsync(window, 260);
             steps.Add(await CaptureStepAsync(window, reportDir, "12-narrow-responsive-480x640.png",
                 "窄窗自适应单列紧凑布局（480x640 零裁切验证）"));
+
+            // Milestone 2 Live Real-Process E2E Loop (Xvnc + sshd + SFTP + Fullscreen Orb + Key Change Block)
+            m2Metrics = await LinuxM2LiveE2ERunner.ExecuteLiveSuiteAsync(window, vm, reportDir, steps, errors);
         }
         catch (Exception ex)
         {
             errors.Add(ex.ToString());
         }
 
+        var m2Ok = m2Metrics != null
+            && m2Metrics.VncLiveFrameRendered
+            && m2Metrics.VncKeyInputChangedFramebufferPixel
+            && m2Metrics.SshTofuPromptVerified
+            && m2Metrics.SshLivePtyCommandVerified
+            && m2Metrics.SftpCrudAndSha256Verified
+            && m2Metrics.FullscreenFloatingOrbVerified
+            && m2Metrics.SshHostKeyChangeBlockedVerified;
+
         var allStepsOk = errors.Count == 0
-            && steps.Count >= 10
+            && steps.Count >= 21
             && steps.All(s => s.Passed && s.FileSizeBytes > 5120)
             && nonTruncatingVerified
-            && autostartVerified;
+            && autostartVerified
+            && m2Ok;
 
         var report = new AcceptanceReport
         {
@@ -220,6 +235,7 @@ public static class LinuxUiSelfTestRunner
             ScrcpyCount = vm.Workspace.ScrcpyStore.LoadAll().Count,
             NonTruncatingPutSpacePaddingVerified = nonTruncatingVerified,
             AutostartToggleVerified = autostartVerified,
+            M2LiveMetrics = m2Metrics,
             Steps = steps,
             Errors = errors,
         };

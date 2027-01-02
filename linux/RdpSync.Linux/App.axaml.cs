@@ -30,6 +30,8 @@ public partial class App : Application
     {
         var paths = RdpSyncPaths.Create(StartupOptions.DataDirOverride);
         var workspace = new RdpSyncWorkspace(paths);
+        var desktopLauncher = new LinuxDesktopSessionLauncher(workspace);
+        workspace.SessionLauncher = desktopLauncher;
 
         ThemeService.ApplyTheme(this, workspace.ConfigService.Current.ThemeName);
 
@@ -43,7 +45,7 @@ public partial class App : Application
             _mainWindow = new MainWindow
             {
                 DataContext = vm,
-                IsUiSelfTestMode = !string.IsNullOrWhiteSpace(StartupOptions.UiSelfTestReportDir),
+                IsUiSelfTestMode = !string.IsNullOrWhiteSpace(StartupOptions.UiSelfTestReportDir) || !string.IsNullOrWhiteSpace(StartupOptions.M2E2EReportDir),
             };
             desktop.MainWindow = _mainWindow;
 
@@ -55,6 +57,16 @@ public partial class App : Application
                 _mainWindow.Opened += async (_, _) =>
                 {
                     var code = await LinuxUiSelfTestRunner.RunAsync(_mainWindow, vm, reportDir);
+                    _mainWindow.AllowImmediateExit = true;
+                    Dispatcher.UIThread.Post(() => desktop.Shutdown(code));
+                };
+            }
+            else if (!string.IsNullOrWhiteSpace(StartupOptions.M2E2EReportDir))
+            {
+                var m2Dir = StartupOptions.M2E2EReportDir!;
+                _mainWindow.Opened += async (_, _) =>
+                {
+                    var code = await LinuxM2LiveE2ERunner.RunStandaloneAsync(_mainWindow, vm, m2Dir);
                     _mainWindow.AllowImmediateExit = true;
                     Dispatcher.UIThread.Post(() => desktop.Shutdown(code));
                 };
