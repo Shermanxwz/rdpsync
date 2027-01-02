@@ -1,0 +1,154 @@
+name: Linux Desktop CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'linux/**'
+      - '.github/workflows/linux.yml'
+      - 'scripts/restore-scrcpy-server.py'
+      - 'scripts/check-public-source.py'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'linux/**'
+      - '.github/workflows/linux.yml'
+      - 'scripts/restore-scrcpy-server.py'
+      - 'scripts/check-public-source.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-e2e-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Run public source privacy gate
+        env:
+          PRIVACY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 scripts/test-public-source.py
+          if [ -z "${PRIVACY_BASE}" ] || [ "${PRIVACY_BASE}" = "0000000000000000000000000000000000000000" ]; then
+            PRIVACY_BASE="$(git rev-parse HEAD~1)"
+          fi
+          PRIVACY_BASE="${PRIVACY_BASE}" python3 scripts/check-public-source.py
+
+      - name: Install Ubuntu native FreeRDP3, xrdp, Xvnc, sshd, FFmpeg, ADB & Xvfb dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            freerdp3-dev \
+            libssl-dev \
+            libsecret-1-dev \
+            libpulse-dev \
+            xrdp \
+            tigervnc-standalone-server \
+            openssh-server \
+            ffmpeg \
+            adb \
+            xvfb \
+            xauth \
+            fonts-noto-cjk \
+            fonts-dejavu-core \
+            python3-tk \
+            cmake \
+            ninja-build \
+            pkg-config \
+            squashfs-tools \
+            desktop-file-utils \
+            file
+          sudo systemctl stop xrdp xrdp-sesman 2>/dev/null || true
+          sudo mkdir -p /run/sshd
+          sudo chmod 0755 /run/sshd
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore verified stock scrcpy-server.jar (v5.1)
+        run: |
+          python3 - << 'PY'
+          import pathlib, runpy
+          mod = runpy.run_path("scripts/restore-scrcpy-server.py")
+          mod["restore"](pathlib.Path("linux/RdpSync.Linux/obj/scrcpy/scrcpy-server.jar"))
+          PY
+
+      - name: Build native FreeRDP 3.x C bridge (librdpsync_freerdp.so)
+        run: |
+          cmake -S linux/RdpSync.Linux.Native -B linux/RdpSync.Linux.Native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build linux/RdpSync.Linux.Native/build
+          nm -D --defined-only linux/RdpSync.Linux.Native/build/librdpsync_freerdp.so | grep rdpsync_rdp_
+
+      - name: Build RdpSync Linux solution (Release, -warnaserror)
+        run: dotnet build linux/RdpSync.Linux.sln -c Release --nologo -warnaserror
+
+      - name: Run unit test suite
+        run: dotnet test linux/RdpSync.Linux.sln -c Release --no-build --nologo
+
+      - name: Run full 4-protocol live Xvfb E2E acceptance (WebDAV + Xvnc + sshd/SFTP + Scrcpy H.264 + xrdp/FreeRDP3)
+        run: |
+          REPORT_DIR="${RUNNER_TEMP}/rdpsync-linux-ui-report"
+          DATA_DIR="${RUNNER_TEMP}/rdpsync-linux-ui-data"
+          rm -rf "${REPORT_DIR}" "${DATA_DIR}"
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            ./linux/RdpSync.Linux/bin/Release/net8.0/rdpsync-linux \
+            --data-dir "${DATA_DIR}" \
+            --ui-self-test "${REPORT_DIR}"
+          python3 - "${REPORT_DIR}" << 'PY'
+          import json, os, pathlib, sys
+          rep_dir = pathlib.Path(sys.argv[1])
+          rep = json.loads((rep_dir / "ui-acceptance-report.json").read_text(encoding="utf-8"))
+          assert rep["AllPassed"] is True, f"E2E report failed: {rep.get('Errors')}"
+          assert len(rep["Steps"]) >= 31, f"Expected >= 31 steps, got {len(rep['Steps'])}"
+          for step in rep["Steps"]:
+              png = rep_dir / step["ScreenshotFile"]
+              assert png.is_file() and png.stat().st_size > 5120, f"Invalid screenshot {png}"
+          print(f"Verified {len(rep['Steps'])} live E2E screenshots (>5KB) across all 4 protocols.")
+          PY
+
+      - name: Upload 4-protocol live Xvfb acceptance screenshots and JSON report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rdpsync-linux-e2e-report-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/rdpsync-linux-ui-report/
+
+      - name: Package portable .tar.gz, .AppImage, and .deb release deliverables
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          DIST_DIR="${RUNNER_TEMP}/rdpsync-linux-dist"
+          rm -rf "${DIST_DIR}"
+          bash linux/package-linux.sh "${DIST_DIR}"
+          (cd "${DIST_DIR}" && sha256sum -c SHA256SUMS.txt)
+          "${DIST_DIR}"/RdpSync-v*-linux-x64.AppImage --appimage-extract-and-run --version
+          "${DIST_DIR}"/RdpSync-v*-linux-x64.AppImage --appimage-extract-and-run --help
+          dpkg-deb --info "${DIST_DIR}"/rdpsync_*_amd64.deb
+          dpkg-deb --contents "${DIST_DIR}"/rdpsync_*_amd64.deb | grep 'usr/lib/rdpsync/librdpsync_freerdp.so'
+
+      - name: Upload Linux release packages (.tar.gz, .AppImage, .deb, SHA256SUMS.txt)
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rdpsync-linux-x64-packages-${{ github.event.pull_request.head.sha || github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/rdpsync-linux-dist/
