@@ -317,6 +317,129 @@ public sealed class M3ScrcpyAndMediaTests
     }
 
     [TestMethod]
+    public void FfmpegLinuxVideoDecoder_CliFallbackStreamingPipeDecodesMultiFrameIdrAndPFramesAcrossRotation()
+    {
+        var ffmpegExe = FfmpegLinuxVideoDecoder.ResolveFfmpegExecutable();
+        Assert.IsNotNull(ffmpegExe, "FFmpeg executable must be available in Linux test environment.");
+
+        var portraitPackets = EncodeAnnexBTestPackets(ffmpegExe, 480, 968, frameCount: 6);
+        var landscapePackets = EncodeAnnexBTestPackets(ffmpegExe, 816, 544, frameCount: 6);
+        Assert.IsTrue(portraitPackets.Frames[0].IsKeyFrame);
+        Assert.IsTrue(portraitPackets.Frames.Skip(1).All(f => !f.IsKeyFrame), "Frames 1..5 must be P-frames.");
+        Assert.IsTrue(landscapePackets.Frames[0].IsKeyFrame);
+        Assert.IsTrue(landscapePackets.Frames.Skip(1).All(f => !f.IsKeyFrame), "Frames 1..5 must be P-frames.");
+
+        var decodedFrames = new List<(int Width, int Height, int DistinctColors)>();
+        int portraitPid;
+        int landscapePid;
+
+        var decoder = new FfmpegLinuxVideoDecoder(forceCliFallback: true);
+        try
+        {
+            decoder.Initialize(ScrcpyCodecIds.H264, awaitSession: true);
+            decoder.FrameDecoded += frame =>
+            {
+                var colors = new HashSet<uint>();
+                for (int i = 0; i + 3 < frame.Bgra32Buffer.Length; i += 64)
+                {
+                    uint px = BinaryPrimitives.ReadUInt32LittleEndian(frame.Bgra32Buffer.AsSpan(i, 4));
+                    colors.Add(px);
+                }
+                decodedFrames.Add((frame.Width, frame.Height, colors.Count));
+            };
+
+            // 1. Portrait 480x968 segment (1 IDR + 5 P-frames through one persistent ffmpeg pipe)
+            decoder.HandleSessionChange(480, 968);
+            Assert.IsTrue(decoder.IsUsingCliFallback);
+            decoder.HandleConfig(portraitPackets.Config);
+
+            Assert.IsTrue(decoder.DecodeFrame(portraitPackets.Frames[0]));
+            Assert.IsNotNull(decoder.ActiveCliProcessId);
+            portraitPid = decoder.ActiveCliProcessId.Value;
+
+            for (int i = 1; i < portraitPackets.Frames.Count; i++)
+            {
+                Assert.IsTrue(decoder.DecodeFrame(portraitPackets.Frames[i]), $"CLI fallback failed on portrait P-frame {i}.");
+                Assert.AreEqual(portraitPid, decoder.ActiveCliProcessId, "Persistent CLI pipe PID must remain stable across frames.");
+            }
+
+            // 2. Live rotation to Landscape 816x544 segment tears down portrait pipe and spawns landscape pipe
+            decoder.HandleSessionChange(816, 544);
+            Assert.IsFalse(Directory.Exists($"/proc/{portraitPid}"), $"Portrait ffmpeg child process {portraitPid} should have exited on rotation.");
+            decoder.HandleConfig(landscapePackets.Config);
+
+            Assert.IsTrue(decoder.DecodeFrame(landscapePackets.Frames[0]));
+            Assert.IsNotNull(decoder.ActiveCliProcessId);
+            landscapePid = decoder.ActiveCliProcessId.Value;
+            Assert.AreNotEqual(portraitPid, landscapePid);
+
+            for (int i = 1; i < landscapePackets.Frames.Count; i++)
+            {
+                Assert.IsTrue(decoder.DecodeFrame(landscapePackets.Frames[i]), $"CLI fallback failed on landscape P-frame {i}.");
+                Assert.AreEqual(landscapePid, decoder.ActiveCliProcessId, "Persistent CLI pipe PID must remain stable across landscape frames.");
+            }
+
+            Assert.AreEqual(12, decodedFrames.Count);
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.AreEqual((480, 968), (decodedFrames[i].Width, decodedFrames[i].Height));
+                Assert.IsTrue(decodedFrames[i].DistinctColors > 50, $"Portrait frame {i} lacked expected color detail ({decodedFrames[i].DistinctColors}).");
+            }
+            for (int i = 6; i < 12; i++)
+            {
+                Assert.AreEqual((816, 544), (decodedFrames[i].Width, decodedFrames[i].Height));
+                Assert.IsTrue(decodedFrames[i].DistinctColors > 50, $"Landscape frame {i} lacked expected color detail ({decodedFrames[i].DistinctColors}).");
+            }
+            Assert.AreEqual(12L, decoder.Telemetry.FramesDecoded);
+        }
+        finally
+        {
+            decoder.Dispose();
+        }
+
+        Assert.IsNull(decoder.ActiveCliProcessId);
+        Assert.IsFalse(Directory.Exists($"/proc/{portraitPid}"), $"Portrait ffmpeg PID {portraitPid} leaked after Dispose.");
+        Assert.IsFalse(Directory.Exists($"/proc/{landscapePid}"), $"Landscape ffmpeg PID {landscapePid} leaked after Dispose.");
+        Assert.AreEqual(0, CountChildFfmpegProcesses(Environment.ProcessId), "Zero child ffmpeg processes may remain after decoder Dispose.");
+    }
+
+    private static int CountChildFfmpegProcesses(int parentPid)
+    {
+        if (!Directory.Exists("/proc"))
+            return 0;
+
+        int count = 0;
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            var name = Path.GetFileName(dir);
+            if (!int.TryParse(name, out _))
+                continue;
+
+            try
+            {
+                var stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                int openParen = stat.IndexOf('(');
+                int closeParen = stat.LastIndexOf(')');
+                if (openParen < 0 || closeParen <= openParen)
+                    continue;
+
+                var comm = stat.Substring(openParen + 1, closeParen - openParen - 1);
+                if (!string.Equals(comm, "ffmpeg", StringComparison.Ordinal))
+                    continue;
+
+                var rest = stat[(closeParen + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (rest.Length >= 2 && int.TryParse(rest[1], out int ppid) && ppid == parentPid)
+                    count++;
+            }
+            catch
+            {
+                // Process exited concurrently while scanning /proc.
+            }
+        }
+        return count;
+    }
+
+    [TestMethod]
     public void LinuxPulseAudioPlayer_ConcentusOpusDecodeAndHeadlessGracefulFallback()
     {
         // Encode a 20 ms 48 kHz stereo 440 Hz tone using Concentus

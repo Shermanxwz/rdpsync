@@ -26,7 +26,11 @@ concurrency:
 
 jobs:
   build-test-e2e-package:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +49,7 @@ jobs:
           fi
           PRIVACY_BASE="${PRIVACY_BASE}" python3 scripts/check-public-source.py
 
-      - name: Install Ubuntu 24.04 native FreeRDP3, xrdp, Xvnc, sshd, FFmpeg, ADB & Xvfb dependencies
+      - name: Install Ubuntu native FreeRDP3, xrdp, Xvnc, sshd, FFmpeg, ADB & Xvfb dependencies
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -123,12 +127,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rdpsync-linux-e2e-report-${{ github.event.pull_request.head.sha || github.sha }}
+          name: rdpsync-linux-e2e-report-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
           retention-days: 14
-          if-no-files-found: error
+          if-no-files-found: warn
           path: ${{ runner.temp }}/rdpsync-linux-ui-report/
 
       - name: Package portable .tar.gz, .AppImage, and .deb release deliverables
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           DIST_DIR="${RUNNER_TEMP}/rdpsync-linux-dist"
           rm -rf "${DIST_DIR}"
@@ -140,6 +145,7 @@ jobs:
           dpkg-deb --contents "${DIST_DIR}"/rdpsync_*_amd64.deb | grep 'usr/lib/rdpsync/librdpsync_freerdp.so'
 
       - name: Upload Linux release packages (.tar.gz, .AppImage, .deb, SHA256SUMS.txt)
+        if: matrix.os == 'ubuntu-24.04'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rdpsync-linux-x64-packages-${{ github.event.pull_request.head.sha || github.sha }}

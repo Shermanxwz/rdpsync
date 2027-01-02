@@ -398,7 +398,14 @@ public static class LinuxM4LiveE2ERunner
         }
         if (!File.Exists(rsaTarget) && File.Exists("/etc/xrdp/rsakeys.ini"))
         {
-            File.Copy("/etc/xrdp/rsakeys.ini", rsaTarget, overwrite: true);
+            try
+            {
+                File.Copy("/etc/xrdp/rsakeys.ini", rsaTarget, overwrite: true);
+            }
+            catch
+            {
+                // Ignore root-only rsakeys.ini fallback when unprivileged xrdp-keygen already succeeded or cannot read /etc/xrdp/rsakeys.ini.
+            }
         }
 
         if (Directory.Exists("/etc/xrdp"))
@@ -406,9 +413,19 @@ public static class LinuxM4LiveE2ERunner
             foreach (var file in Directory.GetFiles("/etc/xrdp"))
             {
                 var name = Path.GetFileName(file);
-                if (name.StartsWith("km-", StringComparison.Ordinal) || name == "xrdp_keyboard.ini")
+                if (name.StartsWith("km-", StringComparison.Ordinal)
+                    || name == "xrdp_keyboard.ini"
+                    || name == "gfx.toml"
+                    || name.EndsWith(".toml", StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Copy(file, Path.Combine(tempDir, name), overwrite: true);
+                    try
+                    {
+                        File.Copy(file, Path.Combine(tempDir, name), overwrite: true);
+                    }
+                    catch
+                    {
+                        // Ignore unreadable root-only files on unprivileged CI runners.
+                    }
                 }
             }
         }

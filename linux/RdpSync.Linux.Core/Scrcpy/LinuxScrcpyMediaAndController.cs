@@ -30,7 +30,7 @@ public sealed record DecodedVideoFrame(
     byte[] Bgra32Buffer);
 
 /// <summary>
-/// Dynamic loader for system FFmpeg shared libraries (libavcodec.so.58..61 + libavutil.so.56..59)
+/// Dynamic loader for system FFmpeg shared libraries (libavcodec.so.58..62 + libavutil.so.56..60)
 /// providing sub-millisecond zero-fork H.264 / H.265 / AV1 Annex-B packet decoding on Linux.
 /// </summary>
 internal static unsafe class LibAvCodecInterop
@@ -83,8 +83,8 @@ internal static unsafe class LibAvCodecInterop
             if (_probed) return _available;
             _probed = true;
 
-            IntPtr avc = TryLoadAny(["libavcodec.so.61", "libavcodec.so.60", "libavcodec.so.59", "libavcodec.so.58", "libavcodec.so"]);
-            IntPtr avu = TryLoadAny(["libavutil.so.59", "libavutil.so.58", "libavutil.so.57", "libavutil.so.56", "libavutil.so"]);
+            IntPtr avc = TryLoadAny(["libavcodec.so.62", "libavcodec.so.61", "libavcodec.so.60", "libavcodec.so.59", "libavcodec.so.58", "libavcodec.so"]);
+            IntPtr avu = TryLoadAny(["libavutil.so.60", "libavutil.so.59", "libavutil.so.58", "libavutil.so.57", "libavutil.so.56", "libavutil.so"]);
             if (avc == IntPtr.Zero || avu == IntPtr.Zero)
                 return false;
 
@@ -162,12 +162,22 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
     private const int AvPixFmtYuv420P = 0;
     private const int AvPixFmtYuvj420P = 12;
     private const int AvPixFmtNv12 = 23;
+    private const int CliFrameDecodeTimeoutMs = 4_000;
+
+    // Annex-B / OBU end-of-AU flush sequences forcing FFmpeg's raw stream parser to emit each frame immediately without 1-frame lookahead lag.
+    private static readonly byte[] H264AuFlushDelimiter = [0x00, 0x00, 0x00, 0x01, 0x0A, 0x00, 0x00, 0x00, 0x01, 0x09, 0xF0];
+    private static readonly byte[] HevcAuFlushDelimiter = [0x00, 0x00, 0x00, 0x01, 0x48, 0x01, 0x00, 0x00, 0x00, 0x01, 0x46, 0x01, 0x50];
+    private static readonly byte[] Av1AuFlushDelimiter = [0x12, 0x00];
 
     private readonly object _gate = new();
+    private readonly bool _forceCliFallback;
     private IntPtr _codecCtx = IntPtr.Zero;
     private IntPtr _packet = IntPtr.Zero;
     private IntPtr _frame = IntPtr.Zero;
     private Process? _activeCliProc;
+    private int _cliProcCodecId;
+    private int _cliProcWidth;
+    private int _cliProcHeight;
     private bool _usingCliFallback;
     private bool _disposed;
     private volatile bool _rebuildOnSession;
@@ -191,6 +201,42 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
     internal double SmoothedDecodeMs => Volatile.Read(ref _smoothedDecodeMs);
     internal static double SmoothLatency(double mean, double ms) =>
         mean <= 0 ? ms : mean + (ms - mean) / 8.0;
+
+    public FfmpegLinuxVideoDecoder()
+        : this(forceCliFallback: false)
+    {
+    }
+
+    internal FfmpegLinuxVideoDecoder(bool forceCliFallback)
+    {
+        _forceCliFallback = forceCliFallback;
+    }
+
+    internal bool IsUsingCliFallback
+    {
+        get
+        {
+            lock (_gate) return _usingCliFallback;
+        }
+    }
+
+    internal int? ActiveCliProcessId
+    {
+        get
+        {
+            lock (_gate)
+            {
+                try
+                {
+                    return _activeCliProc is { HasExited: false } p ? p.Id : null;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+    }
 
     public int Width => _width;
     public int Height => _height;
@@ -265,6 +311,10 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
             {
                 unsafe { LibAvCodecInterop.FlushBuffers(_codecCtx); }
             }
+            else if (_usingCliFallback)
+            {
+                TearDownCliProcessLocked();
+            }
         }
     }
 
@@ -313,13 +363,18 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
     {
         ReleaseContextLocked();
 
-        IntPtr codec = _codecId switch
-        {
-            ScrcpyCodecIds.H264 => LibAvCodecInterop.FindDecoder("h264"),
-            ScrcpyCodecIds.H265 => LibAvCodecInterop.FindDecoder("hevc"),
-            ScrcpyCodecIds.Av1 => LibAvCodecInterop.FindDecoder("libdav1d", "av1"),
-            _ => throw new NotSupportedException($"不支持的视频编解码器 '{ScrcpyCodecIds.NameOf(_codecId)}'。"),
-        };
+        IntPtr codec = _forceCliFallback
+            ? IntPtr.Zero
+            : _codecId switch
+            {
+                ScrcpyCodecIds.H264 => LibAvCodecInterop.FindDecoder("h264"),
+                ScrcpyCodecIds.H265 => LibAvCodecInterop.FindDecoder("hevc"),
+                ScrcpyCodecIds.Av1 => LibAvCodecInterop.FindDecoder("libdav1d", "av1"),
+                _ => throw new NotSupportedException($"不支持的视频编解码器 '{ScrcpyCodecIds.NameOf(_codecId)}'。"),
+            };
+
+        if (_forceCliFallback && _codecId is not (ScrcpyCodecIds.H264 or ScrcpyCodecIds.H265 or ScrcpyCodecIds.Av1))
+            throw new NotSupportedException($"不支持的视频编解码器 '{ScrcpyCodecIds.NameOf(_codecId)}'。");
 
         if (codec == IntPtr.Zero)
         {
@@ -444,8 +499,72 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
 
     private bool DecodeViaFfmpegCliLocked(byte[] accessUnit, long ptsUs, Stopwatch sw)
     {
+        var proc = EnsureCliProcessLocked();
+        if (proc == null) return false;
+
+        var delimiter = _codecId switch
+        {
+            ScrcpyCodecIds.H265 => HevcAuFlushDelimiter,
+            ScrcpyCodecIds.Av1 => Av1AuFlushDelimiter,
+            _ => H264AuFlushDelimiter,
+        };
+
+        var expected = checked(_width * _height * 4);
+        var targetBgra = NextBgraBufferLocked(_width, _height);
+        bool decodedOk = false;
+
+        try
+        {
+            using var cts = new CancellationTokenSource(CliFrameDecodeTimeoutMs);
+            var stdin = proc.StandardInput.BaseStream;
+            var stdout = proc.StandardOutput.BaseStream;
+
+            var readTask = ReadExactStreamAsync(stdout, targetBgra, expected, cts.Token);
+            var writeTask = WriteAccessUnitAsync(stdin, accessUnit, delimiter, cts.Token);
+
+            Task.WhenAll(writeTask, readTask).GetAwaiter().GetResult();
+            decodedOk = readTask.GetAwaiter().GetResult() == expected;
+        }
+        catch
+        {
+            decodedOk = false;
+        }
+
+        if (!decodedOk)
+        {
+            TearDownCliProcessLocked();
+            return false;
+        }
+
+        RecordDecodedTelemetryAndEmitLocked(_width, _height, ptsUs, targetBgra, sw);
+        return true;
+    }
+
+    private Process? EnsureCliProcessLocked()
+    {
+        if (_activeCliProc is { } existing)
+        {
+            bool alive = false;
+            try
+            {
+                alive = !existing.HasExited
+                    && _cliProcCodecId == _codecId
+                    && _cliProcWidth == _width
+                    && _cliProcHeight == _height;
+            }
+            catch
+            {
+                alive = false;
+            }
+
+            if (alive)
+                return existing;
+
+            TearDownCliProcessLocked();
+        }
+
         var exe = ResolveFfmpegExecutable();
-        if (exe == null) return false;
+        if (exe == null) return null;
 
         var fmt = _codecId switch
         {
@@ -462,44 +581,86 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        foreach (var arg in new[] { "-loglevel", "error", "-threads", "1", "-f", fmt, "-i", "pipe:0", "-frames:v", "1", "-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1" })
+        foreach (var arg in new[]
+        {
+            "-hide_banner", "-loglevel", "error",
+            "-threads", "1", "-thread_type", "slice", "-flags", "+low_delay",
+            "-probesize", "32", "-analyzeduration", "0", "-max_probe_packets", "1",
+            "-raw_packet_size", "1", "-f", fmt, "-i", "pipe:0",
+            "-threads", "1", "-fps_mode", "passthrough",
+            "-an", "-sn", "-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1",
+        })
+        {
             psi.ArgumentList.Add(arg);
+        }
 
-        using var proc = Process.Start(psi);
-        if (proc == null) return false;
+        var proc = Process.Start(psi);
+        if (proc == null) return null;
+
+        // Drain stderr asynchronously so unexpected codec warnings never block the child process.
+        _ = DrainStreamDiscardAsync(proc.StandardError.BaseStream);
+
         _activeCliProc = proc;
-        var expected = checked(_width * _height * 4);
-        var targetBgra = NextBgraBufferLocked(_width, _height);
-        var offset = 0;
+        _cliProcCodecId = _codecId;
+        _cliProcWidth = _width;
+        _cliProcHeight = _height;
+        return proc;
+    }
+
+    private static async Task WriteAccessUnitAsync(Stream stdin, byte[] accessUnit, byte[] delimiter, CancellationToken ct)
+    {
+        await stdin.WriteAsync(accessUnit.AsMemory(0, accessUnit.Length), ct).ConfigureAwait(false);
+        if (delimiter.Length > 0)
+            await stdin.WriteAsync(delimiter.AsMemory(0, delimiter.Length), ct).ConfigureAwait(false);
+        await stdin.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<int> ReadExactStreamAsync(Stream stdout, byte[] buffer, int expected, CancellationToken ct)
+    {
+        int offset = 0;
+        while (offset < expected)
+        {
+            int n = await stdout.ReadAsync(buffer.AsMemory(offset, expected - offset), ct).ConfigureAwait(false);
+            if (n <= 0)
+                break;
+            offset += n;
+        }
+        return offset;
+    }
+
+    private static async Task DrainStreamDiscardAsync(Stream stderr)
+    {
+        var scratch = new byte[1024];
         try
         {
-            proc.StandardInput.BaseStream.Write(accessUnit, 0, accessUnit.Length);
-            proc.StandardInput.Close();
-
-            while (offset < expected)
+            while (await stderr.ReadAsync(scratch.AsMemory(0, scratch.Length)).ConfigureAwait(false) > 0)
             {
-                var n = proc.StandardOutput.BaseStream.Read(targetBgra, offset, expected - offset);
-                if (n <= 0) break;
-                offset += n;
             }
-            if (!proc.WaitForExit(2000))
-                proc.Kill(entireProcessTree: true);
         }
-        finally
+        catch
         {
-            if (ReferenceEquals(_activeCliProc, proc))
-                _activeCliProc = null;
-            try
-            {
-                if (!proc.HasExited)
-                    proc.Kill(entireProcessTree: true);
-            }
-            catch { }
         }
-        if (offset != expected) return false;
+    }
 
-        RecordDecodedTelemetryAndEmitLocked(_width, _height, ptsUs, targetBgra, sw);
-        return true;
+    private void TearDownCliProcessLocked()
+    {
+        if (_activeCliProc is not { } cliProc)
+            return;
+
+        _activeCliProc = null;
+        _cliProcCodecId = 0;
+        _cliProcWidth = 0;
+        _cliProcHeight = 0;
+
+        try { cliProc.StandardInput.Close(); } catch { }
+        try
+        {
+            if (!cliProc.HasExited)
+                cliProc.Kill(entireProcessTree: true);
+        }
+        catch { }
+        try { cliProc.WaitForExit(1000); } catch { }
+        try { cliProc.Dispose(); } catch { }
     }
 
     private byte[] NextBgraBufferLocked(int w, int h)
@@ -655,16 +816,7 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
             _codecCtx = IntPtr.Zero;
             LibAvCodecInterop.FreeContext(&c);
         }
-        if (_activeCliProc is { } cliProc)
-        {
-            _activeCliProc = null;
-            try
-            {
-                if (!cliProc.HasExited)
-                    cliProc.Kill(entireProcessTree: true);
-            }
-            catch { }
-        }
+        TearDownCliProcessLocked();
         _usingCliFallback = false;
     }
 
