@@ -167,6 +167,7 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
     private IntPtr _codecCtx = IntPtr.Zero;
     private IntPtr _packet = IntPtr.Zero;
     private IntPtr _frame = IntPtr.Zero;
+    private Process? _activeCliProc;
     private bool _usingCliFallback;
     private bool _disposed;
     private volatile bool _rebuildOnSession;
@@ -466,20 +467,35 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
 
         using var proc = Process.Start(psi);
         if (proc == null) return false;
-
-        proc.StandardInput.BaseStream.Write(accessUnit, 0, accessUnit.Length);
-        proc.StandardInput.Close();
-
+        _activeCliProc = proc;
         var expected = checked(_width * _height * 4);
         var targetBgra = NextBgraBufferLocked(_width, _height);
         var offset = 0;
-        while (offset < expected)
+        try
         {
-            var n = proc.StandardOutput.BaseStream.Read(targetBgra, offset, expected - offset);
-            if (n <= 0) break;
-            offset += n;
+            proc.StandardInput.BaseStream.Write(accessUnit, 0, accessUnit.Length);
+            proc.StandardInput.Close();
+
+            while (offset < expected)
+            {
+                var n = proc.StandardOutput.BaseStream.Read(targetBgra, offset, expected - offset);
+                if (n <= 0) break;
+                offset += n;
+            }
+            if (!proc.WaitForExit(2000))
+                proc.Kill(entireProcessTree: true);
         }
-        proc.WaitForExit(2000);
+        finally
+        {
+            if (ReferenceEquals(_activeCliProc, proc))
+                _activeCliProc = null;
+            try
+            {
+                if (!proc.HasExited)
+                    proc.Kill(entireProcessTree: true);
+            }
+            catch { }
+        }
         if (offset != expected) return false;
 
         RecordDecodedTelemetryAndEmitLocked(_width, _height, ptsUs, targetBgra, sw);
@@ -638,6 +654,16 @@ public sealed class FfmpegLinuxVideoDecoder : IDisposable
             var c = _codecCtx;
             _codecCtx = IntPtr.Zero;
             LibAvCodecInterop.FreeContext(&c);
+        }
+        if (_activeCliProc is { } cliProc)
+        {
+            _activeCliProc = null;
+            try
+            {
+                if (!cliProc.HasExited)
+                    cliProc.Kill(entireProcessTree: true);
+            }
+            catch { }
         }
         _usingCliFallback = false;
     }

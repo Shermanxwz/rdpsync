@@ -4,3 +4,5 @@ TestResults/
 ui-report/
 *.user
 *.suo
+RdpSync.Linux.Native/build/
+*.so

@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>RdpSync.Linux.Core</RootNamespace>
-    <Version>1.7.3.0</Version>
+    <Version>1.8.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,6 +19,14 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="RdpSync.Linux.Tests" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\RdpSync.Linux.Native\build\librdpsync_freerdp.so')">
+    <Content Include="..\RdpSync.Linux.Native\build\librdpsync_freerdp.so">
+      <Link>librdpsync_freerdp.so</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

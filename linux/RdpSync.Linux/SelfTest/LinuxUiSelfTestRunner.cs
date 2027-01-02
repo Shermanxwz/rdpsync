@@ -35,7 +35,7 @@ public static class LinuxUiSelfTestRunner
 
     public sealed class AcceptanceReport
     {
-        public string Milestone { get; init; } = "M3";
+        public string Milestone { get; init; } = "M4";
         public string TimestampUtc { get; init; } = DateTime.UtcNow.ToString("O");
         public bool AllPassed { get; init; }
         public string ActiveSecretBackend { get; init; } = string.Empty;
@@ -48,6 +48,7 @@ public static class LinuxUiSelfTestRunner
         public bool AutostartToggleVerified { get; init; }
         public M2LiveVerificationMetrics? M2LiveMetrics { get; init; }
         public M3LiveVerificationMetrics? M3LiveMetrics { get; init; }
+        public M4LiveVerificationMetrics? M4LiveMetrics { get; init; }
         public List<StepArtifact> Steps { get; init; } = new();
         public List<string> Errors { get; init; } = new();
     }
@@ -61,6 +62,7 @@ public static class LinuxUiSelfTestRunner
         bool autostartVerified = false;
         M2LiveVerificationMetrics? m2Metrics = null;
         M3LiveVerificationMetrics? m3Metrics = null;
+        M4LiveVerificationMetrics? m4Metrics = null;
 
         try
         {
@@ -205,6 +207,7 @@ public static class LinuxUiSelfTestRunner
             // Milestone 2 Live Real-Process E2E Loop (Xvnc + sshd + SFTP + Fullscreen Orb + Key Change Block)
             m2Metrics = await LinuxM2LiveE2ERunner.ExecuteLiveSuiteAsync(window, vm, reportDir, steps, errors);
             m3Metrics = await LinuxM3LiveE2ERunner.ExecuteLiveSuiteAsync(window, vm, reportDir, steps, errors);
+            m4Metrics = await LinuxM4LiveE2ERunner.ExecuteLiveSuiteAsync(window, vm, reportDir, steps, errors);
         }
         catch (Exception ex)
         {
@@ -229,13 +232,25 @@ public static class LinuxUiSelfTestRunner
             && m3Metrics.AppLauncherLoadedAndDispatched
             && m3Metrics.ScrcpyFullscreenOrbVerified;
 
+        var m4Ok = m4Metrics != null
+            && m4Metrics.NativeRuntimeSelfCheckPassed
+            && m4Metrics.RdpCertTofuDialogVerified
+            && m4Metrics.RdpLiveFrameRendered
+            && m4Metrics.RdpKeyInputChangedFramebufferPixel
+            && m4Metrics.RdpCtrlAltDelSentAndReceived
+            && m4Metrics.RdpDynamicScaleAndResizeVerified
+            && m4Metrics.RdpDefaultSharedDirOffVerified
+            && m4Metrics.RdpFullscreenOrbVerified
+            && m4Metrics.RdpCertChangeBlockedVerified;
+
         var allStepsOk = errors.Count == 0
-            && steps.Count >= 28
+            && steps.Count >= 31
             && steps.All(s => s.Passed && s.FileSizeBytes > 5120)
             && nonTruncatingVerified
             && autostartVerified
             && m2Ok
-            && m3Ok;
+            && m3Ok
+            && m4Ok;
 
         var report = new AcceptanceReport
         {
@@ -250,6 +265,7 @@ public static class LinuxUiSelfTestRunner
             AutostartToggleVerified = autostartVerified,
             M2LiveMetrics = m2Metrics,
             M3LiveMetrics = m3Metrics,
+            M4LiveMetrics = m4Metrics,
             Steps = steps,
             Errors = errors,
         };

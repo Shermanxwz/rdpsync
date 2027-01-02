@@ -63,14 +63,22 @@ public sealed class LinuxDesktopSessionLauncher(RdpSyncWorkspace workspace) : IS
         return host;
     }
 
+    public RdpTabHost OpenRdpTab(RdpDeviceProfile profile, string? overridePlainPassword = null)
+    {
+        var win = EnsureSessionWindow();
+        var host = new RdpTabHost(workspace, profile, overridePlainPassword);
+        win.AddAndStartSession(host);
+        return host;
+    }
+
     public SessionLaunchOutcome LaunchRdp(RdpDeviceProfile profile)
     {
-        workspace.Logger.Info("Session", $"M4 pending RDP launch: {profile.EffectiveDisplayName}");
+        Dispatcher.UIThread.Post(() => OpenRdpTab(profile));
         return new SessionLaunchOutcome(
             Handled: true,
             Title: profile.EffectiveDisplayName,
-            NoticeMessage: $"已就绪：{profile.EffectiveDisplayName} ({profile.EndpointDisplay}) — 原生 FreeRDP 内嵌会话将在后续里程碑接入。",
-            IsPlaceholder: true);
+            NoticeMessage: $"已在多标签会话工作台中打开原生 FreeRDP 远程桌面：{profile.EffectiveDisplayName} ({profile.EndpointDisplay})",
+            IsPlaceholder: false);
     }
 
     public SessionLaunchOutcome LaunchSshTerminal(SshProfileWire profile)

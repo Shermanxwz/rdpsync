@@ -248,7 +248,7 @@ public static class LinuxM3LiveE2ERunner
             await appWin.ReloadAppsAsync();
             if (appWin.AllLoadedApps.Count >= 2)
             {
-                appWin.LaunchPackage("com.sherman.rdpsync");
+                appWin.LaunchPackage("com.rdp.sync");
                 metrics.AppLauncherLoadedAndDispatched = true;
             }
             appWin.Close();
@@ -683,7 +683,7 @@ public static class LinuxM3LiveE2ERunner
                                         " * 系统设置   com.android.settings\n"
                                         " * 文件管理   com.android.documentsui\n"
                                         " - Chrome 浏览器   com.android.chrome\n"
-                                        " - RdpSync 移动端   com.sherman.rdpsync\n"
+                                        " - RdpSync 移动端   com.rdp.sync\n"
                                     ).encode("utf-8")
                                     send(b"WRTE", cid, apps_out)
                                     send(b"CLSE", cid)
