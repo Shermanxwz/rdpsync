@@ -2,7 +2,7 @@ name: Linux Desktop CI
 
 on:
   push:
-    branches: [main, feat/linux-desktop-client]
+    branches: [main]
     paths:
       - 'linux/**'
       - '.github/workflows/linux.yml'
@@ -40,7 +40,10 @@ jobs:
           PRIVACY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           python3 scripts/test-public-source.py
-          python3 scripts/check-public-source.py
+          if [ -z "${PRIVACY_BASE}" ] || [ "${PRIVACY_BASE}" = "0000000000000000000000000000000000000000" ]; then
+            PRIVACY_BASE="$(git rev-parse HEAD~1)"
+          fi
+          PRIVACY_BASE="${PRIVACY_BASE}" python3 scripts/check-public-source.py
 
       - name: Install Ubuntu 24.04 native FreeRDP3, xrdp, Xvnc, sshd, FFmpeg, ADB & Xvfb dependencies
         run: |
