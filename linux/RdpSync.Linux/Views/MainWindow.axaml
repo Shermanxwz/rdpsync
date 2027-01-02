@@ -1,0 +1,846 @@
+<Window xmlns:vm="clr-namespace:RdpSync.Linux.ViewModels" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="RdpSync.Linux.Views.MainWindow" Title="RdpSync" Icon="avares://rdpsync-linux/Assets/logo64.png" Width="1120" Height="720" MinWidth="460" MinHeight="380" WindowStartupLocation="CenterScreen" Background="{DynamicResource AppBackgroundBrush}" Foreground="{DynamicResource AppTextBrush}" FontFamily="Inter, Noto Sans CJK SC, Noto Sans CJK TC, WenQuanYi Micro Hei, Sans-Serif">
+
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.topBtn">
+      <Setter Property="Background" Value="{DynamicResource AppSurfaceHighBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="11,6" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.topBtn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppCardHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+    <Style Selector="Button.topBtn.active">
+      <Setter Property="Background" Value="{DynamicResource AppPrimaryContainerBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppOnPrimaryContainerBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="Button.primaryBtn">
+      <Setter Property="Background" Value="{DynamicResource AppPrimaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppOnPrimaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.primaryBtn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppPrimaryLightBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppOnPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="Button.dangerBtn">
+      <Setter Property="Background" Value="{DynamicResource AppErrorContainerBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppOnErrorContainerBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Button.tabPill">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AppSecondaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button.tabPill.active">
+      <Setter Property="Background" Value="{DynamicResource AppPrimaryContainerBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppOnPrimaryContainerBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Button.cardBtn">
+      <Setter Property="Background" Value="{DynamicResource AppSurfaceHighBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="Button.cardConnectBtn">
+      <Setter Property="Background" Value="{DynamicResource AppPrimaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppOnPrimaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,4" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Border.deviceCard">
+      <Setter Property="Background" Value="{DynamicResource AppCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14" />
+      <Setter Property="Margin" Value="6" />
+    </Style>
+    <Style Selector="Border.deviceCard.reordering">
+      <Setter Property="BorderBrush" Value="{DynamicResource AppReorderBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{DynamicResource AppSurfaceHighBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource AppSurfaceHighBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+  </Window.Styles>
+
+  <Border x:Name="RootSurface" Background="{DynamicResource AppBackgroundBrush}">
+    <Grid>
+      
+      <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+        
+        <Border Grid.Row="0" IsVisible="{Binding IsWideLayout}" Background="{DynamicResource AppTopBarBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1" Padding="18,10">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Image Source="avares://rdpsync-linux/Assets/logo64.png" Width="26" Height="26" />
+              <TextBlock Text="RdpSync" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" />
+              <Border Background="{DynamicResource AppPrimaryContainerBrush}" CornerRadius="11" Padding="9,3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding DeviceCountBadgeText}" Foreground="{DynamicResource AppOnPrimaryContainerBrush}" FontSize="12" FontWeight="SemiBold" />
+              </Border>
+            </StackPanel>
+
+            
+            <Grid Grid.Column="1" MaxWidth="420" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="14,0,0,0">
+              <TextBox Text="{Binding SearchQuery}" Watermark="{Binding Lang.SearchWatermark}" Padding="12,7,30,7" />
+              <Button Content="✕" IsVisible="{Binding HasSearchQuery}" Command="{Binding ClearSearchCommand}" Background="Transparent" BorderThickness="0" Padding="6,2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" />
+            </Grid>
+
+            
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="14,0,0,0">
+              <Button Classes="topBtn" Classes.active="{Binding IsReorderMode}" Content="{Binding Lang.SortButton}" Command="{Binding ToggleReorderCommand}" IsEnabled="{Binding CanEnterReorderMode}" />
+              <Button Classes="topBtn" Content="{Binding Lang.WebDavButton}" Command="{Binding ToggleWebDavMenuCommand}" />
+              <Button Classes="primaryBtn" Content="{Binding Lang.NewDeviceButton}" Command="{Binding CreateNewDeviceCommand}" />
+              <Button Classes="topBtn" Content="{Binding ThemeQuickToggleGlyph}" ToolTip.Tip="{Binding ThemeQuickToggleTooltip}" Command="{Binding ToggleThemeQuickCommand}" Width="36" />
+              <Button Classes="topBtn" Classes.active="{Binding IsSettingsPageOpen}" Content="⚙" ToolTip.Tip="{Binding Lang.SettingsTooltip}" Command="{Binding OpenSettingsCommand}" Width="36" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        
+        <Border Grid.Row="0" IsVisible="{Binding IsNarrowLayout}" Background="{DynamicResource AppTopBarBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="avares://rdpsync-linux/Assets/logo64.png" Width="22" Height="22" />
+                <TextBlock Text="RdpSync" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                <Border Background="{DynamicResource AppPrimaryContainerBrush}" CornerRadius="10" Padding="7,2">
+                  <TextBlock Text="{Binding DeviceCountBadgeText}" Foreground="{DynamicResource AppOnPrimaryContainerBrush}" FontSize="11" FontWeight="SemiBold" />
+                </Border>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                <Button Classes="primaryBtn" Content="{Binding Lang.NewDeviceButton}" Command="{Binding CreateNewDeviceCommand}" Padding="10,5" />
+                <Button Classes="topBtn" Content="{Binding ThemeQuickToggleGlyph}" Command="{Binding ToggleThemeQuickCommand}" Padding="8,5" />
+                <Button Classes="topBtn" Content="⚙" Command="{Binding OpenSettingsCommand}" Padding="8,5" />
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBox Grid.Column="0" Text="{Binding SearchQuery}" Watermark="{Binding Lang.SearchWatermark}" Padding="10,6" />
+              <Button Grid.Column="1" Classes="topBtn" Classes.active="{Binding IsReorderMode}" Content="⇅" Command="{Binding ToggleReorderCommand}" IsEnabled="{Binding CanEnterReorderMode}" Margin="6,0,0,0" />
+              <Button Grid.Column="2" Classes="topBtn" Content="☁ WebDAV" Command="{Binding ToggleWebDavMenuCommand}" Margin="6,0,0,0" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        
+        <Grid Grid.Row="1" IsVisible="{Binding IsBannerVisible}">
+          
+          <Border IsVisible="{Binding IsBannerInfo}" Background="{DynamicResource AppPrimaryContainerBrush}" BorderBrush="{DynamicResource AppPrimaryBrush}" BorderThickness="0,0,0,1" Padding="18,8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding BannerMessage}" Foreground="{DynamicResource AppOnPrimaryContainerBrush}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="✕" Command="{Binding DismissBannerCommand}" Background="Transparent" Foreground="{DynamicResource AppOnPrimaryContainerBrush}" BorderThickness="0" Padding="8,2" />
+            </Grid>
+          </Border>
+          
+          <Border IsVisible="{Binding IsBannerError}" Background="{DynamicResource AppErrorContainerBrush}" Padding="18,8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding BannerMessage}" Foreground="{DynamicResource AppOnErrorContainerBrush}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="✕" Command="{Binding DismissBannerCommand}" Background="Transparent" Foreground="{DynamicResource AppOnErrorContainerBrush}" BorderThickness="0" Padding="8,2" />
+            </Grid>
+          </Border>
+        </Grid>
+
+        
+        <Border Grid.Row="2" IsVisible="{Binding IsReorderMode}" Background="{DynamicResource AppSurfaceHighBrush}" BorderBrush="{DynamicResource AppReorderBorderBrush}" BorderThickness="0,0,0,1" Padding="18,8">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="{Binding Lang.ReorderHint}" FontSize="12.5" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="primaryBtn" Content="{Binding Lang.FinishSortButton}" Command="{Binding FinishReorderCommand}" Padding="12,4" />
+          </Grid>
+        </Border>
+
+        
+        <Grid Grid.Row="3" IsVisible="{Binding IsMainViewVisible}" RowDefinitions="Auto,*">
+
+          
+          <Border Grid.Row="0" Padding="18,12,18,6">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Classes="tabPill" Classes.active="{Binding IsRdpTab}" Content="{Binding RdpTabLabel}" Command="{Binding SelectRdpTabCommand}" Margin="0,0,8,6" />
+              <Button Classes="tabPill" Classes.active="{Binding IsSshTab}" Content="{Binding SshTabLabel}" Command="{Binding SelectSshTabCommand}" Margin="0,0,8,6" />
+              <Button Classes="tabPill" Classes.active="{Binding IsVncTab}" Content="{Binding VncTabLabel}" Command="{Binding SelectVncTabCommand}" Margin="0,0,8,6" />
+              <Button Classes="tabPill" Classes.active="{Binding IsScrcpyTab}" Content="{Binding ScrcpyTabLabel}" Command="{Binding SelectScrcpyTabCommand}" Margin="0,0,16,6" />
+
+              
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsScrcpyTab}" Margin="0,0,0,6">
+                <Button Classes="topBtn" Content="{Binding Lang.WirelessPairButton}" Command="{Binding OpenWirelessPairCommand}" Padding="11,5" />
+                <Button Classes="topBtn" Content="{Binding Lang.ScanUsbButton}" Command="{Binding ScanUsbDevicesCommand}" Padding="11,5" />
+              </StackPanel>
+            </WrapPanel>
+          </Border>
+
+          
+          <Grid Grid.Row="1">
+            
+            <Border IsVisible="{Binding ShowEmptyState}" Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="520" Padding="28,30" Margin="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <StackPanel Spacing="12" HorizontalAlignment="Center">
+                <Image Source="avares://rdpsync-linux/Assets/logo64.png" Width="44" Height="44" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding EmptyStateTitle}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding EmptyStateSubtitle}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,6,0,0">
+                  <Button Classes="primaryBtn" Content="{Binding Lang.NewDeviceButton}" Command="{Binding CreateNewDeviceCommand}" />
+                  <Button Classes="topBtn" Content="☁ 配置 WebDAV" Command="{Binding OpenWebDavDialogCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            
+            <ScrollViewer IsVisible="{Binding !ShowEmptyState}" Padding="12,4,12,18" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding VisibleCards}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="{Binding CardGridColumns}" VerticalAlignment="Top" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DeviceCardViewModel">
+                    <Border Classes="deviceCard" Classes.reordering="{Binding IsReorderMode}">
+                      <StackPanel Spacing="8">
+                        
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Grid.Column="0" Background="{DynamicResource AppPrimaryContainerBrush}" CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProtocolIconText}" Foreground="{DynamicResource AppOnPrimaryContainerBrush}" FontSize="11" FontWeight="Bold" />
+                          </Border>
+                          <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="14.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0" />
+                          <Border Grid.Column="2" Background="{DynamicResource AppSurfaceHighBrush}" CornerRadius="6" Padding="7,2" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <TextBlock Text="{Binding CapabilityBadgeText}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="11" />
+                          </Border>
+                        </Grid>
+
+                        
+                        <TextBlock Text="{Binding ProtocolSpecText}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding EndpointText}" Foreground="{DynamicResource AppTextBrush}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+
+                        
+                        <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTags}" Foreground="{DynamicResource AppPrimaryBrush}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+
+                        
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,0" IsVisible="{Binding IsNormalMode}">
+                          <Button Grid.Column="0" Classes="cardBtn" Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Lang.EditLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).EditCardCommand}" CommandParameter="{Binding}" />
+                          <Button Grid.Column="1" Classes="cardBtn" IsVisible="{Binding HasFilesAction}" Content="{Binding FilesActionLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenCardFilesCommand}" CommandParameter="{Binding}" Margin="6,0,0,0" />
+                          <Button Grid.Column="2" Classes="cardBtn" Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Lang.DeleteLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).DeleteCardCommand}" CommandParameter="{Binding}" Margin="6,0,0,0" />
+                          <Button Grid.Column="3" Classes="cardConnectBtn" HorizontalAlignment="Right" Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Lang.ConnectLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ConnectCardCommand}" CommandParameter="{Binding}" Margin="6,0,0,0" />
+                        </Grid>
+
+                        
+                        <Grid ColumnDefinitions="*,*,*" Margin="0,4,0,0" IsVisible="{Binding IsReorderMode}">
+                          <Button Grid.Column="0" Classes="cardBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanMoveTop}" Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Lang.PinTopLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).PinCardTopCommand}" CommandParameter="{Binding}" />
+                          <Button Grid.Column="1" Classes="cardBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanMovePrev}" Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Lang.MovePrevLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveCardPrevCommand}" CommandParameter="{Binding}" Margin="6,0,0,0" />
+                          <Button Grid.Column="2" Classes="cardBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanMoveNext}" Content="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Lang.MoveNextLabel}" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveCardNextCommand}" CommandParameter="{Binding}" Margin="6,0,0,0" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Grid>
+
+        
+        <ScrollViewer Grid.Row="3" IsVisible="{Binding IsSettingsPageOpen}" Padding="24,18,24,28">
+          <StackPanel MaxWidth="760" Spacing="16" HorizontalAlignment="Stretch">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+              <Button Classes="topBtn" Content="{Binding Lang.BackToDevices}" Command="{Binding CloseSettingsCommand}" />
+              <TextBlock Text="{Binding Lang.SettingsTitle}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
+            </StackPanel>
+
+            
+            <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18,16">
+              <StackPanel Spacing="12">
+                <TextBlock Text="{Binding Lang.AppearanceSectionTitle}" FontSize="15" FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="190,*" RowDefinitions="Auto,Auto">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="界面主题配色" VerticalAlignment="Center" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding SelectedThemeIndex}" />
+
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="显示语言 (Language)" VerticalAlignment="Center" Foreground="{DynamicResource AppSecondaryTextBrush}" Margin="0,10,0,0" />
+                  <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding LanguageOptions}" SelectedIndex="{Binding SelectedLanguageIndex}" Margin="0,10,0,0" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            
+            <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18,16">
+              <StackPanel Spacing="12">
+                <TextBlock Text="{Binding Lang.SystemSectionTitle}" FontSize="15" FontWeight="SemiBold" />
+                <CheckBox IsChecked="{Binding IsAutostartEnabled}" Content="登录桌面后开机自动启动 RdpSync (~/.config/autostart/rdpsync.desktop)" />
+                <Grid ColumnDefinitions="190,*">
+                  <TextBlock Grid.Column="0" Text="点击关闭按钮时" VerticalAlignment="Center" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding CloseBehaviorOptions}" SelectedIndex="{Binding CloseButtonBehaviorIndex}" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            
+            <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18,16">
+              <StackPanel Spacing="10">
+                <TextBlock Text="{Binding Lang.SessionSectionTitle}" FontSize="15" FontWeight="SemiBold" />
+                <CheckBox IsChecked="{Binding ConfirmBeforeClosingSession}" Content="关闭活动远程会话标签页前弹出确认提示" />
+                <CheckBox IsChecked="{Binding CopyPortWhenCopyAddress}" Content="复制设备地址时自动附带端口号" />
+                <CheckBox IsChecked="{Binding ShowSessionIconInSessionWindow}" Content="在会话窗口标题与标签页上显示协议徽标" />
+                <CheckBox IsChecked="{Binding ReleaseFocusOnMouseLeaveRdp}" Content="鼠标移出远程桌面画面时自动释放键盘捕获焦点" />
+              </StackPanel>
+            </Border>
+
+            
+            <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="18,16">
+              <StackPanel Spacing="10">
+                <TextBlock Text="{Binding Lang.StorageSectionTitle}" FontSize="15" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding SecretBackendDescription}" Foreground="{DynamicResource AppPrimaryBrush}" FontSize="12.5" />
+                <TextBlock Text="{Binding DataDirectoryText, StringFormat='数据目录：{0}'}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding LogFilePathText, StringFormat='日志文件：{0}'}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding WebDavSummaryText, StringFormat='WebDAV 状态：{0}'}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+                  <Button Classes="topBtn" Content="打开本地数据目录" Command="{Binding OpenDataDirectoryCommand}" />
+                  <Button Classes="topBtn" Content="定位诊断日志文件" Command="{Binding LocateLogFileCommand}" />
+                  <Button Classes="topBtn" Content="配置 WebDAV…" Command="{Binding OpenWebDavDialogCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      
+      <Border IsVisible="{Binding IsWebDavMenuOpen}" Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppPrimaryBrush}" BorderThickness="1" CornerRadius="10" Width="270" Padding="8" Margin="0,56,96,0" HorizontalAlignment="Right" VerticalAlignment="Top">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding WebDavSummaryText}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="11.5" Margin="8,4" TextWrapping="Wrap" />
+          <Button Classes="topBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Content="{Binding Lang.WebDavPullLabel}" Command="{Binding WebDavPullCommand}" />
+          <Button Classes="topBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Content="{Binding Lang.WebDavMergeLabel}" Command="{Binding WebDavMergeCommand}" />
+          <Button Classes="topBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Content="{Binding Lang.WebDavPushLabel}" Command="{Binding WebDavPushCommand}" />
+          <Button Classes="primaryBtn" HorizontalAlignment="Stretch" Content="{Binding Lang.WebDavConfigLabel}" Command="{Binding OpenWebDavDialogCommand}" Margin="0,4,0,0" />
+        </StackPanel>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsWebDavModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="520" Padding="22,20" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding WebDavDialog}">
+          <StackPanel Spacing="12">
+            <TextBlock Text="配置 WebDAV 云同步" FontSize="17" FontWeight="Bold" />
+            <TextBlock Text="支持 Nextcloud、坚果云、CloudDrive2 / 115open 等标准 WebDAV 服务（内置非截断覆盖填充与三重回读校验）。" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" />
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="WebDAV 目录地址 (HTTPS)" FontSize="12.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+              <TextBox Text="{Binding Url}" Watermark="https://dav.example.com/rdpsync/" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="用户名" FontSize="12.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding UserName}" Watermark="WebDAV 账号" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                <TextBlock Text="密码 / 应用授权码" FontSize="12.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding Password}" PasswordChar="●" Watermark="{Binding PasswordWatermark}" />
+              </StackPanel>
+            </Grid>
+
+            <CheckBox IsChecked="{Binding IncludePasswords}" Content="同步设备登录密码与 SSH 私钥（启用 8 文件全凭据跨端漫游）" />
+
+            <Border Background="{DynamicResource AppSurfaceHighBrush}" CornerRadius="8" Padding="10,8">
+              <TextBlock Text="{Binding FilePreviewText}" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" TextWrapping="Wrap" />
+            </Border>
+
+            <Border IsVisible="{Binding HasStatusMessage}" Background="{DynamicResource AppPrimaryContainerBrush}" CornerRadius="8" Padding="10,8">
+              <TextBlock Text="{Binding StatusMessage}" Foreground="{DynamicResource AppOnPrimaryContainerBrush}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,4,0,0">
+              <Button Grid.Column="0" Classes="topBtn" Content="测试连接" Command="{Binding TestConnectionCommand}" />
+              <Button Grid.Column="2" Classes="topBtn" Content="取消" Command="{Binding CancelCommand}" Margin="8,0,0,0" />
+              <Button Grid.Column="3" Classes="primaryBtn" Content="加密保存" Command="{Binding SaveCommand}" Margin="8,0,0,0" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsRdpModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="560" MaxHeight="660" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding RdpEditor}">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" />
+
+              <Grid ColumnDefinitions="*,120">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="显示名称" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Name}" Watermark="例如：香港办公工作站" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="端口" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding PortText}" Watermark="3389" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="主机地址 / IP" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Host}" Watermark="10.20.0.15 或 rdp.example.com" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="登录用户名" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Username}" Watermark="Administrator" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="登录密码（本机加密存储）" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding Password}" PasswordChar="●" Watermark="{Binding PasswordWatermark}" />
+                <CheckBox IsVisible="{Binding HasSavedPassword}" IsChecked="{Binding ClearSavedPassword}" Content="清除本机已保存的 RDP 登录密码" />
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="标签（逗号分隔）" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding TagsText}" Watermark="办公, Windows 11, GPU" />
+              </StackPanel>
+
+              <Button Classes="topBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Content="{Binding AdvancedExpanderLabel}" Command="{Binding ToggleAdvancedCommand}" />
+
+              <Border IsVisible="{Binding IsAdvancedExpanded}" Background="{DynamicResource AppSurfaceHighBrush}" CornerRadius="10" Padding="12">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,*,*">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <TextBlock Text="宽度" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <TextBox Text="{Binding WidthText}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="3" Margin="8,0,0,0">
+                      <TextBlock Text="高度" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <TextBox Text="{Binding HeightText}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="3" Margin="8,0,0,0">
+                      <TextBlock Text="缩放模式" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <ComboBox ItemsSource="{Binding ResizeModeOptions}" SelectedIndex="{Binding ResizeModeIndex}" />
+                    </StackPanel>
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,*">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <TextBlock Text="全屏策略" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <ComboBox ItemsSource="{Binding FullScreenOptions}" SelectedIndex="{Binding FullScreenIndex}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="3" Margin="8,0,0,0">
+                      <TextBlock Text="远程音频" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <ComboBox ItemsSource="{Binding AudioModeOptions}" SelectedIndex="{Binding AudioModeIndex}" />
+                    </StackPanel>
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,*">
+                    <StackPanel Grid.Column="0" Spacing="3">
+                      <TextBlock Text="Windows 域 (Domain)" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <TextBox Text="{Binding Domain}" Watermark="可选" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="3" Margin="8,0,0,0">
+                      <TextBlock Text="TLS 服务器名称 (SNI)" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                      <TextBox Text="{Binding RdpServerName}" Watermark="可选" />
+                    </StackPanel>
+                  </Grid>
+
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="本机共享映射目录" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                    <TextBox Text="{Binding SharedDirectory}" Watermark="例如：/home/user/Downloads（可选）" />
+                  </StackPanel>
+
+                  <WrapPanel Orientation="Horizontal">
+                    <CheckBox IsChecked="{Binding EnableClipboard}" Content="双向剪贴板同步" Margin="0,0,14,0" />
+                    <CheckBox IsChecked="{Binding EnableDiskDrives}" Content="挂载驱动器重定向" Margin="0,0,14,0" />
+                    <CheckBox IsChecked="{Binding EnableAudioCapture}" Content="麦克风重定向" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <Border IsVisible="{Binding HasError}" Background="{DynamicResource AppErrorContainerBrush}" CornerRadius="8" Padding="10,7">
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource AppOnErrorContainerBrush}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+                <Button Classes="topBtn" Content="取消" Command="{Binding CancelCommand}" />
+                <Button Classes="primaryBtn" Content="保存设备" Command="{Binding SaveCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsSshModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="560" MaxHeight="660" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding SshEditor}">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" />
+              <TextBlock Text="{Binding ExistingCredentialSummary}" FontSize="12" Foreground="{DynamicResource AppPrimaryBrush}" />
+
+              <Grid ColumnDefinitions="*,110">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="主机名称" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Name}" Watermark="例如：新加坡网关节点" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="SSH 端口" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding PortText}" IsEnabled="{Binding IsEndpointEditable}" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="主机地址 / IP" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Host}" IsEnabled="{Binding IsEndpointEditable}" Watermark="edge.example.com" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="用户名" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Username}" IsEnabled="{Binding IsEndpointEditable}" Watermark="root / ubuntu" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="分组" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Group}" Watermark="亚太节点" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="标签（逗号分隔）" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding TagsText}" Watermark="生产, SFTP, 跳板" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="认证方式" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <ComboBox ItemsSource="{Binding AuthModeOptions}" SelectedIndex="{Binding AuthModeIndex}" />
+              </StackPanel>
+
+              <StackPanel Spacing="4" IsVisible="{Binding IsPasswordAuth}">
+                <TextBlock Text="SSH 登录密码" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding Password}" PasswordChar="●" Watermark="输入新密码（留空保留现有凭据）" />
+              </StackPanel>
+
+              <StackPanel Spacing="6" IsVisible="{Binding IsPrivateKeyAuth}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Text="{Binding KeyFilePath}" Watermark="从本机路径导入私钥（如 ~/.ssh/id_ed25519）" />
+                  <Button Grid.Column="1" Classes="topBtn" Content="读取文件" Command="{Binding LoadKeyFileCommand}" Margin="6,0,0,0" />
+                </Grid>
+                <TextBox Text="{Binding PrivateKeyText}" AcceptsReturn="True" Height="92" TextWrapping="Wrap" Watermark="或直接粘贴 OpenSSH / PEM 私钥内容…" />
+                <TextBox Text="{Binding Passphrase}" PasswordChar="●" Watermark="私钥口令 Passphrase（无口令可留空）" />
+              </StackPanel>
+
+              <CheckBox IsVisible="{Binding HasExistingCredential}" IsChecked="{Binding ClearSavedCredential}" Content="清除本机已保存的密码或私钥凭据" />
+
+              <Border IsVisible="{Binding HasError}" Background="{DynamicResource AppErrorContainerBrush}" CornerRadius="8" Padding="10,7">
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource AppOnErrorContainerBrush}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+                <Button Classes="topBtn" Content="取消" Command="{Binding CancelCommand}" />
+                <Button Classes="primaryBtn" Content="保存主机" Command="{Binding SaveCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsVncModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="560" MaxHeight="660" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding VncEditor}">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" />
+              <TextBlock Text="{Binding HintText}" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" TextWrapping="Wrap" />
+
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="设备名称" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Name}" Watermark="例如：Ubuntu 渲染桌面" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="连接通道" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding ConnectionModeOptions}" SelectedIndex="{Binding ConnectionModeIndex}" IsEnabled="{Binding IsCreateMode}" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4" IsVisible="{Binding IsSshTunnel}">
+                <TextBlock Text="SSH 跳板主机" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <ComboBox ItemsSource="{Binding SshHostLabels}" SelectedIndex="{Binding SelectedSshIndex}" IsEnabled="{Binding IsCreateMode}" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,110,Auto,Auto">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="{Binding HostFieldLabel}" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Host}" IsEnabled="{Binding IsCreateMode}" Watermark="127.0.0.1" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="8,0,0,0">
+                  <TextBlock Text="VNC 端口" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding PortText}" IsEnabled="{Binding IsCreateMode}" />
+                </StackPanel>
+                <Button Grid.Column="2" Classes="topBtn" Content="5900" IsVisible="{Binding IsCreateMode}" Command="{Binding SetPort5900Command}" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+                <Button Grid.Column="3" Classes="topBtn" Content="5901 iPhone" IsVisible="{Binding IsCreateMode}" Command="{Binding SetPort5901IphoneCommand}" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="VNC 用户名（可选）" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Username}" IsEnabled="{Binding IsCreateMode}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="VNC 密码" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Password}" PasswordChar="●" Watermark="{Binding PasswordWatermark}" />
+                </StackPanel>
+              </Grid>
+
+              <CheckBox IsVisible="{Binding HasSavedPassword}" IsChecked="{Binding ForgetSavedPassword}" Content="清除本机已保存的 VNC 密码" />
+
+              <Grid ColumnDefinitions="*,*,*,*">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <TextBlock Text="目标系统" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding TargetOsOptions}" SelectedIndex="{Binding TargetOsIndex}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3" Margin="8,0,0,0">
+                  <TextBlock Text="画面缩放" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding ScaleModeOptions}" SelectedIndex="{Binding ScaleModeIndex}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="3" Margin="8,0,0,0">
+                  <TextBlock Text="画质档位" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding QualityPresetIndex}" />
+                </StackPanel>
+                <StackPanel Grid.Column="3" Spacing="3" Margin="8,0,0,0">
+                  <TextBlock Text="指针模式" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding InputModeOptions}" SelectedIndex="{Binding InputModeIndex}" />
+                </StackPanel>
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <CheckBox IsChecked="{Binding ClipboardSync}" Content="同步剪贴板文本" Margin="0,0,18,0" />
+                <CheckBox IsChecked="{Binding ViewOnly}" Content="只读观看模式（禁止发送键鼠输入）" />
+              </WrapPanel>
+
+              <Border IsVisible="{Binding HasError}" Background="{DynamicResource AppErrorContainerBrush}" CornerRadius="8" Padding="10,7">
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource AppOnErrorContainerBrush}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+                <Button Classes="topBtn" Content="取消" Command="{Binding CancelCommand}" />
+                <Button Classes="primaryBtn" Content="保存 VNC" Command="{Binding SaveCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsScrcpyModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="580" MaxHeight="670" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding ScrcpyEditor}">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold" />
+
+              <Grid ColumnDefinitions="*,160">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="手机设备名称" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Name}" Watermark="例如：新加坡云手机 Redroid 13" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="分组" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding Group}" Watermark="云手机 / 测试机" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="连接传输模式" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <ComboBox ItemsSource="{Binding ConnectionModeOptions}" SelectedIndex="{Binding ConnectionModeIndex}" />
+              </StackPanel>
+
+              
+              <Border IsVisible="{Binding IsSshTunnelMode}" Background="{DynamicResource AppSurfaceHighBrush}" CornerRadius="10" Padding="12">
+                <StackPanel Spacing="8">
+                  <ComboBox ItemsSource="{Binding SshSourceOptions}" SelectedIndex="{Binding SshSourceIndex}" />
+
+                  <StackPanel Spacing="4" IsVisible="{Binding IsLinkedSshPickerVisible}">
+                    <TextBlock Text="关联 SSH 跳板主机" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                    <ComboBox ItemsSource="{Binding LinkedSshLabels}" SelectedIndex="{Binding SelectedLinkedSshIndex}" />
+                  </StackPanel>
+
+                  <StackPanel Spacing="6" IsVisible="{Binding IsInlineSshFieldsVisible}">
+                    <Grid ColumnDefinitions="*,90,*">
+                      <TextBox Grid.Column="0" Text="{Binding SshHost}" Watermark="SSH 主机地址" />
+                      <TextBox Grid.Column="1" Text="{Binding SshPortText}" Watermark="22" Margin="8,0,0,0" />
+                      <TextBox Grid.Column="2" Text="{Binding SshUsername}" Watermark="SSH 用户名" Margin="8,0,0,0" />
+                    </Grid>
+                    <ComboBox ItemsSource="{Binding SshAuthOptions}" SelectedIndex="{Binding SshAuthMethodIndex}" />
+                    <TextBox IsVisible="{Binding IsInlinePasswordVisible}" Text="{Binding SshPassword}" PasswordChar="●" Watermark="SSH 密码（本机加密存储）" />
+                    <TextBox IsVisible="{Binding IsInlinePrivateKeyVisible}" Text="{Binding SshPrivateKeyText}" AcceptsReturn="True" Height="70" Watermark="粘贴 SSH 私钥 PEM…" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              
+              <Grid ColumnDefinitions="*,120" IsVisible="{Binding IsTcpOrTunnelMode}">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="目标 ADB 地址" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding AdbHost}" Watermark="127.0.0.1 或局域网 IP" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0">
+                  <TextBlock Text="ADB 端口" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <TextBox Text="{Binding AdbPortText}" Watermark="5555" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4" IsVisible="{Binding IsUsbMode}">
+                <TextBlock Text="USB 序列号（留空自动匹配唯一连接设备）" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding UsbSerial}" Watermark="例如：R5CT999999X" />
+              </StackPanel>
+
+              
+              <Grid ColumnDefinitions="*,*,*,*">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <TextBlock Text="画质预设" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding QualityPresetOptions}" SelectedIndex="{Binding QualityPresetIndex}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3" Margin="8,0,0,0">
+                  <TextBlock Text="视频编码" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding VideoCodecOptions}" SelectedIndex="{Binding VideoCodecIndex}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="3" Margin="8,0,0,0">
+                  <TextBlock Text="显示比例" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding DisplayScaleOptions}" SelectedIndex="{Binding DisplayScaleIndex}" />
+                </StackPanel>
+                <StackPanel Grid.Column="3" Spacing="3" Margin="8,0,0,0">
+                  <TextBlock Text="音频编码" FontSize="11.5" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                  <ComboBox ItemsSource="{Binding AudioCodecOptions}" SelectedIndex="{Binding AudioCodecIndex}" />
+                </StackPanel>
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <CheckBox IsChecked="{Binding AudioEnabled}" Content="转发手机音频" Margin="0,0,14,0" />
+                <CheckBox IsChecked="{Binding ClipboardAutosync}" Content="同步剪贴板" Margin="0,0,14,0" />
+                <CheckBox IsChecked="{Binding StayAwake}" Content="保持唤醒" Margin="0,0,14,0" />
+                <CheckBox IsChecked="{Binding TurnScreenOff}" Content="连接后息屏控制" />
+              </WrapPanel>
+
+              <Border IsVisible="{Binding HasError}" Background="{DynamicResource AppErrorContainerBrush}" CornerRadius="8" Padding="10,7">
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource AppOnErrorContainerBrush}" FontSize="12" TextWrapping="Wrap" />
+              </Border>
+
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+                <Button Classes="topBtn" Content="取消" Command="{Binding CancelCommand}" />
+                <Button Classes="primaryBtn" Content="保存手机" Command="{Binding SaveCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsWirelessModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="460" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center" DataContext="{Binding WirelessPairDialog}">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Android 无线调试配对" FontSize="17" FontWeight="Bold" />
+            <TextBlock Text="请在手机“开发者选项 → 无线调试 → 使用配对码配对设备”中查看 IP、配对端口与 6 位配对码。" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" TextWrapping="Wrap" />
+
+            <StackPanel Spacing="4">
+              <TextBlock Text="卡片名称" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+              <TextBox Text="{Binding DeviceName}" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,110">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="手机局域网 IP" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding Host}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4" Margin="8,0,0,0">
+                <TextBlock Text="连接端口" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding ConnectPortText}" />
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="配对端口" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding PairingPortText}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4" Margin="8,0,0,0">
+                <TextBlock Text="6 位配对码" FontSize="12" Foreground="{DynamicResource AppSecondaryTextBrush}" />
+                <TextBox Text="{Binding PairingCode}" Watermark="123456" />
+              </StackPanel>
+            </Grid>
+
+            <Border IsVisible="{Binding HasError}" Background="{DynamicResource AppErrorContainerBrush}" CornerRadius="8" Padding="10,7">
+              <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource AppOnErrorContainerBrush}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+              <Button Classes="topBtn" Content="取消" Command="{Binding CancelCommand}" />
+              <Button Classes="primaryBtn" Content="添加无线设备" Command="{Binding SaveWirelessCardCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Border>
+
+      
+      <Border IsVisible="{Binding IsConfirmModalOpen}" Background="{DynamicResource AppScrimBrush}" Padding="20">
+        <Border Background="{DynamicResource AppCardBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14" MaxWidth="480" Padding="22,18" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <StackPanel Spacing="12">
+            <TextBlock Text="{Binding ConfirmDialog.Title}" FontSize="17" FontWeight="Bold" />
+            <TextBlock Text="{Binding ConfirmDialog.Message}" Foreground="{DynamicResource AppSecondaryTextBrush}" FontSize="12.5" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+              <Button Classes="topBtn" Content="{Binding ConfirmDialog.CancelText}" Command="{Binding ConfirmDialogCancelCommand}" />
+              <Button Classes="dangerBtn" Content="{Binding ConfirmDialog.ConfirmText}" Command="{Binding ConfirmDialogAcceptCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

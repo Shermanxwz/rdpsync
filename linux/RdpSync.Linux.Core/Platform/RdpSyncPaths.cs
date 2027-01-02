@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using System;
+using System.IO;
+
+namespace RdpSync.Linux.Core.Platform;
+
+public sealed class CliOptions
+{
+    public string? DataDirOverride { get; init; }
+    public string? UiSelfTestReportDir { get; init; }
+
+    public static CliOptions Parse(string[]? args)
+    {
+        string? dataDir = null;
+        string? selfTestDir = null;
+        if (args != null)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                var arg = args[i];
+                if (string.Equals(arg, "--data-dir", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    dataDir = args[++i];
+                }
+                else if (arg.StartsWith("--data-dir=", StringComparison.Ordinal))
+                {
+                    dataDir = arg.Substring("--data-dir=".Length);
+                }
+                else if (string.Equals(arg, "--ui-self-test", StringComparison.Ordinal) && i + 1 < args.Length)
+                {
+                    selfTestDir = args[++i];
+                }
+                else if (arg.StartsWith("--ui-self-test=", StringComparison.Ordinal))
+                {
+                    selfTestDir = arg.Substring("--ui-self-test=".Length);
+                }
+            }
+        }
+        return new CliOptions
+        {
+            DataDirOverride = string.IsNullOrWhiteSpace(dataDir) ? null : Path.GetFullPath(dataDir),
+            UiSelfTestReportDir = string.IsNullOrWhiteSpace(selfTestDir) ? null : Path.GetFullPath(selfTestDir),
+        };
+    }
+}
+
+public sealed class RdpSyncPaths
+{
+    public bool IsOverridden { get; }
+    public string ConfigDir { get; }
+    public string DataDir { get; }
+    public string StateLogDir { get; }
+    public string AutostartDesktopFile { get; }
+
+    public string ConfigFile => Path.Combine(ConfigDir, "RdpSync.json");
+    public string SqliteDbPath => Path.Combine(DataDir, "RdpSync.db");
+    public string SshDir => Path.Combine(DataDir, "ssh");
+    public string SshPinsDir => Path.Combine(DataDir, "SshHostPins");
+    public string VncDir => Path.Combine(DataDir, "vnc");
+    public string ScrcpyDir => Path.Combine(DataDir, "scrcpy");
+    public string MasterKeyFile => Path.Combine(DataDir, ".rdpsync_master_key");
+    public string DiagnosticLogFile => Path.Combine(StateLogDir, "rdpsync.log");
+
+    private RdpSyncPaths(bool isOverridden, string configDir, string dataDir, string stateLogDir, string autostartFile)
+    {
+        IsOverridden = isOverridden;
+        ConfigDir = Path.GetFullPath(configDir);
+        DataDir = Path.GetFullPath(dataDir);
+        StateLogDir = Path.GetFullPath(stateLogDir);
+        AutostartDesktopFile = Path.GetFullPath(autostartFile);
+        EnsureDirectories();
+    }
+
+    public static RdpSyncPaths Create(string? dataDirOverride = null)
+    {
+        if (!string.IsNullOrWhiteSpace(dataDirOverride))
+        {
+            var root = Path.GetFullPath(dataDirOverride);
+            var cfg = Path.Combine(root, "config", "RdpSync");
+            var data = Path.Combine(root, "share", "RdpSync");
+            var logs = Path.Combine(root, "state", "RdpSync", "logs");
+            var autostart = Path.Combine(root, "config", "autostart", "rdpsync.desktop");
+            return new RdpSyncPaths(true, cfg, data, logs, autostart);
+        }
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(home))
+        {
+            home = Environment.GetEnvironmentVariable("HOME") ?? Path.GetTempPath();
+        }
+
+        var xdgConfig = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (string.IsNullOrWhiteSpace(xdgConfig) || !Path.IsPathRooted(xdgConfig))
+            xdgConfig = Path.Combine(home, ".config");
+
+        var xdgData = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        if (string.IsNullOrWhiteSpace(xdgData) || !Path.IsPathRooted(xdgData))
+            xdgData = Path.Combine(home, ".local", "share");
+
+        var xdgState = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+        if (string.IsNullOrWhiteSpace(xdgState) || !Path.IsPathRooted(xdgState))
+            xdgState = Path.Combine(home, ".local", "state");
+
+        return new RdpSyncPaths(
+            isOverridden: false,
+            configDir: Path.Combine(xdgConfig, "RdpSync"),
+            dataDir: Path.Combine(xdgData, "RdpSync"),
+            stateLogDir: Path.Combine(xdgState, "RdpSync", "logs"),
+            autostartFile: Path.Combine(xdgConfig, "autostart", "rdpsync.desktop"));
+    }
+
+    public void EnsureDirectories()
+    {
+        CreatePrivateDirectory(ConfigDir);
+        CreatePrivateDirectory(DataDir);
+        CreatePrivateDirectory(SshDir);
+        CreatePrivateDirectory(SshPinsDir);
+        CreatePrivateDirectory(VncDir);
+        CreatePrivateDirectory(ScrcpyDir);
+        CreatePrivateDirectory(StateLogDir);
+    }
+
+    public static void CreatePrivateDirectory(string path)
+    {
+        Directory.CreateDirectory(path);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+            }
+        }
+    }
+}
